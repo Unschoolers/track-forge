@@ -1,4 +1,11 @@
-import { AI_OVERTAKE, CAR_SPECS, ROAD_GEOMETRY, SURFACE_SPECS, VEHICLE_TERRAIN_SPECS } from '@/domain/config'
+import {
+  AI_CATCH_UP,
+  AI_OVERTAKE,
+  CAR_SPECS,
+  ROAD_GEOMETRY,
+  SURFACE_SPECS,
+  VEHICLE_TERRAIN_SPECS,
+} from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { DifficultyId } from '@/domain/model'
 import type { AiDriverState } from '@/domain/race/ai/aiState'
@@ -149,6 +156,19 @@ export function planAiSpeed({
   // Apply the chassis reserve after all pace bonuses, so the Hard bonus
   // cannot undo the earlier technical-corner margin. Straights are unchanged.
   curveSpeed *= technicalCornerScale(Math.max(bend, corner.bend), hardProfile.technicalCornerPaceByDifficulty?.[difficulty] ?? hardProfile.technicalCornerPaceScale, hardProfile.technicalCornerActivation)
+  // Hard rivals earn a small corner target lift only when trailing on a stable,
+  // grounded line. Keep the catch-up advantage out of ice, traffic maneuvers,
+  // passing, and recovery so it does not hide handling mistakes.
+  const cornerCatchUpBonus = catchUp && difficulty === 'hard' && context.onRoad &&
+    context.surface !== 'ice' && vehicle.grounded &&
+    !emergency && !following && ai.phase !== 'passing' &&
+    edgeRisk < 0.3 && Math.abs(slipAngle) < 0.08 && bend >= 0.015
+      ? Math.min(
+          Math.max(0, catchUp.multiplier - 1) * AI_CATCH_UP.cornerTargetBonusScale,
+          AI_CATCH_UP.maximumSpeedBonus * AI_CATCH_UP.cornerTargetBonusScale,
+        )
+      : 0
+  curveSpeed *= 1 + cornerCatchUpBonus
   // Braking during turn-in consumes the same tire-force budget that rotates
   // the chassis. Finish the heavy braking on approach, then release it
   // progressively through a stable pavement apex. Emergency/traffic braking
@@ -192,7 +212,8 @@ export function planAiSpeed({
     : curveThrottle) * corner.exitTraction
   const recovering = !context.onRoad
   const speedAssist = catchUp && !recovering && !emergency && !following && plannedThrottle === 1 &&
-    vehicle.grounded && Math.abs(context.grade) < 0.025 && bend < 0.015
+    vehicle.grounded && Math.abs(context.grade) < 0.025 &&
+    (bend < 0.015 || cornerCatchUpBonus > 0)
       ? catchUp
       : undefined
   return {
