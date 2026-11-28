@@ -1,3 +1,5 @@
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { describe, expect, it } from 'vitest'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { asTrackId } from '@/domain/model'
@@ -12,6 +14,20 @@ describe('last race storage', () => {
     expect(store.save(race)).toBe(true)
     expect(store.load()).toEqual(race)
     data.set(STORAGE_KEYS.lastRace, '{broken')
+    expect(store.load()).toBeNull()
+  })
+
+  it('round trips the exact garage allocation and rejects incompatible modes or revisions', () => {
+    const data = new Map<string, string>()
+    const store = new BrowserLastRaceRepository({ get: (key) => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true }, remove: (key) => data.delete(key) })
+    const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, braking: 5 } })
+    const race = { trackId: asTrackId('tuned'), course: 'v3:123',
+      setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2,
+        mode: 'normal' as const, lighting: 'night' as const, playerTuning } }
+    expect(store.save(race)).toBe(true)
+    expect(store.load()).toEqual(race)
+    expect(store.save({ ...race, setup: { ...race.setup, mode: 'ghost' } })).toBe(true)
     expect(store.load()).toBeNull()
   })
 

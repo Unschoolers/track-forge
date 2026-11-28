@@ -1,3 +1,5 @@
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -11,6 +13,16 @@ const prefs: Preferences = {
 }
 
 describe('race setup policies', () => {
+  it('applies a changed allocation only to normal races and snapshots the selected car', () => {
+    const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
+    const changed = { ...prefs, playerBuilds: builds }
+    const normal = raceSetupFromPreferences(track, changed, 'day', () => 0)
+    expect(normal.playerTuning).toEqual(createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation: builds.green }))
+    expect(raceSetupFromPreferences(track, { ...changed, car: 'red' }, 'day', () => 0).playerTuning).toBeUndefined()
+    expect(raceSetupFromPreferences(track, { ...changed, raceMode: 'ghost' }, 'day', () => 0).playerTuning).toBeUndefined()
+    expect(raceSetupFromPreferences(track, { ...changed, raceMode: 'boost-practice' }, 'day', () => 0).playerTuning).toBeUndefined()
+  })
+
   it('keeps user car, laps and lighting while randomizing a normal circuit grid', () => {
     const setup = raceSetupFromPreferences(track, prefs, 'night', () => 0)
     expect(setup).toEqual({

@@ -1,5 +1,6 @@
 import { QuestService } from '@/application/progression/questService'
 import type { QuestLedger } from '@/domain/progression/quests'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
@@ -99,6 +100,31 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('preserves both garage saves and quest redemption in the same session', () => {
+    let ledger: QuestLedger | null = null
+    const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })
+    quests.record(500, { kind: 'build', trackId: 'coexistence' })
+    const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, quests)
+    try {
+      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+      expect(controller.snapshot().overlay.type).toBe('garage')
+      controller.dispatch({ type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'red' })
+      expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ playerBuilds: DEFAULT_PLAYER_BUILDS }))
+      expect(controller.snapshot().overlay.type).toBe('none')
+
+      controller.dispatch({ type: 'open-quests' })
+      controller.dispatch({ type: 'select-quest-period', period: 'weekly' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'quests', period: 'weekly' })
+      const periodId = controller.snapshot().quests?.ledger.daily.id
+      if (periodId === undefined) throw new Error('Missing daily quest period')
+      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
+      expect(controller.snapshot().quests?.ledger.balance).toBeGreaterThan(0)
+      expect(controller.snapshot().overlay).toEqual({ type: 'quests', period: 'daily' })
+    } finally {
+      controller.destroy()
+    }
+  })
+
   it('unlocks a race reward without crediting the wallet until the player redeems', () => {
     let ledger: QuestLedger | null = null
     const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })

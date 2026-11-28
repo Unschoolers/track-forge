@@ -1,3 +1,4 @@
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -51,6 +52,26 @@ describe('durable preferences snapshot', () => {
     expect(repo.load()).toMatchObject({ car: 'red', graphicsQuality: 'medium' })
     expect(repo.save({ ...repo.load(), graphicsQuality: 'low' })).toBe(true)
     expect(new BrowserPreferencesRepository(store).load().graphicsQuality).toBe('low')
+  })
+
+  it('loads old committed preferences and atomically persists independent garage builds', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), car: 'red' })).toBe(true)
+    const raw = store.get(STORAGE_KEYS.preferencesSnapshot)
+    if (!raw) throw new Error('Missing snapshot')
+    const old = JSON.parse(raw) as { values: Record<string, string> }
+    delete old.values[STORAGE_KEYS.playerBuilds]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(old))
+    store.values.set(STORAGE_KEYS.car, 'yellow')
+    expect(repo.load().car).toBe('red')
+    expect(repo.load().playerBuilds).toBeUndefined()
+    const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, braking: 8 } }
+    expect(repo.save({ ...repo.load(), playerBuilds: builds })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
+    store.failed.add(STORAGE_KEYS.preferencesSnapshot)
+    expect(repo.save({ ...repo.load(), playerBuilds: DEFAULT_PLAYER_BUILDS })).toBe(false)
+    expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
   })
 
   it('recovers safely from malformed snapshot while retaining legacy preference decoding', () => {

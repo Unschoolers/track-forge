@@ -9,6 +9,7 @@ const menuSurfaces = [
   { screen: '.home-screen', backdrop: '.home-artwork', groups: '' },
   { screen: '.track-library-modal', backdrop: '.track-library-modal', groups: '.track-library-toolbar' },
   { screen: '.race-setup-modal', backdrop: '.race-setup-modal', groups: '' },
+  { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-stat-panel' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '' },
   { screen: '.paint-shop-modal', backdrop: '.paint-shop-modal', groups: '' },

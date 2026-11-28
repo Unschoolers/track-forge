@@ -86,7 +86,7 @@ export function createResultsModal(
   if (result.ghostSaved === false && !result.ghostSaveFailed) {
     frame.body.append(element('p', 'modal-subtitle', 'Best ghost could not be saved on this device.'))
   }
-  if (boostPractice) {
+  if (boostPractice || result.playerTuning) {
     detailsBar.append(element('p', 'modal-subtitle race-diagnostics-label', 'UNRANKED · NO RECORD OR GHOST SAVED'))
   } else if (actions.exportRace) {
     const target = element('div', 'race-diagnostics-target')

@@ -1,3 +1,4 @@
+import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { Preferences } from '@/application/ports/storage'
 import type { RaceSetup } from '@/application/race/raceSession'
 import { randomGridPositions } from '@/domain/race/startGrid'
@@ -24,7 +25,9 @@ export function raceSetupFromPreferences(
   const preferredMode = selectedMode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE
     ? 'normal' : selectedMode
   const mode = !open && preferredMode === 'time-trial' ? 'normal' : preferredMode
+  const playerTuning = mode === 'normal' ? playerTuningForBuild(preferences.car, preferences.playerBuilds?.[preferences.car]) : undefined
   return withFreshStartGrid({
+    ...(playerTuning ? { playerTuning } : {}),
     car: preferences.car,
     difficulty: preferences.difficulty,
     laps: open ? 1 : preferences.raceLaps ?? 2,
