@@ -1,3 +1,4 @@
+import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest'
@@ -84,6 +85,31 @@ function setup(
 }
 
 describe('DomUiHost', () => {
+  it('celebrates only a committed paint claim, after the modal is rebuilt', () => {
+    const { root, port, update, host } = setup()
+    const now = Date.UTC(2026, 10, 23)
+    const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'new' })
+    const state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'quests', period: 'daily' }, quests: { ledger, error: null } }
+    try {
+      update(state)
+      vi.mocked(port.dispatch).mockImplementation(command => {
+        if (command.type === 'claim-quest') update({ ...state, quests: { ledger, error: 'Save failed' } })
+      })
+      root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
+      expect(document.querySelector('[data-particle-kind="redeem"]')).toBeNull()
+      vi.mocked(port.dispatch).mockImplementation(command => {
+        if (command.type === 'claim-quest') update({ ...state, quests: { ledger: claimQuestReward(ledger, now, command.claim), error: null } })
+      })
+      root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
+      expect(document.querySelectorAll('[data-particle-kind="redeem"]')).toHaveLength(1)
+      expect(document.querySelectorAll('.menu-particle-can')).toHaveLength(2)
+      expect(root.querySelector('[data-action="claim-daily-build"]')).toBeNull()
+    } finally {
+      host.destroy()
+    }
+    expect(document.querySelector('.menu-particle-layer')).toBeNull()
+  })
+
   it('uses semantic action intent for home and legacy modal click feedback', () => {
     const runtime = createUiRuntime()
     const feedback = vi.spyOn(runtime.feedback, 'handle')

@@ -1,25 +1,9 @@
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
 import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
-
-function sprayCan(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = document.createElementNS(ns, 'svg')
-  svg.setAttribute('viewBox', '0 0 24 28')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.classList.add('quest-can-icon')
-  const path = document.createElementNS(ns, 'path')
-  path.setAttribute('d', 'M9 3h6v4H9z M7 8h10l2 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V12z M5 16h14 M5 21h14 M18 4h2 M22 2v4')
-  path.setAttribute('fill', 'none')
-  path.setAttribute('stroke', 'currentColor')
-  path.setAttribute('stroke-width', '1.8')
-  path.setAttribute('stroke-linecap', 'round')
-  path.setAttribute('stroke-linejoin', 'round')
-  svg.append(path)
-  return svg
-}
 
 function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: QuestReward, claim: (request: QuestClaim) => void): HTMLElement {
   const cans = rewardCans(period, reward)
@@ -31,7 +15,7 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
     : element('span', 'quest-reward-status')
   control.classList.add('quest-reward')
   control.dataset.rewardState = claimed ? 'redeemed' : ready ? 'ready' : 'locked'
-  control.append(sprayCan(), element('span', 'quest-reward-count', claimed ? '✓' : `+${cans}`))
+  control.append(createSprayCanIcon(), element('span', 'quest-reward-count', claimed ? '✓' : `+${cans}`))
   if (ready) {
     control.setAttribute('aria-label', `Redeem ${cans} paint ${cans === 1 ? 'can' : 'cans'} — ${period} ${label}`)
     control.append(element('span', 'quest-reward-caption', 'Redeem'))
@@ -52,7 +36,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   const readyCans = (['daily', 'weekly'] as const).reduce((sum, period) =>
     sum + available(period).reduce((total, reward) => total + rewardCans(period, reward), 0), 0)
   const wallet = element('div', 'quest-wallet')
-  const walletIcon = sprayCan()
+  const walletIcon = createSprayCanIcon()
   const walletDetails = element('div', 'quest-wallet-details')
   walletDetails.append(element('span', 'quest-reset', 'PAINT WALLET'), element('strong', 'quest-wallet-balance', String(ledger.balance)))
   const readyDetails = element('div', 'quest-wallet-ready')
