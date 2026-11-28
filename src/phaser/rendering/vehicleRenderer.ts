@@ -155,7 +155,9 @@ export function renderVehicles(
     const lift = vehicle.jumpFlight ? Math.min(0.26, clearance * 0.008) : Math.min(0.11, clearance * 0.012)
     const scaleX = (1 + lift - 0.12 * Math.abs(pitch)) * VEHICLE_VISUAL_SCALE
     const scaleY = (1 + lift + 0.1 * Math.max(impact * 0.55, compression)) * VEHICLE_VISUAL_SCALE
-    const painted = painter?.draw(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
+    const painted = vehicle.player && painter?.drawPlayer
+      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
+      : painter?.draw(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
     if (painted && !vehicle.braking) continue
     graphics.save()
     graphics.translateCanvas(vehicle.x, vehicle.y)

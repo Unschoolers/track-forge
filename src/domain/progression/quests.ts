@@ -1,3 +1,5 @@
+import type { PaintGarage } from '@/domain/progression/carPaint'
+
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
 export type QuestPeriod = 'daily' | 'weekly'
@@ -22,6 +24,7 @@ export interface QuestProgress {
 export interface QuestLedger {
   readonly version: 1
   readonly balance: number
+  readonly paintGarage?: PaintGarage
   readonly daily: QuestProgress
   readonly weekly: QuestProgress
 }

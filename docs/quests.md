@@ -1,6 +1,6 @@
 # Daily and weekly quests
 
-Paint cans are an offline, installation-local cosmetic currency. Quests do not change car or AI performance. The first slice earns and displays a balance; cosmetic spending will use this ledger in a later slice.
+Paint cans are an offline, installation-local cosmetic currency. Quests do not change car or AI performance. Paint shop offers four optional colors per car, each costing 10 cans. The factory color is always free. Purchased colors may be equipped and removed without additional cost. Purchases and equipped selections commit with the balance in the same ledger. The original four car identities, handling, AI and network protocol are unchanged; custom paint is visible locally on the player vehicle and in the garage preview. Remote peers, car-selection flyover and ghosts retain original artwork. Hue-selective recoloring preserves neutral pixels and transparency; inspect the actual four assets on mobile before release. Selected textures are built once on race scene creation and removed on teardown, not generated during rendering.
 
 | Quest | Daily target / cans | Weekly target / cans |
 | --- | --- | --- |

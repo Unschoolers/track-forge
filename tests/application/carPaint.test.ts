@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
+import { newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
+import { QuestService } from '@/application/progression/questService'
+import { recolorBodyPixels } from '@/presentation/vehiclePaintArt'
+
+describe('paint shop', () => {
+  it('charges once per car and offers free re-equipping and factory reset', () => {
+    const purchased = selectCarPaint(undefined, 10, 'blue', 'violet')
+    if (!purchased) throw Error('Purchase should succeed')
+    expect(purchased.balance).toBe(0)
+    expect(getCarPaint(purchased.garage, 'blue')).toEqual({ owned: ['violet'], equipped: 'violet' })
+    expect(selectCarPaint(purchased.garage, 0, 'red', 'violet')).toBeNull()
+    const factory = selectCarPaint(purchased.garage, 0, 'blue', 'factory')
+    if (!factory) throw Error('Factory color must be free')
+    expect(selectCarPaint(factory.garage, 0, 'blue', 'violet')).toEqual(purchased)
+    expect(decodePaintGarage(purchased.garage)).toEqual(purchased.garage)
+    expect(decodePaintGarage({ blue: { owned: [], equipped: 'violet' } })).toBeNull()
+  })
+
+  it('does not spend cans or equip paint when persistence fails', () => {
+    const now = Date.UTC(2026, 10, 23)
+    let stored: QuestLedger = { ...newQuestLedger(now), balance: 10 }
+    let writable = false
+    const service = new QuestService({ load: () => stored, save: next => {
+      if (!writable) return false
+      stored = next
+      return true
+    } })
+    service.paint(now, 'blue', 'violet')
+    expect(service.snapshot(now).ledger.balance).toBe(10)
+    expect(getCarPaint(service.snapshot(now).ledger.paintGarage, 'blue').equipped).toBe('factory')
+    expect(service.snapshot(now).error).not.toBeNull()
+    writable = true
+    service.paint(now, 'blue', 'violet')
+    expect(service.snapshot(now).ledger.balance).toBe(0)
+    expect(getCarPaint(stored.paintGarage, 'blue').equipped).toBe('violet')
+  })
+
+  it('recolors body-hue pixels while retaining neutral, unrelated and transparent pixels', () => {
+    const data = new Uint8ClampedArray([20, 110, 200, 255, 90, 90, 90, 255, 255, 30, 30, 255, 20, 110, 200, 0])
+    const original = [...data]
+    recolorBodyPixels(data, 'blue', 'violet')
+    expect([...data.slice(0, 3)]).not.toEqual(original.slice(0, 3))
+    expect(data[3]).toBe(255)
+    expect([...data.slice(4)]).toEqual(original.slice(4))
+  })
+})

@@ -1,3 +1,4 @@
+import { decodePaintGarage } from '@/domain/progression/carPaint'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { QuestStore } from '@/application/progression/questService'
 import { QUEST_KINDS, QUEST_RULES, type QuestLedger, type QuestPeriod, type QuestProgress } from '@/domain/progression/quests'
@@ -33,7 +34,10 @@ export class BrowserQuestRepository implements QuestStore {
         !validPeriod(value.daily, 'daily') || !validPeriod(value.weekly, 'weekly')) {
       throw new Error('Invalid quest ledger')
     }
-    return { version: 1, balance: value.balance, daily: value.daily, weekly: value.weekly }
+    const paintGarage = value.paintGarage === undefined ? undefined : decodePaintGarage(value.paintGarage)
+    if (paintGarage === null) throw new Error('Invalid car paint garage')
+    return { version: 1, balance: value.balance, daily: value.daily, weekly: value.weekly,
+      ...(paintGarage ? { paintGarage } : {}) }
   }
 
   save(ledger: QuestLedger): boolean {
