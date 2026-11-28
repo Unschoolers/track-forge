@@ -55,3 +55,7 @@ allocations with the same candidate budget and independent holdouts. Review
 results before ranked use. The prior preview-only notes describe earlier slices.
 
 Garage UX: car tabs show unallocated points and edited drafts, the point budget explains transfers, and the compact portrait hero keeps car details and point controls in view. These UI changes do not alter the provisional physics mapping.
+
+## Unified garage
+
+Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (100 matching cans per new color; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.

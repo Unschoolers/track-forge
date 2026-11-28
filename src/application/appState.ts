@@ -47,7 +47,6 @@ export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-me
 export type AppOverlay =
   | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup'; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
-  | { readonly type: 'paint-shop' }
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
   | TrackLibraryOverlay
@@ -130,7 +129,6 @@ export type AppCommand =
   | { readonly type: 'open-quests' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
-  | { readonly type: 'open-paint-shop' }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'go-home' }
   | { readonly type: 'open-app-exit' }

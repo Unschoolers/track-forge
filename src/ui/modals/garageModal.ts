@@ -2,7 +2,11 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import { getCarPaint, PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
+import type { QuestSnapshot } from '@/application/progression/questService'
+import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -11,10 +15,22 @@ const labels: Record<PlayerAttribute, string> = {
   speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
 }
 
+type GarageTab = 'performance' | 'paint'
+const refreshers = new WeakMap<HTMLElement, (snapshot: QuestSnapshot | undefined, notice: string | null) => void>()
+
+export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot | undefined, notice: string | null): boolean {
+  const refresh = refreshers.get(modal)
+  if (!refresh) return false
+  refresh(snapshot, notice)
+  return true
+}
+
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void },
-  notice: string | null = null): HTMLElement {
-  const frame = createModalFrame('Garage', 'Performance workshop · player tuning', actions.close, 'garage-modal')
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void },
+  notice: string | null = null, initialPaint?: QuestSnapshot): HTMLElement {
+  const frame = createModalFrame('Garage', 'Customize your car', actions.close, 'garage-modal')
+  let paintSnapshot = initialPaint
+  let activeTab: GarageTab = 'performance'
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const draft = { ...saved }
   let selected = initialCar
@@ -37,8 +53,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     tabs.append(choice)
   }
   const hero = element('section', 'garage-hero')
-  const art = element('img', 'garage-car-art')
-  art.draggable = false
+  const art = element('div', 'garage-art-slot')
+  let artKey = ''
   const title = element('h3', 'garage-car-name')
   const role = element('p', 'garage-car-role')
   const description = element('p', 'garage-car-description')
@@ -48,7 +64,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const heading = element('div', 'garage-budget')
   const count = element('strong', 'garage-budget-count')
   count.setAttribute('aria-live', 'polite')
-    const budgetDetails = element('div', 'garage-budget-details')
+  const budgetDetails = element('div', 'garage-budget-details')
   budgetDetails.append(element('span', 'garage-budget-label', 'POINTS AVAILABLE'), element('span', 'garage-budget-help', 'Move points between stats.'))
   heading.append(budgetDetails, count)
   panel.append(heading)
@@ -78,32 +94,74 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const status = element('p', 'garage-draft-status')
   status.setAttribute('role', 'status')
   panel.append(status, warning)
+  const modeTabs = element('nav', 'garage-mode-tabs')
+  modeTabs.setAttribute('aria-label', 'Garage customization')
+  const performanceTab = createMenuAction('Performance', 'garage-performance-tab', () => setTab('performance'))
+  const paintTab = createMenuAction('Paint', 'garage-paint-tab', () => setTab('paint'))
+  modeTabs.append(performanceTab, paintTab)
+  const paintPanel = element('section', 'garage-paint-panel')
+  paintPanel.setAttribute('aria-label', 'Car paint')
+  const paintContent = element('div')
+  paintPanel.append(paintContent)
   const layout = element('div', 'garage-layout')
-  layout.append(hero, panel)
-  frame.body.append(tabs, layout)
-  if (notice) {
-    const error = element('p', 'garage-error', notice)
-    error.setAttribute('role', 'alert')
-    frame.body.prepend(error)
-  }
+  layout.append(hero, panel, paintPanel)
+  const error = element('p', 'garage-error', notice ?? '')
+  error.hidden = !notice
+  error.setAttribute('role', 'alert')
+  frame.body.append(error, tabs, modeTabs, layout)
   const reset = createMenuAction('Reset selected car', 'garage-reset', () => { draft[selected] = DEFAULT_PLAYER_BUILDS[selected]; update() })
   const save = createMenuAction('Save builds', 'garage-save', () => {
     if (CAR_IDS.every(car => remaining(car) === 0)) actions.save(createPlayerBuilds(draft), selected)
   }, 'primary')
-  frame.footer.append(reset, save)
+  const done = createMenuAction('Done', 'garage-paint-done', () => {
+    if (CAR_IDS.some(changed)) setTab('performance')
+    else actions.close()
+  }, 'primary')
+  frame.footer.append(reset, save, done)
+  function changed(car: CarId): boolean {
+    return PLAYER_ATTRIBUTES.some(attribute => draft[car][attribute] !== saved[car][attribute])
+  }
+  function setTab(tab: GarageTab): void {
+    activeTab = tab
+    update()
+  }
+  function updatePaintPanel(): void {
+    const focused = document.activeElement
+    const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
+    paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint))
+    if (action) {
+      const replacement = [...paintContent.querySelectorAll<HTMLButtonElement>('button')].find(control => control.dataset.action === action)
+      if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true })
+      else paintTab.focus({ preventScroll: true })
+    }
+  }
   function remaining(car: CarId): number {
     return PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + draft[car][attribute], 0)
   }
   function update(): void {
     const spec = CAR_SPECS[selected]
-    frame.overlay.style.setProperty('--garage-accent', spec.color)
-    const source = vehicleBitmapUrl(selected)
-    if (art.getAttribute('src') !== source) art.src = source
-    art.alt = spec.name
+    const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
+    const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
+    frame.overlay.style.setProperty('--garage-accent', activeTab === 'paint' ? color : spec.color)
+    const key = selected + ':' + equipped
+    if (artKey !== key) {
+      artKey = key
+      const bitmap = getVehicleBitmap(selected)
+      const preview = bitmap && equipped !== 'factory' ? createPaintedVehicleBitmap(bitmap, selected, equipped) : element('img')
+      preview.classList.add('garage-car-art')
+      if (preview instanceof HTMLImageElement) {
+        preview.src = vehicleBitmapUrl(selected)
+        preview.alt = spec.name
+        preview.draggable = false
+      } else {
+        preview.setAttribute('role', 'img')
+        preview.setAttribute('aria-label', spec.name + ' in ' + equipped)
+      }
+      art.replaceChildren(preview)
+    }
     title.textContent = spec.name
     role.textContent = spec.role
     description.textContent = spec.description
-    const changed = (car: CarId) => PLAYER_ATTRIBUTES.some(attribute => draft[car][attribute] !== saved[car][attribute])
     for (const [car, choice] of choices) {
       choice.setAttribute('aria-pressed', String(car === selected))
       const free = remaining(car)
@@ -130,7 +188,22 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const edits = CAR_IDS.filter(changed).length
     status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` :
       edits ? `${edits} edited car${edits === 1 ? '' : 's'} · Ready to save.` : 'All four builds ready to save.'
+    performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
+    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint'))
+    panel.hidden = activeTab !== 'performance'
+    paintPanel.hidden = activeTab !== 'paint'
+    reset.hidden = save.hidden = activeTab !== 'performance'
+    done.hidden = activeTab !== 'paint'
+    const label = [...done.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
+    if (label) label.textContent = edits ? 'Review performance edits' : 'Done'
+    if (activeTab === 'paint') updatePaintPanel()
   }
+  refreshers.set(frame.overlay, (snapshot, nextNotice) => {
+    paintSnapshot = snapshot
+    error.textContent = nextNotice ?? ''
+    error.hidden = !nextNotice
+    update()
+  })
   update()
   return frame.overlay
 }
