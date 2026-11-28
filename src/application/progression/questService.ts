@@ -1,4 +1,4 @@
-import { selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
+import { paintTotal, selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { RaceResult } from '@/application/race/raceSession'
@@ -48,7 +48,7 @@ export class QuestService {
   private error: string | null = null
   private loaded = false
 
-  constructor(private readonly store: QuestStore) {}
+  constructor(private readonly store: QuestStore, private readonly random: () => number = Math.random) {}
 
   private load(now: number): QuestLedger {
     if (!this.loaded) {
@@ -71,12 +71,12 @@ export class QuestService {
   paint(now: number, car: CarId, choice: PaintChoice): void {
     const current = this.load(now)
     if (!this.loaded) return
-    const selected = selectCarPaint(current.paintGarage, current.balance, car, choice)
+    const selected = selectCarPaint(current.paintGarage, current.inventory, car, choice)
     if (!selected) {
-      this.error = 'Not enough paint cans or invalid paint choice.'
+      this.error = 'Not enough matching paint cans or this color is not available for this car.'
       return
     }
-    const next = { ...current, balance: selected.balance, paintGarage: selected.garage }
+    const next = { ...current, inventory: selected.inventory, balance: paintTotal(selected.inventory), paintGarage: selected.garage }
     if (!this.store.save(next)) {
       this.error = 'Paint selection could not be saved. Your cans have not been spent.'
       return
@@ -88,7 +88,7 @@ export class QuestService {
   claim(now: number, request: QuestClaim): number {
     const current = this.load(now)
     if (!this.loaded) return 0
-    const next = claimQuestReward(current, now, request)
+    const next = claimQuestReward(current, now, request, this.random)
     const earned = next.balance - current.balance
     if (earned <= 0) return 0
     if (!this.store.save(next)) {

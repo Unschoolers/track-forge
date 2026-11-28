@@ -1,3 +1,4 @@
+import { PAINT_IDS, PAINT_COLORS } from '@/domain/progression/carPaint'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
@@ -43,7 +44,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   readyDetails.append(element('strong', 'quest-ready-amount', readyCans ? `+${readyCans}` : '0'),
     element('span', 'quest-reset', readyCans ? 'CANS TO REDEEM' : 'CANS READY'))
   wallet.append(walletIcon, walletDetails, readyDetails)
-  const intro = element('p', 'quest-intro', pending ? `${pending} reward${pending === 1 ? '' : 's'} ready · Tap a spray can to redeem.` : 'Complete quests, then tap a spray can to redeem.')
+  const intro = element('p', 'quest-intro', pending ? `${pending} reward${pending === 1 ? '' : 's'} ready · Tap a spray can to reveal random colors.` : 'Complete quests, then tap a spray can to redeem.')
   intro.setAttribute('role', 'status')
   const tabs = element('nav', 'quest-tabs')
   tabs.setAttribute('aria-label', 'Quest period')
@@ -68,7 +69,17 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
-  frame.body.append(wallet, intro, tabs)
+  const inventory = element('details', 'quest-inventory')
+  inventory.append(element('summary', undefined, 'Paint collection · 16 colors'))
+  const grid = element('div', 'quest-inventory-grid')
+  for (const color of PAINT_IDS) {
+    const item = element('div', 'quest-inventory-item')
+    item.append(createSprayCanIcon(color), element('span', undefined, PAINT_COLORS[color].label),
+      element('strong', undefined, String(ledger.inventory[color])))
+    grid.append(item)
+  }
+  inventory.append(grid)
+  frame.body.append(wallet, intro, inventory, tabs)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
     message.setAttribute('role', 'alert')

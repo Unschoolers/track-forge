@@ -11,6 +11,7 @@ const menuSurfaces = [
   { screen: '.race-setup-modal', backdrop: '.race-setup-modal', groups: '' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '' },
+  { screen: '.paint-shop-modal', backdrop: '.paint-shop-modal', groups: '' },
   { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
   { screen: '.editor-menu-modal', backdrop: '.editor-menu-modal .modal-card', groups: '.editor-menu-select-surface' },

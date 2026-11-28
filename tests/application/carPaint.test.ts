@@ -1,26 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, PAINT_IDS, createPaintInventory, decodePaintGarage, getCarPaint, selectCarPaint } from '@/domain/progression/carPaint'
 import { newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
 import { QuestService } from '@/application/progression/questService'
 import { recolorBodyPixels } from '@/presentation/vehiclePaintArt'
 
 describe('paint shop', () => {
+  it('has four exclusive colors per car and rejects mixed currency', () => {
+    expect(Object.values(CAR_PALETTE).every(colors => colors.length === 4)).toBe(true)
+    expect(new Set(Object.values(CAR_PALETTE).flat()).size).toBe(PAINT_IDS.length)
+    expect(selectCarPaint(undefined, createPaintInventory(99), 'blue', 'violet')).toBeNull()
+    expect(selectCarPaint(undefined, { ...createPaintInventory(100), violet: 99 }, 'blue', 'violet')).toBeNull()
+  })
+
   it('charges once per car and offers free re-equipping and factory reset', () => {
-    const purchased = selectCarPaint(undefined, 10, 'blue', 'violet')
+    const purchased = selectCarPaint(undefined, { ...createPaintInventory(), violet: 100 }, 'blue', 'violet')
     if (!purchased) throw Error('Purchase should succeed')
-    expect(purchased.balance).toBe(0)
+    expect(purchased.inventory.violet).toBe(0)
     expect(getCarPaint(purchased.garage, 'blue')).toEqual({ owned: ['violet'], equipped: 'violet' })
-    expect(selectCarPaint(purchased.garage, 0, 'red', 'violet')).toBeNull()
-    const factory = selectCarPaint(purchased.garage, 0, 'blue', 'factory')
+    expect(selectCarPaint(purchased.garage, createPaintInventory(100), 'red', 'violet')).toBeNull()
+    const factory = selectCarPaint(purchased.garage, purchased.inventory, 'blue', 'factory')
     if (!factory) throw Error('Factory color must be free')
-    expect(selectCarPaint(factory.garage, 0, 'blue', 'violet')).toEqual(purchased)
+    expect(selectCarPaint(factory.garage, factory.inventory, 'blue', 'violet')).toEqual(purchased)
     expect(decodePaintGarage(purchased.garage)).toEqual(purchased.garage)
     expect(decodePaintGarage({ blue: { owned: [], equipped: 'violet' } })).toBeNull()
   })
 
   it('does not spend cans or equip paint when persistence fails', () => {
     const now = Date.UTC(2026, 10, 23)
-    let stored: QuestLedger = { ...newQuestLedger(now), balance: 10 }
+    let stored: QuestLedger = { ...newQuestLedger(now), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
     let writable = false
     const service = new QuestService({ load: () => stored, save: next => {
       if (!writable) return false
@@ -28,7 +35,7 @@ describe('paint shop', () => {
       return true
     } })
     service.paint(now, 'blue', 'violet')
-    expect(service.snapshot(now).ledger.balance).toBe(10)
+    expect(service.snapshot(now).ledger.balance).toBe(100)
     expect(getCarPaint(service.snapshot(now).ledger.paintGarage, 'blue').equipped).toBe('factory')
     expect(service.snapshot(now).error).not.toBeNull()
     writable = true

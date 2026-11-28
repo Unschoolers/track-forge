@@ -1,3 +1,4 @@
+import type { PaintColor } from '@/domain/progression/carPaint'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 
 export interface ParticlePoint { readonly x: number; readonly y: number }
@@ -96,7 +97,7 @@ export class MenuParticles {
     this.scatter(burst, this.root.dataset.graphicsQuality === 'low' ? 3 : 7, false)
   }
 
-  redeem(origin: ParticlePoint, wallet: ParticlePoint, cans: number): void {
+  redeem(origin: ParticlePoint, wallet: ParticlePoint, cans: number, colors: readonly PaintColor[] = []): void {
     if (!Number.isSafeInteger(cans) || cans <= 0) return
     const burst = this.makeBurst(origin, 'redeem', 1150)
     if (!burst) return
@@ -108,7 +109,7 @@ export class MenuParticles {
       flight.style.setProperty('--flight-y', `${wallet.y - origin.y}px`)
       flight.style.setProperty('--flight-arc', `${(index - (Math.min(cans, 5) - 1) / 2) * 38}px`)
       flight.style.animationDelay = `${index * 55}ms`
-      flight.append(createSprayCanIcon())
+      flight.append(createSprayCanIcon(colors[index]))
       burst.append(flight)
     }
     const label = document.createElement('span')

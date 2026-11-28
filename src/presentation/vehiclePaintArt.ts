@@ -15,14 +15,23 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     const hue = ((max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4) * 60 + 360) % 360
     const offset = ((hue - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
+    if (paint === 'black' || paint === 'white' || paint === 'silver') {
+      const luminance = .2126 * r + .7152 * g + .0722 * b
+      const shade = paint === 'black' ? 12 + luminance * .24 : paint === 'white' ? 135 + luminance * .47 : 55 + luminance * .72
+      data[i] = shade
+      data[i + 1] = shade
+      data[i + 2] = shade
+      continue
+    }
     const newHue = ((target + offset + 360) % 360) / 60
     const x = delta * (1 - Math.abs(newHue % 2 - 1))
     const rgb = newHue < 1 ? [delta, x, 0] : newHue < 2 ? [x, delta, 0] :
       newHue < 3 ? [0, delta, x] : newHue < 4 ? [0, x, delta] :
         newHue < 5 ? [x, 0, delta] : [delta, 0, x]
-    data[i] = (rgb[0] ?? 0) + min
-    data[i + 1] = (rgb[1] ?? 0) + min
-    data[i + 2] = (rgb[2] ?? 0) + min
+    const metallic = paint === 'gold' ? .82 : 1
+    data[i] = (rgb[0] ?? 0) * metallic + min
+    data[i + 1] = (rgb[1] ?? 0) * metallic + min
+    data[i + 2] = (rgb[2] ?? 0) * metallic + min
   }
 }
 

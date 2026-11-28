@@ -1,3 +1,4 @@
+import { receivedPaint } from '@/domain/progression/carPaint'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
 import type { QuestClaim } from '@/domain/progression/quests'
 import { createPaintShopModal } from '@/ui/modals/paintShopModal'
@@ -314,7 +315,7 @@ export class DomUiHost implements UiHost {
         before[claim.period].claimed.includes(claim.reward) || after[claim.period].id !== claim.periodId ||
         !after[claim.period].claimed.includes(claim.reward)) return
     const wallet = this.root.querySelector('.quest-wallet')
-    if (wallet) this.particles?.redeem(origin, centerOf(wallet), after.balance - before.balance)
+    if (wallet) this.particles?.redeem(origin, centerOf(wallet), after.balance - before.balance, receivedPaint(before.inventory, after.inventory))
   }
 
   private cancelRacePreparation(): void {

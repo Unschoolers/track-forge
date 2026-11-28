@@ -1,9 +1,10 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -16,6 +17,7 @@ export function createPaintShopModal(snapshot: QuestSnapshot, select: (car: CarI
     message.setAttribute('role', 'alert')
     frame.body.append(message)
   }
+  frame.body.append(element('p', 'modal-subtitle', 'Collect 100 matching cans to unlock a color for its car. Owned paints equip for free.'))
   for (const car of CAR_IDS) {
     const current = getCarPaint(ledger.paintGarage, car)
     const section = element('section', 'paint-shop-car')
@@ -37,16 +39,17 @@ export function createPaintShopModal(snapshot: QuestSnapshot, select: (car: CarI
     const factory = createMenuAction(current.equipped === 'factory' ? 'Factory · Equipped' : 'Factory · Equip', `paint-${car}-factory`, () => select(car, 'factory'))
     factory.disabled = current.equipped === 'factory' || error !== null
     choices.append(factory)
-    for (const paint of Object.keys(PAINT_COLORS) as PaintColor[]) {
+    for (const paint of new Set<PaintColor>([...CAR_PALETTE[car], ...current.owned])) {
       const entry = PAINT_COLORS[paint]
       const owned = current.owned.includes(paint)
       const equipped = current.equipped === paint
-      const action = createMenuAction(`${entry.label} · ${equipped ? 'Equipped' : owned ? 'Equip' : `Buy & equip · ${entry.cost} cans`}`,
+      const action = createMenuAction(`${entry.label} · ${equipped ? 'Equipped' : owned ? 'Equip' : `${ledger.inventory[paint]}/${entry.cost} cans`}`,
         `paint-${car}-${paint}`, () => select(car, paint))
+      action.prepend(createSprayCanIcon(paint))
       action.style.setProperty('--paint-swatch', entry.swatch)
       action.classList.add('paint-shop-choice')
       action.setAttribute('aria-pressed', String(equipped))
-      action.disabled = equipped || (!owned && ledger.balance < entry.cost)
+      action.disabled = equipped || (!owned && ledger.inventory[paint] < entry.cost)
       choices.append(action)
     }
     section.append(choices)

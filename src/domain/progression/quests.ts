@@ -1,4 +1,4 @@
-import type { PaintGarage } from '@/domain/progression/carPaint'
+import { addRandomCans, createPaintInventory, paintTotal, type PaintInventory, type PaintGarage } from '@/domain/progression/carPaint'
 
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
@@ -25,8 +25,9 @@ export interface QuestProgress {
 }
 
 export interface QuestLedger {
-  readonly version: 2
+  readonly version: 3
   readonly balance: number
+  readonly inventory: PaintInventory
   readonly paintGarage?: PaintGarage
   readonly daily: QuestProgress
   readonly weekly: QuestProgress
@@ -53,7 +54,7 @@ function emptyPeriod(id: number): QuestProgress {
 
 export function newQuestLedger(now: number): QuestLedger {
   const ids = periodIds(now)
-  return { version: 2, balance: 0, daily: emptyPeriod(ids.daily), weekly: emptyPeriod(ids.weekly) }
+  return { version: 3, balance: 0, inventory: createPaintInventory(), daily: emptyPeriod(ids.daily), weekly: emptyPeriod(ids.weekly) }
 }
 
 export function refreshQuestLedger(ledger: QuestLedger, now: number): QuestLedger {
@@ -85,14 +86,15 @@ export function rewardCans(period: QuestPeriod, reward: QuestReward): number {
 }
 
 /** Reject stale controls from an earlier period and duplicate claims. */
-export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestClaim): QuestLedger {
+export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestClaim, random: () => number = Math.random): QuestLedger {
   const ids = periodIds(now)
   if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id) return ledger
   const current = refreshQuestLedger(ledger, now)
   if (claim.period !== 'daily' && claim.period !== 'weekly') return current
   const progress = current[claim.period]
   if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
-  return { ...current, balance: current.balance + rewardCans(claim.period, claim.reward),
+  const inventory = addRandomCans(current.inventory, rewardCans(claim.period, claim.reward), random)
+  return { ...current, inventory, balance: paintTotal(inventory),
     [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
 }
 

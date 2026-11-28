@@ -1,4 +1,17 @@
-export function createSprayCanIcon(): SVGSVGElement {
+import { PAINT_IDS, PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
+
+export function createSprayCanIcon(color?: PaintColor): SVGSVGElement | HTMLElement {
+  if (color) {
+    const index = PAINT_IDS.indexOf(color)
+    const icon = document.createElement('span')
+    icon.className = 'quest-can-icon paint-can-sprite'
+    icon.dataset.paintColor = color
+    icon.style.setProperty('--can-x', `${index % 4 * 100 / 3}%`)
+    icon.style.setProperty('--can-y', `${Math.floor(index / 4) * 100 / 3}%`)
+    icon.style.setProperty('--can-color', PAINT_COLORS[color].swatch)
+    icon.setAttribute('aria-hidden', 'true')
+    return icon
+  }
   const ns = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(ns, 'svg')
   svg.setAttribute('viewBox', '0 0 24 28')
