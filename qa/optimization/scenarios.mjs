@@ -1,6 +1,13 @@
 /** Fixed study scenarios; names are QA metadata, not production AI rules. */
 export const STUDY_SCENARIOS = [
   {
+    // 2026-11-28 creator replay: Yellow Hard Arcade, 16.550 s.
+    // The track is calibration data only; the generic policy must pass holdouts.
+    id: 'ora-ora-ora-replay', file: 'tests/fixtures/oraOraOraRaceAi.trackforge.json',
+    reverse: false, startRatio: 0, laps: 1, seconds: 40,
+    gridPositions: [2, 1, 3, 0], group: 'calibration',
+  },
+  {
     id: 'desert-reverse', file: 'tests/fixtures/desertSandAi.trackforge.json',
     reverse: true, startRatio: 0.7794871794871795,
     laps: 2, seconds: 70, gridPositions: [1, 3, 0, 2],
