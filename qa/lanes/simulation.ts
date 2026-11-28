@@ -6,11 +6,13 @@ import {
 	type DifficultyId,
 } from '@/domain/model'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
-import type { AiDecisionTelemetry } from '@/domain/race/ai/aiDriver'
+import { stepAiVehicle, type AiDecisionTelemetry } from '@/domain/race/ai/aiDriver'
 import { createRace } from '@/domain/race/raceFactory'
 import { validNearbyGridPositions } from '@/domain/race/startGrid'
 import { stepRace, type RaceStepResult } from '@/domain/race/raceEngine'
-import type { RaceState } from '@/domain/race/raceState'
+import type { DriverInput, RaceState } from '@/domain/race/raceState'
+import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
+import { raceVehicleContext } from '@/domain/race/raceVehicleStepper'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { authoredCheckpointsForPath } from './scenarios'
 import type { CarDrivingProfile } from '@/domain/race/ai/aiCarDrivingProfiles'
@@ -24,6 +26,8 @@ import {
 } from './monitor'
 
 export interface LaneRunOptions {
+	/** Solo experimental player physics, with automated steering/pedal input. */
+	readonly playerPhysics?: PlayerPhysicsOverride
 	/** Optional offline observer of authoritative 60 Hz ticks; never modifies race state. */
 	readonly observeStep?: (previous: RaceState, result: RaceStepResult) => void
 	/** Optional 10 Hz trace of decisions made by the real AI controller. */
@@ -113,6 +117,7 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 		!CAR_IDS.includes(options.car) ||
 		!DIFFICULTY_IDS.includes(options.difficulty) ||
 		!['solo', 'duel', 'traffic'].includes(options.mode) ||
+		(options.playerPhysics !== undefined && options.mode !== 'solo') ||
 		(options.mode === 'duel' && (options.duelOpponentCar === undefined || !CAR_IDS.includes(options.duelOpponentCar))) ||
 		(options.mode !== 'duel' && options.duelOpponentCar !== undefined) ||
 		(options.aiAiTrafficMode !== undefined && !['legacy', 'compact'].includes(options.aiAiTrafficMode)) ||
@@ -151,6 +156,7 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 	}
 	let race: RaceState = {
 		...created,
+		...(options.playerPhysics ? { playerPhysics: options.playerPhysics } : {}),
 		...(duelSpeedLimits ? { aiVehicleSpeedLimits: duelSpeedLimits } : {}),
 		...(options.aiProfileOverrides ? { aiProfileOverrides: options.aiProfileOverrides } : {}),
 		...(options.aiPassingPolicyOverrides ? { aiPassingPolicyOverrides: options.aiPassingPolicyOverrides } : {}),
@@ -168,8 +174,8 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 					car: options.duelOpponentCar ?? vehicle.car,
 					
 				} : {}),
-				player: false,
-				ai: vehicle.ai ?? createAiDriverState(0),
+				player: !!options.playerPhysics && index === 0,
+				ai: options.playerPhysics ? null : vehicle.ai ?? createAiDriverState(0),
 			})),
 	}
 	const monitor = new LaneMonitor(race)
@@ -188,10 +194,25 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 			}
 		}
 		: undefined
+	let pilot = createAiDriverState(0)
 	while (steps < maxSteps && race.vehicles.some((v) => v.finishedAt === null)) {
+		let input: DriverInput = { steering: 0, throttle: 0, braking: false }
+		if (options.playerPhysics) {
+			const vehicle = race.vehicles[0]
+			if (!vehicle?.player) throw new Error('Missing calibration player')
+			let planned = false
+			stepAiVehicle({ ...vehicle, ai: pilot }, path, { ahead: null, nearby: [] },
+				options.difficulty, 1 / 60, random, race.reversed, undefined, undefined,
+				options.aiProfileOverrides?.[vehicle.car], undefined, 'compact',
+				raceVehicleContext(race, vehicle), undefined, {
+					physics: options.playerPhysics,
+					receive: (control, ai) => { input = control; pilot = ai; planned = true },
+				})
+			if (!planned) throw new Error('Calibration controller did not produce inputs')
+		}
 		const result = stepRace(
 			race,
-			{ steering: 0, throttle: 0, braking: false },
+			input,
 			1 / 60,
 			random,
 			observeAiDecision,

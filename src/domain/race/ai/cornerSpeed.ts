@@ -2,6 +2,7 @@ import { CAR_SPECS, SURFACE_SPECS, VEHICLE_TERRAIN_SPECS } from '@/domain/config
 import type { CarId, SurfaceId } from '@/domain/model'
 import { brakingTractionForSurface, VEHICLE_DYNAMICS_TUNING, type CarPhysicsSpec, type TerrainPhysicsModifier } from '@/domain/race/vehiclePhysicsConfig'
 import { clamp } from '@/domain/geometry/math'
+import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { turnAmountAt } from '@/domain/race/trackContext'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 
@@ -164,6 +165,7 @@ export function safeEntrySpeedAhead(
   fastCorners = false,
   useAutomaticCornerPlanning = true,
   iceApexPaceScale = 1,
+  playerPhysics?: PlayerPhysicsOverride,
 ): number {
   const count = path.points.length
   if (!count || path.totalLength <= 0) return 225
@@ -193,7 +195,7 @@ export function safeEntrySpeedAhead(
     if (!point) continue
     const bend = Math.abs(turnAmountAt(path, index, 6))
     const surface = SURFACE_SPECS[point.surface]
-    const terrain: TerrainPhysicsModifier = VEHICLE_TERRAIN_SPECS[carId][point.surface]
+    const terrain: TerrainPhysicsModifier = (playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId])[point.surface]
     if (step > 100 && surface.grip * terrain.grip >= 0.82) continue
     const grip = car.grip * surface.grip * terrain.grip * (terrain.highSpeedGrip ?? 1)
     const surfaceMax = straightSpeed * surface.max * terrain.max
@@ -222,7 +224,7 @@ export function safeEntrySpeedAhead(
     // Red needs time to release the brake and rotate before a tight apex.
     // Keep its proven approach budget through technical bends/transitions;
     // exploit the added straight-line braking capacity on gentle paved sweeps.
-    const chassis = CAR_SPECS[carId]
+    const chassis = playerPhysics?.car ?? CAR_SPECS[carId]
     const serviceTraction = brakingTractionForSurface(chassis, point.surface)
     const extraBrakeAllowance = serviceTraction > chassis.brakingTractionScale
       ? (1 - clamp((bend - 0.045) / 0.10, 0, 1)) *
@@ -232,7 +234,8 @@ export function safeEntrySpeedAhead(
     const plannedBrakeTraction = useAutomaticCornerPlanning
       ? chassis.brakingTractionScale + (serviceTraction - chassis.brakingTractionScale) * extraBrakeAllowance
       : serviceTraction
-    const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
+    const forceRatio = playerPhysics ? chassis.brakeForce / CAR_SPECS[carId].brakeForce : 1
+    const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake * forceRatio, grip * BRAKE_TRACTION) *
       VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
     const agileGripBonus = useAutomaticCornerPlanning
       ? Math.min(0.12, Math.max(0, steeringResponse - 1) * 0.3) *

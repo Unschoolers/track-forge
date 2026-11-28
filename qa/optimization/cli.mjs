@@ -21,6 +21,7 @@ function options(args) {
   const seeds = take('seeds', '1,4331').split(',').map(Number)
   const out = resolve(take('out', focus === 'balance' ? 'qa/results/balance' : 'qa/results/optimization'))
   const tune = args.includes('--tune')
+  const playerLaps = args.includes('--player-laps')
   const scenarioIds = take('scenarios', STUDY_SCENARIOS.map(x => x.id).join(',')).split(',')
   const baselineOnly = args.includes('--baseline-only')
   const behaviorPreserving = args.includes('--behavior-preserving')
@@ -44,13 +45,13 @@ function options(args) {
   const holdoutFiles = args.flatMap((arg, i) => arg === '--holdout-track' ? [args[i + 1]] : [])
   if (holdoutFiles.some(file => !file || file.startsWith('--')) || new Set(holdoutFiles).size !== holdoutFiles.length)
     throw new Error('--holdout-track requires distinct track JSON paths')
-  if ((tune && focus !== 'balance') || (holdoutFiles.length && !tune))
-    throw new Error('--tune and --holdout-track are for balance tuning only')
+  if (((tune || playerLaps) && focus !== 'balance') || (holdoutFiles.length && !tune && !playerLaps))
+    throw new Error('--tune, --player-laps and --holdout-track are for balance studies only')
   if (focus === 'balance' && (args.includes('--cars') || args.includes('--scenarios') || (tune && baselineOnly)))
     throw new Error('Balance uses all four cars and the fixed six benchmark scenarios')
   if (behaviorPreserving && (reference || focus !== 'driving'))
     throw new Error('--behavior-preserving is for driving comparisons without recalibration')
-  return { cars, focus, workers, trials, seeds, out, scenarioIds, baselineOnly, reference, gameplayImprovement, behaviorPreserving, tune, holdoutFiles,
+  return { cars, focus, workers, trials, seeds, out, scenarioIds, baselineOnly, reference, gameplayImprovement, behaviorPreserving, tune, playerLaps, holdoutFiles,
     sampleTelemetry: !args.includes('--no-telemetry') }
 }
 
@@ -60,7 +61,7 @@ if (args.help) {
     ' [--workers 2] [--trials 14] [--seeds 1,4331]' +
     ' [--scenarios pine-hairpins,desert-reverse] [--baseline-only] [--reference baseline-results.json] [--gameplay-improvement] [--behavior-preserving]' +
     ' [--out qa/results/optimization] [--no-telemetry]')
-  console.log('Balance: npm run qa:optimize -- --focus balance [--tune [--trials 14] [--holdout-track file.json]] [--out qa/results/balance]')
+  console.log('Balance: npm run qa:optimize -- --focus balance [--tune [--trials 14]] [--player-laps] [--holdout-track file.json] [--out qa/results/balance]')
 } else if (args.focus === 'balance') {
   const { runBalance } = await import('./balance/runner.mjs')
   await runBalance(args)

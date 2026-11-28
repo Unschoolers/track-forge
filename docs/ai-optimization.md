@@ -333,3 +333,24 @@ evidence. Proposed 30-point budget and 1–10 bounds are not yet production rule
 Persist race-frozen player tuning separately from AI; version ghost and record
 compatibility before enabling it in scored or multiplayer races. Rollback of
 this diagnostic slice requires no save migration.
+
+#### Player-input lap calibration
+
+Run `npm run qa:optimize -- --focus balance --player-laps` to add a matched
+player-only lap study. The existing Hard planner supplies steering and pedal
+requests; real player brake buildup, physics, progress and recoveries remain
+in charge. The planner receives the candidate's chassis and terrain for speed
+prediction; its brake-force estimate remains approximate. No AI rival uses
+player physics. All candidate laps are solo and use identical seeds and grids.
+
+Each car/scenario gets a zero-override baseline and ten ±10% single-attribute
+candidates. Six synthetic calibration circuits and three bundled validation
+circuits produce 396 laps by default; explicit repeatable `--holdout-track`
+arguments replace bundled validation circuits. The report separates calibration
+and holdout results, retains timeouts and recovery regressions, and only emits
+an aggregate gain when every matched comparison finishes without additional
+recoveries. A null gain is not zero benefit. The first configured seed is used
+for this Hard pilot screen; the existing stock AI matrix retains all seeds.
+These are measurements of one automated pilot, not human lap-time guarantees.
+No point weights, default allocations or equal-budget combinations are promoted
+until the pilot reliability and marginal effects have been reviewed.

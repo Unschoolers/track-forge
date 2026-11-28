@@ -12,7 +12,7 @@ import type { AiDriverState } from '@/domain/race/ai/aiState'
 import type { TrafficState } from '@/domain/race/ai/traffic'
 import type { RaceVehicle, DriverInput } from '@/domain/race/raceState'
 import { turnAmountAt, type VehicleStepContext } from '@/domain/race/trackContext'
-import type { SpeedAssist } from '@/domain/race/vehiclePhysics'
+import type { SpeedAssist, PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { correctionBrakePressure, safeEntrySpeedAhead } from '@/domain/race/ai/cornerSpeed'
 import { arcadeCornerMargin } from '@/domain/race/ai/difficultyPolicy'
 import { technicalCornerScale, type CornerTactics } from '@/domain/race/ai/cornerTactics'
@@ -52,6 +52,7 @@ interface SpeedPlanContext {
   readonly lateralVelocity: number
   readonly edgeRisk: number
   readonly catchUp: SpeedAssist | undefined
+  readonly playerPhysics?: PlayerPhysicsOverride
 }
 
 export interface AiSpeedPlanDiagnostics {
@@ -69,13 +70,14 @@ export interface AiSpeedPlanDiagnostics {
 export function planAiSpeed({
   vehicle, path, relevantTraffic, difficulty, reversed, direction, tuning,
   hardProfile, ai, context, corner, arcadePavement, bend, sweep, basePace,
-  racingPace, slipAngle, roadOffset, lateralVelocity, edgeRisk, catchUp,
+  racingPace, slipAngle, roadOffset, lateralVelocity, edgeRisk, catchUp, playerPhysics,
 }: SpeedPlanContext, captureDiagnostics = false): {
   input: Pick<DriverInput, 'throttle' | 'braking' | 'brakePressure'>
   speedAssist: SpeedAssist | undefined
   diagnostics?: AiSpeedPlanDiagnostics
 } {
-  const car = CAR_SPECS[vehicle.car]
+  const car = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
+  const terrain = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[vehicle.car]
   const ahead = relevantTraffic.ahead
   const emergency =
     ahead !== null &&
@@ -100,6 +102,7 @@ export function planAiSpeed({
     path, context.nearest.index, reversed, tuning.cornerSafety,
     car, tuning.pace * vehicle.aiPace, vehicle.car, true, fastCorners,
     true, difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined,
+    playerPhysics,
   ) * cornerPace
   let curveSpeed = cornerTarget
   // A tight pavement hairpin may need more entry caution than an ordinary
@@ -115,7 +118,7 @@ export function planAiSpeed({
   if (cornerMargin > 0 && context.surface !== 'grass') {
     // Add grip reserve as a bend approaches while allowing full speed on straights.
     const bendWeight = clamp((bend - 0.02) / 0.18, 0, 1)
-    const roadSpeed = car.max * SURFACE_SPECS[context.surface].max * VEHICLE_TERRAIN_SPECS[vehicle.car][context.surface].max
+    const roadSpeed = car.max * SURFACE_SPECS[context.surface].max * terrain[context.surface].max
     const gripReserve = Math.min(cornerTarget, roadSpeed) * cornerMargin
     const excessTarget = Math.max(0, cornerTarget - roadSpeed)
     // Medium reserves the full safety margin at hairpins, but may carry

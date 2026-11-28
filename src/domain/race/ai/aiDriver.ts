@@ -9,13 +9,13 @@ import {
 import { advancePassingState } from '@/domain/race/ai/passingState'
 import { compactAiTraffic, aiCourtesyNudge } from '@/domain/race/ai/aiRivalClearance'
 import type { TrafficState } from '@/domain/race/ai/traffic'
-import type { RaceVehicle } from '@/domain/race/raceState'
+import type { DriverInput, RaceVehicle } from '@/domain/race/raceState'
 import {
   getVehicleStepContext,
   type VehicleStepContext,
   turnAmountAt,
 } from '@/domain/race/trackContext'
-import { stepVehicle, type SpeedAssist } from '@/domain/race/vehiclePhysics'
+import { stepVehicle, type SpeedAssist, type PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { racingPavementAllowance, sweepingPavementAllowance } from '@/domain/race/ai/cornerSpeed'
 import { planAiSpeed, type AiSpeedPlanDiagnostics } from '@/domain/race/ai/aiSpeedPlan'
 import { planCornerTactics, technicalCornerScale } from '@/domain/race/ai/cornerTactics'
@@ -102,7 +102,10 @@ export function stepAiVehicle(
   aiAiTrafficMode: 'legacy' | 'compact' = 'compact',
   resolvedContext?: VehicleStepContext,
   observeDecision?: AiDecisionObserver,
+  /** Offline player calibration: plan inputs without stepping an AI vehicle. */
+  playerPlan?: { readonly physics: PlayerPhysicsOverride; readonly receive: (input: DriverInput, ai: AiDriverState) => void },
 ): RaceVehicle {
+  if (playerPlan && !vehicle.player) throw new Error('Player plan requires a player vehicle')
   if (path.points.length === 0) return vehicle
   // Arcade shares steering technique across difficulties. Traffic decisions
   // and driver mistakes still use the selected difficulty.
@@ -269,6 +272,7 @@ export function stepAiVehicle(
     hardProfile, ai, context, corner, arcadePavement, bend, sweep, basePace,
     racingPace, slipAngle, roadOffset,
     lateralVelocity, edgeRisk, catchUp,
+    ...(playerPlan ? { playerPhysics: playerPlan.physics } : {}),
   }, observeDecision !== undefined)
   const { input, speedAssist } = speedPlan
   if (observeDecision && speedPlan.diagnostics) {
@@ -290,6 +294,10 @@ export function stepAiVehicle(
       edgeRisk,
       ...speedPlan.diagnostics,
     })
+  }
+  if (playerPlan) {
+    playerPlan.receive({ steering: steer, ...input }, ai)
+    return vehicle
   }
   const stepped = stepVehicle(
     vehicle,
