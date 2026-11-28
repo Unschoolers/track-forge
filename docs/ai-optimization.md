@@ -304,3 +304,32 @@ With the latest settings the six-course Hard solo benchmark completes all
 48 runs. Fast asphalt finishes Red 28.45 s, Blue 28.93 s, Green 28.95 s,
 Yellow 30.85 s. Red remains 26.60% slower than Green overall on the six
 equally weighted scenarios. The two tested seeds yield identical outcomes.
+
+### Player-stat calibration (experimental)
+
+Every balance run now also reports 16 stock player probes (four cars × street,
+dirt, ice and grass) and 320 controlled perturbations in `summary.playerSensitivity`.
+The existing 60 Hz vehicle integrator is used with explicit player-only,
+immutable physics overrides. Stock race callers do not supply overrides;
+AI vehicles reject them. No default vehicle specs, AI profiles or UI ratings change.
+
+The five candidate axes are max speed, engine acceleration, chassis grip,
+brake force and combined loose-surface speed/acceleration/grip. Each axis is
+probed independently at -10%, -5%, +5%, +10%. These are candidate parameter
+changes, not points. The report preserves raw acceleration, braking and
+fixed-steering measurements and matched percentage changes. Negative stopping
+distance and slip changes are not automatically equivalent to faster laps.
+A 20-second straight speed is an observed measurement, not a guaranteed terminal speed.
+The off-road axis must leave street probes exactly unchanged. The existing
+AI lap matrix remains a separate stock benchmark, not evidence of tuned-player
+lap times. CI uploads the report in the player-stat-calibration artifact.
+
+Next: add a controller-aware race experiment with matching physical parameters
+and planning (the lane simulator currently uses AI vehicles even for its focus
+slot), then calibrate on diverse closed circuits and held-out tracks. Estimate
+marginal lap-time value, test interactions and equal-budget extreme builds,
+and choose monotonic conversion curves and default allocations only with that
+evidence. Proposed 30-point budget and 1–10 bounds are not yet production rules.
+Persist race-frozen player tuning separately from AI; version ghost and record
+compatibility before enabling it in scored or multiplayer races. Rollback of
+this diagnostic slice requires no save migration.

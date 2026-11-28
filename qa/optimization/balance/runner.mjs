@@ -83,7 +83,7 @@ export async function runBalance({ workers, seeds, out, tune, trials, holdoutFil
     : STUDY_SCENARIOS.filter(scenario => scenario.group === 'validation')
   const pool = new SimulationPool({
     workers, scenarios: [...BALANCE_SCENARIOS, ...holdoutScenarios], physicsRevision,
-    playerProbes: tune,
+    playerProbes: true,
   })
   try {
     const started = performance.now()
@@ -108,6 +108,9 @@ export async function runBalance({ workers, seeds, out, tune, trials, holdoutFil
           return new Set(runs.map(run => JSON.stringify([run.seconds, run.status, run.recoveries, run.offRoadSeconds]))).size === 1
         })) }, runtime, baseline,
     }
+    summary.playerProbes = pool.playerProbes
+    summary.playerSensitivity = pool.playerSensitivity
+    if (!summary.playerSensitivity) throw new Error('Missing player sensitivity measurements')
     const records = [...baselines]
     if (tune) {
       const { tuneBalance } = await import('./tune.mjs')
@@ -123,7 +126,6 @@ export async function runBalance({ workers, seeds, out, tune, trials, holdoutFil
         studyWallMs: performance.now() - started,
       }
       summary.tuned = buildBalanceReport(BALANCE_SCENARIOS, tuned.map(toRun), { seeds })
-      summary.playerProbes = pool.playerProbes
     }
     await mkdir(out, { recursive: true })
     await Promise.all([

@@ -56,8 +56,11 @@ try {
   const playerProbes = workerData.playerProbes
     ? (await server.ssrLoadModule('/qa/lanes/balancePlayerProbes.ts')).runPlayerBalanceMatrix()
     : null
+  const playerSensitivity = workerData.playerProbes
+    ? (await server.ssrLoadModule('/qa/lanes/playerStatSensitivity.ts')).runPlayerSensitivityMatrix()
+    : null
   port.postMessage({ type: 'ready', baselineProfiles: CAR_DRIVING_PROFILES,
-    passingProfiles: CAR_PASSING_POLICIES, playerProbes })
+    passingProfiles: CAR_PASSING_POLICIES, playerProbes, playerSensitivity })
 
   port.on('message', message => {
     if (message.type !== 'trial') return

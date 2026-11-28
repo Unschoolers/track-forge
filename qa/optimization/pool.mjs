@@ -13,6 +13,7 @@ export class SimulationPool {
     this.data = { scenarios, physicsRevision }
     this.measurePlayer = playerProbes
     this.playerProbes = null
+    this.playerSensitivity = null
     this.entries = []
     this.queue = []
     this.running = new Map()
@@ -39,6 +40,7 @@ export class SimulationPool {
             this.baselineProfiles ??= message.baselineProfiles
             this.passingProfiles ??= message.passingProfiles
             this.playerProbes ??= message.playerProbes
+            this.playerSensitivity ??= message.playerSensitivity
             resolve()
             this.pump()
           } else if (message.type === 'fatal') {
