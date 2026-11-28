@@ -22,6 +22,8 @@ function options(args) {
   const out = resolve(take('out', focus === 'balance' ? 'qa/results/balance' : 'qa/results/optimization'))
   const tune = args.includes('--tune')
   const playerLaps = args.includes('--player-laps')
+  const tunePlayerPilot = args.includes('--tune-player-pilot')
+  if (tunePlayerPilot && !playerLaps) throw new Error('--tune-player-pilot requires --player-laps')
   const scenarioIds = take('scenarios', STUDY_SCENARIOS.map(x => x.id).join(',')).split(',')
   const baselineOnly = args.includes('--baseline-only')
   const behaviorPreserving = args.includes('--behavior-preserving')
@@ -51,7 +53,7 @@ function options(args) {
     throw new Error('Balance uses all four cars and the fixed six benchmark scenarios')
   if (behaviorPreserving && (reference || focus !== 'driving'))
     throw new Error('--behavior-preserving is for driving comparisons without recalibration')
-  return { cars, focus, workers, trials, seeds, out, scenarioIds, baselineOnly, reference, gameplayImprovement, behaviorPreserving, tune, playerLaps, holdoutFiles,
+  return { cars, focus, workers, trials, seeds, out, scenarioIds, baselineOnly, reference, gameplayImprovement, behaviorPreserving, tune, playerLaps, tunePlayerPilot, holdoutFiles,
     sampleTelemetry: !args.includes('--no-telemetry') }
 }
 
@@ -61,7 +63,7 @@ if (args.help) {
     ' [--workers 2] [--trials 14] [--seeds 1,4331]' +
     ' [--scenarios pine-hairpins,desert-reverse] [--baseline-only] [--reference baseline-results.json] [--gameplay-improvement] [--behavior-preserving]' +
     ' [--out qa/results/optimization] [--no-telemetry]')
-  console.log('Balance: npm run qa:optimize -- --focus balance [--tune [--trials 14]] [--player-laps] [--holdout-track file.json] [--out qa/results/balance]')
+  console.log('Balance: npm run qa:optimize -- --focus balance [--tune [--trials 14]] [--player-laps [--tune-player-pilot]] [--holdout-track file.json] [--out qa/results/balance]')
 } else if (args.focus === 'balance') {
   const { runBalance } = await import('./balance/runner.mjs')
   await runBalance(args)

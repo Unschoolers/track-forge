@@ -140,7 +140,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Measure stock AI pace and player parameter sensitivity
-        run: npm run qa:optimize -- --focus balance --player-laps --workers 2 --seeds 1,4331 --out qa/results/player-stat-calibration
+        run: npm run qa:optimize -- --focus balance --player-laps --tune-player-pilot --trials 6 --workers 2 --seeds 1,4331 --out qa/results/player-stat-calibration
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

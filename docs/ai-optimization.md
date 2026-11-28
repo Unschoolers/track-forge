@@ -366,3 +366,16 @@ This is a candidate-only change, not a change to stock braking or AI tuning.
 Red and Blue's negative speed-upgrade results also show that one fixed pilot
 is not enough to price points: retune the pilot against calibration circuits
 and validate its frozen choices on held-out circuits before fitting weights.
+
+#### Bounded per-build pilot search
+
+Use `--player-laps --tune-player-pilot --trials 6` to repeat the sensitivity
+study with independent pilot optimization for each stock/perturbed build.
+The existing bounded candidate generator and matched recovery/timing scorer
+are reused, with the same number of trials for each build. Select only on
+synthetic calibration circuits; run the selected policy once on each held-out
+circuit. Retain fixed-pilot results and all attempted profiles. Do not fall
+back to another policy on a failed holdout. Reports label holdout rejections
+and preserve comparison reasons; the diagnostic job can complete successfully
+while a proposed pilot is rejected. No production driver profile is changed.
+The search remains limited and the 30-point conversion is still uncalibrated.

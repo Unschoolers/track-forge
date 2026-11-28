@@ -8,6 +8,7 @@ import { jsonLines } from '../records.mjs'
 import { BALANCE_SCENARIOS, STUDY_SCENARIOS } from '../scenarios.mjs'
 import { buildBalanceReport } from './report.mjs'
 import { playerLapTasks, summarizePlayerLaps } from './playerLaps.mjs'
+import { tunePlayerPilots } from './playerPilot.mjs'
 
 const FIXED_STEP_HZ = 60
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -77,7 +78,7 @@ function printReport(baseline, runtime, out) {
   console.log(`Reports: ${out}`)
 }
 
-export async function runBalance({ workers, seeds, out, tune, playerLaps, trials, holdoutFiles }) {
+export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePlayerPilot, trials, holdoutFiles }) {
   const physicsRevision = await sourceRevision()
   const holdoutScenarios = !tune && !playerLaps ? [] : holdoutFiles.length
     ? await externalHoldouts(holdoutFiles)
@@ -140,6 +141,24 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, trials
       records.push(...measured)
       console.log('PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.playerLaps.effects))
       console.log('PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.playerLaps.coverage))
+      if (tunePlayerPilot) {
+        const pilot = await tunePlayerPilots({ pool, baselines: measured, trials })
+        records.push(...pilot.records)
+        const optimized = pilot.selectedRecords.map(record => ({ ...toRun(record),
+          perturbation: record.task.playerPerturbation, group: record.task.group }))
+        summary.tunedPlayerLaps = summarizePlayerLaps(optimized)
+        summary.playerPilot = { attemptedPerBuild: pilot.attemptedPerBuild, builds: pilot.builds,
+          holdoutPassed: pilot.builds.every(build => build.holdout.eligible) }
+        console.log('PLAYER_PILOT_VALIDATION ' + JSON.stringify(summary.playerPilot.builds.map(build => ({
+          car: build.car, perturbation: build.perturbation, selected: build.selected?.id ?? 'stock',
+          calibrationGainSeconds: build.selected?.score.meanGainSeconds ?? 0,
+          holdoutGainSeconds: build.holdout.meanGainSeconds, holdoutDecision: build.holdout.decision,
+          rejectedReasons: build.holdout.rejectedReasons,
+        }))))
+        console.log('TUNED_PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.tunedPlayerLaps.effects))
+        console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))
+        if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
+      }
     }
     await mkdir(out, { recursive: true })
     await Promise.all([
