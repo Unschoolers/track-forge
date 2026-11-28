@@ -32,5 +32,9 @@ export function rivalCatchUp(race: RaceState, rival: RaceVehicle): SpeedAssist |
   // artificial boost spikes when either car brakes or recovers.
   const referenceSpeed = Math.max(player.speed, rival.speed, CAR_SPECS[player.car].max * AI_CATCH_UP.referenceSpeedFloorRatio)
   const bonus = catchUpBonus(distanceBehind / referenceSpeed)
-  return bonus > 0 ? { multiplier: 1 + bonus, ceiling: Number.POSITIVE_INFINITY } : undefined
+  return bonus > 0 ? {
+    multiplier: 1 + bonus,
+    accelerationMultiplier: 1 + bonus,
+    ceiling: Number.POSITIVE_INFINITY,
+  } : undefined
 }
