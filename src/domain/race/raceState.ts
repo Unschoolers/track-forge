@@ -11,6 +11,7 @@ import type { CarDrivingProfile } from '@/domain/race/ai/aiCarDrivingProfiles'
 import type { CarPassingPolicy } from '@/domain/race/ai/aiCarPassingPolicies'
 import type { RaceEffectsState } from '@/domain/race/effects'
 import type { DriftBoostRules, DriftBoostSnapshot } from '@/domain/race/driftBoost'
+import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 
 export type CountdownCue = 3 | 2 | 1 | 'go'
 
@@ -106,6 +107,8 @@ export interface RaceCameraHints {
 }
 
 export interface RaceState {
+  /** Explicit race-local player configuration; currently used only by offline calibration. */
+  readonly playerPhysics?: PlayerPhysicsOverride
   /** Frozen opt-in boost rule for this race; missing means boost is off. */
   readonly driftBoostRules?: DriftBoostRules
   readonly path: RoadPath

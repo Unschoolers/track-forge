@@ -314,7 +314,7 @@ immutable physics overrides. Stock race callers do not supply overrides;
 AI vehicles reject them. No default vehicle specs, AI profiles or UI ratings change.
 
 The five candidate axes are max speed, engine acceleration, chassis grip,
-brake force and combined loose-surface speed/acceleration/grip. Each axis is
+effective service-brake traction and combined loose-surface speed/acceleration/grip. Each axis is
 probed independently at -10%, -5%, +5%, +10%. These are candidate parameter
 changes, not points. The report preserves raw acceleration, braking and
 fixed-steering measurements and matched percentage changes. Negative stopping
@@ -333,3 +333,36 @@ evidence. Proposed 30-point budget and 1–10 bounds are not yet production rule
 Persist race-frozen player tuning separately from AI; version ghost and record
 compatibility before enabling it in scored or multiplayer races. Rollback of
 this diagnostic slice requires no save migration.
+
+#### Player-input lap calibration
+
+Run `npm run qa:optimize -- --focus balance --player-laps` to add a matched
+player-only lap study. The existing Hard planner supplies steering and pedal
+requests; real player brake buildup, physics, progress and recoveries remain
+in charge. The planner receives the candidate's chassis and terrain for speed
+prediction; its stopping-distance estimate remains approximate. No AI rival uses
+player physics. All candidate laps are solo and use identical seeds and grids.
+
+Each car/scenario gets a zero-override baseline and ten ±10% single-attribute
+candidates. Six synthetic calibration circuits and three bundled validation
+circuits produce 396 laps by default; explicit repeatable `--holdout-track`
+arguments replace bundled validation circuits. The report separates calibration
+and holdout results, retains timeouts and recovery regressions, and only emits
+an aggregate gain when every matched comparison finishes without additional
+recoveries. A null gain is not zero benefit. The first configured seed is used
+for this Hard pilot screen; the existing stock AI matrix retains all seeds.
+These are measurements of one automated pilot, not human lap-time guarantees.
+No point weights, default allocations or equal-budget combinations are promoted
+until the pilot reliability and marginal effects have been reviewed.
+
+**First lap study (PR #481, run 46170417403):** all 396 runs finished;
+355/360 matched comparisons had no additional recovery. A 10% raw brake-force
+increase produced zero mean calibration improvement for Blue and Yellow.
+The integrator caps brake force by available longitudinal grip before applying
+the service-brake traction multiplier. Replace the experimental braking axis
+with that multiplier (sensitivity report schema 2), and verify shorter
+straight-line stopping distance for every car without changing acceleration.
+This is a candidate-only change, not a change to stock braking or AI tuning.
+Red and Blue's negative speed-upgrade results also show that one fixed pilot
+is not enough to price points: retune the pilot against calibration circuits
+and validate its frozen choices on held-out circuits before fitting weights.

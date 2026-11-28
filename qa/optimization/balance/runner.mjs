@@ -7,6 +7,7 @@ import { SimulationPool } from '../pool.mjs'
 import { jsonLines } from '../records.mjs'
 import { BALANCE_SCENARIOS, STUDY_SCENARIOS } from '../scenarios.mjs'
 import { buildBalanceReport } from './report.mjs'
+import { playerLapTasks, summarizePlayerLaps } from './playerLaps.mjs'
 
 const FIXED_STEP_HZ = 60
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -76,9 +77,9 @@ function printReport(baseline, runtime, out) {
   console.log(`Reports: ${out}`)
 }
 
-export async function runBalance({ workers, seeds, out, tune, trials, holdoutFiles }) {
+export async function runBalance({ workers, seeds, out, tune, playerLaps, trials, holdoutFiles }) {
   const physicsRevision = await sourceRevision()
-  const holdoutScenarios = !tune ? [] : holdoutFiles.length
+  const holdoutScenarios = !tune && !playerLaps ? [] : holdoutFiles.length
     ? await externalHoldouts(holdoutFiles)
     : STUDY_SCENARIOS.filter(scenario => scenario.group === 'validation')
   const pool = new SimulationPool({
@@ -126,6 +127,19 @@ export async function runBalance({ workers, seeds, out, tune, trials, holdoutFil
         studyWallMs: performance.now() - started,
       }
       summary.tuned = buildBalanceReport(BALANCE_SCENARIOS, tuned.map(toRun), { seeds })
+    }
+    if (playerLaps) {
+      // One matched seed per candidate is sufficient for the deterministic Hard
+      // pilot screen; all user-supplied seeds remain in the stock AI study.
+      const tasks = playerLapTasks(BALANCE_SCENARIOS, holdoutScenarios, seeds[0])
+      const measured = await Promise.all(tasks.map(async task => ({ task, result: await pool.submit(task) })))
+      summary.playerLaps = summarizePlayerLaps(measured.map(record => ({
+        ...toRun(record), perturbation: record.task.playerPerturbation,
+        group: record.task.group,
+      })))
+      records.push(...measured)
+      console.log('PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.playerLaps.effects))
+      console.log('PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.playerLaps.coverage))
     }
     await mkdir(out, { recursive: true })
     await Promise.all([

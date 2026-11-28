@@ -62,6 +62,7 @@ export function advanceVehicle(
                 : 1,
           }
         : undefined,
+      vehicle.player ? race.playerPhysics : undefined,
     )
     if (boost) moved = { ...moved, driftBoost: boost.snapshot }
   } else {
