@@ -19,13 +19,19 @@ describe('daily and weekly quests', () => {
     for (let d = 0; d < 7; d++) {
       const now = monday + d * day
       ledger = advanceQuests(ledger, now, { kind: 'build', trackId: `track-${d}` })
-      for (let i = 0; i < 3; i++) {
-        ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] })
+      for (const activity of ['win', 'multiplayer', 'ghost'] as const) {
+        ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', activity] })
       }
       expect(completedQuests(ledger.daily, 'daily')).toBe(5)
-      expect(advanceQuests(ledger, now, { kind: 'race', activities: ['finish', 'win', 'multiplayer', 'ghost'] })).toBe(ledger)
+      if (d === 0) {
+        const extra = advanceQuests(ledger, now, { kind: 'race', activities: ['finish'] })
+        expect(extra.daily).toBe(ledger.daily)
+        expect(extra.weekly.counts.finish).toBe(4)
+        expect(extra.balance).toBe(ledger.balance)
+      }
     }
     expect(ledger.balance).toBe(104)
+    expect(advanceQuests(ledger, monday + 6 * day, { kind: 'race', activities: ['finish', 'win'] })).toBe(ledger)
     expect(completedQuests(ledger.weekly, 'weekly')).toBe(5)
     const next = refreshQuestLedger(ledger, monday + 7 * day)
     expect(next.balance).toBe(104)
