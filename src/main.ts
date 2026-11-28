@@ -21,6 +21,8 @@ import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
+import { BrowserQuestRepository } from '@/infrastructure/storage/questRepository'
+import { QuestService } from '@/application/progression/questService'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
 import { PhaserSceneHost } from '@/phaser/sceneHost'
@@ -109,6 +111,7 @@ const raceControls = new RaceInputController()
 const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
+  quests: new QuestService(new BrowserQuestRepository(storage)),
   trackStore,
   scoreStore,
   lastRaceStore,

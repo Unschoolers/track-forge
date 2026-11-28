@@ -1,0 +1,19 @@
+# Daily and weekly quests
+
+Paint cans are an offline, installation-local cosmetic currency. Quests do not change car or AI performance. The first slice earns and displays a balance; cosmetic spending will use this ledger in a later slice.
+
+| Quest | Daily target / cans | Weekly target / cans |
+| --- | --- | --- |
+| Build a track | 1 / 2 | 3 / 5 |
+| Finish a race | 3 / 1 | 15 / 5 |
+| Win a race | 1 / 2 | 5 / 5 |
+| Finish multiplayer | 1 / 2 | 3 / 5 |
+| Beat a ghost | 1 / 2 | 3 / 5 |
+
+Completing all five adds 2 cans per period (11 daily, 27 weekly; 104 maximum per full week). Quests are independent and auto-awarded, without claim buttons. UTC midnight / Monday UTC midnight reset progress; existing balance survives. The local clock is not a secure authority; backwards clock changes do not reopen previous periods. No account, server, paid currency or online anti-cheat is introduced.
+
+The editor credits successful saves that turn an incomplete local track into a race-ready one; imported originals, built-ins and copying an already valid track do not count. Track IDs are deduplicated within a period. Race finishes count once through the existing result transition; abandoned races, invalid times and boost practice do not. A competitive normal/Cup first place counts as a win, Nearby completion counts as multiplayer (its placeholder placement is not a win), and beating the actual pre-race ghost time is required for ghost credit.
+
+A versioned single storage write contains progress and the balance, preventing a partial reward commit. Unreadable data is not overwritten, failed commits do not award cans, and the quest screen exposes errors. This storage is separate from preferences and track data.
+
+Verification: domain tests cover caps, both bonuses, rollover, event eligibility and failed commits; a DOM test covers the quest screen. Run the standard verification gates and inspect mobile layout before merge. Rollback removes the feature without changing existing save formats.

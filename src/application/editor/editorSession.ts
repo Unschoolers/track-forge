@@ -1,4 +1,4 @@
-import type { Persistence, TrackStore } from '@/application/ports/storage'
+import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
 import { type Track, type TrackId } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -16,8 +16,9 @@ export class EditorSession {
   } | null = null
 
   constructor(
-    private readonly trackStore: Pick<TrackStore, 'save'>,
+    private readonly trackStore: Pick<TrackStore, 'save'> & Partial<Pick<TrackStore, 'find'>>,
     private readonly now: () => number,
+    private readonly onSaved?: (track: Track, previous: Track | undefined) => void,
   ) {}
 
   apply(previous: EditorState, currentTrack: Track, command: EditorCommand): EditorEdit {
@@ -76,7 +77,12 @@ export class EditorSession {
 
   /** Only deliberate Save/Save As actions write an editor draft. */
   save(track: Track | null): Persistence<boolean> {
-    return !!track && !isSharedTrack(track) && this.trackStore.save(track)
+    if (!track || isSharedTrack(track)) return false
+    const previous = this.onSaved ? this.trackStore.find?.(track.id) : undefined
+    return mapPersistence(this.trackStore.save(track), saved => {
+      if (saved) this.onSaved?.(track, previous)
+      return saved
+    })
   }
 
   /** Compare editable content, not timestamps: undo back to the saved state is clean. */

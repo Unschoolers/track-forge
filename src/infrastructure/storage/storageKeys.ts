@@ -1,4 +1,5 @@
 export const STORAGE_KEYS = {
+  quests: 'trackforge-quests-v1',
   lastRace: 'trackforge-last-race-v2',
   tracks: 'trackforge-library-v2',
   legacyTracks: 'trackforge-library-v1',

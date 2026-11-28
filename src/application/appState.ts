@@ -1,3 +1,4 @@
+import type { QuestSnapshot } from '@/application/progression/questService'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -40,6 +41,7 @@ export type OverlayReturn =
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
 export type AppOverlay =
+  | { readonly type: 'quests' }
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
   | TrackLibraryOverlay
@@ -65,6 +67,7 @@ export type AppOverlay =
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
+  readonly quests?: QuestSnapshot | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
@@ -116,6 +119,7 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
+  | { readonly type: 'open-quests' }
   | { readonly type: 'go-home' }
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
