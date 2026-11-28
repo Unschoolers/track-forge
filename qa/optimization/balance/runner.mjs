@@ -136,7 +136,8 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
       const measured = await Promise.all(tasks.map(async task => ({ task, result: await pool.submit(task) })))
       summary.playerLaps = summarizePlayerLaps(measured.map(record => ({
         ...toRun(record), perturbation: record.task.playerPerturbation,
-        group: record.task.group,
+        group: record.task.group, nonRecoveryErrors: record.result.events.filter(event =>
+          event.severity === 'error' && event.code !== 'recovery').map(event => event.code),
       })))
       records.push(...measured)
       console.log('PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.playerLaps.effects))
@@ -145,7 +146,9 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         const pilot = await tunePlayerPilots({ pool, baselines: measured, trials })
         records.push(...pilot.records)
         const optimized = pilot.selectedRecords.map(record => ({ ...toRun(record),
-          perturbation: record.task.playerPerturbation, group: record.task.group }))
+          perturbation: record.task.playerPerturbation, group: record.task.group,
+          nonRecoveryErrors: record.result.events.filter(event =>
+            event.severity === 'error' && event.code !== 'recovery').map(event => event.code) }))
         summary.tunedPlayerLaps = summarizePlayerLaps(optimized)
         summary.playerPilot = { attemptedPerBuild: pilot.attemptedPerBuild, builds: pilot.builds,
           holdoutPassed: pilot.builds.every(build => build.holdout.eligible) }
