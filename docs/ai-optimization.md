@@ -406,3 +406,16 @@ scoring gates remain intact. Publish exact player jump context and per-track
 examples for the stock builds; use the next run to distinguish residual
 projection problems from pilot errors. Do not infer a successful calibration
 until the new evidence is available.
+
+#### Local nearest-road projections
+
+Run 46172486811 still rejected 33 of 44 builds. The first stock-build examples
+show 7–12 sample switches (41–72 road units), with only 1–4 units of physical
+motion and unchanged lap/gate state. These are within the engine's player
+route search window, not distant-arm reacquisitions. The new classifier
+replays the bounded support query and checks both sample distances, bounded
+body motion and unchanged timing/recovery state. A verified local projection
+is logged as a warning and never credited as distance; inconsistent jumps
+remain errors. AI checks remain unchanged. Sensitivity schema 3 rejects
+comparisons with any non-recovery error on either side. CI must rerun the
+pilot study before these data can support point prices.

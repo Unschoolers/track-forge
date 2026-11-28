@@ -23,6 +23,7 @@ export function summarizePlayerLaps(runs) {
   for (const row of runs) {
     const id = [key(row), row.perturbation.attribute, row.perturbation.delta].join('/')
     if (seen.has(id)) throw new Error(`Duplicate player lap ${id}`)
+    if (!Array.isArray(row.nonRecoveryErrors)) throw new Error(`Missing error evidence for ${id}`)
     seen.add(id)
     if (row.perturbation.delta === 0) baselines.set(key(row), row)
   }
@@ -34,7 +35,8 @@ export function summarizePlayerLaps(runs) {
     return { ...row, baselineSeconds: baseline.seconds, baselineStatus: baseline.status,
       baselineRecoveries: baseline.recoveries, recoveryDelta,
       gainPercent: comparable ? 100 * (1 - row.seconds / baseline.seconds) : null,
-      eligible: comparable && recoveryDelta <= 0 }
+      eligible: comparable && recoveryDelta <= 0 &&
+        row.nonRecoveryErrors.length === 0 && baseline.nonRecoveryErrors.length === 0 }
   })
   if (comparisons.length !== baselines.size * (VARIANTS.length - 1))
     throw new Error('Incomplete player lap matrix')
@@ -48,7 +50,7 @@ export function summarizePlayerLaps(runs) {
         // Equal scenario weight; never infer benefit from a selected subset.
         meanGainPercent: valid.length === rows.length ? valid.reduce((sum, row) => sum + row.gainPercent, 0) / rows.length : null }]
     }))))
-  return { schemaVersion: 2, brakingAxis: 'brakingTractionScale', pilot: 'hard-planner-player-pedals', baselines: [...baselines.values()],
+  return { schemaVersion: 3, brakingAxis: 'brakingTractionScale', pilot: 'hard-planner-player-pedals', baselines: [...baselines.values()],
     comparisons, effects, coverage: { runs: runs.length, finished: runs.filter(finished).length,
       eligibleComparisons: comparisons.filter(row => row.eligible).length, comparisons: comparisons.length } }
 }
