@@ -28,3 +28,30 @@ must be explicitly reviewed before enabling customization in scored races.
 Tests: allocation conservation/validation, immutable race snapshot,
 same-color Hard rival independence, direct-control non-player independence,
 and rejection of a player override at the AI physics boundary.
+
+## Garage preview
+
+Home and Race Setup open the Liquid Glass garage. Four draft identity
+allocations are editable with +/- controls, reset per car, and saved atomically
+through the existing preference snapshot. Changing selected garage car does not
+change race selection. Unallocated points are UI-only. Saved builds are not
+used by the race factory until calibration and records/multiplayer policies are
+ready. The shared optical adapter provides group lenses; Low graphics uses the
+existing paint-only fallback. Failed commits retain the draft for retry.
+
+## Playable revision garage-v1
+
+Modified allocations now apply to normal quick AI races, with bounded per-point
+multipliers around the factory identity allocation. Factory allocations are
+exactly stock. The first envelope prioritizes speed conservatively (0.5% per
+point), then acceleration and service brake (1.25%), handling (0.75%) and
+loose-surface response (0.875%). This is a playable provisional mapping, not
+an equal-lap-time proof: the latest pilot study accepted 43/44 build validations
+and 346/360 matched comparisons. The actual conversion is versioned and frozen
+at race start; a retry and last race retain the same allocation. Modified runs
+are unranked, do not award quests/medals or overwrite stock ghosts. Ghost, cup
+and nearby races retain stock physics. The optimization lab tests three combined
+allocations with the same candidate budget and independent holdouts. Review
+results before ranked use. The prior preview-only notes describe earlier slices.
+
+Garage UX: car tabs show unallocated points and edited drafts, the point budget explains transfers, and the compact portrait hero keeps car details and point controls in view. These UI changes do not alter the provisional physics mapping.

@@ -85,6 +85,29 @@ function setup(
 }
 
 describe('DomUiHost', () => {
+  it('keeps both the garage and quest entry points and dialogs available', () => {
+    const { root, port, update, host } = setup()
+    const state: AppSnapshot = { ...snapshot('home'), quests: { ledger: newQuestLedger(500), error: null } }
+    try {
+      update(state)
+      const garage = root.querySelector<HTMLButtonElement>('[data-action="garage"]')
+      const quests = root.querySelector<HTMLButtonElement>('[data-action="quests"]')
+      expect(garage).not.toBeNull()
+      expect(quests).not.toBeNull()
+      garage?.click()
+      quests?.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-garage', returnTo: 'home' })
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-quests' })
+
+      update({ ...state, overlay: { type: 'garage', returnTo: 'home' } })
+      expect(root.querySelector('.garage-modal')).not.toBeNull()
+      update({ ...state, overlay: { type: 'quests', period: 'weekly' } })
+      expect(root.querySelector('.quests-modal')).not.toBeNull()
+    } finally {
+      host.destroy()
+    }
+  })
+
   it('celebrates only a committed paint claim, after the modal is rebuilt', () => {
     const { root, port, update, host } = setup()
     const now = Date.UTC(2026, 10, 23)

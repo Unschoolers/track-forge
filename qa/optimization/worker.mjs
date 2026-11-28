@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { projectTrial } from './records.mjs'
+import { createPlayerPhysicsResolver } from './playerPhysics.mjs'
 import { trackFingerprint } from '../race-analysis/summary.mjs'
 
 if (!parentPort) throw new Error('AI lab worker must be started by a parent')
@@ -54,6 +55,9 @@ try {
     })
   }
   const { perturbPlayerPhysics } = await server.ssrLoadModule('/qa/lanes/playerStatSensitivity.ts')
+  const resolvePlayerPhysics = createPlayerPhysicsResolver(
+    path => server.ssrLoadModule(path), perturbPlayerPhysics,
+  )
   const playerProbes = workerData.playerProbes
     ? (await server.ssrLoadModule('/qa/lanes/balancePlayerProbes.ts')).runPlayerBalanceMatrix()
     : null
@@ -63,7 +67,7 @@ try {
   port.postMessage({ type: 'ready', baselineProfiles: CAR_DRIVING_PROFILES,
     passingProfiles: CAR_PASSING_POLICIES, playerProbes, playerSensitivity })
 
-  port.on('message', message => {
+  port.on('message', async message => {
     if (message.type !== 'trial') return
     const started = performance.now()
     const { task, id } = message
@@ -83,6 +87,7 @@ try {
       })) : { [task.car]: policy }
       if (passingStudy && task.profileOverrides) throw new Error('Combined overrides are driving-only')
       const trialGrid = task.mode === 'duel' ? [2, 0, 1, 3] : scenario.gridPositions
+      const playerPhysics = await resolvePlayerPhysics(task)
       const run = runLaneCheck({
         path: entry.path, trackName: entry.trackName,
         seed: task.seed, car: task.playerCar ?? task.car, difficulty: task.difficulty,
@@ -97,7 +102,7 @@ try {
         ...(task.mode === 'duel' ? { duelOpponentCar: task.opponentCar,
           ...(task.duelOpponentSpeedLimit !== undefined ? { duelOpponentSpeedLimit: task.duelOpponentSpeedLimit } : {}) } : {}),
         laps: scenario.laps, seconds: scenario.seconds,
-        ...(task.playerPerturbation ? { playerPhysics: perturbPlayerPhysics(task.car, task.playerPerturbation.attribute, task.playerPerturbation.delta) } : {}),
+        ...(playerPhysics ? { playerPhysics } : {}),
         ...(passingStudy
           ? { aiPassingPolicyOverrides: { [task.car]: policy } }
           : { aiProfileOverrides: drivingOverrides }),

@@ -1,3 +1,4 @@
+import { createPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type {
   KeyValueStore,
   Preferences,
@@ -63,7 +64,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.playerIdentity, STORAGE_KEYS.displayName, STORAGE_KEYS.creatorId,
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
-  STORAGE_KEYS.graphicsQuality,
+  STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -81,8 +82,8 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // Older committed snapshots predate graphics quality. Keep them
     // authoritative even when their individual mirrors were not written.
-    const presentKeys = Object.hasOwn(record, STORAGE_KEYS.graphicsQuality)
-      ? SNAPSHOT_KEYS : SNAPSHOT_KEYS.filter(key => key !== STORAGE_KEYS.graphicsQuality)
+    const presentKeys = SNAPSHOT_KEYS.filter(key =>
+      (key !== STORAGE_KEYS.graphicsQuality && key !== STORAGE_KEYS.playerBuilds) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
       key === STORAGE_KEYS.pedalMode ? LEGACY_HANDLING_KEY : key) : presentKeys
     if (Object.keys(record).length !== keys.length ||
@@ -95,6 +96,16 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
   } catch {
     // A corrupt snapshot is not authoritative: older installations remain readable.
     return null
+  }
+}
+
+function parsePlayerBuilds(raw: string | null): PlayerBuilds | undefined {
+  if (!raw || raw === 'null') return undefined
+  try {
+    return createPlayerBuilds(JSON.parse(raw))
+  } catch (error) {
+    console.error('Invalid saved player garage builds; using draft defaults', error)
+    return undefined
   }
 }
 
@@ -137,7 +148,9 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const legacyAudio = boolean(read(STORAGE_KEYS.audio), DEFAULT_PREFERENCES.audioEnabled)
     const musicVolume = volume(read(STORAGE_KEYS.musicVolume), legacyAudio ? DEFAULT_MUSIC_VOLUME : 0)
     const soundEffectsVolume = volume(read(STORAGE_KEYS.soundEffectsVolume), legacyAudio ? DEFAULT_SOUND_EFFECTS_VOLUME : 0)
+    const playerBuilds = parsePlayerBuilds(read(STORAGE_KEYS.playerBuilds))
     return {
+      ...(playerBuilds ? { playerBuilds } : {}),
       steeringLayout: read(STORAGE_KEYS.steeringLayout) === 'buttons' ? 'buttons' : 'drag',
       steeringHand: read(STORAGE_KEYS.steeringHand) === 'right' ? 'right' : 'left',
       controlSize: read(STORAGE_KEYS.controlSize) === 'large' ? 'large' : 'standard',
@@ -190,6 +203,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.haptics]: preferences.hapticsEnabled ? '1' : '0',
       [STORAGE_KEYS.dynamicZoom]: preferences.dynamicZoomEnabled ? '1' : '0',
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
+      [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? createPlayerBuilds(preferences.playerBuilds) : null),
     }
     // A failed authoritative commit leaves every visible preference unchanged.
     if (!this.storage.set(STORAGE_KEYS.preferencesSnapshot,

@@ -1,3 +1,4 @@
+import { createGarageModal } from '@/ui/modals/garageModal'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
 import type { QuestClaim } from '@/domain/progression/quests'
 import { createPaintShopModal } from '@/ui/modals/paintShopModal'
@@ -376,6 +377,7 @@ export class DomUiHost implements UiHost {
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
             paintShop: () => this.controller.dispatch({ type: 'open-paint-shop' }),
+            garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             options: () =>
               this.controller.dispatch({
                 type: 'open-options',
@@ -536,6 +538,10 @@ export class DomUiHost implements UiHost {
     switch (state.overlay.type) {
       case 'none':
         return undefined
+      case 'garage':
+        return createGarageModal(state.overlay.draft ?? state.preferences.playerBuilds, state.overlay.car ?? state.preferences.car, {
+          close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
+        }, state.notice)
       case 'paint-shop':
         return state.quests ? createPaintShopModal(state.quests, (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }), close) : undefined
       case 'quests':
@@ -728,6 +734,7 @@ export class DomUiHost implements UiHost {
           close,
           lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
           options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
+          garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
           preferences: (preferences) =>
             this.controller.dispatch({
               type: 'set-preferences',

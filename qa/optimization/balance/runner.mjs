@@ -163,6 +163,25 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         console.log('TUNED_PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.tunedPlayerLaps.effects))
         console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))
         if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
+        const stock = measured.filter(record => record.task.playerPerturbation.delta === 0)
+        const builds = [
+          { name: 'speed', allocation: { speed: 9, acceleration: 7, handling: 5, braking: 5, offroad: 4 } },
+          { name: 'handling', allocation: { speed: 4, acceleration: 5, handling: 10, braking: 6, offroad: 5 } },
+          { name: 'loose', allocation: { speed: 4, acceleration: 6, handling: 5, braking: 5, offroad: 10 } },
+        ]
+        const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
+          const variant = { ...task, candidateId: task.candidateId + '-garage-' + build.name,
+            playerPerturbation: { attribute: 'garage-' + build.name, delta: 1 },
+            playerTuning: { revision: 'garage-v1', allocation: build.allocation } }
+          return { task: variant, result: await pool.submit(variant) }
+        })))
+        const garage = await tunePlayerPilots({ pool, baselines: [...stock, ...combined], trials })
+        records.push(...combined, ...garage.records)
+        summary.garageBuilds = garage.builds
+        console.log('GARAGE_BUILD_VALIDATION ' + JSON.stringify(garage.builds.map(build => ({
+          car: build.car, build: build.perturbation.attribute, selected: build.selected?.id ?? 'stock',
+          holdout: build.holdout.decision, errors: build.errors,
+        }))))
       }
     }
     await mkdir(out, { recursive: true })

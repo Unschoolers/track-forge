@@ -1,3 +1,5 @@
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { raceCategory } from '@/application/race/raceRecords'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
@@ -80,6 +82,38 @@ describe('RaceSession', () => {
     expect(session.diagnosticsReport()).toBeNull()
   })
 
+
+  it('runs tuned normal races against stock rivals without reading or writing stock records or ghosts', () => {
+    const { store } = createScoreStore()
+    const ghostStore = {
+      load: vi.fn(() => ({ car: 'blue' as const, time: 10, frames: [] })),
+      record: vi.fn(() => true),
+    }
+    const step: RaceStep = (state) => ({
+      state: { ...state, phase: 'finished', vehicles: state.vehicles.map(vehicle =>
+        vehicle.player ? { ...vehicle, finishedAt: 12 } : vehicle) },
+      events: [{ type: 'race-finished', reason: 'finished' }],
+    })
+    const session = new RaceSession({ scoreStore: store, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+    const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 4 } })
+    const tunedSetup = { ...setup, difficulty: 'hard' as const, mode: 'normal' as const, playerTuning }
+    session.start(track, tunedSetup)
+    expect(session.snapshot().state?.vehicles).toHaveLength(4)
+    expect(session.snapshot().state?.playerPhysics).toBeDefined()
+    expect(session.ghostTime(track, tunedSetup)).toBeNull()
+    session.advance(3.7, noInput)
+    session.advance(0.02, noInput)
+    expect(session.snapshot().result).toMatchObject({ mode: 'normal', playerTuning,
+      playerTime: 12, newRecord: false, highScores: [] })
+    expect(session.snapshot().result?.standings).toHaveLength(4)
+    expect(store.record).not.toHaveBeenCalled()
+    expect(ghostStore.load).not.toHaveBeenCalled()
+    expect(ghostStore.record).not.toHaveBeenCalled()
+    session.restart()
+    expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
+    expect(() => session.start(track, { ...tunedSetup, mode: 'nearby' })).toThrow()
+  })
 
   it('keeps Boost Practice solo and never loads or saves ranked scores or ghosts, including retry', () => {
     const scoreStore = {

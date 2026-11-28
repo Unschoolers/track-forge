@@ -1,3 +1,4 @@
+import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { pendingQuestRewards, type QuestEvent } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
@@ -231,7 +232,7 @@ export class AppController {
         this.recordQuestActivity(questEvent)
       }
       if (snapshot.result.mode === 'nearby') this.recordNearbyQuestWin()
-      if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
+      if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice' || snapshot.result.playerTuning) {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
       }
@@ -292,6 +293,26 @@ export class AppController {
         }
         this.update({ ...this.state, cup: null, mode: 'editor', paused: false, overlay: { type: 'none' }, notice: null })
         break
+      case 'open-garage':
+        if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
+            (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
+          this.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo }, notice: null })
+        }
+        break
+      case 'save-player-builds': {
+        const overlay = this.state.overlay
+        if (overlay.type !== 'garage') break
+        const builds = createPlayerBuilds(command.builds)
+        const preferences = { ...this.state.preferences, playerBuilds: builds }
+        if (!this.dependencies.preferencesStore.save(preferences)) {
+          this.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },
+            notice: 'Garage builds could not be saved. Try again.' })
+          break
+        }
+        this.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
+          ? { type: 'race-setup' } : { type: 'none' }, notice: 'Garage builds saved.' })
+        break
+      }
       case 'open-paint-shop':
         if (this.state.mode === 'home' && this.dependencies.quests) {
           this.update({ ...this.state, overlay: { type: 'paint-shop' }, notice: null })
@@ -465,7 +486,7 @@ export class AppController {
         break
       case 'race-best-ghost': {
         const { track, setup } = this.dependencies.raceSession.snapshot()
-        if (this.state.mode === 'race' && track && setup && setup.mode !== 'nearby' &&
+        if (this.state.mode === 'race' && track && setup && !setup.playerTuning && setup.mode !== 'nearby' &&
             this.dependencies.raceSession.ghostTime?.(track, setup) != null) {
           this.dependencies.raceSession.start(track, { ...setup, mode: 'ghost' })
           if (!this.state.cup) this.rememberRace()
@@ -963,6 +984,10 @@ export class AppController {
 
   private closeOverlay(): void {
     const overlay = this.state.overlay
+    if (overlay.type === 'garage') {
+      this.update({ ...this.state, overlay: overlay.returnTo === 'race-setup' ? { type: 'race-setup' } : { type: 'none' }, notice: null })
+      return
+    }
     if (overlay.type === 'editor-exit') {
       this.editorExitFlow.resolve('cancel')
       return

@@ -1,0 +1,78 @@
+/* Art is a static optical backdrop, never a live simulation canvas. */
+.modal-overlay.garage-modal {
+  background: linear-gradient(125deg, #070d16a8, #07101966), #080d14 url('../assets/title/city-harbor.webp') center / cover no-repeat;
+  backdrop-filter: none;
+}
+#app .garage-modal .modal-card {
+  width: min(65rem, 100%); max-height: 100%; min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: rgb(10 19 29 / 62%); border-color: #c9e2f455;
+}
+#app .garage-modal .modal-header { padding: .85rem 1.1rem; }
+#app .garage-modal .modal-body { min-height: 0; overflow: auto; display: grid; gap: .75rem; padding: .8rem 1rem; align-content: start; }
+.garage-car-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; padding: .35rem; border: 1px solid #c0d7ed55; border-radius: 18px; background: #182b3b9c; }
+.garage-car-choice { min-width: 0; min-height: 64px; display: grid; place-items: center; gap: .1rem; padding: .3rem .15rem; background: #11223588; border: 1px solid transparent; border-radius: 14px; color: #eef6ff; font: 650 .75rem/1.2 var(--menu-control-font); touch-action: manipulation; }
+.garage-car-choice[aria-pressed='true'] { border-color: var(--car-color); background: #e0efff22; box-shadow: inset 0 -2px var(--car-color); }
+.garage-car-choice img { width: 100%; height: 2.1rem; object-fit: contain; pointer-events: none; }
+.garage-layout { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 1rem; align-items: center; }
+.garage-hero { text-align: center; min-width: 0; padding: .35rem; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--garage-accent) 23%, transparent), transparent 72%); }
+.garage-car-art { display: block; width: 100%; height: clamp(7rem, 29vh, 15rem); object-fit: contain; filter: drop-shadow(0 12px 16px #0009); }
+.garage-car-name { font: italic 800 clamp(1.4rem, 3vw, 2.5rem)/1 'Track Forge Title', system-ui, sans-serif; margin: .4rem 0 .2rem; color: #f4f7fc; }
+.garage-car-role { color: #c0d2e2; font-size: .8rem; margin: 0; }
+.garage-stat-panel { padding: .75rem; display: grid; gap: .3rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435b8; }
+.garage-budget { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0 .1rem .4rem; border-bottom: 1px solid #ffffff24; }
+.garage-budget-label { font-size: .69rem; letter-spacing: .12em; color: #d4e1ed; }
+.garage-budget-count { font-size: 1.45rem; color: #fff; font-variant-numeric: tabular-nums; }
+.garage-stat-row { display: grid; grid-template-columns: minmax(0, 1.1fr) 44px minmax(0, 1fr) 1.3rem 44px; gap: .35rem; align-items: center; }
+.garage-stat-label { font: 650 .8rem/1.2 var(--menu-control-font); overflow-wrap: anywhere; }
+.garage-stat-value { text-align: center; font-variant-numeric: tabular-nums; }
+.garage-stat-meter { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2px; }
+.garage-stat-meter span { height: .7rem; border-radius: 2px; background: #c5d8ef26; }
+.garage-stat-meter .filled { background: var(--garage-accent); }
+#app .garage-modal .garage-stat-row .tf-menu-action { min-width: 44px; min-height: 44px; padding: 0; font-size: 1.15rem; }
+.garage-draft-status, .garage-preview-note, .garage-error { font: 500 .75rem/1.35 var(--menu-control-font); margin: .25rem 0 0; color: #d8e5f3; }
+.garage-preview-note { color: #b7c8d8; }
+.garage-error { color: #ffadb3; }
+#app .garage-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.5fr; gap: .55rem; padding: .65rem 1rem max(.65rem, env(safe-area-inset-bottom)); }
+.garage-setup-link { margin-top: .4rem; width: 100%; }
+@media (max-width: 640px) and (orientation: portrait) {
+  .modal-overlay.garage-modal { padding: 0; background-image: linear-gradient(0deg, #080d16bb, #080d1644), url('../assets/title/city-harbor-portrait.webp'); }
+  #app .garage-modal .modal-card { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  #app .garage-modal .modal-header { padding-top: max(.7rem, env(safe-area-inset-top)); }
+  .garage-layout { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .garage-car-art { height: clamp(5rem, 17svh, 9rem); }
+  .garage-stat-row { gap: .25rem; }
+  #app .garage-modal .modal-body { padding-inline: max(.6rem, env(safe-area-inset-left)); }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #app .garage-modal .modal-header, #app .garage-modal .modal-footer { padding-block: .3rem; }
+  .garage-car-choice { min-height: 48px; }
+  .garage-car-art { height: 7rem; }
+}
+[data-graphics-quality='low'] .modal-overlay.garage-modal { background: #080d14; }
+#app [data-graphics-quality='low'] .garage-modal .modal-card,
+#app[data-graphics-quality='low'] .garage-modal .modal-card { background: #111923; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .modal-overlay.garage-modal { background: #080d14; }
+  #app .garage-modal .modal-card, .garage-car-tabs, .garage-stat-panel { background: #162332; }
+}
+
+/* Mobile point editing: keep the status visible and the controls comfortably sized. */
+.garage-car-state { font-size: .61rem; font-weight: 600; color: #bed0e0; }
+.garage-car-choice[data-draft-state='incomplete'] .garage-car-state { color: #ffb18a; }
+.garage-car-choice[data-draft-state='edited'] .garage-car-state { color: #a3e4ba; }
+.garage-car-description { margin: .3rem auto 0; max-width: 28rem; color: #c0d2e2; font-size: .76rem; line-height: 1.35; }
+.garage-budget-details { display: grid; gap: .2rem; }
+.garage-budget-help { color: #b7c8d8; font-size: .72rem; }
+.garage-budget-count[data-available='true'] { color: #ffb18a; }
+#app .garage-modal button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 640px) and (orientation: portrait) {
+  .garage-car-choice { min-height: 58px; }
+  .garage-car-choice img { height: 1.7rem; }
+  .garage-hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; text-align: left; gap: .2rem .65rem; }
+  .garage-car-art { grid-row: 1 / 4; height: clamp(4.5rem, 14svh, 8rem); }
+  .garage-car-name { margin: 0; font-size: 1.35rem; }
+  .garage-car-description { margin: 0; font-size: .7rem; }
+  .garage-stat-panel { padding: .6rem; }
+  .garage-stat-row { grid-template-columns: minmax(0, 1fr) 44px minmax(0, .9fr) 1.2rem 44px; }
+}
