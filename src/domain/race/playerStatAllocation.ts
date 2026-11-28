@@ -1,3 +1,5 @@
+import { CAR_IDS, type CarId } from '@/domain/model'
+
 /** Proposed garage budget, independent of physics calibration.
  * No allocation changes handling until a validated conversion is wired in.
  */
@@ -51,4 +53,27 @@ export function transferPlayerStatPoint(
   const current = createPlayerStatAllocation(allocation)
   if (from === to) throw new RangeError('Choose different attributes')
   return createPlayerStatAllocation({ ...current, [from]: current[from] - 1, [to]: current[to] + 1 })
+}
+
+/** Draft identity allocations; not physical performance ratings. */
+export const DEFAULT_PLAYER_BUILDS = Object.freeze({
+  blue: createPlayerStatAllocation({ speed: 6, acceleration: 6, handling: 6, braking: 6, offroad: 6 }),
+  red: createPlayerStatAllocation({ speed: 9, acceleration: 8, handling: 4, braking: 7, offroad: 2 }),
+  green: createPlayerStatAllocation({ speed: 5, acceleration: 5, handling: 9, braking: 5, offroad: 6 }),
+  yellow: createPlayerStatAllocation({ speed: 4, acceleration: 5, handling: 6, braking: 6, offroad: 9 }),
+})
+export type PlayerBuilds = Readonly<Record<CarId, PlayerStatAllocation>>
+
+export function createPlayerBuilds(value: unknown): PlayerBuilds {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('Invalid garage builds')
+  const record = value as Record<string, unknown>
+  if (Object.keys(record).length !== CAR_IDS.length || !CAR_IDS.every(car => Object.hasOwn(record, car))) {
+    throw new TypeError('Garage requires one allocation per car')
+  }
+  return Object.freeze({
+    blue: createPlayerStatAllocation(record.blue),
+    red: createPlayerStatAllocation(record.red),
+    green: createPlayerStatAllocation(record.green),
+    yellow: createPlayerStatAllocation(record.yellow),
+  })
 }

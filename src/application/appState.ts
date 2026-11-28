@@ -1,3 +1,4 @@
+import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -43,6 +44,7 @@ export type OverlayReturn =
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
 export type AppOverlay =
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup'; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests' }
   | { readonly type: 'paint-shop' }
   | { readonly type: 'none' }
@@ -122,6 +124,8 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
+  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' }
+  | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-paint-shop' }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }

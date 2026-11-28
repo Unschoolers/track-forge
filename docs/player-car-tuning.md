@@ -28,3 +28,13 @@ must be explicitly reviewed before enabling customization in scored races.
 Tests: allocation conservation/validation, immutable race snapshot,
 same-color Hard rival independence, direct-control non-player independence,
 and rejection of a player override at the AI physics boundary.
+
+## Garage preview
+
+Home and Race Setup open the Liquid Glass garage. Four draft identity
+allocations are editable with +/- controls, reset per car, and saved atomically
+through the existing preference snapshot. Changing selected garage car does not
+change race selection. Unallocated points are UI-only. Saved builds are not
+used by the race factory until calibration and records/multiplayer policies are
+ready. The shared optical adapter provides group lenses; Low graphics uses the
+existing paint-only fallback. Failed commits retain the draft for retry.

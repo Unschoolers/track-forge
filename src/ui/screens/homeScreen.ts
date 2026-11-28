@@ -14,6 +14,7 @@ export function createHomeScreen(
     readonly race: () => void
     readonly raceAgain: () => void
     readonly nearby?: (() => void) | undefined
+    readonly garage?: () => void
     readonly paintShop?: () => void
     readonly quests?: () => void
     readonly cup?: () => void
@@ -81,6 +82,7 @@ export function createHomeScreen(
   if (actions.nearby) navigationDock.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
   if (actions.cup) navigationDock.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
   navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
+  if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
   navigationDock.append(createMenuAction('Options', 'options', actions.options))
   if (actions.quests && state.quests) navigationDock.append(createMenuAction(`Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
   if (actions.paintShop && state.quests) navigationDock.append(createMenuAction('Paint shop', 'paint-shop', actions.paintShop))

@@ -17,6 +17,7 @@ type Actions = {
   readonly lighting: (lighting: LightingMode) => void
   readonly start: () => void
   readonly options: () => void
+  readonly garage?: () => void
 }
 
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void
@@ -92,6 +93,8 @@ export function createRaceSetupModal(
     car: state.preferences.car, selectCar, preview: flyover, metadata: '',
     sections: [...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), lightingSection, mode],
   })
+  if (actions.garage) frame.body.querySelector('.race-preparation-picker')?.append(
+    button('Garage · draft builds', 'setup-garage', actions.garage, 'button garage-setup-link'))
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(button('Back', 'setup-back', actions.close, 'button'),
     button('Options', 'setup-options', actions.options, 'button'), start)
