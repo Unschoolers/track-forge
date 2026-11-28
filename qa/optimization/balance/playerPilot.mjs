@@ -55,7 +55,11 @@ export async function tunePlayerPilots({ pool, baselines, trials }) {
     return { car, perturbation, selected: winner ? publicCandidate(winner) : null,
       candidates: candidates.map(publicCandidate),
       holdout: score(holdout, validation, { requireBenefit: false }),
-      errors: { baseline: errorCounts(group), selected: errorCounts([...(winner?.measured ?? calibration), ...validation]) } }
+      errors: { baseline: errorCounts(group), selected: errorCounts([...(winner?.measured ?? calibration), ...validation]) },
+      pathJumpExamples: [...(winner?.measured ?? calibration), ...validation].flatMap(({ task, result }) =>
+        result.events.filter(event => event.code === 'path-jump').slice(0, 1).map(event => ({
+          scenario: task.scenarioId, time: event.event_time, detail: event.detail,
+        }))) }
   }))
   return { attemptedPerBuild, records, selectedRecords, builds }
 }

@@ -155,6 +155,8 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
           holdoutGainSeconds: build.holdout.meanGainSeconds, holdoutDecision: build.holdout.decision,
           rejectedReasons: build.holdout.rejectedReasons, errors: build.errors,
         }))))
+        console.log('PLAYER_PATH_JUMP_EXAMPLES ' + JSON.stringify(summary.playerPilot.builds.filter(build =>
+          build.perturbation.delta === 0).map(build => ({ car: build.car, examples: build.pathJumpExamples }))))
         console.log('TUNED_PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.tunedPlayerLaps.effects))
         console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))
         if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
