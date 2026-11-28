@@ -17,3 +17,5 @@ The editor credits successful saves that turn an incomplete local track into a r
 A versioned single storage write contains progress and the balance, preventing a partial reward commit. Unreadable data is not overwritten, failed commits do not award cans, and the quest screen exposes errors. This storage is separate from preferences and track data.
 
 Verification: domain tests cover caps, both bonuses, rollover, event eligibility and failed commits; a DOM test covers the quest screen. Run the standard verification gates and inspect mobile layout before merge. Rollback removes the feature without changing existing save formats.
+
+After a qualifying race or track save, the existing notice surface reports newly earned cans immediately, including completion bonuses. Failed ledger commits show an error instead of announcing a reward. The home balance and quest progress reflect the committed ledger; opening the quest screen does not replay the award notice.

@@ -1,3 +1,5 @@
+import { QuestService } from '@/application/progression/questService'
+import type { QuestLedger } from '@/domain/progression/quests'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
@@ -41,7 +43,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -77,6 +79,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   }) : raceSession
   const controller = new AppController({
     ...(cupStore ? { cupStore } : {}),
+    ...(quests ? { quests } : {}),
     ...(nearby ? { nearby } : {}),
     trackStore,
     preferencesStore,
@@ -96,6 +99,29 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('publishes earned paint cans immediately on race results without awarding twice on navigation', () => {
+    let ledger: QuestLedger | null = null
+    const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })
+    const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests)
+    try {
+      controller.dispatch({ type: 'start-race' })
+      const input = { steering: 0, throttle: 1, braking: false }
+      raceSession.advance(3.7, input)
+      raceSession.advance(0.02, input)
+      const result = controller.snapshot()
+      expect(result.overlay.type).toBe('results')
+      expect(result.quests?.ledger.daily.counts.finish).toBe(1)
+      expect(result.quests?.ledger.balance).toBeGreaterThan(0)
+      expect(result.notice).toContain('spray paint can')
+      controller.dispatch({ type: 'go-home' })
+      controller.dispatch({ type: 'open-quests' })
+      expect(controller.snapshot().quests?.ledger.balance).toBe(result.quests?.ledger.balance)
+      expect(controller.snapshot().notice).toBeNull()
+    } finally {
+      controller.destroy()
+    }
+  })
+
   it('keeps scenery rotation previews out of the draft and history until a single commit', () => {
     const track = { ...createStarterTrack(asTrackId('rotation-preview'), 1), trees: [{ x: 4, y: 5 }] }
     const { controller, trackStore } = setup(track)
