@@ -289,7 +289,8 @@ export class LaneMonitor {
 				observation,
 				sample,
 				'invalid-lane',
-				Math.abs(targetLane) > ROAD_GEOMETRY.maxLane,
+				// A player has no AI-planned lane; lateral position is not a plan.
+				!vehicle.player && vehicle.ai !== null && Math.abs(targetLane) > ROAD_GEOMETRY.maxLane,
 				0,
 				dt,
 				'error',

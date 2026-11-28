@@ -153,7 +153,7 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
           car: build.car, perturbation: build.perturbation, selected: build.selected?.id ?? 'stock',
           calibrationGainSeconds: build.selected?.score.meanGainSeconds ?? 0,
           holdoutGainSeconds: build.holdout.meanGainSeconds, holdoutDecision: build.holdout.decision,
-          rejectedReasons: build.holdout.rejectedReasons,
+          rejectedReasons: build.holdout.rejectedReasons, errors: build.errors,
         }))))
         console.log('TUNED_PLAYER_LAP_SENSITIVITY ' + JSON.stringify(summary.tunedPlayerLaps.effects))
         console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))

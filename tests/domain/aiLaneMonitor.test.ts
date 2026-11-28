@@ -316,6 +316,19 @@ describe('AI lane monitor', () => {
 			expect(monitor.issues.some((i) => i.code === 'path-jump')).toBe(false)
 		},
 	)
+	it('distinguishes player road departure from an invalid AI lane plan', () => {
+		const initial = fixture()
+		const vehicle = { ...placed(initial, 200), player: true, ai: null }
+		const race = { ...initial, vehicles: [vehicle] }
+		const monitor = new LaneMonitor(race)
+		observeFor(monitor, race, vehicle, 1)
+		expect(monitor.issues.some(issue => issue.code === 'invalid-lane')).toBe(false)
+		expect(monitor.issues.some(issue => issue.code === 'off-road')).toBe(true)
+		expect(requireFixture(monitor.metrics()[0]).offRoadSeconds).toBeGreaterThan(0)
+		const invalid = new LaneMonitor(race)
+		observeFor(invalid, race, { ...vehicle, x: Number.NaN }, 0.1)
+		expect(invalid.issues.some(issue => issue.code === 'invalid-state')).toBe(true)
+	})
 	it('flags planned lanes outside the road bounds', () => {
 		const race = fixture()
 		const vehicle = placed(race, 0)
