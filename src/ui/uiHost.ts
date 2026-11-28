@@ -1,4 +1,6 @@
 import { createGarageModal } from '@/ui/modals/garageModal'
+import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
+import type { QuestClaim } from '@/domain/progression/quests'
 import { createPaintShopModal } from '@/ui/modals/paintShopModal'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -85,6 +87,7 @@ export class DomUiHost implements UiHost {
   private victoryCleanup: (() => void) | undefined
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
+  private particles: MenuParticles | undefined
   private racePreparation: { track: Track; lighting: LightingMode; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
   private mounted = false
@@ -117,6 +120,7 @@ export class DomUiHost implements UiHost {
   mount(): void {
     if (this.unsubscribe) return
     this.touchCleanup = attachGlassTouch(this.root)
+    this.particles = new MenuParticles(this.root)
     this.root.addEventListener('pointerdown', this.onIntent)
     this.root.addEventListener('click', this.onClickFeedback)
     this.mounted = true
@@ -139,6 +143,8 @@ export class DomUiHost implements UiHost {
     this.materialCleanup = undefined
     this.touchCleanup?.()
     this.touchCleanup = undefined
+    this.particles?.destroy()
+    this.particles = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
     this.dialogs.destroy()
@@ -296,6 +302,20 @@ export class DomUiHost implements UiHost {
           ? 'confirm'
           : 'normal',
     })
+  }
+
+  private redeemQuest(claim: QuestClaim): void {
+    const before = this.previousSnapshot?.quests?.ledger
+    const button = this.root.querySelector(`[data-action="claim-${claim.period}-${claim.reward}"]`)
+    const origin = button ? centerOf(button) : undefined
+    this.controller.dispatch({ type: 'claim-quest', claim })
+    const after = this.previousSnapshot?.quests?.ledger
+    // Celebrate only a newly committed claim, never a tap, stale claim or failed write.
+    if (!before || !after || !origin || before[claim.period].id !== claim.periodId ||
+        before[claim.period].claimed.includes(claim.reward) || after[claim.period].id !== claim.periodId ||
+        !after[claim.period].claimed.includes(claim.reward)) return
+    const wallet = this.root.querySelector('.quest-wallet')
+    if (wallet) this.particles?.redeem(origin, centerOf(wallet), after.balance - before.balance)
   }
 
   private cancelRacePreparation(): void {
@@ -525,7 +545,8 @@ export class DomUiHost implements UiHost {
       case 'paint-shop':
         return state.quests ? createPaintShopModal(state.quests, (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }), close) : undefined
       case 'quests':
-        return state.quests ? createQuestsModal(state.quests, close) : undefined
+        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuest(claim),
+          state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period })) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-share': {

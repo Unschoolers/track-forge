@@ -1,0 +1,61 @@
+/* Presentation-only, fixed to viewport and independent of menu re-renders.
+   Animate transform/opacity only; no per-frame JS or layout reads. */
+.menu-particle-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+.menu-particle-burst { position: absolute; width: 0; height: 0; pointer-events: none; }
+.menu-particle, .menu-particle-ring, .menu-particle-can, .menu-particle-reward-label {
+  position: absolute;
+  pointer-events: none;
+}
+.menu-particle {
+  width: var(--particle-size); height: var(--particle-size);
+  background: var(--particle-color);
+  border-radius: 50%;
+  animation: menu-glint 380ms cubic-bezier(.15,.7,.3,1) both;
+}
+.menu-particle-glint { border-radius: 1px; box-shadow: 0 0 5px #e5f8ffa0; }
+.menu-particle-paint { box-shadow: 0 0 5px var(--particle-color); animation: menu-glint 650ms cubic-bezier(.13,.7,.3,1) both; }
+.menu-particle-ring {
+  width: 30px; height: 30px; margin: -15px;
+  border: 1px solid #e9f8ffd0; border-radius: 50%;
+  animation: menu-ring 330ms ease-out both;
+}
+.menu-particle-can {
+  width: 30px; height: 36px; margin: -18px -15px;
+  display: grid; place-items: center;
+  color: #ffedc9; filter: drop-shadow(0 0 5px #ff925c);
+  animation: menu-can-flight 820ms cubic-bezier(.2,.7,.3,1) both;
+}
+.menu-particle-can .quest-can-icon { width: 26px; height: 30px; }
+.menu-particle-reward-label {
+  color: #fff1cf; font: 800 1.5rem/1 system-ui, sans-serif;
+  text-shadow: 0 2px 5px #110a06, 0 0 12px #ff925c;
+  animation: menu-reward-float 750ms ease-out both;
+}
+@keyframes menu-glint {
+  0% { opacity: 1; transform: translate(-50%,-50%) scale(.4); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--particle-x)), calc(-50% + var(--particle-y))) rotate(var(--particle-turn)) scale(.15); }
+}
+@keyframes menu-ring {
+  from { opacity: .8; transform: scale(.2); }
+  to { opacity: 0; transform: scale(1.45); }
+}
+@keyframes menu-can-flight {
+  0% { opacity: 0; transform: scale(.4); }
+  16% { opacity: 1; transform: translate(var(--flight-arc), -27px) rotate(-12deg) scale(1.1); }
+  70% { opacity: 1; transform: translate(calc(var(--flight-x) * .72 + var(--flight-arc)), calc(var(--flight-y) * .72 - 36px)) rotate(12deg) scale(.85); }
+  100% { opacity: 0; transform: translate(var(--flight-x), var(--flight-y)) scale(.28); }
+}
+@keyframes menu-reward-float {
+  0% { opacity: 0; transform: translate(-50%,-20%) scale(.75); }
+  20% { opacity: 1; transform: translate(-50%,-100%) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%,-220%) scale(.9); }
+}
+@media (prefers-reduced-motion: reduce) { .menu-particle-layer { display: none; } }

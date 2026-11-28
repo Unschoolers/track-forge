@@ -189,6 +189,23 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('mounts real quest reward lenses and preserves the Low quality fallback', async () => {
+    const { root } = setup()
+    const screen = document.createElement('div')
+    screen.className = 'quests-modal'
+    screen.innerHTML = '<button class="modal-close">Close</button><button class="tf-menu-action quest-reward">Redeem</button><span class="quest-reward">Locked</span>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('button > lg-panel')).toHaveLength(2))
+    expect(screen.querySelector('button.quest-reward > lg-panel')?.getAttribute('backdrop')).toBe('.quests-modal')
+    expect(screen.querySelector('span > lg-panel')).toBeNull()
+    cleanup()
+    root.dataset.graphicsQuality = 'low'
+    const load = vi.fn(async () => undefined)
+    attachMenuGlass(root, screen, load)()
+    expect(load).not.toHaveBeenCalled()
+  })
+
   it('does not load optics on an unsupported or live screen', () => {
     const { root } = setup()
     const screen = document.createElement('div')

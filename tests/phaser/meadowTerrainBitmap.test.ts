@@ -76,6 +76,52 @@ describe('Meadow shoreline materials', () => {
     expect(actualShadow).toEqual(expectedShadow)
   })
 
+  it('projects the upper terrace separately onto lower terrain and ground, including holes', () => {
+    const lower = []
+    const upper = []
+    for (let row = 0; row < 12; row++) {
+      for (let column = 0; column < 12; column++) {
+        lower.push({ column, row })
+        if (column >= 2 && column <= 9 && row >= 2 && row <= 9 &&
+            !(column >= 5 && column <= 6 && row >= 5 && row <= 6)) {
+          upper.push({ column, row })
+        }
+      }
+    }
+    const terrain = paintTerrain(paintTerrain(EMPTY_TERRAIN, lower, 'hill'), upper, 'hill2')
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: -320, surface: 'street' }, { x: 240, y: -320, surface: 'street' }],
+      terrain,
+    })
+    const surface = geometry.path.terrainSurface
+    const components = buildTerrainComponents(surface.visualLevelTwoContours ?? [], 'hill')
+    const indexed = [...terrainBitmapIndex(geometry, true, 'hill').values()].flat()
+    const serialize = (triangles: readonly TerrainTriangle[]) =>
+      new Set(triangles.map(triangle => JSON.stringify(triangle)))
+    const projected = (height: number) => serialize(components.flatMap(component =>
+      tileTerrainComponent(mapTerrainComponent(component, point => projectSunShadow(point, height)), GROUND_TILE_SIZE)))
+    const actual = (kind: string) => serialize(indexed.flatMap(item =>
+      item.kind === kind && 'triangle' in item ? [item.triangle] : []))
+
+    expect(components[0]?.holes).toHaveLength(1)
+    expect(actual('hill-upper-shadow')).toEqual(projected(WORLD_ELEVATION.levelHeight))
+    expect(actual('hill-upper-ground-shadow')).toEqual(projected(WORLD_ELEVATION.levelHeight * 2))
+    expect(indexed.some(item => (item.kind as string) === 'hill-upper-bank')).toBe(true)
+  })
+
+  it('does not add upper relief for legacy hills or water-only tiles', () => {
+    const terrain = paintTerrain(EMPTY_TERRAIN, [{ column: 0, row: 0 }], 'hill')
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: 320, surface: 'street' }, { x: 240, y: 320, surface: 'street' }],
+      terrain,
+    })
+    const items = [...terrainBitmapIndex(geometry, true, 'all').values()].flat()
+    expect(items.some(item => item.kind.startsWith('hill-upper-'))).toBe(false)
+    expect(terrainBitmapIndex(geometry, true, 'water').size).toBe(0)
+  })
+
   it('includes the shallow shelf and sand when a shoreline is just outside a tile', () => {
     expect(WATER_SHALLOW_RADIUS).toBeGreaterThan(WATER_BANK_RADIUS)
     const segments = splitBankSegment({ x: 270, y: 40 }, { x: 270, y: 100 })

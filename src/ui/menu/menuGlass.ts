@@ -12,6 +12,7 @@ const menuSurfaces = [
   { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-stat-panel' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '' },
+  { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
   { screen: '.editor-menu-modal', backdrop: '.editor-menu-modal .modal-card', groups: '.editor-menu-select-surface' },
   { screen: '.track-share-modal', backdrop: '.track-share-modal .modal-card', groups: '' },
@@ -44,7 +45,7 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const dynamic = library || screen.matches('.options-modal, .nearby-static-modal')
+  const dynamic = library || screen.matches('.options-modal, .nearby-static-modal, .quests-modal')
   const observedCards = new Set<HTMLElement>()
   const visibleCards = new Set<HTMLElement>()
   // Limit expensive displacement maps on long scrollable libraries, including
@@ -112,7 +113,7 @@ export function attachMenuGlass(
       const panel = document.createElement('lg-panel')
       panel.setAttribute('aria-hidden', 'true')
       panel.setAttribute('backdrop', config.backdrop)
-      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action') ? 'capsule' : '18')
+      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .quest-reward') ? 'capsule' : '18')
       const optics = glassOptics(group ? 'group' : 'action', root.dataset.graphicsQuality === 'high')
       for (const [name, value] of Object.entries(optics)) {
         panel.setAttribute(name === 'specularWidth' ? 'specular-width' : name, String(value))

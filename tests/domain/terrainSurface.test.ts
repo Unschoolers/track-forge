@@ -120,6 +120,37 @@ describe('compiled terrain surface', () => {
     expect(surface.contours.filter(({ kind }) => kind === 'hill')).toHaveLength(1)
   })
 
+  it('exposes only the level-two upper-slope boundary, preserving holes and islands', () => {
+    const plateau = rectangle(0, 6, 0, 6).filter(cell =>
+      !(cell.column >= 2 && cell.column <= 4 && cell.row >= 2 && cell.row <= 4),
+    )
+    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 14, 0, 14), 'hill')
+    const levelTwo = paintTerrain(levelOne, [...plateau, { column: 14, row: 14 }], 'hill2')
+    const surface = compile(levelTwo)
+    const upper = surface.visualLevelTwoContours ?? []
+
+    expect(upper).toHaveLength(3)
+    expect(upper.every(contour => contour.kind === 'hill')).toBe(true)
+    expect(upper.filter(contour => signedArea(contour.points) < 0)).toHaveLength(1)
+    expect(upper.some(contour => contour.points.some(point => point.x === 64 && point.y === 64))).toBe(true)
+    expect(upper.some(contour => contour.points.some(point => point.x === 448 && point.y === 448))).toBe(true)
+    expect(surface.visualContours).toEqual(compile(levelOne).visualContours)
+  })
+
+  it('orders upper-slope contours deterministically regardless of authored cell order', () => {
+    const cells = [...rectangle(0, 3, 0, 3), ...rectangle(6, 7, 1, 2)]
+    const forward = paintTerrain(EMPTY_TERRAIN, cells, 'hill2')
+    const reverse = paintTerrain(EMPTY_TERRAIN, [...cells].reverse(), 'hill2')
+
+    expect(compile(forward).visualLevelTwoContours)
+      .toEqual(compile(reverse).visualLevelTwoContours)
+  })
+
+  it('keeps the upper-slope source empty for level-one terrain', () => {
+    const surface = compile(paintTerrain(EMPTY_TERRAIN, rectangle(0, 3, 0, 3), 'hill'))
+    expect(surface.visualLevelTwoContours).toEqual([])
+  })
+
   it('transitions directly from ground to a level-two hill without a height gap', () => {
     const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill2')
     const surface = compile(terrain)

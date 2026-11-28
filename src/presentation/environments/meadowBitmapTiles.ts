@@ -13,6 +13,7 @@ import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } fro
 import { projectSunShadow, type TrackShadowMode } from '@/phaser/rendering/lighting'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { roadGradeShadeAlpha } from './roadGradeTreatment'
 import { bridgePaintCommands, paintBridgeCanvas } from './bridgeMaterials'
 import { elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces } from './elevationMaterials'
 import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillMaterialWeights, smoothHillField } from './hillMaterialField'
@@ -172,6 +173,11 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     pattern.setTransform(transform)
     context.fillStyle = pattern
     fillRoadPolygon(context, quad.road)
+    const alpha = roadGradeShadeAlpha(quad.grade)
+    if (alpha > 0) {
+      context.fillStyle = `rgba(23,32,42,${alpha})`
+      fillRoadPolygon(context, quad.road)
+    }
   }
 }
 
@@ -281,8 +287,11 @@ type ElevationFace =
 type TerrainBitmapItem =
   | { readonly kind: 'bank'; readonly segment: BankSegment }
   | { readonly kind: 'hill-bank'; readonly segment: BankSegment }
+  | { readonly kind: 'hill-upper-bank'; readonly segment: BankSegment }
   | { readonly kind: 'water'; readonly triangle: TerrainTriangle }
   | { readonly kind: 'hill-shadow'; readonly triangle: TerrainTriangle }
+  | { readonly kind: 'hill-upper-shadow'; readonly triangle: TerrainTriangle }
+  | { readonly kind: 'hill-upper-ground-shadow'; readonly triangle: TerrainTriangle }
   | ElevationFace
 
 /** Subdivide long compacted contour edges before spatial indexing. The
@@ -326,6 +335,26 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
         for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind: 'hill-shadow', triangle })
       }
     }
+    // The second boundary is the foot of the extra slope, not its summit.
+    // Project onto both lower terraces and ground. Painting clips or covers
+    // the projections to keep them on their intended receiving surfaces.
+    const upperContours = surface.visualLevelTwoContours ?? []
+    for (const contour of upperContours) {
+      for (let i = 0; i < contour.points.length; i++) {
+        const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
+        if (!a || !b) continue
+        for (const segment of splitBankSegment(a, b)) items.push({ kind: 'hill-upper-bank', segment })
+      }
+    }
+    for (const component of buildTerrainComponents(upperContours, 'hill')) {
+      for (const [kind, height] of [
+        ['hill-upper-shadow', WORLD_ELEVATION.levelHeight],
+        ['hill-upper-ground-shadow', WORLD_ELEVATION.levelHeight * 2],
+      ] as const) {
+        const projected = mapTerrainComponent(component, point => projectSunShadow(point, height))
+        for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind, triangle })
+      }
+    }
   }
   const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
     ? []
@@ -355,7 +384,7 @@ function appendTriangle(context: CanvasRenderingContext2D, [a, b, c]: TerrainTri
   context.closePath()
 }
 
-function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], width: number, style: string | CanvasPattern, alpha: number, kind: 'bank' | 'hill-bank' = 'bank'): void {
+function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], width: number, style: string | CanvasPattern, alpha: number, kind: 'bank' | 'hill-bank' | 'hill-upper-bank' = 'bank'): void {
   context.beginPath()
   for (const item of items) {
     if (item.kind !== kind) continue
@@ -376,6 +405,7 @@ function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBi
 function paintHillBitmap(
   target: CanvasRenderingContext2D,
   faces: readonly ElevationFace[],
+  items: readonly TerrainBitmapItem[],
   art: EnvironmentBitmapArt,
   tile: GroundTile,
 ): void {
@@ -499,6 +529,25 @@ function paintHillBitmap(
     target.clip()
     target.drawImage(hill.canvas, left, top, TILE, TILE)
     target.restore()
+
+    if (level === 1 && items.some(item => item.kind === 'hill-upper-shadow')) {
+      // The next upper-level paint covers this shadow on its own footprint;
+      // clip it to the hill so it does not tint water or bare ground here.
+      target.save()
+      target.beginPath()
+      for (const face of levelFaces) {
+        if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
+      }
+      target.clip()
+      target.beginPath()
+      for (const item of items) {
+        if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
+      }
+      target.fillStyle = 'rgba(8,18,13,0.22)'
+      target.fill()
+      bankStroke(target, items, 16, '#172218', 0.18, 'hill-upper-bank')
+      target.restore()
+    }
   }
 }
 
@@ -508,9 +557,13 @@ function paintHillBitmap(
 export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, tile: GroundTile, night = false): void {
   // Projected shadows were beneath the existing textured terrain overlay.
   // One combined path avoids double darkening on internal triangle edges.
-  if (items.some(item => item.kind === 'hill-shadow')) {
+  if (items.some(item => item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow')) {
     context.beginPath()
-    for (const item of items) if (item.kind === 'hill-shadow') appendTriangle(context, item.triangle)
+    for (const item of items) {
+      if (item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow') {
+        appendTriangle(context, item.triangle)
+      }
+    }
     context.fillStyle = night ? 'rgba(8,18,13,0.08)' : 'rgba(8,18,13,0.12)'
     context.fill()
   }
@@ -552,7 +605,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   // A subtle contact shadow uses the same rounded bank as water; the
   // continuous field owns all interior rock and lighting transitions.
   bankStroke(context, items, 12, '#15202a', 0.055, 'hill-bank')
-  if (faces.length > 0) paintHillBitmap(context, faces, art, tile)
+  if (faces.length > 0) paintHillBitmap(context, faces, items, art, tile)
 }
 
 function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, part: 'all' | 'water' | 'hill' = 'all', limit: number = BITMAP_TILE_LIMIT, regionalCache?: RegionalTerrainMeshCache): BakeableBitmapTiles {

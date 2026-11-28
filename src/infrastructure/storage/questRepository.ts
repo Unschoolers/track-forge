@@ -1,14 +1,15 @@
 import { decodePaintGarage } from '@/domain/progression/carPaint'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { QuestStore } from '@/application/progression/questService'
-import { QUEST_KINDS, QUEST_RULES, type QuestLedger, type QuestPeriod, type QuestProgress } from '@/domain/progression/quests'
+import { isRewardComplete, QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestLedger, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function validPeriod(value: unknown, period: QuestPeriod): value is QuestProgress {
+type StoredProgress = Omit<QuestProgress, 'claimed'>
+function validPeriod(value: unknown, period: QuestPeriod): value is StoredProgress {
   if (!object(value) || typeof value.id !== 'number' || !Number.isSafeInteger(value.id) ||
       !object(value.counts) || !Array.isArray(value.builtTracks)) return false
   const counts = value.counts
@@ -21,6 +22,24 @@ function validPeriod(value: unknown, period: QuestPeriod): value is QuestProgres
     new Set(value.builtTracks).size === value.builtTracks.length
 }
 
+function isQuestReward(value: unknown): value is QuestReward {
+  return QUEST_REWARDS.some(reward => reward === value)
+}
+
+function decodePeriod(value: unknown, period: QuestPeriod, version: 1 | 2): QuestProgress {
+  if (!validPeriod(value, period)) throw new Error('Invalid quest period')
+  // Version 1 paid automatically. Every completed reward is already in the wallet
+  // (or spent); never pay those rewards again.
+  const completed = QUEST_REWARDS.filter(reward => isRewardComplete(value, period, reward))
+  if (version === 1) return { id: value.id, counts: value.counts, builtTracks: value.builtTracks, claimed: completed }
+  const claimed: unknown = 'claimed' in value ? value.claimed : undefined
+  if (!Array.isArray(claimed) || !claimed.every(isQuestReward) ||
+      new Set(claimed).size !== claimed.length || !claimed.every(reward => completed.includes(reward))) {
+    throw new Error('Invalid claimed quest rewards')
+  }
+  return { id: value.id, counts: value.counts, builtTracks: value.builtTracks, claimed }
+}
+
 export class BrowserQuestRepository implements QuestStore {
   constructor(private readonly storage: KeyValueStore) {}
 
@@ -29,15 +48,12 @@ export class BrowserQuestRepository implements QuestStore {
     if (raw === null) return null
     if (raw.length > 8192) throw new Error('Quest ledger exceeds size limit')
     const value: unknown = JSON.parse(raw)
-    if (!object(value) || value.version !== 1 || typeof value.balance !== 'number' ||
-        !Number.isSafeInteger(value.balance) || value.balance < 0 ||
-        !validPeriod(value.daily, 'daily') || !validPeriod(value.weekly, 'weekly')) {
-      throw new Error('Invalid quest ledger')
-    }
+    if (!object(value) || (value.version !== 1 && value.version !== 2) || typeof value.balance !== 'number' ||
+        !Number.isSafeInteger(value.balance) || value.balance < 0) throw new Error('Invalid quest ledger')
     const paintGarage = value.paintGarage === undefined ? undefined : decodePaintGarage(value.paintGarage)
     if (paintGarage === null) throw new Error('Invalid car paint garage')
-    return { version: 1, balance: value.balance, daily: value.daily, weekly: value.weekly,
-      ...(paintGarage ? { paintGarage } : {}) }
+    return { version: 2, balance: value.balance, daily: decodePeriod(value.daily, 'daily', value.version),
+      weekly: decodePeriod(value.weekly, 'weekly', value.version), ...(paintGarage ? { paintGarage } : {}) }
   }
 
   save(ledger: QuestLedger): boolean {
