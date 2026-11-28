@@ -1,3 +1,4 @@
+import type { QuestEvent } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -81,6 +82,7 @@ export class AppController {
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
+  private questActivityPending = false
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -92,7 +94,7 @@ export class AppController {
           return validateTrack(candidate, path.totalLength, path).ready
         }
         if (ready(track) && (!previous || !ready(previous))) {
-          dependencies.quests?.record(this.now(), { kind: 'build', trackId: track.id })
+          this.recordQuestActivity({ kind: 'build', trackId: track.id })
         }
       } : undefined)
     this.library = new TrackLibraryService({
@@ -183,7 +185,9 @@ export class AppController {
     })
     this.unsubscribeNearby = dependencies.nearby?.subscribe(() => {
       const status = dependencies.nearby?.snapshot()
-      if (status?.phase === 'racing') this.recordNearbyQuestWin()
+      if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
+        this.update({ ...this.state, notice: null })
+      }
       if (this.state.overlay.type === 'nearby' && !this.state.overlay.shareReturnTo && this.state.mode === 'race' &&
           status?.phase === 'idle' && status.error) {
         this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
@@ -224,7 +228,7 @@ export class AppController {
       const questEvent = questEventForRace(snapshot.result)
       if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
         this.lastQuestRunId = snapshot.runId
-        dependencies.quests?.record(this.now(), questEvent)
+        this.recordQuestActivity(questEvent)
       }
       if (snapshot.result.mode === 'nearby') this.recordNearbyQuestWin()
       if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
@@ -1104,13 +1108,21 @@ export class AppController {
     this.update({ ...this.state, preferences })
   }
 
-  private recordNearbyQuestWin(): void {
+  private recordQuestActivity(event: QuestEvent): void {
+    const quests = this.dependencies.quests
+    if (!quests) return
+    quests.record(this.now(), event)
+    this.questActivityPending = true
+  }
+
+  private recordNearbyQuestWin(): boolean {
     const { quests, nearby } = this.dependencies
     if (!quests || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
         this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
-        !isNearbyQuestWin(nearby.standings())) return
+        !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
-    quests.record(this.now(), { kind: 'race', activities: ['win'] })
+    this.recordQuestActivity({ kind: 'race', activities: ['win'] })
+    return true
   }
 
   private saveCurrentTrack(): void {
@@ -1225,8 +1237,16 @@ export class AppController {
       normalized = { ...normalized, currentTrack: this.beforeNearbyTrack }
       this.beforeNearbyTrack = undefined
     }
-    if (normalized.mode === 'home' && this.dependencies.quests) {
-      normalized = { ...normalized, quests: this.dependencies.quests.snapshot(this.now()) }
+    if ((normalized.mode === 'home' || this.questActivityPending) && this.dependencies.quests) {
+      const quests = this.dependencies.quests.snapshot(this.now())
+      const previousBalance = this.state.quests?.ledger.balance ?? quests.ledger.balance
+      const earned = quests.ledger.balance - previousBalance
+      const message = this.questActivityPending
+        ? quests.error ?? (earned > 0 ? `+${earned} spray paint can${earned === 1 ? '' : 's'} earned!` : null)
+        : null
+      this.questActivityPending = false
+      normalized = { ...normalized, quests,
+        ...(message ? { notice: [normalized.notice, message].filter(Boolean).join(' · ') } : {}) }
     }
     this.state = normalized
     if (leavingRace) this.dependencies.raceSession.stop()
