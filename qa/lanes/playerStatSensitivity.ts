@@ -24,7 +24,9 @@ export function perturbPlayerPhysics(carId: CarId, attribute: Attribute, delta: 
     case 'speed': return { car: { ...car, max: car.max * factor }, terrain }
     case 'acceleration': return { car: { ...car, accel: car.accel * factor }, terrain }
     case 'handling': return { car: { ...car, grip: car.grip * factor }, terrain }
-    case 'braking': return { car: { ...car, brakeForce: car.brakeForce * factor }, terrain }
+    // Raw brake force is often already traction-limited. Scale the actual
+    // service-brake response after that limit, leaving corner grip unchanged.
+    case 'braking': return { car: { ...car, brakingTractionScale: car.brakingTractionScale * factor }, terrain }
     case 'offroad': return { car, terrain: { ...terrain, dirt: scaleTerrain('dirt'), ice: scaleTerrain('ice'), grass: scaleTerrain('grass') } }
   }
 }
@@ -46,5 +48,5 @@ export function runPlayerSensitivityMatrix() {
       },
     }
   })))
-  return { schemaVersion: 1, attributes: ATTRIBUTES, deltas: DELTAS, baselines, samples }
+  return { schemaVersion: 2, brakingAxis: 'brakingTractionScale', attributes: ATTRIBUTES, deltas: DELTAS, baselines, samples }
 }

@@ -48,7 +48,7 @@ export function summarizePlayerLaps(runs) {
         // Equal scenario weight; never infer benefit from a selected subset.
         meanGainPercent: valid.length === rows.length ? valid.reduce((sum, row) => sum + row.gainPercent, 0) / rows.length : null }]
     }))))
-  return { schemaVersion: 1, pilot: 'hard-planner-player-pedals', baselines: [...baselines.values()],
+  return { schemaVersion: 2, brakingAxis: 'brakingTractionScale', pilot: 'hard-planner-player-pedals', baselines: [...baselines.values()],
     comparisons, effects, coverage: { runs: runs.length, finished: runs.filter(finished).length,
       eligibleComparisons: comparisons.filter(row => row.eligible).length, comparisons: comparisons.length } }
 }

@@ -24,6 +24,18 @@ describe('player stat calibration', () => {
     expect(acceleration.acceleration.distanceAt1_5s).toBeGreaterThan(stock.acceleration.distanceAt1_5s)
   })
 
+  it('makes effective braking upgrades shorten stopping distance on all four stock cars', () => {
+    for (const car of CAR_IDS) {
+      const weaker = runPlayerBalanceProbe(car, 'street', perturbPlayerPhysics(car, 'braking', -0.1))
+      const stock = runPlayerBalanceProbe(car, 'street')
+      const stronger = runPlayerBalanceProbe(car, 'street', perturbPlayerPhysics(car, 'braking', 0.1))
+      expect(weaker.braking.stopped && stock.braking.stopped && stronger.braking.stopped).toBe(true)
+      expect(stronger.braking.distance).toBeLessThan(stock.braking.distance)
+      expect(weaker.braking.distance).toBeGreaterThan(stock.braking.distance)
+      expect(stronger.acceleration).toEqual(stock.acceleration)
+    }
+  })
+
   it('changes loose-surface response without changing asphalt', () => {
     const override = perturbPlayerPhysics('yellow', 'offroad', 0.1)
     expect(runPlayerBalanceProbe('yellow', 'street', override)).toEqual(runPlayerBalanceProbe('yellow', 'street'))
