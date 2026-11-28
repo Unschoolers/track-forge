@@ -103,7 +103,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       value.setAttribute('aria-label', labels[attribute] + ': ' + points + ' of ' + PLAYER_STAT_MAX)
       minus.disabled = points <= PLAYER_STAT_MIN
       plus.disabled = points >= PLAYER_STAT_MAX || available <= 0
-      segments.forEach((segment, index) => segment.classList.toggle('filled', index < points))
+      for (const [index, segment] of segments.entries()) {
+        segment.classList.toggle('filled', index < points)
+      }
     }
     const unfinished = CAR_IDS.filter(car => remaining(car) !== 0)
     save.disabled = unfinished.length > 0
