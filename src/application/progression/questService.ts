@@ -1,3 +1,5 @@
+import { selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
+import type { CarId } from '@/domain/model'
 import { advanceQuests, newQuestLedger, refreshQuestLedger, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { RaceResult } from '@/application/race/raceSession'
 
@@ -64,6 +66,23 @@ export class QuestService {
 
   snapshot(now: number): QuestSnapshot {
     return { ledger: refreshQuestLedger(this.load(now), now), error: this.error }
+  }
+
+  paint(now: number, car: CarId, choice: PaintChoice): void {
+    const current = this.load(now)
+    if (!this.loaded) return
+    const selected = selectCarPaint(current.paintGarage, current.balance, car, choice)
+    if (!selected) {
+      this.error = 'Not enough paint cans or invalid paint choice.'
+      return
+    }
+    const next = { ...current, balance: selected.balance, paintGarage: selected.garage }
+    if (!this.store.save(next)) {
+      this.error = 'Paint selection could not be saved. Your cans have not been spent.'
+      return
+    }
+    this.ledger = next
+    this.error = null
   }
 
   record(now: number, event: QuestEvent): void {

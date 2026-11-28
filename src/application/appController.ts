@@ -288,6 +288,17 @@ export class AppController {
         }
         this.update({ ...this.state, cup: null, mode: 'editor', paused: false, overlay: { type: 'none' }, notice: null })
         break
+      case 'open-paint-shop':
+        if (this.state.mode === 'home' && this.dependencies.quests) {
+          this.update({ ...this.state, overlay: { type: 'paint-shop' }, notice: null })
+        }
+        break
+      case 'select-car-paint':
+        if (this.state.overlay.type === 'paint-shop' && this.dependencies.quests) {
+          this.dependencies.quests.paint(this.now(), command.car, command.paint)
+          this.update({ ...this.state })
+        }
+        break
       case 'open-quests':
         if (this.state.mode === 'home' && this.dependencies.quests) {
           this.update({ ...this.state, overlay: { type: 'quests' }, notice: null })

@@ -1,3 +1,5 @@
+import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
@@ -42,6 +44,7 @@ export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-me
 
 export type AppOverlay =
   | { readonly type: 'quests' }
+  | { readonly type: 'paint-shop' }
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
   | TrackLibraryOverlay
@@ -120,6 +123,8 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-quests' }
+  | { readonly type: 'open-paint-shop' }
+  | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'go-home' }
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }

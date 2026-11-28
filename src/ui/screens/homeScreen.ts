@@ -14,6 +14,7 @@ export function createHomeScreen(
     readonly race: () => void
     readonly raceAgain: () => void
     readonly nearby?: (() => void) | undefined
+    readonly paintShop?: () => void
     readonly quests?: () => void
     readonly cup?: () => void
     readonly options: () => void
@@ -82,6 +83,7 @@ export function createHomeScreen(
   navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
   navigationDock.append(createMenuAction('Options', 'options', actions.options))
   if (actions.quests && state.quests) navigationDock.append(createMenuAction(`Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
+  if (actions.paintShop && state.quests) navigationDock.append(createMenuAction('Paint shop', 'paint-shop', actions.paintShop))
   if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
   footer.append(primaryDock, navigationDock)
   return screen

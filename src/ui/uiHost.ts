@@ -1,3 +1,4 @@
+import { createPaintShopModal } from '@/ui/modals/paintShopModal'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, createNearbyRaceResults, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -354,6 +355,7 @@ export class DomUiHost implements UiHost {
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
+            paintShop: () => this.controller.dispatch({ type: 'open-paint-shop' }),
             options: () =>
               this.controller.dispatch({
                 type: 'open-options',
@@ -514,6 +516,8 @@ export class DomUiHost implements UiHost {
     switch (state.overlay.type) {
       case 'none':
         return undefined
+      case 'paint-shop':
+        return state.quests ? createPaintShopModal(state.quests, (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }), close) : undefined
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close) : undefined
       case 'app-exit':
