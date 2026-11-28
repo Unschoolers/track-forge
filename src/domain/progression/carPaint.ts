@@ -30,12 +30,12 @@ export function selectCarPaint(garage: PaintGarage | undefined, balance: number,
   const current = getCarPaint(garage, car)
   if (choice === current.equipped) return { garage: garage ?? {}, balance }
   const owned = choice === 'factory' || current.owned.includes(choice)
-  const cost = owned || choice === 'factory' ? 0 : PAINT_COLORS[choice].cost
+  const cost = owned ? 0 : PAINT_COLORS[choice].cost
   if (cost > balance) return null
   return {
     balance: balance - cost,
     garage: { ...garage, [car]: {
-      owned: owned || choice === 'factory' ? current.owned : [...current.owned, choice],
+      owned: owned ? current.owned : [...current.owned, choice],
       equipped: choice,
     } },
   }
