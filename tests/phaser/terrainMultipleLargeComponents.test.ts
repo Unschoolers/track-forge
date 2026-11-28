@@ -21,6 +21,24 @@ describe('terrain meshes with multiple large components', () => {
     expect(primitives.some(primitive => primitive.kind === 'hill-plateau')).toBe(true)
   })
 
+  it('builds a second hill with more slope facets than a function call can hold', () => {
+    const cells: TerrainCell[] = []
+    for (let row = 0; row < 5; row++) {
+      for (let column = 0; column < 5; column++) cells.push({ column, row, kind: 'hill' })
+    }
+    // A connected one-cell-wide switchback keeps nearly all samples on slopes.
+    for (let row = 0; row < 199; row += 2) {
+      for (let column = 10; column < 205; column++) cells.push({ column, row, kind: 'hill' })
+      if (row < 198) cells.push({ column: row % 4 === 0 ? 204 : 10, row: row + 1, kind: 'hill' })
+    }
+    const surface = compileTerrainSurface({ cellSize: 32, cells }, [])
+    const primitives = buildTerrainPresentation(surface)
+    const facets = primitives.reduce((total, primitive) =>
+      total + (primitive.kind === 'hill-slope' ? primitive.facets.length : 0), 0)
+
+    expect(facets).toBeGreaterThan(125_000)
+  })
+
   it('keeps a maximum-size alternating level-one and level-two field within budget', () => {
     const cells: TerrainCell[] = []
     for (let row = 0; row < 100; row++) {
