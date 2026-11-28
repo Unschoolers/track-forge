@@ -437,13 +437,23 @@ function buildUncachedPresentation(
     const mesh = terrainHeightMesh(component, surface, detail, regionalCache)
     for (const { level, facets } of mesh.slopes) {
       const group = slopeGroups.get(level)
-      if (group) group.push(...facets)
-      else slopeGroups.set(level, [...facets])
+      if (group) {
+        for (const facet of facets) group.push(facet)
+      } else {
+        const newGroup: HillSlopeFacet[] = []
+        for (const facet of facets) newGroup.push(facet)
+        slopeGroups.set(level, newGroup)
+      }
     }
     for (const { level, triangles } of mesh.plateau) {
       const group = plateauGroups.get(level)
-      if (group) group.push(...triangles)
-      else plateauGroups.set(level, [...triangles])
+      if (group) {
+        for (const triangle of triangles) group.push(triangle)
+      } else {
+        const newGroup: TerrainTriangle[] = []
+        for (const triangle of triangles) newGroup.push(triangle)
+        plateauGroups.set(level, newGroup)
+      }
     }
   }
 
