@@ -1,4 +1,4 @@
-import type { QuestEvent } from '@/domain/progression/quests'
+import { pendingQuestRewards, type QuestEvent } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -301,6 +301,12 @@ export class AppController {
         if (this.state.overlay.type === 'paint-shop' && this.dependencies.quests) {
           this.dependencies.quests.paint(this.now(), command.car, command.paint)
           this.update({ ...this.state })
+        }
+        break
+      case 'claim-quest':
+        if (this.state.overlay.type === 'quests' && this.dependencies.quests) {
+          const cans = this.dependencies.quests.claim(this.now(), command.claim)
+          this.update({ ...this.state, notice: cans > 0 ? `+${cans} paint ${cans === 1 ? 'can' : 'cans'} redeemed!` : null })
         }
         break
       case 'open-quests':
@@ -1239,10 +1245,10 @@ export class AppController {
     }
     if ((normalized.mode === 'home' || this.questActivityPending) && this.dependencies.quests) {
       const quests = this.dependencies.quests.snapshot(this.now())
-      const previousBalance = this.state.quests?.ledger.balance ?? quests.ledger.balance
-      const earned = quests.ledger.balance - previousBalance
+      const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
+      const newlyReady = pendingQuestRewards(quests.ledger) - previousPending
       const message = this.questActivityPending
-        ? quests.error ?? (earned > 0 ? `+${earned} spray paint can${earned === 1 ? '' : 's'} earned!` : null)
+        ? quests.error ?? (newlyReady > 0 ? 'Quest complete! Redeem your spray paint in Quests.' : null)
         : null
       this.questActivityPending = false
       normalized = { ...normalized, quests,

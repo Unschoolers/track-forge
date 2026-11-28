@@ -99,7 +99,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
-  it('publishes earned paint cans immediately on race results without awarding twice on navigation', () => {
+  it('unlocks a race reward without crediting the wallet until the player redeems', () => {
     let ledger: QuestLedger | null = null
     const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests)
@@ -111,12 +111,19 @@ describe('AppController', () => {
       const result = controller.snapshot()
       expect(result.overlay.type).toBe('results')
       expect(result.quests?.ledger.daily.counts.finish).toBe(1)
-      expect(result.quests?.ledger.balance).toBeGreaterThan(0)
-      expect(result.notice).toContain('spray paint can')
+      expect(result.quests?.ledger.balance).toBe(0)
+      expect(result.notice).toContain('Redeem your spray paint')
       controller.dispatch({ type: 'go-home' })
       controller.dispatch({ type: 'open-quests' })
       expect(controller.snapshot().quests?.ledger.balance).toBe(result.quests?.ledger.balance)
       expect(controller.snapshot().notice).toBeNull()
+      const periodId = result.quests?.ledger.daily.id
+      if (periodId === undefined) throw Error('Missing daily period')
+      const claim = { period: 'daily' as const, periodId, reward: 'win' as const }
+      controller.dispatch({ type: 'claim-quest', claim })
+      expect(controller.snapshot().quests?.ledger.balance).toBe(2)
+      controller.dispatch({ type: 'claim-quest', claim })
+      expect(controller.snapshot().quests?.ledger.balance).toBe(2)
     } finally {
       controller.destroy()
     }

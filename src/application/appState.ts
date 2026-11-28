@@ -1,3 +1,4 @@
+import type { QuestClaim } from '@/domain/progression/quests'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -123,6 +124,7 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-quests' }
+  | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'open-paint-shop' }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'go-home' }

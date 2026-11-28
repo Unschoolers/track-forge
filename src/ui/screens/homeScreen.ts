@@ -1,3 +1,4 @@
+import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
 import { OFFICIAL_CIRCUITS, OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -82,7 +83,10 @@ export function createHomeScreen(
   if (actions.cup) navigationDock.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
   navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
   navigationDock.append(createMenuAction('Options', 'options', actions.options))
-  if (actions.quests && state.quests) navigationDock.append(createMenuAction(`Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
+  if (actions.quests && state.quests) {
+    const ready = pendingQuestRewards(state.quests.ledger)
+    navigationDock.append(createMenuAction(ready ? `Quests · ${ready} ready` : `Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
+  }
   if (actions.paintShop && state.quests) navigationDock.append(createMenuAction('Paint shop', 'paint-shop', actions.paintShop))
   if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
   footer.append(primaryDock, navigationDock)

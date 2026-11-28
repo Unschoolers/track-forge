@@ -3,6 +3,8 @@ import type { PaintGarage } from '@/domain/progression/carPaint'
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
 export type QuestPeriod = 'daily' | 'weekly'
+export type QuestReward = QuestKind | 'bonus'
+export const QUEST_REWARDS = [...QUEST_KINDS, 'bonus'] as const
 export type QuestCounts = Readonly<Record<QuestKind, number>>
 
 export const QUEST_RULES = {
@@ -19,14 +21,21 @@ export interface QuestProgress {
   readonly id: number
   readonly counts: QuestCounts
   readonly builtTracks: readonly string[]
+  readonly claimed: readonly QuestReward[]
 }
 
 export interface QuestLedger {
-  readonly version: 1
+  readonly version: 2
   readonly balance: number
   readonly paintGarage?: PaintGarage
   readonly daily: QuestProgress
   readonly weekly: QuestProgress
+}
+
+export interface QuestClaim {
+  readonly period: QuestPeriod
+  readonly periodId: number
+  readonly reward: QuestReward
 }
 
 export type QuestEvent =
@@ -35,17 +44,16 @@ export type QuestEvent =
 
 export function periodIds(now: number): Record<QuestPeriod, number> {
   const day = Math.floor(now / DAY_MS)
-  // 1970-01-01 was Thursday. The weekly ID is the UTC Monday's day number.
   return { daily: day, weekly: day - ((day + 3) % 7 + 7) % 7 }
 }
 
 function emptyPeriod(id: number): QuestProgress {
-  return { id, counts: { build: 0, finish: 0, win: 0, multiplayer: 0, ghost: 0 }, builtTracks: [] }
+  return { id, counts: { build: 0, finish: 0, win: 0, multiplayer: 0, ghost: 0 }, builtTracks: [], claimed: [] }
 }
 
 export function newQuestLedger(now: number): QuestLedger {
   const ids = periodIds(now)
-  return { version: 1, balance: 0, daily: emptyPeriod(ids.daily), weekly: emptyPeriod(ids.weekly) }
+  return { version: 2, balance: 0, daily: emptyPeriod(ids.daily), weekly: emptyPeriod(ids.weekly) }
 }
 
 export function refreshQuestLedger(ledger: QuestLedger, now: number): QuestLedger {
@@ -55,41 +63,58 @@ export function refreshQuestLedger(ledger: QuestLedger, now: number): QuestLedge
   return daily === ledger.daily && weekly === ledger.weekly ? ledger : { ...ledger, daily, weekly }
 }
 
-export function completedQuests(progress: QuestProgress, period: QuestPeriod): number {
+export function completedQuests(progress: Pick<QuestProgress, 'counts'>, period: QuestPeriod): number {
   return QUEST_KINDS.filter(kind => progress.counts[kind] === QUEST_RULES[kind][period].target).length
 }
 
-function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: QuestEvent): { progress: QuestProgress; reward: number } {
-  if (event.kind === 'build' && progress.builtTracks.includes(event.trackId)) return { progress, reward: 0 }
+export function isRewardComplete(progress: Pick<QuestProgress, 'counts'>, period: QuestPeriod, reward: QuestReward): boolean {
+  return reward === 'bonus' ? completedQuests(progress, period) === QUEST_KINDS.length :
+    progress.counts[reward] === QUEST_RULES[reward][period].target
+}
+
+export function claimableRewards(progress: QuestProgress, period: QuestPeriod): QuestReward[] {
+  return QUEST_REWARDS.filter(reward => isRewardComplete(progress, period, reward) && !progress.claimed.includes(reward))
+}
+
+export function pendingQuestRewards(ledger: QuestLedger): number {
+  return claimableRewards(ledger.daily, 'daily').length + claimableRewards(ledger.weekly, 'weekly').length
+}
+
+export function rewardCans(period: QuestPeriod, reward: QuestReward): number {
+  return reward === 'bonus' ? QUEST_COMPLETION_BONUS : QUEST_RULES[reward][period].reward
+}
+
+/** Reject stale controls from an earlier period and duplicate claims. */
+export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestClaim): QuestLedger {
+  const ids = periodIds(now)
+  if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id) return ledger
+  const current = refreshQuestLedger(ledger, now)
+  if (claim.period !== 'daily' && claim.period !== 'weekly') return current
+  const progress = current[claim.period]
+  if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
+  return { ...current, balance: current.balance + rewardCans(claim.period, claim.reward),
+    [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
+}
+
+function advancePeriod(progress: QuestProgress, period: QuestPeriod, event: QuestEvent): QuestProgress {
+  if (event.kind === 'build' && progress.builtTracks.includes(event.trackId)) return progress
   const kinds: readonly QuestKind[] = event.kind === 'build' ? ['build'] : event.activities
   const counts = { ...progress.counts }
-  let reward = 0
   let changed = false
   for (const kind of new Set(kinds)) {
-    const rule = QUEST_RULES[kind][period]
-    if (counts[kind] >= rule.target) continue
+    if (counts[kind] >= QUEST_RULES[kind][period].target) continue
     counts[kind] += 1
     changed = true
-    if (counts[kind] === rule.target) reward += rule.reward
   }
-  if (!changed) return { progress, reward }
-  const next = {
-    ...progress, counts,
-    builtTracks: event.kind === 'build' ? [...progress.builtTracks, event.trackId] : progress.builtTracks,
-  }
-  if (completedQuests(progress, period) < QUEST_KINDS.length && completedQuests(next, period) === QUEST_KINDS.length) {
-    reward += QUEST_COMPLETION_BONUS
-  }
-  return { progress: next, reward }
+  return changed ? { ...progress, counts,
+    builtTracks: event.kind === 'build' ? [...progress.builtTracks, event.trackId] : progress.builtTracks } : progress
 }
 
 export function advanceQuests(ledger: QuestLedger, now: number, event: QuestEvent): QuestLedger {
   const ids = periodIds(now)
-  // Never roll the saved ledger backwards on a changed device clock.
   if (ids.daily < ledger.daily.id || ids.weekly < ledger.weekly.id) return ledger
   const current = refreshQuestLedger(ledger, now)
   const daily = advancePeriod(current.daily, 'daily', event)
   const weekly = advancePeriod(current.weekly, 'weekly', event)
-  if (daily.progress === current.daily && weekly.progress === current.weekly) return current
-  return { ...current, daily: daily.progress, weekly: weekly.progress, balance: current.balance + daily.reward + weekly.reward }
+  return daily === current.daily && weekly === current.weekly ? current : { ...current, daily, weekly }
 }

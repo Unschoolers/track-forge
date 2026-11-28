@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceQuests, completedQuests, newQuestLedger, refreshQuestLedger, type QuestLedger } from '@/domain/progression/quests'
+import { advanceQuests, claimableRewards, claimQuestReward, completedQuests, newQuestLedger, refreshQuestLedger, type QuestLedger } from '@/domain/progression/quests'
 import { QuestService, isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import type { RaceResult } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
@@ -23,6 +23,16 @@ describe('daily and weekly quests', () => {
         ledger = advanceQuests(ledger, now, { kind: 'race', activities: ['finish', activity] })
       }
       expect(completedQuests(ledger.daily, 'daily')).toBe(5)
+      const beforeClaims = ledger.balance
+      for (const reward of claimableRewards(ledger.daily, 'daily')) {
+        const claim = { period: 'daily' as const, periodId: ledger.daily.id, reward }
+        ledger = claimQuestReward(ledger, now, claim)
+        expect(claimQuestReward(ledger, now, claim)).toBe(ledger)
+      }
+      expect(ledger.balance - beforeClaims).toBe(11)
+      for (const reward of claimableRewards(ledger.weekly, 'weekly')) {
+        ledger = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward })
+      }
       if (d === 0) {
         const extra = advanceQuests(ledger, now, { kind: 'race', activities: ['finish'] })
         expect(extra.daily).toBe(ledger.daily)
@@ -37,6 +47,20 @@ describe('daily and weekly quests', () => {
     expect(next.balance).toBe(104)
     expect(completedQuests(next.daily, 'daily')).toBe(0)
     expect(completedQuests(next.weekly, 'weekly')).toBe(0)
+  })
+
+  it('does not redeem incomplete or expired rewards, and completion alone never credits balance', () => {
+    const initial = newQuestLedger(monday)
+    const claim = { period: 'daily' as const, periodId: initial.daily.id, reward: 'build' as const }
+    expect(claimQuestReward(initial, monday, claim)).toBe(initial)
+    const complete = advanceQuests(initial, monday, { kind: 'build', trackId: 'new' })
+    expect(complete.balance).toBe(0)
+    expect(claimableRewards(complete.daily, 'daily')).toEqual(['build'])
+    const expired = claimQuestReward(complete, monday + day, claim)
+    expect(expired.balance).toBe(0)
+    expect(expired.daily.claimed).toEqual([])
+    const later = advanceQuests(expired, monday + day, { kind: 'build', trackId: 'next' })
+    expect(claimQuestReward(later, monday + day, claim)).toBe(later)
   })
 
   it('deduplicates track IDs within each period and keeps weekly progress across days', () => {
@@ -82,6 +106,17 @@ describe('daily and weekly quests', () => {
     expect(service.snapshot(monday).error).not.toBeNull()
     writable = true
     service.record(monday, { kind: 'build', trackId: 'a' })
+    const reloaded = new QuestService(store)
+    const progress = reloaded.snapshot(monday).ledger
+    expect(progress.balance).toBe(0)
+    expect(progress.daily.counts.build).toBe(1)
+    const claim = { period: 'daily' as const, periodId: progress.daily.id, reward: 'build' as const }
+    writable = false
+    expect(reloaded.claim(monday, claim)).toBe(0)
+    expect(reloaded.snapshot(monday).ledger.daily.claimed).toEqual([])
+    writable = true
+    expect(reloaded.claim(monday, claim)).toBe(2)
+    expect(reloaded.claim(monday, claim)).toBe(0)
     expect(new QuestService(store).snapshot(monday).ledger.balance).toBe(2)
     expect(service.snapshot(monday).error).toBeNull()
   })

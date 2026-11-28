@@ -148,14 +148,51 @@
   .home-primary-dock [data-action='race-again'] { background: #202a36; }
 }
 
-.quests-modal .modal-body { display: grid; gap: 1rem; }
-.quest-period { display: grid; gap: .5rem; }
-.quest-period-title { margin: 0; }
-.quest-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .6rem; align-items: center; }
-.quest-row-title { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; }
-.quest-reward, .quest-bonus { color: var(--tf-muted); font-weight: 600; }
-.quest-progress { width: 100%; height: .65rem; accent-color: #ff925c; }
-.quest-bonus { margin: .35rem 0 0; }
+/* Quest screen: the shared LiquidGlass.dev adapter samples this static art. */
+#app .quests-modal {
+  isolation: isolate;
+  background: linear-gradient(145deg, #07101a85, #09111baf 68%, #080d16d9),
+    url('../assets/title/city-harbor.webp') center / cover no-repeat;
+  backdrop-filter: none;
+}
+#app .quests-modal .modal-card {
+  width: min(52rem, 100%);
+  max-height: 100%;
+  min-height: 0;
+  border-color: var(--menu-static-card-border);
+  background: linear-gradient(145deg, #152330a6, #0b141ebf);
+  box-shadow: 0 1.5rem 5rem #0009, inset 0 1px #ffffff42;
+}
+#app .quests-modal .modal-header { padding: .9rem 1rem .7rem; }
+#app .quests-modal .modal-body { display: grid; align-content: start; gap: .75rem; padding: .7rem 1rem 1rem; overscroll-behavior-y: contain; }
+#app .quests-modal .modal-footer:empty { display: none; }
+.quest-intro, .quest-reset { margin: 0; color: var(--tf-muted); font-size: .78rem; line-height: 1.4; }
+.quest-intro { color: #f6d7bc; }
+.quest-periods { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.quest-period { display: grid; align-content: start; gap: .4rem; padding: .7rem; border: 1px solid #e0f0ff24; border-radius: 18px; background: #0c172270; }
+.quest-period-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; }
+.quest-period-title { margin: 0; font-size: 1.1rem; }
+.quest-period-count { font-size: .8rem; color: #d6e3ee; font-variant-numeric: tabular-nums; }
+.quest-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; gap: .55rem; min-height: 58px; padding: .4rem 0; border-bottom: 1px solid #c6dfff15; }
+.quest-detail { display: grid; gap: .4rem; min-width: 0; }
+.quest-label { font-size: .92rem; line-height: 1.2; overflow-wrap: anywhere; }
+.quest-meter { display: flex; align-items: center; gap: .4rem; }
+.quest-count { color: var(--tf-muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
+.quest-progress { appearance: none; flex: 1; width: 0; min-width: 0; height: .42rem; border: 0; border-radius: 99px; overflow: hidden; background: #dceeff20; accent-color: #ff925c; }
+.quest-progress::-webkit-progress-bar { background: #dceeff20; border-radius: 99px; }
+.quest-progress::-webkit-progress-value { background: #ff925c; border-radius: 99px; }
+.quest-progress::-moz-progress-bar { background: #ff925c; border-radius: 99px; }
+#app .quests-modal .quest-reward { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: .1rem .25rem; min-width: 0; min-height: 48px; padding: .3rem; border-radius: 16px; font: 700 .85rem/1.1 var(--menu-control-font); }
+.quest-reward-status { color: #b9c8d4; }
+.quest-reward-status[data-reward-state='redeemed'] { color: #a3e4ba; }
+.quest-can-icon { width: 19px; height: 23px; }
+.quest-reward-caption { grid-column: 1 / -1; text-align: center; font-size: .64rem; font-weight: 650; }
+.quest-bonus { border-bottom: 0; border-radius: 12px; padding-inline: .35rem; background: #ff925c13; }
+@media (min-width: 740px) and (min-height: 440px) { .quest-periods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[data-graphics-quality='low'] .quests-modal .quest-period { background: #101821; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #app .quests-modal .modal-card, .quests-modal .quest-period { background: #101821; }
+}
 
 .paint-shop-modal .modal-body, .paint-shop-car { display: grid; gap: .7rem; }
 .paint-shop-car { padding-bottom: .8rem; border-bottom: 1px solid #ffffff30; }

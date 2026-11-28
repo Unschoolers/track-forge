@@ -1,6 +1,6 @@
 import { selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
-import { advanceQuests, newQuestLedger, refreshQuestLedger, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
+import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { RaceResult } from '@/application/race/raceSession'
 
 export interface QuestStore {
@@ -85,13 +85,28 @@ export class QuestService {
     this.error = null
   }
 
+  claim(now: number, request: QuestClaim): number {
+    const current = this.load(now)
+    if (!this.loaded) return 0
+    const next = claimQuestReward(current, now, request)
+    const earned = next.balance - current.balance
+    if (earned <= 0) return 0
+    if (!this.store.save(next)) {
+      this.error = 'Reward could not be redeemed. Tap the spray can to retry.'
+      return 0
+    }
+    this.ledger = next
+    this.error = null
+    return earned
+  }
+
   record(now: number, event: QuestEvent): void {
     const current = this.load(now)
     if (!this.loaded) return
     const next = advanceQuests(current, now, event)
     if (next === current) return
     if (!this.store.save(next)) {
-      this.error = 'Quest progress could not be saved. No paint cans were awarded for this activity.'
+      this.error = 'Quest progress could not be saved. This activity was not credited.'
       return
     }
     this.ledger = next

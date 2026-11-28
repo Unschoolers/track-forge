@@ -519,7 +519,7 @@ export class DomUiHost implements UiHost {
       case 'paint-shop':
         return state.quests ? createPaintShopModal(state.quests, (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }), close) : undefined
       case 'quests':
-        return state.quests ? createQuestsModal(state.quests, close) : undefined
+        return state.quests ? createQuestsModal(state.quests, close, claim => this.controller.dispatch({ type: 'claim-quest', claim })) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-share': {
