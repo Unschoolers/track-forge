@@ -56,3 +56,23 @@
   .modal-overlay.garage-modal { background: #080d14; }
   #app .garage-modal .modal-card, .garage-car-tabs, .garage-stat-panel { background: #162332; }
 }
+
+/* Mobile point editing: keep the status visible and the controls comfortably sized. */
+.garage-car-state { font-size: .61rem; font-weight: 600; color: #bed0e0; }
+.garage-car-choice[data-draft-state='incomplete'] .garage-car-state { color: #ffb18a; }
+.garage-car-choice[data-draft-state='edited'] .garage-car-state { color: #a3e4ba; }
+.garage-car-description { margin: .3rem auto 0; max-width: 28rem; color: #c0d2e2; font-size: .76rem; line-height: 1.35; }
+.garage-budget-details { display: grid; gap: .2rem; }
+.garage-budget-help { color: #b7c8d8; font-size: .72rem; }
+.garage-budget-count[data-available='true'] { color: #ffb18a; }
+#app .garage-modal button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 640px) and (orientation: portrait) {
+  .garage-car-choice { min-height: 58px; }
+  .garage-car-choice img { height: 1.7rem; }
+  .garage-hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; text-align: left; gap: .2rem .65rem; }
+  .garage-car-art { grid-row: 1 / 4; height: clamp(4.5rem, 14svh, 8rem); }
+  .garage-car-name { margin: 0; font-size: 1.35rem; }
+  .garage-car-description { margin: 0; font-size: .7rem; }
+  .garage-stat-panel { padding: .6rem; }
+  .garage-stat-row { grid-template-columns: minmax(0, 1fr) 44px minmax(0, .9fr) 1.2rem 44px; }
+}

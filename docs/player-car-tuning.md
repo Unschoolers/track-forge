@@ -53,3 +53,5 @@ are unranked, do not award quests/medals or overwrite stock ghosts. Ghost, cup
 and nearby races retain stock physics. The optimization lab tests three combined
 allocations with the same candidate budget and independent holdouts. Review
 results before ranked use. The prior preview-only notes describe earlier slices.
+
+Garage UX: car tabs show unallocated points and edited drafts, the point budget explains transfers, and the compact portrait hero keeps car details and point controls in view. These UI changes do not alter the provisional physics mapping.
