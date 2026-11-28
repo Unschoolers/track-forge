@@ -34,6 +34,14 @@ export const BRAKE_TAP_DRIFT_TUNING = {
   targetSlipRadians: 25 * Math.PI / 180,
 } as const
 
+/** Explicit, race-local player physics. Omitted by all stock race callers.
+ * Offline calibration uses the same integrator without changing global specs.
+ */
+export interface PlayerPhysicsOverride {
+  readonly car: CarPhysicsSpec
+  readonly terrain: Readonly<Record<SurfaceId | 'grass', TerrainPhysicsModifier>>
+}
+
 export interface SpeedAssist {
   readonly multiplier: number
   readonly accelerationMultiplier?: number
@@ -52,7 +60,9 @@ export function stepVehicle(
   speedLimit = Number.POSITIVE_INFINITY,
   speedAssist?: SpeedAssist,
   boost?: { readonly rules: DriftBoostRules; readonly activated: boolean; readonly active: boolean; readonly speedCeilingMultiplier: number },
+  playerPhysics?: PlayerPhysicsOverride,
 ): RaceVehicle {
+  if (playerPhysics && !vehicle.player) throw new Error('Player physics cannot be applied to an AI vehicle')
   if (vehicle.finishedAt !== null) {
     return {
       ...vehicle,
@@ -80,9 +90,10 @@ export function stepVehicle(
     : clamp(input.brakePressure ?? Number(input.braking), 0, 1)
   const aiSpeedBrake = !vehicle.player && vehicle.speed > speedLimit
   const brakePressure = Math.max(driverPressure, Number(aiSpeedBrake))
-  const car: CarPhysicsSpec = CAR_SPECS[vehicle.car]
+  const car: CarPhysicsSpec = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
   const surface = getSurfaceSpec(context.surface)
-  const terrain: TerrainPhysicsModifier = VEHICLE_TERRAIN_SPECS[vehicle.car][context.surface]
+  const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[vehicle.car]
+  const terrain: TerrainPhysicsModifier = terrainSpecs[context.surface]
   const physicsSpeedLimit = vehicle.player ? Number.POSITIVE_INFINITY : speedLimit
   const stockMaxSpeed = car.max * surface.max * terrain.max
   const boostCeiling = boost ? stockMaxSpeed * boost.speedCeilingMultiplier : stockMaxSpeed
@@ -145,7 +156,7 @@ export function stepVehicle(
     ? targetGrip
     : vehicle.surfaceGrip ??
       getSurfaceSpec(vehicle.currentSurface).grip *
-        VEHICLE_TERRAIN_SPECS[vehicle.car][vehicle.currentSurface].grip
+        terrainSpecs[vehicle.currentSurface].grip
   const surfaceGrip = context.surface !== vehicle.currentSurface && targetGrip > previousGrip ? targetGrip : targetGrip +
     (previousGrip - targetGrip) * Math.exp(-dt / SURFACE_GRIP_TIME_CONSTANT)
   const dynamics = stepVehicleDynamics(
