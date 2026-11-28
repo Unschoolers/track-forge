@@ -28,6 +28,8 @@ export interface TerrainSurface {
   readonly contours: readonly TerrainContour[]
   /** Rounded decorative outlines; canonical height and hazard queries are unchanged. */
   readonly visualContours?: readonly TerrainContour[]
+  /** Exposed level-two cell edges: the start of the upper slope, not its plateau edge. */
+  readonly visualLevelTwoContours?: readonly TerrainContour[]
   readonly authoredCellCount?: number
   /** Rendering cache identity for the exact road-distance lookup neighborhood. */
   roadInfluenceRegionAt?(position: Vector2): RoadInfluenceRegion
@@ -82,6 +84,7 @@ interface CompiledTerrainField {
   readonly waterCorners: ReadonlyMap<string, RoundedTerrainCorner>
   readonly contours: readonly TerrainContour[]
   readonly visualContours: readonly TerrainContour[]
+  readonly visualLevelTwoContours: readonly TerrainContour[]
 }
 
 // Undo history can retain a raw map after its compiled geometry is evicted.
@@ -653,9 +656,17 @@ function compileTerrainField(terrain: TerrainMap): CompiledTerrainField {
     terrain.cellSize,
   )
   const levelTwoMask = terrainLevelTwoCellIndex(terrain)
+  const levelTwoEdges = levelTwoMask.size > 0 ? boundaryEdges(terrain, levelTwoMask) : []
+  // Sort a copy for stable visual contours, retaining the original edge order
+  // for the height/gradient lookup and its existing tie-breaking behavior.
+  const visualLevelTwoContours = levelTwoEdges.length > 0
+    ? traceContours('hill', [...levelTwoEdges].sort((a, b) =>
+        a.start.y - b.start.y || a.start.x - b.start.x ||
+        a.component - b.component || edgeDirection(a) - edgeDirection(b)))
+    : []
   const levelTwoDistance = levelTwoMask.size > 0
     ? compileBoundaryDistance(
-        boundaryEdges(terrain, levelTwoMask),
+        levelTwoEdges,
         levelTwoMask,
         terrain.cellSize,
       )
@@ -678,6 +689,7 @@ function compileTerrainField(terrain: TerrainMap): CompiledTerrainField {
     waterCorners: water.corners,
     contours,
     visualContours,
+    visualLevelTwoContours,
   }
   terrainFields.set(terrain, new WeakRef(field))
   return field
@@ -769,6 +781,7 @@ export function compileTerrainSurface(
   const surface: TerrainSurface = {
     contours: field.contours,
     visualContours: field.visualContours,
+    visualLevelTwoContours: field.visualLevelTwoContours,
     authoredCellCount: terrain.cells.length,
     roadInfluenceRegionAt(position) {
       roadDistance ??= compileRoadDistance(centerPath, closed)

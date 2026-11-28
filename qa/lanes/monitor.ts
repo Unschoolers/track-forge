@@ -6,6 +6,8 @@ import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { pendingTimingGateIndex } from '@/domain/race/arcadeTimingGate'
 import { roadGateCrossingFraction } from '@/domain/race/progress'
 import { roadGateGeometry } from '@/domain/track/trackGeometry'
+import { PLAYER_ROUTE_WINDOW } from '@/domain/race/raceVehicleStepper'
+import { isLocalPlayerProjection } from './playerProjection'
 
 export type LaneIssueCode =
 	| 'missed-gate'
@@ -15,6 +17,7 @@ export type LaneIssueCode =
 	| 'stalled'
 	| 'path-jump'
 	| 'support-reacquired'
+	| 'local-projection'
 	| 'invalid-state'
 	| 'invalid-lane'
 	| 'recovery'
@@ -376,6 +379,10 @@ export class LaneMonitor {
 					before.finishedAt === vehicle.finishedAt &&
 					!result.events.some(event => event.type === 'gate-crossed' && event.vehicleId === vehicle.id) &&
 					displacement <= motionBound)
+				const localProjection = Boolean(jump && before && !supportReacquired &&
+					isLocalPlayerProjection(race.path, before, vehicle, dt,
+						result.events.some(event => event.type === 'gate-crossed' && event.vehicleId === vehicle.id),
+						PLAYER_ROUTE_WINDOW))
 				const detail = vehicle.player ? JSON.stringify({
 					roadDelta: delta, displacement, motionBound,
 					before: before && { index: before.pathIndex, x: before.x, y: before.y,
@@ -387,7 +394,9 @@ export class LaneMonitor {
 				}) : `Road progress jumped ${Math.abs(delta).toFixed(1)} units in one physics step`
 				this.condition(observation, sample, 'support-reacquired', supportReacquired,
 					0, dt, 'warning', detail)
-				this.condition(observation, sample, 'path-jump', jump && !supportReacquired,
+				this.condition(observation, sample, 'local-projection', localProjection,
+					0, dt, 'warning', detail)
+				this.condition(observation, sample, 'path-jump', jump && !supportReacquired && !localProjection,
 					0, dt, 'error', detail)
 				if (!jump) observation.progress += delta * (race.reversed ? -1 : 1)
 				if (observation.progress > observation.bestProgress + 6) {

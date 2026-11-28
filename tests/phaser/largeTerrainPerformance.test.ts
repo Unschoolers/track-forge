@@ -131,7 +131,7 @@ describe('large track rendering budgets', () => {
       distance: index * 6, segment: 0, sectionId: 'road', structure: 'surface' as const,
     }))
     const ribbon = samples.map(center => ({
-      center, tangent: { x: 1, y: 0 }, normal: { x: 0, y: 1 },
+      center, grade: 0, tangent: { x: 1, y: 0 }, normal: { x: 0, y: 1 },
       left: { x: center.x, y: center.y + 36 },
       right: { x: center.x, y: center.y - 36 },
       edgeLeft: { x: center.x, y: center.y + 43 },
