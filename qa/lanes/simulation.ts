@@ -140,6 +140,7 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 		path,
 		recoveryCheckpoints: authoredCheckpointsForPath(path),
 		playerCar: options.car,
+		...(options.playerPhysics ? { playerPhysics: options.playerPhysics } : {}),
 		difficulty: options.difficulty,
 		laps: options.laps,
 		reversed: options.reversed,
@@ -156,7 +157,6 @@ export function runLaneCheck(options: LaneRunOptions): LaneRun {
 	}
 	let race: RaceState = {
 		...created,
-		...(options.playerPhysics ? { playerPhysics: options.playerPhysics } : {}),
 		...(duelSpeedLimits ? { aiVehicleSpeedLimits: duelSpeedLimits } : {}),
 		...(options.aiProfileOverrides ? { aiProfileOverrides: options.aiProfileOverrides } : {}),
 		...(options.aiPassingPolicyOverrides ? { aiPassingPolicyOverrides: options.aiPassingPolicyOverrides } : {}),

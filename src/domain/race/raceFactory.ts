@@ -5,6 +5,7 @@ import type { RoadPath } from '@/domain/track/pathBuilder'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { DriftBoostRules } from '@/domain/race/driftBoost'
+import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
 import { createRaceEffectsState } from '@/domain/race/effects'
 import { EXTRA_NEARBY_GRID, validNearbyGridPositions } from '@/domain/race/startGrid'
@@ -15,6 +16,8 @@ export interface CreateRaceOptions {
   readonly routeKind?: RouteKind
   readonly recoveryCheckpoints?: readonly number[] | undefined
   readonly playerCar: CarId
+  /** Resolved player-only physics, copied and frozen when creating the race. */
+  readonly playerPhysics?: PlayerPhysicsOverride
   readonly difficulty: DifficultyId
   readonly laps: number
   /** Frozen, explicit opt-in boost rules; omitted means boost is off. */
@@ -115,6 +118,20 @@ function sampleOpenStart(path: RoadPath): StartGridSample {
   return { x: first.x, y: first.y, pathIndex: 0, tangent, normal: { x: -tangent.y, y: tangent.x } }
 }
 
+/** Current chassis and terrain specs contain scalar fields only. Copy every
+ * surface, including shared stock records, before freezing the race snapshot. */
+function snapshotPlayerPhysics(physics: PlayerPhysicsOverride): PlayerPhysicsOverride {
+  return Object.freeze({
+    car: Object.freeze({ ...physics.car }),
+    terrain: Object.freeze({
+      street: Object.freeze({ ...physics.terrain.street }),
+      dirt: Object.freeze({ ...physics.terrain.dirt }),
+      ice: Object.freeze({ ...physics.terrain.ice }),
+      grass: Object.freeze({ ...physics.terrain.grass }),
+    }),
+  })
+}
+
 export function createRace(options: CreateRaceOptions): RaceState {
   const aiCars: readonly CarId[] =
     options.difficulty === 'hard'
@@ -205,6 +222,7 @@ export function createRace(options: CreateRaceOptions): RaceState {
     path: options.path,
     routeKind: options.routeKind ?? 'circuit',
     vehicles,
+    ...(options.playerPhysics ? { playerPhysics: snapshotPlayerPhysics(options.playerPhysics) } : {}),
     ...(options.driftBoostRules ? { driftBoostRules: options.driftBoostRules } : {}),
     difficulty: options.difficulty,
     totalLaps: open ? 1 : Math.max(1, Math.floor(options.laps)),
