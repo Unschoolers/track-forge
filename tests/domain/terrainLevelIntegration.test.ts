@@ -4,6 +4,7 @@ import { planTerrainExpansionAroundBoundsCenter } from '@/domain/editor/editorGe
 import { asTrackId, type TrackPoint } from '@/domain/model'
 import { createRace } from '@/domain/race/raceFactory'
 import { stepRace } from '@/domain/race/raceEngine'
+import type { RaceState } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -87,7 +88,7 @@ describe('terrain level integration', () => {
     const points = [-400, -200, 0, 400, 800, 1200].map(x => ({ x, y: 0, surface: 'street' as const }))
     const path = buildRoadPath(points, { cellSize: 32, cells }, undefined, 'point-to-point')
     const initial = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1, routeKind: 'point-to-point' })
-    let race = { ...initial, phase: 'running' as const, countdown: 0,
+    let race: RaceState = { ...initial, phase: 'running', countdown: 0,
       vehicles: [requireFixture(initial.vehicles[0])] }
     let highest = 0
     let maxStep = 0
