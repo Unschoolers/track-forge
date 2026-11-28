@@ -8,6 +8,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import {
   projectVehicleShadow,
   transformVehicleLights,
+  vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
 
 vi.mock('phaser', () => ({ default: { Scene: class {} } }))
@@ -180,7 +181,7 @@ it('removes finished rivals from both the beam pass and fixture pass', () => {
   scene.setNight()
   scene.draw()
   expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(
-    scene.state().vehicles.map((v) => transformVehicleLights(v.car, v, v.braking)),
+    scene.state().vehicles.map((v) => transformVehicleLights(v.car, v, v.braking, vehicleScaleOnPath(v, scene.path))),
   )
   expect(scene.nightLightGraphics.lightCircles).toHaveLength(16)
 
@@ -191,7 +192,7 @@ it('removes finished rivals from both the beam pass and fixture pass', () => {
   const active = vehicles[2]
   if (!player || !active) throw new Error('Missing race fixtures')
   const expectedLights = [player, active].map((v) =>
-    transformVehicleLights(v.car, v, v.braking),
+    transformVehicleLights(v.car, v, v.braking, vehicleScaleOnPath(v, scene.path)),
   )
   const expectedFixtures = expectedLights.flatMap((lights) => [
     ...lights.headlights.map((light) => ({ ...light, radius: 3.2 })),
