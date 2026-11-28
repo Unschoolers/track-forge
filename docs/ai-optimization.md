@@ -391,3 +391,18 @@ exposure and all invalid-state, path-jump, recovery and timeout findings.
 Publish per-code error counts for baseline and selected trials in the pilot
 validation output so any remaining rejection can be diagnosed without
 weakening the scorer. Re-run the search before deriving upgrade prices.
+
+#### Road support vs. race progress
+
+Run 46171476073 completed 396 selected laps, but 33/44 builds failed holdout
+validation and only nine selected a new pilot. Remaining errors were
+path-jumps. The engine explicitly records unrelated-arm support reacquisition
+separately from checkpoint progress. The monitor now reports a distinct
+warning only when a new anchor matches the prior sample, the reacquired
+index matches the destination, actual motion is bounded, and no gate, lap
+or finish is awarded. All other jumps remain errors; neither category adds
+route distance to the monitor's progress accumulator. AI jump checks and
+scoring gates remain intact. Publish exact player jump context and per-track
+examples for the stock builds; use the next run to distinguish residual
+projection problems from pilot errors. Do not infer a successful calibration
+until the new evidence is available.

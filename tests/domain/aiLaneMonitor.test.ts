@@ -162,6 +162,36 @@ describe('AI lane monitor', () => {
 			}),
 		)
 	})
+	it('distinguishes explicit player support reacquisition from unearned race progress', () => {
+		const initial = fixture()
+		const vehicle = { ...placed(initial, 0), player: true, ai: null }
+		const race = { ...initial, vehicles: [vehicle] }
+		const destination = 80
+		const reacquired = { ...vehicle, pathIndex: destination,
+			recoveryAnchorIndex: vehicle.pathIndex, recoveryReacquiredIndex: destination }
+		const observe = (next: RaceVehicle) => {
+			const monitor = new LaneMonitor(race)
+			monitor.observe(race, { state: { ...race, elapsed: 1 / 60, vehicles: [next] },
+				events: [] }, 1 / 60)
+			return monitor.issues
+		}
+		expect(observe(reacquired)).toContainEqual(expect.objectContaining({
+			code: 'support-reacquired', severity: 'warning',
+		}))
+		expect(observe(reacquired).some(issue => issue.code === 'path-jump')).toBe(false)
+		for (const invalid of [
+			{ ...reacquired, recoveryAnchorIndex: undefined },
+			{ ...reacquired, recoveryReacquiredIndex: 79 },
+			{ ...reacquired, nextSector: vehicle.nextSector + 1 },
+			{ ...reacquired, lap: vehicle.lap + 1 },
+			{ ...reacquired, finishedAt: 1 },
+			{ ...reacquired, x: vehicle.x + 200 },
+		]) {
+			expect(observe(invalid)).toContainEqual(expect.objectContaining({
+				code: 'path-jump', severity: 'error',
+			}))
+		}
+	})
 	it('ignores brief departures, then emits one finding for a sustained episode', () => {
 		const race = fixture()
 		const monitor = new LaneMonitor(race)

@@ -14,6 +14,7 @@ export type LaneIssueCode =
 	| 'wrong-way'
 	| 'stalled'
 	| 'path-jump'
+	| 'support-reacquired'
 	| 'invalid-state'
 	| 'invalid-lane'
 	| 'recovery'
@@ -354,24 +355,40 @@ export class LaneMonitor {
 			) {
 				let delta = distance - previousDistance
 				const length = race.path.totalLength
-				if (delta > length / 2) delta -= length
-				if (delta < -length / 2) delta += length
+				if (race.path.closed && delta > length / 2) delta -= length
+				if (race.path.closed && delta < -length / 2) delta += length
 				const jump =
 					Math.abs(delta) >
 					Math.max(
 						40,
 						Math.max(before?.speed ?? 0, vehicle.speed) * dt * 3 + 12,
 					)
-				this.condition(
-					observation,
-					sample,
-					'path-jump',
-					jump,
-					0,
-					dt,
-					'error',
-					`Road progress jumped ${Math.abs(delta).toFixed(1)} units in one physics step`,
-				)
+				// Player pathIndex is also the physical road-support reference.
+				// The engine records an explicit anchor on unrelated-arm reacquisition;
+				// this is not permission to jump race progress or teleport the body.
+				const displacement = before ? Math.hypot(vehicle.x - before.x, vehicle.y - before.y) : Infinity
+				const motionBound = Math.max(2, Math.max(before?.speed ?? 0, vehicle.speed) * dt * 1.5 + 2)
+				const supportReacquired = Boolean(jump && before && vehicle.player && before.player &&
+					race.path.closed && before.recoveryAnchorIndex === undefined &&
+					vehicle.recoveryAnchorIndex === before.pathIndex &&
+					vehicle.recoveryReacquiredIndex === vehicle.pathIndex &&
+					before.nextSector === vehicle.nextSector && before.lap === vehicle.lap &&
+					before.finishedAt === vehicle.finishedAt &&
+					!result.events.some(event => event.type === 'gate-crossed' && event.vehicleId === vehicle.id) &&
+					displacement <= motionBound)
+				const detail = vehicle.player ? JSON.stringify({
+					roadDelta: delta, displacement, motionBound,
+					before: before && { index: before.pathIndex, x: before.x, y: before.y,
+						speed: before.speed, lap: before.lap, gate: before.nextSector,
+						anchor: before.recoveryAnchorIndex, reacquired: before.recoveryReacquiredIndex },
+					after: { index: vehicle.pathIndex, x: vehicle.x, y: vehicle.y,
+						speed: vehicle.speed, lap: vehicle.lap, gate: vehicle.nextSector,
+						anchor: vehicle.recoveryAnchorIndex, reacquired: vehicle.recoveryReacquiredIndex },
+				}) : `Road progress jumped ${Math.abs(delta).toFixed(1)} units in one physics step`
+				this.condition(observation, sample, 'support-reacquired', supportReacquired,
+					0, dt, 'warning', detail)
+				this.condition(observation, sample, 'path-jump', jump && !supportReacquired,
+					0, dt, 'error', detail)
 				if (!jump) observation.progress += delta * (race.reversed ? -1 : 1)
 				if (observation.progress > observation.bestProgress + 6) {
 					observation.bestProgress = observation.progress
