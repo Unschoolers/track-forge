@@ -147,3 +147,13 @@
   .home-navigation .tf-menu-action { background: #202a36; border-color: #c1cad4; }
   .home-primary-dock [data-action='race-again'] { background: #202a36; }
 }
+
+.home-navigation [data-action='quests'] { grid-column: 1 / -1; }
+.quests-modal .modal-body { display: grid; gap: 1rem; }
+.quest-period { display: grid; gap: .5rem; }
+.quest-period-title { margin: 0; }
+.quest-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .6rem; align-items: center; }
+.quest-row-title { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; }
+.quest-reward, .quest-bonus { color: var(--tf-muted); font-weight: 600; }
+.quest-progress { width: 100%; height: .65rem; accent-color: #ff925c; }
+.quest-bonus { margin: .35rem 0 0; }

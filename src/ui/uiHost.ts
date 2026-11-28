@@ -19,6 +19,7 @@ import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
+import { createQuestsModal } from '@/ui/modals/questsModal'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
@@ -352,6 +353,7 @@ export class DomUiHost implements UiHost {
             nearby: this.runtime.nearby ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
+            quests: () => this.controller.dispatch({ type: 'open-quests' }),
             options: () =>
               this.controller.dispatch({
                 type: 'open-options',
@@ -512,6 +514,8 @@ export class DomUiHost implements UiHost {
     switch (state.overlay.type) {
       case 'none':
         return undefined
+      case 'quests':
+        return state.quests ? createQuestsModal(state.quests, close) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-share': {

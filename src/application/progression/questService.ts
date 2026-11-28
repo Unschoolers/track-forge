@@ -1,0 +1,81 @@
+import { advanceQuests, newQuestLedger, refreshQuestLedger, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
+import type { RaceResult } from '@/application/race/raceSession'
+
+export interface QuestStore {
+  load(): QuestLedger | null
+  save(ledger: QuestLedger): boolean
+}
+
+export interface QuestSnapshot {
+  readonly ledger: QuestLedger
+  readonly error: string | null
+}
+
+/** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
+export function questEventForRace(result: RaceResult): QuestEvent | null {
+  if (result.outcome !== 'finished' || result.playerTime === null ||
+      !Number.isFinite(result.playerTime) || result.playerTime <= 0 || result.mode === 'boost-practice') return null
+  const activities: Exclude<QuestKind, 'build'>[] = ['finish']
+  if ((result.mode ?? 'normal') === 'normal' && result.playerPlace === 1 &&
+      result.standings.some(driver => !driver.player)) activities.push('win')
+  if (result.mode === 'nearby') activities.push('multiplayer')
+  if (result.mode === 'ghost' && result.ghostTime !== undefined &&
+      Number.isFinite(result.ghostTime) && result.ghostTime > result.playerTime) activities.push('ghost')
+  return { kind: 'race', activities }
+}
+
+/** Use finalized peer standings, never the solo result's placeholder placement.
+ * A disconnected field alone is not a competitive victory. */
+export function isNearbyQuestWin(standings: readonly {
+  readonly local: boolean
+  readonly time: number | null | undefined
+  readonly left: boolean
+}[]): boolean {
+  if (standings.some(driver => driver.time === undefined && !driver.left)) return false
+  const local = standings.find(driver => driver.local)
+  if (!local || typeof local.time !== 'number' || !Number.isFinite(local.time) || local.time <= 0) return false
+  const time = local.time
+  const opponents = standings.filter(driver => !driver.local && typeof driver.time === 'number' &&
+    Number.isFinite(driver.time) && driver.time > 0)
+  return opponents.length > 0 && opponents.every(driver => typeof driver.time === 'number' && driver.time > time)
+}
+
+/** Progress and balance commit together. Never award against an unreadable ledger. */
+export class QuestService {
+  private ledger: QuestLedger | null = null
+  private error: string | null = null
+  private loaded = false
+
+  constructor(private readonly store: QuestStore) {}
+
+  private load(now: number): QuestLedger {
+    if (!this.loaded) {
+      try {
+        this.ledger = this.store.load() ?? newQuestLedger(now)
+        this.loaded = true
+        this.error = null
+      } catch (error: unknown) {
+        console.error('Quest ledger could not be loaded.', error)
+        this.error = 'Quest progress is unavailable. Your saved data has not been replaced.'
+      }
+    }
+    return this.ledger ?? newQuestLedger(now)
+  }
+
+  snapshot(now: number): QuestSnapshot {
+    return { ledger: refreshQuestLedger(this.load(now), now), error: this.error }
+  }
+
+  record(now: number, event: QuestEvent): void {
+    const current = this.load(now)
+    if (!this.loaded) return
+    const next = advanceQuests(current, now, event)
+    if (next === current) return
+    if (!this.store.save(next)) {
+      this.error = 'Quest progress could not be saved. No paint cans were awarded for this activity.'
+      return
+    }
+    this.ledger = next
+    this.error = null
+  }
+}
