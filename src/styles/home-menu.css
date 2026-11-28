@@ -188,8 +188,34 @@
 .quest-can-icon { width: 19px; height: 23px; }
 .quest-reward-caption { grid-column: 1 / -1; text-align: center; font-size: .64rem; font-weight: 650; }
 .quest-bonus { border-bottom: 0; border-radius: 12px; padding-inline: .35rem; background: #ff925c13; }
-@media (min-width: 740px) and (min-height: 440px) { .quest-periods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-[data-graphics-quality='low'] .quests-modal .quest-period { background: #101821; }
+/* A single period keeps the full quest set within reach on portrait phones. */
+.quest-period[hidden] { display: none; }
+.quest-wallet { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .7rem; padding: .75rem .85rem; border: 1px solid #dceeff40; border-radius: 20px; background: linear-gradient(115deg, #ff925c20, #1526378f 55%, #10192390); }
+.quest-wallet > .quest-can-icon { width: 32px; height: 38px; color: #ffb18a; }
+.quest-wallet-details, .quest-wallet-ready { display: grid; gap: .1rem; }
+.quest-wallet-balance, .quest-ready-amount { font-size: 1.65rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.quest-wallet-ready { text-align: right; }
+.quest-ready-amount { color: #ffb18a; }
+.quest-wallet .quest-reset { font-size: .65rem; letter-spacing: .06em; }
+.quest-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; padding: .3rem; border: 1px solid #d5e6f440; border-radius: 18px; background: #152638bb; }
+.quest-tab { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: .45rem; border: 1px solid transparent; border-radius: 14px; color: #d6e1ed; background: transparent; font: 700 .9rem/1.2 var(--menu-control-font); touch-action: manipulation; }
+.quest-tab[aria-pressed='true'] { background: #e8edf3e8; color: #18222c; border-color: #ffffff85; box-shadow: 0 2px 8px #0004; }
+.quest-tab-ready { min-width: 1.3rem; padding: .15rem .3rem; border-radius: 99px; background: #ff925c; color: #20110a; font-size: .7rem; text-align: center; }
+.quest-expiry { text-align: center; }
+.quest-row:has([data-reward-state='ready']) .quest-label { color: #ffe0ca; }
+.quest-row:has([data-reward-state='redeemed']) .quest-progress::-webkit-progress-value { background: #86c9a0; }
+.quest-row:has([data-reward-state='redeemed']) .quest-progress::-moz-progress-bar { background: #86c9a0; }
+#app .quests-modal button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 600px) and (orientation: portrait) {
+  #app .quests-modal { padding: 0; background-image: linear-gradient(0deg, #080d16c4, #080d1644), url('../assets/title/city-harbor-portrait.webp'); }
+  #app .quests-modal .modal-card { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  #app .quests-modal .modal-header { padding-top: max(.7rem, env(safe-area-inset-top)); }
+  #app .quests-modal .modal-body { padding: .6rem max(.65rem, env(safe-area-inset-left)) max(.7rem, env(safe-area-inset-bottom)); }
+  .quest-period { padding: .55rem .7rem; gap: .15rem; }
+  .quest-row { min-height: 54px; padding-block: .25rem; }
+}
+@media (min-width: 740px) { #app .quests-modal .modal-card { width: min(36rem, 100%); } }
+[data-graphics-quality='low'] .quests-modal .quest-period, [data-graphics-quality='low'] .quests-modal .quest-wallet { background: #101821; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .quests-modal .modal-card, .quests-modal .quest-period { background: #101821; }
 }

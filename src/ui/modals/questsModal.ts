@@ -1,6 +1,6 @@
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
-import { element } from '@/ui/dom'
+import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
+import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
@@ -41,14 +41,50 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
   return control
 }
 
-export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void): HTMLElement {
+export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
+  selected?: QuestPeriod, select?: (period: QuestPeriod) => void): HTMLElement {
   const { ledger, error } = snapshot
   const pending = pendingQuestRewards(ledger)
   const frame = createModalFrame('Quests', `${ledger.balance} spray paint ${ledger.balance === 1 ? 'can' : 'cans'}`, close, 'quests-modal')
   frame.overlay.dataset.modal = 'quests'
+  const available = (period: QuestPeriod) => claimableRewards(ledger[period], period)
+  let active = selected ?? (available('daily').length === 0 && available('weekly').length > 0 ? 'weekly' : 'daily')
+  const readyCans = (['daily', 'weekly'] as const).reduce((sum, period) =>
+    sum + available(period).reduce((total, reward) => total + rewardCans(period, reward), 0), 0)
+  const wallet = element('div', 'quest-wallet')
+  const walletIcon = sprayCan()
+  const walletDetails = element('div', 'quest-wallet-details')
+  walletDetails.append(element('span', 'quest-reset', 'PAINT WALLET'), element('strong', 'quest-wallet-balance', String(ledger.balance)))
+  const readyDetails = element('div', 'quest-wallet-ready')
+  readyDetails.append(element('strong', 'quest-ready-amount', readyCans ? `+${readyCans}` : '0'),
+    element('span', 'quest-reset', readyCans ? 'CANS TO REDEEM' : 'CANS READY'))
+  wallet.append(walletIcon, walletDetails, readyDetails)
   const intro = element('p', 'quest-intro', pending ? `${pending} reward${pending === 1 ? '' : 's'} ready · Tap a spray can to redeem.` : 'Complete quests, then tap a spray can to redeem.')
   intro.setAttribute('role', 'status')
-  frame.body.append(intro)
+  const tabs = element('nav', 'quest-tabs')
+  tabs.setAttribute('aria-label', 'Quest period')
+  const tabButtons = new Map<QuestPeriod, HTMLButtonElement>()
+  const sections = new Map<QuestPeriod, HTMLElement>()
+  function setPeriod(period: QuestPeriod): void {
+    active = period
+    for (const [id, section] of sections) section.hidden = id !== active
+    for (const [id, tab] of tabButtons) tab.setAttribute('aria-pressed', String(id === active))
+  }
+  for (const period of ['daily', 'weekly'] as const) {
+    const tab = button('', `quest-period-${period}`, () => {
+      if (period === active) return
+      if (select) select(period)
+      else setPeriod(period)
+    }, 'quest-tab')
+    const label = period === 'daily' ? 'Daily' : 'Weekly'
+    tab.append(element('span', undefined, label))
+    const ready = available(period).length
+    if (ready) tab.append(element('span', 'quest-tab-ready', String(ready)))
+    tab.setAttribute('aria-label', ready ? `${label}, ${ready} rewards ready` : label)
+    tabs.append(tab)
+    tabButtons.set(period, tab)
+  }
+  frame.body.append(wallet, intro, tabs)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
     message.setAttribute('role', 'alert')
@@ -57,12 +93,16 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   const periods = element('div', 'quest-periods')
   for (const period of ['daily', 'weekly'] as const) {
     const section = element('section', 'quest-period')
+    sections.set(period, section)
     const progress = ledger[period]
     const complete = completedQuests(progress, period)
     const heading = element('div', 'quest-period-heading')
     heading.append(element('h3', 'quest-period-title', period === 'daily' ? 'Daily quests' : 'Weekly quests'),
       element('span', 'quest-period-count', `${complete}/5`))
-    section.append(heading, element('p', 'quest-reset', period === 'daily' ? 'Resets at 00:00 UTC' : 'Resets Monday at 00:00 UTC'))
+    const resetAt = new Date((progress.id + (period === 'daily' ? 1 : 7)) * 86_400_000)
+    const reset = element('p', 'quest-reset', `Resets ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(resetAt)}`)
+    reset.title = resetAt.toISOString()
+    section.append(heading, reset)
     for (const kind of QUEST_KINDS) {
       const definition = QUEST_RULES[kind]
       const rule = definition[period]
@@ -87,6 +127,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     section.append(bonus)
     periods.append(section)
   }
-  frame.body.append(periods, element('p', 'quest-reset', 'Redeem before the period resets. Unclaimed rewards expire.'))
+  setPeriod(active)
+  frame.body.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
   return frame.overlay
 }

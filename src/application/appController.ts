@@ -303,10 +303,15 @@ export class AppController {
           this.update({ ...this.state })
         }
         break
+      case 'select-quest-period':
+        if (this.state.overlay.type === 'quests') {
+          this.update({ ...this.state, overlay: { type: 'quests', period: command.period }, notice: null })
+        }
+        break
       case 'claim-quest':
         if (this.state.overlay.type === 'quests' && this.dependencies.quests) {
           const cans = this.dependencies.quests.claim(this.now(), command.claim)
-          this.update({ ...this.state, notice: cans > 0 ? `+${cans} paint ${cans === 1 ? 'can' : 'cans'} redeemed!` : null })
+          this.update({ ...this.state, overlay: { type: 'quests', period: command.claim.period }, notice: cans > 0 ? `+${cans} paint ${cans === 1 ? 'can' : 'cans'} redeemed!` : null })
         }
         break
       case 'open-quests':

@@ -30,7 +30,9 @@ export class DialogController {
     }
     if (next.type === this.previousOverlay.type) {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
-      this.dialogScroll = dialog?.querySelector('.modal-body')?.scrollTop ?? 0
+      const switchedQuestPeriod = next.type === 'quests' && this.previousOverlay.type === 'quests' &&
+        next.period !== this.previousOverlay.period && active instanceof HTMLElement && active.dataset.action?.startsWith('quest-period-')
+      this.dialogScroll = switchedQuestPeriod ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
       }
