@@ -313,15 +313,11 @@ export class AppController {
           ? { type: 'race-setup' } : { type: 'none' }, notice: 'Garage builds saved.' })
         break
       }
-      case 'open-paint-shop':
-        if (this.state.mode === 'home' && this.dependencies.quests) {
-          this.update({ ...this.state, overlay: { type: 'paint-shop' }, notice: null })
-        }
-        break
       case 'select-car-paint':
-        if (this.state.overlay.type === 'paint-shop' && this.dependencies.quests) {
-          this.dependencies.quests.paint(this.now(), command.car, command.paint)
-          this.update({ ...this.state })
+        if (this.state.overlay.type === 'garage' && this.dependencies.quests) {
+          const now = this.now()
+          this.dependencies.quests.paint(now, command.car, command.paint)
+          this.update({ ...this.state, quests: this.dependencies.quests.snapshot(now), notice: null })
         }
         break
       case 'select-quest-period':

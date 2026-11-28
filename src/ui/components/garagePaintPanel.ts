@@ -1,0 +1,51 @@
+import { CAR_PALETTE, getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import type { CarId } from '@/domain/model'
+import type { QuestSnapshot } from '@/application/progression/questService'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
+import { createMenuAction } from '@/ui/menu/menuControls'
+import { element } from '@/ui/dom'
+
+export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | undefined,
+  select: ((car: CarId, paint: PaintChoice) => void) | undefined): HTMLElement {
+  const content = element('div', 'garage-paint-choices')
+  if (!snapshot || !select) {
+    content.append(element('p', 'modal-subtitle', 'Paint inventory is unavailable on this device.'))
+    return content
+  }
+  const { ledger, error } = snapshot
+  const current = getCarPaint(ledger.paintGarage, car)
+  const heading = element('div', 'garage-paint-heading')
+  heading.append(element('strong', undefined, 'Paint finish'),
+    element('span', 'garage-paint-wallet', `${ledger.balance} cans · cosmetic only`))
+  content.append(heading, element('p', 'modal-subtitle', 'Collect 100 matching cans to unlock a color. Owned paints equip for free.'))
+  if (error) {
+    const message = element('p', 'garage-error', error)
+    message.setAttribute('role', 'alert')
+    content.append(message)
+  }
+  const grid = element('div', 'garage-paint-grid')
+  const factory = createMenuAction(current.equipped === 'factory' ? 'Factory · Equipped' : 'Factory · Equip',
+    `paint-${car}-factory`, () => select(car, 'factory'))
+  factory.classList.add('garage-paint-factory')
+  factory.setAttribute('aria-pressed', String(current.equipped === 'factory'))
+  factory.disabled = current.equipped === 'factory'
+  grid.append(factory)
+  for (const paint of new Set<PaintColor>([...CAR_PALETTE[car], ...current.owned])) {
+    const entry = PAINT_COLORS[paint]
+    const owned = current.owned.includes(paint)
+    const equipped = current.equipped === paint
+    const affordable = ledger.inventory[paint] >= entry.cost
+    const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, paint))
+    action.classList.add('garage-paint-choice')
+    action.style.setProperty('--paint-swatch', entry.swatch)
+    action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
+      element('span', 'garage-paint-count', owned ? 'Owned' : `${ledger.inventory[paint]}/${entry.cost} cans`),
+      element('span', 'garage-paint-state', equipped ? 'Equipped' : owned ? 'Equip' : affordable ? 'Unlock & equip' : 'Locked'))
+    action.setAttribute('aria-label', `${entry.label}, ${equipped ? 'equipped' : owned ? 'equip' : `${ledger.inventory[paint]} of ${entry.cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+    action.setAttribute('aria-pressed', String(equipped))
+    action.disabled = equipped || (!owned && !affordable)
+    grid.append(action)
+  }
+  content.append(grid)
+  return content
+}

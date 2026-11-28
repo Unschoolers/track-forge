@@ -76,3 +76,32 @@
   .garage-stat-panel { padding: .6rem; }
   .garage-stat-row { grid-template-columns: minmax(0, 1fr) 44px minmax(0, .9fr) 1.2rem 44px; }
 }
+
+/* One car selector and one active glass control panel. */
+#app .garage-modal [hidden] { display: none !important; }
+.garage-art-slot { min-width: 0; }
+.garage-mode-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; padding: .3rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435a8; }
+#app .garage-modal .garage-mode-tabs .tf-menu-action { min-height: 44px; }
+#app .garage-modal :is(.garage-mode-tabs, .garage-paint-grid) .tf-menu-action[aria-pressed='true'] { border-color: var(--garage-accent); box-shadow: inset 0 -2px var(--garage-accent); background: #ffffff22; color: #fff; }
+.garage-paint-panel { padding: .75rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435b8; min-width: 0; }
+.garage-paint-choices { display: grid; gap: .5rem; }
+.garage-paint-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem; }
+.garage-paint-wallet { color: #d3e3f1; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.garage-paint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+#app .garage-modal .garage-paint-factory { grid-column: 1 / -1; min-height: 44px; }
+#app .garage-modal .garage-paint-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: .15rem .4rem; min-height: 70px; min-width: 0; padding: .45rem; text-align: left; font-size: .7rem; border-left: 3px solid var(--paint-swatch); white-space: normal; overflow-wrap: anywhere; }
+.garage-paint-choice .quest-can-icon { grid-row: 1 / 4; width: 1.6rem; height: 2rem; }
+.garage-paint-name { font-size: .83rem; }
+.garage-paint-count { color: #d9e6f3; font-size: .7rem; font-variant-numeric: tabular-nums; }
+#app .garage-modal .garage-paint-choice:disabled { opacity: .72; cursor: default; }
+#app .garage-modal .garage-paint-choice[aria-pressed='true'] { opacity: 1; }
+#app .garage-modal .modal-footer:has([data-action='garage-paint-done']:not([hidden])) { grid-template-columns: 1fr; }
+@media (max-width: 640px) and (orientation: portrait) {
+  .garage-art-slot { grid-row: 1 / 4; }
+  .garage-art-slot .garage-car-art { height: clamp(4.5rem, 14svh, 8rem); }
+  .garage-paint-panel { padding: .6rem; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .garage-mode-tabs, .garage-paint-panel { background: #162332; }
+}
+[data-graphics-quality='low'] .garage-modal :is(.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel) { background: #162332; }

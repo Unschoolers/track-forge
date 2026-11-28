@@ -16,7 +16,6 @@ export function createHomeScreen(
     readonly raceAgain: () => void
     readonly nearby?: (() => void) | undefined
     readonly garage?: () => void
-    readonly paintShop?: () => void
     readonly quests?: () => void
     readonly cup?: () => void
     readonly options: () => void
@@ -89,7 +88,6 @@ export function createHomeScreen(
     const ready = pendingQuestRewards(state.quests.ledger)
     navigationDock.append(createMenuAction(ready ? `Quests · ${ready} ready` : `Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
   }
-  if (actions.paintShop && state.quests) navigationDock.append(createMenuAction('Paint shop', 'paint-shop', actions.paintShop))
   if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
   footer.append(primaryDock, navigationDock)
   return screen

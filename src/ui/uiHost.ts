@@ -1,8 +1,7 @@
-import { createGarageModal } from '@/ui/modals/garageModal'
+import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { receivedPaint } from '@/domain/progression/carPaint'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
 import type { QuestClaim } from '@/domain/progression/quests'
-import { createPaintShopModal } from '@/ui/modals/paintShopModal'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, createNearbyRaceResults, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -329,6 +328,13 @@ export class DomUiHost implements UiHost {
     const previous = this.previousSnapshot
     this.previousSnapshot = state
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
+    // Paint commits refresh the wallet without rebuilding local performance edits.
+    if (previous?.overlay.type === 'garage' && state.overlay.type === 'garage' &&
+        previous.overlay.returnTo === state.overlay.returnTo && previous.mode === state.mode &&
+        previous.preferences === state.preferences && previous.overlay.draft === state.overlay.draft) {
+      const existing = this.root.querySelector<HTMLElement>('.garage-modal')
+      if (existing && refreshGarageModal(existing, state.quests, state.notice)) return
+    }
     // Same setup: keep the shell, focused controls, canvas and SVG lenses connected.
     if (previous?.overlay.type === 'race-setup' && state.overlay.type === 'race-setup' &&
       previous.currentTrack === state.currentTrack && previous.mode === state.mode &&
@@ -377,7 +383,6 @@ export class DomUiHost implements UiHost {
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
-            paintShop: () => this.controller.dispatch({ type: 'open-paint-shop' }),
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             options: () =>
               this.controller.dispatch({
@@ -542,9 +547,8 @@ export class DomUiHost implements UiHost {
       case 'garage':
         return createGarageModal(state.overlay.draft ?? state.preferences.playerBuilds, state.overlay.car ?? state.preferences.car, {
           close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
-        }, state.notice)
-      case 'paint-shop':
-        return state.quests ? createPaintShopModal(state.quests, (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }), close) : undefined
+          paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+        }, state.notice, state.quests)
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuest(claim),
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period })) : undefined
