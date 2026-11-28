@@ -45,9 +45,17 @@ export async function tunePlayerPilots({ pool, baselines, trials }) {
     selectedRecords.push(...(winner?.measured ?? calibration), ...validation)
     // A failed holdout is visible and never changes the calibration winner.
     const publicCandidate = ({ measured: _measured, ...candidate }) => candidate
+    const errorCounts = items => {
+      const counts = {}
+      for (const { result } of items) for (const event of result.events) {
+        if (event.severity === 'error') counts[event.code] = (counts[event.code] ?? 0) + 1
+      }
+      return counts
+    }
     return { car, perturbation, selected: winner ? publicCandidate(winner) : null,
       candidates: candidates.map(publicCandidate),
-      holdout: score(holdout, validation, { requireBenefit: false }) }
+      holdout: score(holdout, validation, { requireBenefit: false }),
+      errors: { baseline: errorCounts(group), selected: errorCounts([...(winner?.measured ?? calibration), ...validation]) } }
   }))
   return { attemptedPerBuild, records, selectedRecords, builds }
 }

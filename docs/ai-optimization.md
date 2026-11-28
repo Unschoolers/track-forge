@@ -379,3 +379,15 @@ back to another policy on a failed holdout. Reports label holdout rejections
 and preserve comparison reasons; the diagnostic job can complete successfully
 while a proposed pilot is rejected. No production driver profile is changed.
 The search remains limited and the 30-point conversion is still uncalibrated.
+
+#### Player diagnostic contract
+
+The first per-build search (#483, workflow 46171025504) executed but selected
+zero profiles and rejected all 44 holdout validations with simulation error
+events. The lane monitor had been applying AI planned-lane bounds to the
+player's measured lateral position when no AI lane plan exists. Restrict that
+specific invariant to actual AI plans; continue recording player off-road
+exposure and all invalid-state, path-jump, recovery and timeout findings.
+Publish per-code error counts for baseline and selected trials in the pilot
+validation output so any remaining rejection can be diagnosed without
+weakening the scorer. Re-run the search before deriving upgrade prices.
