@@ -1,3 +1,4 @@
+import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -43,7 +44,7 @@ export type OverlayReturn =
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
 export type AppOverlay =
-  | { readonly type: 'quests' }
+  | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | { readonly type: 'paint-shop' }
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
@@ -123,6 +124,8 @@ export interface EditorUiState {
 
 export type AppCommand =
   | { readonly type: 'open-quests' }
+  | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
+  | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
   | { readonly type: 'open-paint-shop' }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'go-home' }
