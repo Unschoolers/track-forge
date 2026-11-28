@@ -44,6 +44,12 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
         highScores: [],
       }
     }
+    if (setup.playerTuning) {
+      return { mode: 'normal', playerTuning: setup.playerTuning, outcome, routeKind: normalizeRouteKind(track.routeKind),
+        splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1, trackId: track.id, trackName: track.name,
+        playerPlace: ranked.indexOf(player) + 1, playerTime: outcome === 'finished' ? player.finishedAt : null,
+        newRecord: false, standings: ranked.map(toRaceStanding), highScores: [] }
+    }
     const category = raceCategory(track, setup)
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     // Local/legacy stores can contain long histories. Never spread all

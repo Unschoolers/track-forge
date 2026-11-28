@@ -54,6 +54,7 @@ try {
     })
   }
   const { perturbPlayerPhysics } = await server.ssrLoadModule('/qa/lanes/playerStatSensitivity.ts')
+  const { resolvePlayerTuning } = await server.ssrLoadModule('/src/domain/race/playerTuning.ts')
   const playerProbes = workerData.playerProbes
     ? (await server.ssrLoadModule('/qa/lanes/balancePlayerProbes.ts')).runPlayerBalanceMatrix()
     : null
@@ -97,7 +98,8 @@ try {
         ...(task.mode === 'duel' ? { duelOpponentCar: task.opponentCar,
           ...(task.duelOpponentSpeedLimit !== undefined ? { duelOpponentSpeedLimit: task.duelOpponentSpeedLimit } : {}) } : {}),
         laps: scenario.laps, seconds: scenario.seconds,
-        ...(task.playerPerturbation ? { playerPhysics: perturbPlayerPhysics(task.car, task.playerPerturbation.attribute, task.playerPerturbation.delta) } : {}),
+        ...(task.playerTuning ? { playerPhysics: resolvePlayerTuning(task.car, task.playerTuning) }
+          : task.playerPerturbation ? { playerPhysics: perturbPlayerPhysics(task.car, task.playerPerturbation.attribute, task.playerPerturbation.delta) } : {}),
         ...(passingStudy
           ? { aiPassingPolicyOverrides: { [task.car]: policy } }
           : { aiProfileOverrides: drivingOverrides }),

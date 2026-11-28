@@ -14,7 +14,7 @@ const labels: Record<PlayerAttribute, string> = {
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void },
   notice: string | null = null): HTMLElement {
-  const frame = createModalFrame('Garage', 'Performance workshop · draft builds', actions.close, 'garage-modal')
+  const frame = createModalFrame('Garage', 'Performance workshop · player tuning', actions.close, 'garage-modal')
   const draft = { ...createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS) }
   let selected = initialCar
   const tabs = element('nav', 'garage-car-tabs')
@@ -66,7 +66,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.append(row)
     return { attribute, minus, plus, value, segments }
   })
-  const warning = element('p', 'garage-preview-note', 'Draft only. Saved builds will affect player handling once calibration is complete. AI opponents and current races remain stock.')
+  const warning = element('p', 'garage-preview-note', 'Modified builds apply in normal AI races (unranked). Stock builds, ghosts, cups and multiplayer retain factory physics. AI opponents always remain stock.')
   const status = element('p', 'garage-draft-status')
   status.setAttribute('role', 'status')
   panel.append(status, warning)

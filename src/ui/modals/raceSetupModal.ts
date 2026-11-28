@@ -1,3 +1,4 @@
+import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
@@ -94,7 +95,7 @@ export function createRaceSetupModal(
     sections: [...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), lightingSection, mode],
   })
   if (actions.garage) frame.body.querySelector('.race-preparation-picker')?.append(
-    button('Garage · draft builds', 'setup-garage', actions.garage, 'button garage-setup-link'))
+    button('Garage', 'setup-garage', actions.garage, 'button garage-setup-link'))
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(button('Back', 'setup-back', actions.close, 'button'),
     button('Options', 'setup-options', actions.options, 'button'), start)
@@ -189,7 +190,13 @@ export function createRaceSetupModal(
       const summary = fresh.querySelector('.car-summary')
       if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
     }
-    const startLabel = raceMode === 'boost-practice' ? 'Start Boost Practice'
+    const tuned = raceMode === 'normal' && playerTuningForBuild(state.preferences.car, state.preferences.playerBuilds?.[state.preferences.car])
+    const garageLink = frame.body.querySelector<HTMLButtonElement>('.garage-setup-link')
+    if (garageLink) {
+      const label = [...garageLink.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
+      if (label) label.textContent = tuned ? 'Garage · tuned (unranked)' : 'Garage · stock race'
+    }
+    const startLabel = tuned ? 'Start tuned race' : raceMode === 'boost-practice' ? 'Start Boost Practice'
       : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : 'Start Race'
     if (start.textContent !== startLabel) {
       // Keep the mounted optical and touch layers.

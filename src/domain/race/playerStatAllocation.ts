@@ -1,8 +1,6 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 
-/** Proposed garage budget, independent of physics calibration.
- * No allocation changes handling until a validated conversion is wired in.
- */
+/** Player-only garage point budget. */
 export const PLAYER_ATTRIBUTES = ['speed', 'acceleration', 'handling', 'braking', 'offroad'] as const
 export type PlayerAttribute = typeof PLAYER_ATTRIBUTES[number]
 export type PlayerStatAllocation = Readonly<Record<PlayerAttribute, number>>

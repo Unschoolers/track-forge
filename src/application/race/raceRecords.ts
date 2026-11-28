@@ -33,6 +33,7 @@ export function courseIdentity(track: Track): string {
 }
 
 export function raceCategory(track: Track, setup: RaceSetup): ScoreCategory {
+  if (setup.playerTuning) throw new Error('Tuned races do not have a ranked stock score category.')
   if (setup.mode === 'nearby' || setup.mode === 'boost-practice') {
     throw new Error(`${setup.mode} races do not have a ranked solo score category.`)
   }

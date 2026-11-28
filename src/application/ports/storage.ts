@@ -63,7 +63,7 @@ export type GraphicsQuality = 'low' | 'medium' | 'high'
 export type SteeringSensitivity = 0.75 | 1 | 1.5
 
 export interface Preferences {
-  /** Saved draft garage builds; not yet applied to races. */
+  /** Saved player-only garage builds. */
   readonly playerBuilds?: PlayerBuilds
   readonly car: CarId
   readonly difficulty: DifficultyId

@@ -232,7 +232,7 @@ export class AppController {
         this.recordQuestActivity(questEvent)
       }
       if (snapshot.result.mode === 'nearby') this.recordNearbyQuestWin()
-      if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
+      if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice' || snapshot.result.playerTuning) {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
       }
@@ -310,7 +310,7 @@ export class AppController {
           break
         }
         this.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
-          ? { type: 'race-setup' } : { type: 'none' }, notice: 'Garage builds saved. Race physics remain stock.' })
+          ? { type: 'race-setup' } : { type: 'none' }, notice: 'Garage builds saved.' })
         break
       }
       case 'open-paint-shop':
@@ -475,7 +475,7 @@ export class AppController {
         break
       case 'race-best-ghost': {
         const { track, setup } = this.dependencies.raceSession.snapshot()
-        if (this.state.mode === 'race' && track && setup && setup.mode !== 'nearby' &&
+        if (this.state.mode === 'race' && track && setup && !setup.playerTuning && setup.mode !== 'nearby' &&
             this.dependencies.raceSession.ghostTime?.(track, setup) != null) {
           this.dependencies.raceSession.start(track, { ...setup, mode: 'ghost' })
           if (!this.state.cup) this.rememberRace()

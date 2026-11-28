@@ -32,7 +32,7 @@ describe('garage modal', () => {
     const close = vi.fn()
     const modal = createGarageModal(DEFAULT_PLAYER_BUILDS, 'yellow', { close, save: vi.fn() })
     expect(modal.querySelector('[data-action="garage-car-yellow"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(modal.textContent).toContain('AI opponents and current races remain stock')
+    expect(modal.textContent).toContain('AI opponents always remain stock')
     modal.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
     expect(close).toHaveBeenCalledOnce()
   })
