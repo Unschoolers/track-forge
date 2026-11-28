@@ -79,6 +79,7 @@ export class AppController {
   private readonly unsubscribeNearbyStart: (() => void) | undefined
   private readonly unsubscribeNearbyCountdown: (() => void) | undefined
   private unsubscribeRace: (() => void) | undefined
+  private lastQuestRunId: number | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -218,7 +219,10 @@ export class AppController {
         return
       }
       const questEvent = questEventForRace(snapshot.result)
-      if (questEvent) dependencies.quests?.record(this.now(), questEvent)
+      if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
+        this.lastQuestRunId = snapshot.runId
+        dependencies.quests?.record(this.now(), questEvent)
+      }
       if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
