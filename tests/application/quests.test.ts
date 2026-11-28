@@ -14,6 +14,17 @@ const baseResult: RaceResult = {
 }
 
 describe('daily and weekly quests', () => {
+  it('reveals one matching color per random draw and never rerolls a redeemed claim', () => {
+    const ledger = advanceQuests(newQuestLedger(monday), monday, { kind: 'build', trackId: 'new' })
+    const draws = [0, .99]
+    const claim = { period: 'daily' as const, periodId: ledger.daily.id, reward: 'build' as const }
+    const next = claimQuestReward(ledger, monday, claim, () => draws.shift() ?? 0)
+    expect(next.inventory.green).toBe(1)
+    expect(next.inventory.turquoise).toBe(1)
+    expect(next.balance).toBe(2)
+    expect(claimQuestReward(next, monday, claim, () => { throw Error('Duplicate draw') })).toBe(next)
+  })
+
   it('awards every reward and both bonuses exactly once (104 cans per perfect week)', () => {
     let ledger = newQuestLedger(monday)
     for (let d = 0; d < 7; d++) {

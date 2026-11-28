@@ -226,3 +226,13 @@
 .paint-shop-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
 .paint-shop-choices .tf-menu-action { font-size: .8rem; min-width: 0; min-height: 44px; }
 .paint-shop-choice { border-left: .35rem solid var(--paint-swatch); }
+
+.paint-can-sprite { display: inline-block; flex: none; width: 32px; height: 32px; background-image: url('../assets/ui/spray-cans.webp'); background-repeat: no-repeat; background-size: 400% 400%; background-position: var(--can-x) var(--can-y); filter: drop-shadow(0 0 3px var(--can-color)); }
+.quest-inventory { border: 1px solid #e0f0ff24; border-radius: 14px; padding: .5rem .7rem; background: #0c172270; }
+.quest-inventory summary { padding: .35rem 0; cursor: pointer; font-weight: 650; }
+.quest-inventory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+.quest-inventory-item { display: grid; justify-items: center; gap: .2rem; font-size: .7rem; padding: .3rem 0; }
+.quest-inventory-item strong { font-variant-numeric: tabular-nums; }
+.paint-shop-choice { display: flex; align-items: center; gap: .4rem; }
+#app .paint-shop-modal { background: linear-gradient(145deg, #07101a90, #09111bc9), url('../assets/title/city-harbor.webp') center / cover no-repeat; backdrop-filter: none; }
+#app .paint-shop-modal .modal-card { background: #101c29bb; border-color: var(--menu-static-card-border); }
