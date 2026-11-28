@@ -117,17 +117,15 @@ export function createEditorContextDock(
       createContextRow(
         createSegmentedButtons('Terrain brush', [
           terrainBrushChoice(
-            'raise',
-            state.editor.environmentId === 'kids-room' ? 'BUNCH' : 'RAISE',
-            state.editorUi.terrainBrush.mode === 'raise',
+            'level-1',
+            'LEVEL 1',
+            state.editorUi.terrainBrush.mode === 'level-1' || state.editorUi.terrainBrush.mode === 'raise',
             actions.terrainMode,
           ),
-          // Terrain has one authored height. LOWER removes terrain to ground;
-          // GROUND represents the same stateful eraser mode and is selected.
           terrainBrushChoice(
-            'lower',
-            state.editor.environmentId === 'kids-room' ? 'FLATTEN' : 'LOWER',
-            state.editorUi.terrainBrush.mode === 'lower',
+            'level-2',
+            'LEVEL 2',
+            state.editorUi.terrainBrush.mode === 'level-2',
             actions.terrainMode,
           ),
           terrainBrushChoice(
@@ -139,7 +137,7 @@ export function createEditorContextDock(
           terrainBrushChoice(
             'ground',
             'GROUND',
-            state.editorUi.terrainBrush.mode === 'ground',
+            state.editorUi.terrainBrush.mode === 'ground' || state.editorUi.terrainBrush.mode === 'lower',
             actions.terrainMode,
           ),
         ]),
@@ -225,7 +223,7 @@ function structureChoice(
 }
 
 function terrainBrushChoice(
-  verb: 'raise' | 'lower' | 'water' | 'ground',
+  verb: 'level-1' | 'level-2' | 'water' | 'ground',
   label: string,
   pressed: boolean,
   select: (mode: TerrainBrushMode) => void,
@@ -235,8 +233,13 @@ function terrainBrushChoice(
     label,
     action: `terrain-brush-${verb}`,
     pressed,
-    ariaLabel:
-      verb === 'lower' ? 'Lower terrain to ground' : `${label[0]}${label.slice(1).toLowerCase()} terrain`,
+    ariaLabel: verb === 'level-1'
+      ? 'Paint terrain at absolute level 1'
+      : verb === 'level-2'
+        ? 'Paint terrain at absolute level 2'
+        : verb === 'ground'
+          ? 'Paint ground at level 0'
+          : 'Paint water at level 0',
     data: { terrainBrush: verb },
     select: () => select(verb),
   }

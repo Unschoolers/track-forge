@@ -135,12 +135,18 @@ export function createRaceFlyoverRenderer(
 
   // Merge adjacent authored terrain cells into short rows to preserve large shapes
   // without painting tens of thousands of individual tiles per animation frame.
-  const terrain = [...track.terrain.cells].sort((a, b) => a.kind.localeCompare(b.kind) || a.row - b.row || a.column - b.column)
-  const runs: { kind: 'hill' | 'water'; row: number; column: number; count: number }[] = []
+  const terrain = track.terrain.cells.map(cell => ({
+    ...cell,
+    // Legacy cells are level one; newer authored cells retain their nominal level.
+    level: cell.kind === 'hill'
+      ? (cell as typeof cell & { readonly level?: number }).level ?? 1
+      : 0,
+  })).sort((a, b) => a.kind.localeCompare(b.kind) || a.level - b.level || a.row - b.row || a.column - b.column)
+  const runs: { kind: 'hill' | 'water'; level: number; row: number; column: number; count: number }[] = []
   for (const cell of terrain) {
     const last = runs[runs.length - 1]
-    if (last && last.kind === cell.kind && last.row === cell.row && last.column + last.count === cell.column) last.count++
-    else runs.push({ kind: cell.kind, row: cell.row, column: cell.column, count: 1 })
+    if (last && last.kind === cell.kind && last.level === cell.level && last.row === cell.row && last.column + last.count === cell.column) last.count++
+    else runs.push({ kind: cell.kind, level: cell.level, row: cell.row, column: cell.column, count: 1 })
   }
   const terrainStride = Math.max(1, Math.ceil(runs.length / 1800))
   const lampSpacing = Math.max(180, path.totalLength / 180)
@@ -225,7 +231,9 @@ export function createRaceFlyoverRenderer(
       ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
       ctx.fillRect(x, y, runWidth, cellSize)
       if (run.kind === 'hill') {
-        ctx.fillStyle = environmentId === 'kids-room'
+        ctx.fillStyle = run.level > 1
+          ? night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
+          : environmentId === 'kids-room'
           ? (night ? 'rgba(211, 181, 169, .13)' : 'rgba(255, 235, 214, .30)')
           : night ? 'rgba(181, 204, 155, .10)' : 'rgba(226, 239, 186, .18)'
         ctx.fillRect(x, y, runWidth, Math.max(2, cellSize * .12))

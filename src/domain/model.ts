@@ -14,7 +14,7 @@ export type CarId = (typeof CAR_IDS)[number]
 export type DifficultyId = (typeof DIFFICULTY_IDS)[number]
 export type LightingMode = (typeof LIGHTING_MODES)[number]
 export type TerrainKind = (typeof TERRAIN_KINDS)[number]
-export type TerrainBrushKind = TerrainKind | 'ground'
+export type TerrainBrushKind = TerrainKind | 'hill2' | 'ground'
 export type RoadStructure = 'surface' | 'overpass' | 'jump'
 export type CurveMode = 'smooth' | 'corner'
 export type RouteKind = 'circuit' | 'point-to-point'
@@ -52,6 +52,8 @@ export interface TerrainCell {
   readonly column: number
   readonly row: number
   readonly kind: TerrainKind
+  /** Hill plateau height in discrete levels; omitted means legacy level one. */
+  readonly level?: 2
 }
 
 export interface TerrainMap {

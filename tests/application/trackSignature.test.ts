@@ -129,3 +129,17 @@ it('uses a distinct signed version for jump tracks and rejects a legacy version 
   await expect(parseSharedTrackImport(JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: 1, track: jumpTrack }))).resolves.toMatchObject({ ok: false })
   await expect(parseSharedTrackImport(JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: 3, track: jumpTrack }))).resolves.toMatchObject({ ok: true })
 })
+
+it('uses signed format version 6 for level-two terrain, including combined jump tracks', async () => {
+  const tallTerrain = { cellSize: 32, cells: [{ column: 1, row: 2, kind: 'hill', level: 2 }] }
+  const tallTrack = { ...track, terrain: tallTerrain } as unknown as Track
+  const signed = await serializeSignedTrack(tallTrack, createTrackSigningKey)
+  const raw = JSON.parse(signed) as { formatVersion: number; track: Track }
+  expect(raw.formatVersion).toBe(6)
+  expect(await parseSharedTrackImport(signed)).toMatchObject({ ok: true })
+  const combined = { ...tallTrack, points: tallTrack.points.map((point, index) =>
+    index === 2 ? { ...point, structure: 'jump' as const } : point) }
+  const combinedRaw = JSON.parse(await serializeSignedTrack(combined, createTrackSigningKey)) as { formatVersion: number }
+  expect(combinedRaw.formatVersion).toBe(6)
+  await expect(parseSharedTrackImport(JSON.stringify({ ...raw, formatVersion: 2 }))).resolves.toMatchObject({ ok: false })
+})

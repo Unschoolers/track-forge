@@ -50,7 +50,7 @@ export function trackGeometrySignature(track: GeometryInput): string {
     )
     .join(';')
   const terrain = track.terrain.cells
-    .map((cell) => `${cell.column},${cell.row},${cell.kind}`)
+    .map((cell) => `${cell.column},${cell.row},${cell.kind}${'level' in cell && cell.level === 2 ? ',2' : ''}`)
     .join(';')
   return `${normalizeRouteKind(track.routeKind)}|${points}|${track.start?.ratio ?? 0},${track.start?.reversed === true}|${track.terrain.cellSize}|${terrain}`
 }

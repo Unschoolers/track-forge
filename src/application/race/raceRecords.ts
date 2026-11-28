@@ -10,7 +10,10 @@ export function courseIdentity(track: Track): string {
   const canonical = JSON.stringify([2,
     track.points.map((p) => [p.x, p.y, p.surface, p.curve ?? 'smooth', p.tension ?? 0.5, p.structure ?? 'surface']),
     track.trees.map((tree) => [tree.x, tree.y]),
-    [track.terrain.cellSize, [...track.terrain.cells].sort((a, b) => a.column - b.column || a.row - b.row || a.kind.localeCompare(b.kind)).map((cell) => [cell.column, cell.row, cell.kind])],
+    [track.terrain.cellSize, [...track.terrain.cells].sort((a, b) => a.column - b.column || a.row - b.row || a.kind.localeCompare(b.kind)).map((cell) =>
+      'level' in cell && cell.level === 2
+        ? [cell.column, cell.row, cell.kind, 2]
+        : [cell.column, cell.row, cell.kind])],
     [track.start?.ratio ?? 0, track.start?.reversed ?? false],
     ...(track.recoveryCheckpoints?.length ? [
       track.recoveryCheckpoints,

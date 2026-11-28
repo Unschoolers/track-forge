@@ -5,7 +5,11 @@ import type {
   TerrainMap,
   Vector2,
 } from '@/domain/model'
-import { terrainCellKey, terrainKindIndex } from '@/domain/terrain/terrainField'
+import {
+  terrainCellKey,
+  terrainKindIndex,
+  terrainLevelTwoCellIndex,
+} from '@/domain/terrain/terrainField'
 
 export type TerrainMaterial = 'grass' | 'water'
 type TerrainSlopeKind = 'natural' | 'road'
@@ -72,7 +76,9 @@ interface RoundedTerrainCorner {
 
 interface CompiledTerrainField {
   readonly lookup: ReadonlyMap<string, TerrainKind>
+  readonly levelTwoCells: ReadonlySet<string>
   readonly hillDistance: BoundaryDistanceLookup
+  readonly levelTwoDistance?: BoundaryDistanceLookup
   readonly waterCorners: ReadonlyMap<string, RoundedTerrainCorner>
   readonly contours: readonly TerrainContour[]
   readonly visualContours: readonly TerrainContour[]
@@ -646,6 +652,14 @@ function compileTerrainField(terrain: TerrainMap): CompiledTerrainField {
     hillMask,
     terrain.cellSize,
   )
+  const levelTwoMask = terrainLevelTwoCellIndex(terrain)
+  const levelTwoDistance = levelTwoMask.size > 0
+    ? compileBoundaryDistance(
+        boundaryEdges(terrain, levelTwoMask),
+        levelTwoMask,
+        terrain.cellSize,
+      )
+    : undefined
   const water = roundTerrainContours(
     traceContours('water', boundaryEdges(terrain, waterMask)),
     lookup,
@@ -656,7 +670,15 @@ function compileTerrainField(terrain: TerrainMap): CompiledTerrainField {
   const roundedHills = roundTerrainContours(hills, lookup, terrain.cellSize, 'hill')
   const contours = [...water.contours, ...hills]
   const visualContours = [...water.contours, ...roundedHills.contours]
-  const field = { lookup, hillDistance, waterCorners: water.corners, contours, visualContours }
+  const field = {
+    lookup,
+    levelTwoCells: levelTwoMask,
+    hillDistance,
+    ...(levelTwoDistance ? { levelTwoDistance } : {}),
+    waterCorners: water.corners,
+    contours,
+    visualContours,
+  }
   terrainFields.set(terrain, new WeakRef(field))
   return field
 }
@@ -679,6 +701,46 @@ export function compileTerrainSurface(
   let roadDistance: RoadDistanceLookup | undefined
   const kindAt = (position: Vector2) => field.lookup.get(terrainCellKey(cellAt(position, terrain.cellSize)))
   const materialAt = (position: Vector2): TerrainMaterial => waterAt(field, position, terrain.cellSize) ? 'water' : 'grass'
+  const sampleHillLayer = (
+    distanceLookup: BoundaryDistanceLookup,
+    position: Vector2,
+    road: DistanceSample,
+    roadBlend: number,
+  ): TerrainHeightSample => {
+    const blendRatio =
+      (road.distance - ROAD_GEOMETRY.edgeWidth) /
+      WORLD_ELEVATION.cellSize
+    const maximumBoundaryDistance =
+      roadBlend > 0
+        ? WORLD_ELEVATION.roadSlopeRun
+        : WORLD_ELEVATION.naturalSlopeRun
+    const boundary = distanceLookup.sampleAt(position, maximumBoundaryDistance)
+    const inside = Math.max(0, boundary.distance)
+    if (inside <= 0) {
+      return { height: 0, gradient: { x: 0, y: 0 } }
+    }
+    const naturalRatio = clamp(inside / WORLD_ELEVATION.naturalSlopeRun, 0, 1)
+    const roadRatio = clamp(inside / WORLD_ELEVATION.roadSlopeRun, 0, 1)
+    const naturalHeight = naturalRatio * WORLD_ELEVATION.levelHeight
+    const roadHeight = roadRatio * WORLD_ELEVATION.levelHeight
+    const naturalDerivative = inside < WORLD_ELEVATION.naturalSlopeRun
+      ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.naturalSlopeRun
+      : 0
+    const roadDerivative = inside < WORLD_ELEVATION.roadSlopeRun
+      ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.roadSlopeRun
+      : 0
+    const boundaryDerivative = naturalDerivative +
+      (roadDerivative - naturalDerivative) * roadBlend
+    const blendDerivative = -smoothstepDerivative(blendRatio) / WORLD_ELEVATION.cellSize
+    const roadDerivativeScale = (roadHeight - naturalHeight) * blendDerivative
+    return {
+      height: naturalHeight + (roadHeight - naturalHeight) * roadBlend,
+      gradient: {
+        x: boundary.gradient.x * boundaryDerivative + road.gradient.x * roadDerivativeScale,
+        y: boundary.gradient.y * boundaryDerivative + road.gradient.y * roadDerivativeScale,
+      },
+    }
+  }
   const heightSampleAt = (position: Vector2): TerrainHeightSample => {
     if (kindAt(position) !== 'hill') {
       return {
@@ -688,66 +750,19 @@ export function compileTerrainSurface(
     }
     roadDistance ??= compileRoadDistance(centerPath, closed)
     const road = roadDistance.sampleAt(position)
-    const blendRatio =
-      (road.distance - ROAD_GEOMETRY.edgeWidth) /
-      WORLD_ELEVATION.cellSize
+    const blendRatio = (road.distance - ROAD_GEOMETRY.edgeWidth) / WORLD_ELEVATION.cellSize
     const roadBlend = 1 - smoothstep(blendRatio)
-    const maximumBoundaryDistance =
-      roadBlend > 0
-        ? WORLD_ELEVATION.roadSlopeRun
-        : WORLD_ELEVATION.naturalSlopeRun
-    const boundary = field.hillDistance.sampleAt(
-      position,
-      maximumBoundaryDistance,
-    )
-    const inside = Math.max(0, boundary.distance)
-    if (inside <= 0) {
-      return {
-        height: WORLD_ELEVATION.baseHeight,
-        gradient: { x: 0, y: 0 },
-      }
-    }
-    const naturalRatio = clamp(
-      inside / WORLD_ELEVATION.naturalSlopeRun,
-      0,
-      1,
-    )
-    const roadRatio = clamp(
-      inside / WORLD_ELEVATION.roadSlopeRun,
-      0,
-      1,
-    )
-    const naturalHeight =
-      naturalRatio * WORLD_ELEVATION.levelHeight
-    const roadHeight = roadRatio * WORLD_ELEVATION.levelHeight
-    const naturalDerivative =
-      inside < WORLD_ELEVATION.naturalSlopeRun
-        ? WORLD_ELEVATION.levelHeight /
-          WORLD_ELEVATION.naturalSlopeRun
-        : 0
-    const roadDerivative =
-      inside < WORLD_ELEVATION.roadSlopeRun
-        ? WORLD_ELEVATION.levelHeight /
-          WORLD_ELEVATION.roadSlopeRun
-        : 0
-    const boundaryDerivative =
-      naturalDerivative +
-      (roadDerivative - naturalDerivative) * roadBlend
-    const blendDerivative =
-      -smoothstepDerivative(blendRatio) /
-      WORLD_ELEVATION.cellSize
-    const roadDerivativeScale =
-      (roadHeight - naturalHeight) * blendDerivative
+    const firstLevel = sampleHillLayer(field.hillDistance, position, road, roadBlend)
+    if (
+      !field.levelTwoDistance ||
+      !field.levelTwoCells.has(terrainCellKey(cellAt(position, terrain.cellSize)))
+    ) return firstLevel
+    const secondLevel = sampleHillLayer(field.levelTwoDistance, position, road, roadBlend)
     return {
-      height:
-        naturalHeight + (roadHeight - naturalHeight) * roadBlend,
+      height: firstLevel.height + secondLevel.height,
       gradient: {
-        x:
-          boundary.gradient.x * boundaryDerivative +
-          road.gradient.x * roadDerivativeScale,
-        y:
-          boundary.gradient.y * boundaryDerivative +
-          road.gradient.y * roadDerivativeScale,
+        x: firstLevel.gradient.x + secondLevel.gradient.x,
+        y: firstLevel.gradient.y + secondLevel.gradient.y,
       },
     }
   }
@@ -770,13 +785,18 @@ export function compileTerrainSurface(
         slope === 'road'
           ? WORLD_ELEVATION.roadSlopeRun
           : WORLD_ELEVATION.naturalSlopeRun
-      const inside = Math.max(
-        0,
-        field.hillDistance.sampleAt(position, slopeRun).distance,
-      )
-      return inside >= 0 && inside < slopeRun
-        ? WORLD_ELEVATION.levelHeight / slopeRun
-        : 0
+      const gradeForLayer = (distanceLookup: BoundaryDistanceLookup): number => {
+        const signedDistance = distanceLookup.sampleAt(position, slopeRun).distance
+        return signedDistance >= 0 && signedDistance < slopeRun
+          ? WORLD_ELEVATION.levelHeight / slopeRun
+          : 0
+      }
+      const baseGrade = gradeForLayer(field.hillDistance)
+      if (
+        !field.levelTwoDistance ||
+        !field.levelTwoCells.has(terrainCellKey(cellAt(position, terrain.cellSize)))
+      ) return baseGrade
+      return baseGrade + gradeForLayer(field.levelTwoDistance)
     },
   }
   surfacesByPath.set(centerPath, surface)

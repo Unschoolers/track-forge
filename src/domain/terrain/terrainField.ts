@@ -80,23 +80,42 @@ export function terrainCellKey(cell: TerrainCellCoordinate): string {
  * the bounded LRU evicts their derived indexes rather than pinning all edits.
  */
 const TERRAIN_INDEX_CACHE_SIZE = 3
-const terrainIndexes = new Map<TerrainMap, ReadonlyMap<string, TerrainKind>>()
+interface TerrainIndexes {
+  readonly kinds: ReadonlyMap<string, TerrainKind>
+  readonly levelTwoCells: ReadonlySet<string>
+}
+const terrainIndexes = new Map<TerrainMap, TerrainIndexes>()
 
 export function terrainKindIndex(terrain: TerrainMap): ReadonlyMap<string, TerrainKind> {
   const cached = terrainIndexes.get(terrain)
   if (cached) {
     terrainIndexes.delete(terrain)
     terrainIndexes.set(terrain, cached)
-    return cached
+    return cached.kinds
   }
-  const index = new Map<string, TerrainKind>()
-  for (const cell of terrain.cells) index.set(terrainCellKey(cell), cell.kind)
-  terrainIndexes.set(terrain, index)
+  const kinds = new Map<string, TerrainKind>()
+  const levelTwoCells = new Set<string>()
+  for (const cell of terrain.cells) {
+    const key = terrainCellKey(cell)
+    kinds.set(key, cell.kind)
+    if (cell.kind === 'hill' && cell.level === 2) levelTwoCells.add(key)
+  }
+  terrainIndexes.set(terrain, { kinds, levelTwoCells })
   if (terrainIndexes.size > TERRAIN_INDEX_CACHE_SIZE) {
     const oldest = terrainIndexes.keys().next().value
     if (oldest !== undefined) terrainIndexes.delete(oldest)
   }
-  return index
+  return kinds
+}
+
+/** Shares the bounded cell-index pass used by kind/material queries. */
+export function terrainLevelTwoCellIndex(terrain: TerrainMap): ReadonlySet<string> {
+  const cached = terrainIndexes.get(terrain)
+  if (cached) return cached.levelTwoCells
+  terrainKindIndex(terrain)
+  const initialized = terrainIndexes.get(terrain)
+  if (!initialized) throw new Error('Terrain cell index was not initialized')
+  return initialized.levelTwoCells
 }
 
 /** Returns the authored kind at one finite world position, if any. */
@@ -137,7 +156,11 @@ export function normalizeTerrain(value: unknown): TerrainMap {
     ) {
       continue
     }
-    cellsByKey.set(key, { ...position, kind })
+    cellsByKey.set(key, {
+      ...position,
+      kind,
+      ...(kind === 'hill' && item.level === 2 ? { level: 2 as const } : {}),
+    })
   }
 
   if (cellsByKey.size === 0) return EMPTY_TERRAIN
@@ -216,7 +239,8 @@ export function planTerrainPaint(
   positions: readonly TerrainCellCoordinate[],
   kind: TerrainBrushKind,
 ): TerrainPaintPlan {
-  if (positions.length === 0 || (kind !== 'ground' && !terrainKind(kind))) {
+  if (positions.length === 0 ||
+      (kind !== 'ground' && kind !== 'hill2' && !terrainKind(kind))) {
     return { ok: true, terrain, changedCells: [] }
   }
 
@@ -244,11 +268,19 @@ export function planTerrainPaint(
       continue
     }
 
-    if (current?.kind === kind) continue
+    const nextCell: TerrainCell = kind === 'hill2'
+      ? { ...position, kind: 'hill', level: 2 }
+      : kind === 'hill'
+        ? { ...position, kind: 'hill' }
+        : { ...position, kind }
+    if (
+      current?.kind === nextCell.kind &&
+      current.level === nextCell.level
+    ) continue
     if (!current && cellsByKey.size >= TERRAIN_LIMITS.maximumCells) {
       return { ok: false, reason: 'maximum-cells' }
     }
-    cellsByKey.set(key, { ...position, kind })
+    cellsByKey.set(key, nextCell)
     changed = true
     changedCellsByKey.set(key, position)
   }

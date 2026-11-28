@@ -113,7 +113,7 @@ describe('scenery transformation controls', () => {
 })
 
 describe('terrain editor chrome', () => {
-  it('renders a two-row terrain dock with four verb brushes and three radii', () => {
+  it('renders absolute terrain levels, material brushes, and three radii in the two-row dock', () => {
     const { root, host } = setup()
 
     expect(root.querySelector('[data-tool="terrain"]')).not.toBeNull()
@@ -124,11 +124,11 @@ describe('terrain editor chrome', () => {
         .querySelector('[data-editor-context-dock]')
         ?.getAttribute('data-layout'),
     ).toBe('two-row')
-    expect(root.querySelector('[data-terrain-brush="raise"]')?.textContent).toBe(
-      'RAISE',
+    expect(root.querySelector('[data-terrain-brush="level-1"]')?.textContent).toBe(
+      'LEVEL 1',
     )
-    expect(root.querySelector('[data-terrain-brush="lower"]')?.textContent).toBe(
-      'LOWER',
+    expect(root.querySelector('[data-terrain-brush="level-2"]')?.textContent).toBe(
+      'LEVEL 2',
     )
     expect(root.querySelector('[data-terrain-brush="water"]')?.textContent).toBe(
       'WATER',
@@ -136,6 +136,10 @@ describe('terrain editor chrome', () => {
     expect(root.querySelector('[data-terrain-brush="ground"]')?.textContent).toBe(
       'GROUND',
     )
+    expect(root.querySelector('[data-terrain-brush="level-1"]')?.getAttribute('aria-label'))
+      .toBe('Paint terrain at absolute level 1')
+    expect(root.querySelector('[data-terrain-brush="level-2"]')?.getAttribute('aria-label'))
+      .toBe('Paint terrain at absolute level 2')
     expect(
       root
         .querySelector('[data-terrain-brush="ground"]')
@@ -143,7 +147,7 @@ describe('terrain editor chrome', () => {
     ).toBe('true')
     expect(
       root
-        .querySelector('[data-terrain-brush="lower"]')
+        .querySelector('[data-terrain-brush="level-1"]')
         ?.getAttribute('aria-pressed'),
     ).toBe('false')
 
@@ -153,8 +157,8 @@ describe('terrain editor chrome', () => {
   it('dispatches terrain kind and every radius action from the shared context dock', () => {
     const { root, port, host } = setup()
 
-    root.querySelector<HTMLButtonElement>('[data-terrain-brush="raise"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-terrain-brush="lower"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-terrain-brush="level-1"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-terrain-brush="level-2"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-terrain-brush="water"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-terrain-radius="48"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-terrain-radius="96"]')?.click()
@@ -162,11 +166,11 @@ describe('terrain editor chrome', () => {
 
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'set-editor-terrain-mode',
-      mode: 'raise',
+      mode: 'level-1',
     })
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'set-editor-terrain-mode',
-      mode: 'lower',
+      mode: 'level-2',
     })
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'set-editor-terrain-mode',
@@ -188,24 +192,24 @@ describe('terrain editor chrome', () => {
     host.destroy()
   })
 
-  it('exposes the selected lower verb and world-unit brush radius truthfully', () => {
+  it('exposes the selected absolute level and world-unit brush radius truthfully', () => {
     const snapshot = terrainSnapshot()
     const { root, host } = setup({
       ...snapshot,
       editorUi: {
         ...snapshot.editorUi,
-        terrainBrush: { mode: 'lower', radius: 48 },
+        terrainBrush: { mode: 'level-2', radius: 48 },
       },
     })
 
     expect(
       root
-        .querySelector('[data-terrain-brush="lower"]')
+        .querySelector('[data-terrain-brush="level-2"]')
         ?.getAttribute('aria-pressed'),
     ).toBe('true')
     expect(
       root
-        .querySelector('[data-terrain-brush="ground"]')
+        .querySelector('[data-terrain-brush="level-1"]')
         ?.getAttribute('aria-pressed'),
     ).toBe('false')
     expect(
@@ -216,6 +220,25 @@ describe('terrain editor chrome', () => {
     expect(
       root.querySelector('[data-terrain-radius="48"]')?.textContent,
     ).toContain('48')
+
+    host.destroy()
+  })
+
+  it('keeps the Kids Room water material labeled JUICE', () => {
+    const snapshot = terrainSnapshot()
+    const { root, host } = setup({
+      ...snapshot,
+      editor: { ...snapshot.editor, environmentId: 'kids-room' },
+    })
+
+    expect(root.querySelector('[data-terrain-brush="level-1"]')?.textContent)
+      .toBe('LEVEL 1')
+    expect(root.querySelector('[data-terrain-brush="level-2"]')?.textContent)
+      .toBe('LEVEL 2')
+    expect(root.querySelector('[data-terrain-brush="water"]')?.textContent)
+      .toBe('JUICE')
+    expect(root.querySelector('[data-terrain-brush="ground"]')?.textContent)
+      .toBe('GROUND')
 
     host.destroy()
   })
@@ -281,6 +304,7 @@ describe('terrain editor chrome', () => {
 
     expect(css).toMatch(/\.tool-button[^}]*min-(?:height|block-size):\s*44px/)
     expect(css).toMatch(/\.surface-button[^}]*min-(?:height|block-size):\s*44px/)
+    expect(css).toMatch(/\.editor-segmented-button\s*\{[^}]*min-block-size:\s*44px/)
     expect(layoutCss).toMatch(/\.race-controls\s*\{[^}]*position:\s*absolute/)
   })
 

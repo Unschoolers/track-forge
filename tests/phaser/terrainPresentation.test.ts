@@ -6,6 +6,8 @@ import {
   paintTerrain,
 } from '@/domain/terrain/terrainField'
 import { compileTerrainSurface } from '@/domain/terrain/terrainSurface'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { terrainBitmapIndex } from '@/presentation/environments/meadowBitmapTiles'
 import {
   buildTerrainPresentation,
   compileTerrainPresentation,
@@ -130,6 +132,63 @@ describe('terrain presentation topology', () => {
     expect(surface.materialAt({ x: 130, y: 130 })).toBe('water')
     expect(surface.materialAt({ x: -2, y: -2 })).toBe('grass')
     expect(surface.heightAt({ x: -2, y: -2 })).toBeGreaterThan(0)
+  })
+
+  it('keeps cumulative level-two slopes and plateaus distinct from level one', () => {
+    const authored = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill')
+    const base = compileTerrainSurface(authored, [])
+    // Represents the canonical cumulative height field supplied by terrain core:
+    // first a level-one terrace, then a level-two climb, then its summit.
+    const surface = {
+      ...base,
+      heightSampleAt: (point: Vector2) => point.x < 64
+        ? { height: 24, gradient: { x: 0, y: 0 } }
+        : point.x < 112
+          ? { height: 36, gradient: { x: 0.5, y: 0 } }
+          : { height: 48, gradient: { x: 0, y: 0 } },
+      heightAt: (point: Vector2) => point.x < 64 ? 24 : point.x < 112 ? 36 : 48,
+    }
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: 320, surface: 'street' }, { x: 240, y: 320, surface: 'street' }],
+      terrain: authored,
+    })
+    for (const detail of ['full', 'overview'] as const) {
+      const presentation = buildTerrainPresentation(surface, detail)
+      const slopes = presentation.filter(primitive => primitive.kind === 'hill-slope')
+      const plateaus = presentation.filter(primitive => primitive.kind === 'hill-plateau')
+
+      expect(slopes.some(primitive => primitive.height === 48)).toBe(true)
+      expect(plateaus.some(primitive => primitive.height === 24)).toBe(true)
+      expect(plateaus.some(primitive => primitive.height === 48)).toBe(true)
+      expect(slopes.flatMap(primitive => primitive.triangles).length).toBeGreaterThan(0)
+    }
+    const bitmapItems = [...terrainBitmapIndex({
+      ...geometry,
+      path: { ...geometry.path, terrainSurface: surface },
+    }, false, 'hill').values()].flat()
+    expect(bitmapItems.some(item => item.kind === 'hill-mask' && item.level === 1)).toBe(true)
+    expect(bitmapItems.some(item => item.kind === 'hill-mask' && item.level === 2)).toBe(true)
+  })
+
+  it('renders the real level-two field above the surrounding level-one terrain', () => {
+    const lower = paintTerrain(EMPTY_TERRAIN, rectangle(0, 19, 0, 19), 'hill')
+    const terrain = paintTerrain(lower, rectangle(5, 14, 5, 14), 'hill2')
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: -500, surface: 'street' }, { x: 600, y: -500, surface: 'street' }],
+      terrain,
+    })
+    const surface = geometry.path.terrainSurface
+    expect(surface.heightAt({ x: 96, y: 320 })).toBe(24)
+    expect(surface.heightAt({ x: 320, y: 320 })).toBe(48)
+    for (const detail of ['full', 'overview'] as const) {
+      const primitives = buildTerrainPresentation(surface, detail)
+      expect(primitives.some(item => item.kind === 'hill-slope' && item.height === 48)).toBe(true)
+      expect(primitives.some(item => item.kind === 'hill-plateau' && item.height === 48)).toBe(true)
+    }
+    const bitmapItems = [...terrainBitmapIndex(geometry, false, 'hill').values()].flat()
+    expect(bitmapItems.some(item => item.kind === 'hill-mask' && item.level === 2)).toBe(true)
   })
 
   it('triangulates diagonal outer and hole edges without filling the hole', () => {

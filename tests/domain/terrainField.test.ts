@@ -85,6 +85,25 @@ describe('terrain field', () => {
     })
   })
 
+  it('normalizes legacy hills to level one and preserves only valid level-two hills', () => {
+    expect(normalizeTerrain({ cells: [
+      { column: 1, row: 0, kind: 'hill' },
+      { column: 2, row: 0, kind: 'hill', level: 2 },
+      { column: 3, row: 0, kind: 'hill', level: 3 },
+      { column: 4, row: 0, kind: 'hill', level: 0 },
+      { column: 5, row: 0, kind: 'water', level: 2 },
+    ] })).toEqual({
+      cellSize: 32,
+      cells: [
+        { column: 1, row: 0, kind: 'hill' },
+        { column: 2, row: 0, kind: 'hill', level: 2 },
+        { column: 3, row: 0, kind: 'hill' },
+        { column: 4, row: 0, kind: 'hill' },
+        { column: 5, row: 0, kind: 'water' },
+      ],
+    })
+  })
+
   it('keys coordinates and includes only cell centers inside a circular brush', () => {
     const cells = cellsInBrush({ x: 16, y: 16 }, 48)
 
@@ -124,6 +143,19 @@ describe('terrain field', () => {
       terrain,
     )
     expect(paintTerrain(terrain, [], 'ground')).toBe(terrain)
+  })
+
+  it('paints level two, replaces terrain levels, and canonicalizes a return to level one', () => {
+    const hill = paintTerrain(EMPTY_TERRAIN, [{ column: 0, row: 0 }], 'hill')
+    const hill2 = paintTerrain(hill, [{ column: 0, row: 0 }], 'hill2')
+    const same = paintTerrain(hill2, [{ column: 0, row: 0 }], 'hill2')
+    const lowered = paintTerrain(hill2, [{ column: 0, row: 0 }], 'hill')
+    const water = paintTerrain(hill2, [{ column: 0, row: 0 }], 'water')
+
+    expect(hill2.cells).toEqual([{ column: 0, row: 0, kind: 'hill', level: 2 }])
+    expect(same).toBe(hill2)
+    expect(lowered.cells).toEqual([{ column: 0, row: 0, kind: 'hill' }])
+    expect(water.cells).toEqual([{ column: 0, row: 0, kind: 'water' }])
   })
 
   it('refuses a mixed replacement and addition atomically at capacity', () => {

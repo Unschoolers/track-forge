@@ -72,7 +72,8 @@ function terrainWithStroke(
       continue
     }
     if (!original) {
-      if (kind !== 'ground') cells.push({ ...replacement, kind })
+      const painted = terrainCellForBrush(replacement, kind)
+      if (painted) cells.push(painted)
       changedIndex += 1
       continue
     }
@@ -82,15 +83,36 @@ function terrainWithStroke(
       cells.push(original)
       baseIndex += 1
     } else if (order > 0) {
-      if (kind !== 'ground') cells.push({ ...replacement, kind })
+      const painted = terrainCellForBrush(replacement, kind)
+      if (painted) cells.push(painted)
       changedIndex += 1
     } else {
-      if (kind !== 'ground') cells.push({ ...replacement, kind })
+      const painted = terrainCellForBrush(replacement, kind)
+      if (painted) cells.push(painted)
       baseIndex += 1
       changedIndex += 1
     }
   }
   return cells.length === 0 ? EMPTY_TERRAIN : { cellSize: base.cellSize, cells }
+}
+
+function terrainCellForBrush(
+  position: TerrainCellCoordinate,
+  kind: TerrainBrushKind,
+): TerrainCell | undefined {
+  if (kind === 'ground') return undefined
+  if (kind === 'hill2') return { ...position, kind: 'hill', level: 2 }
+  return { ...position, kind }
+}
+
+function terrainCellMatchesBrush(
+  cell: TerrainCell | undefined,
+  kind: TerrainBrushKind,
+): boolean {
+  if (kind === 'ground') return cell === undefined
+  if (kind === 'hill2') return cell?.kind === 'hill' && cell.level === 2
+  if (kind === 'hill') return cell?.kind === 'hill' && cell.level !== 2
+  return cell?.kind === kind
 }
 
 export interface EditorCamera {
@@ -208,7 +230,7 @@ export class EditorInputController {
     readonly kind: TerrainBrushKind
     readonly radius: TerrainBrushRadius
     readonly baseTerrain: TerrainMap
-    readonly baseKindsByKey: ReadonlyMap<string, 'hill' | 'water'>
+    readonly baseCellsByKey: ReadonlyMap<string, TerrainCell>
     readonly cellsByKey: Map<string, TerrainCellCoordinate>
     candidateCellCount: number
     lastWorld: Vector2 | undefined
@@ -584,12 +606,10 @@ export class EditorInputController {
         kind: brush.kind,
         radius: brush.radius,
         baseTerrain: this.dependencies.editor().terrain,
-        baseKindsByKey: new Map(
-          this.dependencies.editor().terrain.cells.map((cell) => [
-            terrainCellKey(cell),
-            cell.kind,
-          ]),
-        ),
+        baseCellsByKey: new Map(this.dependencies.editor().terrain.cells.map((cell) => [
+          terrainCellKey(cell),
+          cell,
+        ])),
         cellsByKey: new Map(),
         candidateCellCount: this.dependencies.editor().terrain.cells.length,
         lastWorld: undefined,
@@ -620,15 +640,12 @@ export class EditorInputController {
       for (const cell of brush.cells) {
         const key = terrainCellKey(cell)
         if (stroke.cellsByKey.has(key)) continue
-        const baseKind = stroke.baseKindsByKey.get(key)
-        const effective =
-          stroke.kind === 'ground'
-            ? baseKind !== undefined
-            : baseKind !== stroke.kind
+        const baseCell = stroke.baseCellsByKey.get(key)
+        const effective = !terrainCellMatchesBrush(baseCell, stroke.kind)
         if (!effective) continue
         if (
           stroke.kind !== 'ground' &&
-          baseKind === undefined &&
+          baseCell === undefined &&
           stroke.candidateCellCount >= TERRAIN_LIMITS.maximumCells
         ) {
           this.rejectTerrainStroke(TERRAIN_CAPACITY_REJECTION)
@@ -636,7 +653,7 @@ export class EditorInputController {
         }
         stroke.cellsByKey.set(key, cell)
         if (stroke.kind === 'ground') stroke.candidateCellCount -= 1
-        else if (baseKind === undefined) stroke.candidateCellCount += 1
+        else if (baseCell === undefined) stroke.candidateCellCount += 1
         dirtyCells.push(cell)
         changed = true
       }

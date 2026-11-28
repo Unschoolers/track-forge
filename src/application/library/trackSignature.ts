@@ -1,9 +1,10 @@
 import type { Track } from '@/domain/model'
-import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps } from '@/domain/track/trackCodec'
+import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackHasJumpRamps, trackHasLevelTwoHills } from '@/domain/track/trackCodec'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 
 export const SIGNED_TRACK_FORMAT_VERSION = 2
 export const SIGNED_JUMP_TRACK_FORMAT_VERSION = 4
+export const SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION = 6
 export const SIGNED_TRACK_REPLY_FORMAT = 'trackforge-track-reply'
 export const SIGNED_TRACK_REPLY_FORMAT_VERSION = 1
 const ALGORITHM = 'ECDSA-P256-SHA256'
@@ -16,7 +17,10 @@ export function createTrackSigningKey(): Promise<CryptoKeyPair> {
 }
 
 function trackEnvelope(track: unknown) {
-  return { format: TRACK_EXPORT_FORMAT, formatVersion: trackHasJumpRamps(track) ? SIGNED_JUMP_TRACK_FORMAT_VERSION : SIGNED_TRACK_FORMAT_VERSION, track }
+  const formatVersion = trackHasLevelTwoHills(track)
+    ? SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION
+    : trackHasJumpRamps(track) ? SIGNED_JUMP_TRACK_FORMAT_VERSION : SIGNED_TRACK_FORMAT_VERSION
+  return { format: TRACK_EXPORT_FORMAT, formatVersion, track }
 }
 
 function canonicalBytes(value: unknown): Uint8Array<ArrayBuffer> {

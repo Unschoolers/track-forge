@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { decodeTrackExport } from '@/application/library/trackImport'
-import { TRACK_EXPORT_FORMAT, TRACK_EXPORT_FORMAT_VERSION } from '@/domain/track/trackCodec'
+import { TRACK_EXPORT_FORMAT, TRACK_EXPORT_FORMAT_VERSION, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
 
@@ -31,5 +31,21 @@ describe('shared track terrain validation', () => {
       track: { ...base, terrain: undefined },
     })
     expect(legacy.ok).toBe(true)
+  })
+
+  it('accepts legacy level-one hills and explicit level-two hills only in the level-two envelope', () => {
+    const hill = { cellSize: 32, cells: [{ column: 1, row: 2, kind: 'hill' }] }
+    const tallHill = { cellSize: 32, cells: [{ column: 1, row: 2, kind: 'hill', level: 2 }] }
+    expect(decodeTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: 1, track: { ...base, terrain: hill } }).ok).toBe(true)
+    expect(decodeTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: 5, track: { ...base, terrain: tallHill } }).ok).toBe(true)
+    expect(decodeTrackExport({ format: TRACK_EXPORT_FORMAT, formatVersion: 1, track: { ...base, terrain: tallHill } }).ok).toBe(false)
+    expect(trackExportFormatVersion({ ...base, terrain: tallHill })).toBe(5)
+  })
+
+  it('rejects malformed hill levels and level metadata on water', () => {
+    for (const level of [0, 3, -1, 1.5, '2', null]) {
+      expect(decodeTerrain({ cells: [{ column: 0, row: 0, kind: 'hill', level } ] }).ok).toBe(false)
+    }
+    expect(decodeTerrain({ cells: [{ column: 0, row: 0, kind: 'water', level: 2 }] }).ok).toBe(false)
   })
 })

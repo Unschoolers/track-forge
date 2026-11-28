@@ -314,8 +314,9 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
   for (const component of part === 'hill' ? [] : buildTerrainComponents(surface.contours, 'water')) {
     for (const triangle of tileTerrainComponent(component, TILE)) items.push({ kind: 'water', triangle })
   }
-  // Use the same continuous, hole-aware polygon fill as water for the hill
-  // silhouette. The canonical height mesh supplies only the interior lighting.
+  // Keep the rounded union outline and level-one shadow authoritative for
+  // legacy hills. The canonical mesh contributes only upper-level masks and
+  // road-aware slopes; those masks are clipped to the same visual footprint.
   if (part !== 'water') {
     const level = elevationLevelForHeight(WORLD_ELEVATION.levelHeight)
     for (const component of buildTerrainComponents(contours, 'hill')) {
@@ -326,11 +327,21 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
       }
     }
   }
-  // Reuse canonical road-aware slope facets as a translucent lighting pass.
-  for (const primitive of part === 'water' || !surface.contours.some(contour => contour.kind === 'hill') ? [] : buildTerrainPresentation(surface, 'full', regionalCache)) {
+  const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
+    ? []
+    : buildTerrainPresentation(surface, 'full', regionalCache)
+  for (const primitive of hillPrimitives) {
     if (primitive.kind === 'hill-slope') {
       const level = elevationLevelForHeight(primitive.height)
-      for (const facet of primitive.facets) items.push({ kind: 'slope', ...facet, level })
+      for (const facet of primitive.facets) {
+        items.push({ kind: 'slope', ...facet, level })
+        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
+      }
+    } else if (primitive.kind === 'hill-plateau') {
+      const level = elevationLevelForHeight(primitive.height)
+      if (level > 1) {
+        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
+      }
     }
   }
   return indexBitmapItems(items, item => 'segment' in item
@@ -461,6 +472,13 @@ function paintHillBitmap(
     rock.context.globalCompositeOperation = 'source-over'
     hill.context.drawImage(rock.canvas, left, top, TILE, TILE)
 
+    // Level two reuses the highest authored texture, with a subtle baked
+    // warm shadow to keep its greater height readable in every environment.
+    if (level > 1) {
+      hill.context.fillStyle = 'rgba(20,18,14,0.16)'
+      hill.context.fillRect(left, top, TILE, TILE)
+    }
+
     writeMask('lighting')
     drawField(hill.context)
     writeMask('coverage')
@@ -472,7 +490,10 @@ function paintHillBitmap(
     // outer footprint so a neighboring water hazard never acquires hill art.
     target.save()
     target.beginPath()
-    for (const face of levelFaces) {
+    const footprintFaces = level === 1
+      ? levelFaces
+      : faces.filter(face => face.kind === 'hill-mask' && face.level === 1)
+    for (const face of footprintFaces) {
       if (face.kind === 'hill-mask') appendTriangle(target, face.triangle)
     }
     target.clip()

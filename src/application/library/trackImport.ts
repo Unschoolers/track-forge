@@ -11,6 +11,7 @@ import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChalleng
 import {
   SIGNED_TRACK_FORMAT_VERSION,
   SIGNED_JUMP_TRACK_FORMAT_VERSION,
+  SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION,
   SIGNED_TRACK_REPLY_FORMAT,
   SIGNED_TRACK_REPLY_FORMAT_VERSION,
   verifySignedTrackReply,
@@ -50,7 +51,9 @@ function validSharedTerrain(value: unknown): boolean {
         cell.column > TERRAIN_LIMITS.maximumCoordinate ||
         cell.row < TERRAIN_LIMITS.minimumCoordinate ||
         cell.row > TERRAIN_LIMITS.maximumCoordinate ||
-        !TERRAIN_KINDS.some(kind => kind === cell.kind)) return false
+        !TERRAIN_KINDS.some(kind => kind === cell.kind) ||
+        (cell.kind === 'hill' && cell.level !== undefined && cell.level !== 1 && cell.level !== 2) ||
+        (cell.kind === 'water' && Object.hasOwn(cell, 'level'))) return false
     const key = `${cell.column}:${cell.row}`
     if (occupied.has(key)) return false
     occupied.add(key)
@@ -104,7 +107,9 @@ export async function parseSharedTrackImport(content: string): Promise<TrackImpo
       signedChallengeSource: content,
     }
   }
-  if (envelope.formatVersion !== SIGNED_TRACK_FORMAT_VERSION && envelope.formatVersion !== SIGNED_JUMP_TRACK_FORMAT_VERSION) return decodeTrackExport(envelope)
+  if (envelope.formatVersion !== SIGNED_TRACK_FORMAT_VERSION &&
+      envelope.formatVersion !== SIGNED_JUMP_TRACK_FORMAT_VERSION &&
+      envelope.formatVersion !== SIGNED_LEVEL_TWO_TERRAIN_FORMAT_VERSION) return decodeTrackExport(envelope)
   if (!globalThis.crypto?.subtle) return { ok: false, message: 'Track signature verification is unavailable on this device.' }
   if (!await verifyTrackSignature(envelope)) {
     return { ok: false, message: 'Invalid track signature. The original file is required.' }

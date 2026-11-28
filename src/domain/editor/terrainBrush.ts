@@ -1,6 +1,9 @@
 import type { TerrainBrushKind } from '@/domain/model'
 
 export const TERRAIN_BRUSH_MODES = [
+  'level-1',
+  'level-2',
+  // Legacy editor snapshots can still carry these two modes.
   'raise',
   'lower',
   'water',
@@ -9,13 +12,16 @@ export const TERRAIN_BRUSH_MODES = [
 
 export type TerrainBrushMode = (typeof TERRAIN_BRUSH_MODES)[number]
 
-/** Maps editor verbs to the one-level sparse terrain mutation they author. */
+/** Maps explicit editor selections to absolute terrain paint values. */
 export function terrainBrushKindForMode(
   mode: TerrainBrushMode,
 ): TerrainBrushKind {
   switch (mode) {
     case 'raise':
+    case 'level-1':
       return 'hill'
+    case 'level-2':
+      return 'hill2'
     case 'water':
       return 'water'
     case 'lower':

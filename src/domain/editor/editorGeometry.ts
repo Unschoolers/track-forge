@@ -391,7 +391,7 @@ export function planTerrainExpansionAroundBoundsCenter(
         ) {
           return { ok: false, reason: 'coordinate-bounds' }
         }
-        const cell = { column, row, kind: sourceCell.kind }
+        const cell = { ...sourceCell, column, row }
         cellsByKey.set(terrainCellKey(cell), cell)
         if (cellsByKey.size > TERRAIN_LIMITS.maximumCells) {
           return { ok: false, reason: 'maximum-cells' }
