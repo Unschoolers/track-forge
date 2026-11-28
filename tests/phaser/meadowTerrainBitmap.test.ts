@@ -3,6 +3,9 @@ import { splitBankSegment, WATER_BANK_RADIUS, WATER_SHALLOW_RADIUS, indexBitmapI
 import { GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
 import { EMPTY_TERRAIN, paintTerrain } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
+import { WORLD_ELEVATION } from '@/domain/config'
+import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
+import { projectSunShadow } from '@/phaser/rendering/lighting'
 
 describe('Meadow shoreline materials', () => {
   it('preserves long authored shore boundaries without oversized bitmap primitives', () => {
@@ -39,6 +42,38 @@ describe('Meadow shoreline materials', () => {
       item.segment.start.y !== item.segment.end.y)).toBe(true)
     expect(items.some(item => item.kind === 'slope')).toBe(true)
     expect(terrainBitmapIndex(geometry, false, 'water').size).toBe(0)
+  })
+
+  it('preserves the rounded concave union mask and shadow for level-one hills', () => {
+    const cells = []
+    for (let row = 0; row < 5; row++) {
+      for (let column = 0; column < 5; column++) {
+        if (column < 2 || row < 2) cells.push({ column, row })
+      }
+    }
+    const terrain = paintTerrain(EMPTY_TERRAIN, cells, 'hill')
+    const geometry = buildTrackGeometry({
+      routeKind: 'point-to-point',
+      points: [{ x: 0, y: 320, surface: 'street' }, { x: 240, y: 320, surface: 'street' }],
+      terrain,
+    })
+    const surface = geometry.path.terrainSurface
+    const visualContours = surface.visualContours ?? surface.contours
+    const components = buildTerrainComponents(visualContours, 'hill')
+    const indexed = [...terrainBitmapIndex(geometry, true, 'hill').values()].flat()
+    const serialize = (triangles: readonly TerrainTriangle[]) =>
+      new Set(triangles.map(triangle => JSON.stringify(triangle)))
+    const actualMask = serialize(indexed.flatMap(item => item.kind === 'hill-mask' && item.level === 1 ? [item.triangle] : []))
+    const expectedMask = serialize(components.flatMap(component => tileTerrainComponent(component, GROUND_TILE_SIZE)))
+    const expectedShadow = serialize(components.flatMap(component => {
+      const projected = mapTerrainComponent(component, point => projectSunShadow(point, WORLD_ELEVATION.levelHeight))
+      return tileTerrainComponent(projected, GROUND_TILE_SIZE)
+    }))
+    const actualShadow = serialize(indexed.flatMap(item => item.kind === 'hill-shadow' ? [item.triangle] : []))
+
+    expect(visualContours).not.toEqual(surface.contours)
+    expect(actualMask).toEqual(expectedMask)
+    expect(actualShadow).toEqual(expectedShadow)
   })
 
   it('includes the shallow shelf and sand when a shoreline is just outside a tile', () => {

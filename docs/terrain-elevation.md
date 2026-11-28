@@ -1,0 +1,49 @@
+# Terrain elevation
+
+The editor paints absolute ground, level 1, level 2, or water using one undoable
+stroke. Ground and water have height zero. Legacy `hill` cells remain level 1;
+`{ kind: 'hill', level: 2 }` raises a cell to the second level. Each level is
+24 world units. Level-2 cells can touch ground or level 1, and painting level 1
+over them lowers those cells. Existing grid limits and immutable terrain
+revisions still apply.
+
+The compiled terrain surface is the single height and gradient authority for
+the editor, road profiles, rendering, and vehicles. Its first slope uses all
+hill cells; its second uses level-2 cells. Both contributions are continuous at
+their boundaries and use the existing road-aware slope lengths. A direct rise
+from ground to level 2 combines both slopes and may be steeper than one level.
+Water remains a ground-level hazard. The level-two boundary index is compiled
+only when needed; ordinary level-one tracks use the existing terrain path.
+
+All four environments use the shared geometry, bounded terrain tile caches,
+and their existing textures. A subtle upper-level tint distinguishes the two
+levels in bitmap, vector, and flyover views. The rounded union hill outline
+and its level-one shadows remain unchanged. The present shadow projection does
+not yet add a second level's extra shadow length.
+
+## Persistence and sharing
+
+Track model version 8 remains compatible: level 1 is represented exactly as
+before, and level 2 adds the `level` field to hill cells. Track geometry and
+race record identities include level 2 while preserving existing identities
+for old tracks. Track expansion, storage, signed and unsigned files, and Nearby
+track transfer retain the level. Untrusted shared terrain rejects unsupported
+or malformed levels instead of silently lowering them.
+
+Unsigned files with level-2 terrain use export format 5 and signed files use
+format 6, including when they also contain jump ramps. Older releases reject
+these new envelopes rather than opening a flattened course. Existing signed
+and unsigned formats 1–4 are unchanged. Downgrading an installed app and
+opening its local storage is not protected by the export format version.
+
+## Bridge boundary
+
+Overpasses remain road structures, not terrain levels: their existing profile
+is measured relative to the local terrain. An overpass placed on a level-2
+plateau therefore sits above that plateau. A level deck joining two level-2
+land masses across a lower valley needs a later bridge-height and support
+design; this change does not add it.
+
+Verify editor and race appearance and frame pacing on physical Android devices
+before release. Rollback of this feature must preserve or export level-2 tracks
+first, because older local-storage readers do not understand their height.

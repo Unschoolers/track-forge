@@ -60,6 +60,17 @@ function strokeRing(
   graphics.strokePath()
 }
 
+/** Higher terraces use a restrained warm shadow cue shared by every theme. */
+function hillColorAtHeight(color: number, height: number): number {
+  if (height < WORLD_ELEVATION.levelHeight * 2 - 0.001) return color
+  const amount = 0.16
+  const target = 0x14120e
+  const channel = (shift: number): number => Math.round(
+    ((color >> shift) & 0xff) * (1 - amount) + ((target >> shift) & 0xff) * amount,
+  )
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
 export function renderTerrain(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
@@ -110,7 +121,7 @@ export function renderTerrainPrimitives(
         // Adjacent facets do not overlap. Bucket their subtle light gradients
         // so the renderer emits at most nine fill-state changes per chunk
         // instead of one state change for every hill triangle.
-        const base = palette.hillSlope
+        const base = hillColorAtHeight(palette.hillSlope, primitive.height)
         const shadeBuckets: TerrainTriangle[][] = Array.from(
           { length: 9 },
           () => [],
@@ -132,7 +143,7 @@ export function renderTerrainPrimitives(
         break
       }
       case 'hill-plateau':
-        graphics.fillStyle(palette.hillPlateau, 1)
+        graphics.fillStyle(hillColorAtHeight(palette.hillPlateau, primitive.height), 1)
         for (const triangle of primitive.triangles) {
           fillTriangle(graphics, triangle)
         }
@@ -151,7 +162,7 @@ export function renderTerrainPreview(
   const color =
     preview.kind === 'water'
       ? palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6)
-      : preview.kind === 'hill'
+      : preview.kind === 'hill' || preview.kind === 'hill2'
         ? palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68)
         : night ? 0xd6c99e : 0xe4d8ad
   const { cellSize } = WORLD_ELEVATION
@@ -223,12 +234,12 @@ export function renderTerrainImpactPreview(
         break
       case 'hill-slope':
         for (const facet of primitive.facets) {
-          graphics.fillStyle(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), 0.22)
+          graphics.fillStyle(hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.22)
           fillPreviewTriangle(facet.triangle)
         }
         break
       case 'hill-plateau':
-        graphics.fillStyle(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), 0.28)
+        graphics.fillStyle(hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
         for (const triangle of primitive.triangles) {
           fillPreviewTriangle(triangle)
         }

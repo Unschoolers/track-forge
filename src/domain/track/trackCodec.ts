@@ -20,6 +20,7 @@ import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChalleng
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
 export const JUMP_TRACK_EXPORT_FORMAT_VERSION = 3
+export const LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION = 5
 export const MAX_TRACK_EXPORT_CHARS = 2_000_000
 
 interface LegacyTrackElevation {
@@ -41,7 +42,19 @@ export function trackHasJumpRamps(value: unknown): boolean {
 }
 
 export function trackExportFormatVersion(track: unknown): number {
-  return trackHasJumpRamps(track) ? JUMP_TRACK_EXPORT_FORMAT_VERSION : TRACK_EXPORT_FORMAT_VERSION
+  return trackHasLevelTwoHills(track)
+    ? LEVEL_TWO_TERRAIN_EXPORT_FORMAT_VERSION
+    : trackHasJumpRamps(track) ? JUMP_TRACK_EXPORT_FORMAT_VERSION : TRACK_EXPORT_FORMAT_VERSION
+}
+
+/** Level-two hills need a newer envelope so older clients cannot flatten them. */
+export function trackHasLevelTwoHills(value: unknown): boolean {
+  const terrain = object(object(value)?.terrain)
+  const cells = terrain?.cells
+  return Array.isArray(cells) && cells.some(cell => {
+    const item = object(cell)
+    return item?.kind === 'hill' && item.level === 2
+  })
 }
 
 function finite(value: unknown): value is number {

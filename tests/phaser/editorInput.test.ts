@@ -14,6 +14,77 @@ import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
 
 describe('EditorInputController', () => {
+  it('previews and commits a level-two terrain stroke as one gesture', () => {
+    let editor = createEditorState()
+    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
+      editor = reduceEditor(editor, command)
+    })
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 },
+      tool: () => 'terrain',
+      surface: () => 'street',
+      terrainBrush: () => ({ kind: 'hill2', radius: 48 }),
+      editor: () => editor,
+      dispatch,
+    })
+
+    input.pointerDown({ id: 1, x: 16, y: 16 })
+    const preview = input.terrainPreview()
+    expect(preview?.terrain.cells.find(cell => cell.column === 0 && cell.row === 0)).toMatchObject({
+      column: 0,
+      row: 0,
+      kind: 'hill',
+      level: 2,
+    })
+    input.pointerMove({ id: 1, x: 16, y: 16 })
+    input.pointerUp({ id: 1, x: 16, y: 16 })
+
+    expect(dispatch.mock.calls.map(([command]) => command.type)).toEqual([
+      'begin-gesture',
+      'paint-terrain',
+      'end-gesture',
+    ])
+    expect(editor.terrain.cells.find(cell => cell.column === 0 && cell.row === 0))
+      .toMatchObject({ kind: 'hill', level: 2 })
+    expect(reduceEditor(editor, { type: 'undo' }).terrain).toEqual(EMPTY_TERRAIN)
+  })
+
+  it('treats painting level two over an existing level-one hill as a real edit', () => {
+    const levelOne = normalizeTerrain({
+      cells: [{ column: 0, row: 0, kind: 'hill' }],
+    })
+    let editor = createEditorState([], [], undefined, levelOne)
+    const dispatch = vi.fn((command: Parameters<typeof reduceEditor>[1]) => {
+      editor = reduceEditor(editor, command)
+    })
+    const input = new EditorInputController({
+      camera: { x: 0, y: 0, zoom: 1 },
+      tool: () => 'terrain',
+      surface: () => 'street',
+      terrainBrush: () => ({ kind: 'hill2', radius: 48 }),
+      editor: () => editor,
+      dispatch,
+    })
+
+    input.pointerDown({ id: 1, x: 16, y: 16 })
+    expect(input.terrainPreview()?.dirtyCells).toContainEqual({ column: 0, row: 0 })
+    expect(input.terrainPreview()?.terrain.cells).toContainEqual({
+      column: 0,
+      row: 0,
+      kind: 'hill',
+      level: 2,
+    })
+    input.pointerUp({ id: 1, x: 16, y: 16 })
+
+    expect(editor.terrain.cells).toContainEqual({
+      column: 0,
+      row: 0,
+      kind: 'hill',
+      level: 2,
+    })
+    expect(reduceEditor(editor, { type: 'undo' }).terrain).toEqual(levelOne)
+  })
+
   it('adds just one point on a road tap, not on drag or off-road tap; undo restores the road', () => {
     const points = [
       { x: 0, y: 0, surface: 'dirt' as const },

@@ -104,6 +104,32 @@ describe('race flyover renderer', () => {
       .toBeLessThan(frame.methods.get('stroke')?.mock.invocationCallOrder[0] ?? 0)
   })
 
+  it('keeps adjacent level-one and level-two hill runs visually distinct', () => {
+    const base = createStarterTrack(asTrackId('two-level-flyover'), 1)
+    const baseGeometry = new TrackGeometryService().get(base)
+    const start = baseGeometry.path.points[0]
+    if (!start) throw new Error('Starter track has no road points')
+    const column = Math.floor(start.x / 32)
+    const row = Math.floor(start.y / 32)
+    const track = {
+      ...base,
+      terrain: {
+        cellSize: 32,
+        cells: [
+          { column, row, kind: 'hill' },
+          { column: column + 1, row, kind: 'hill', level: 2 },
+        ],
+      } as typeof base.terrain,
+    }
+    const geometry = new TrackGeometryService().get(track)
+    const frame = canvas()
+
+    createRaceFlyoverRenderer(geometry, track, 'blue', 'day', true)(frame.ctx, 320, 150, 0)
+
+    expect(frame.colors).toContain('rgba(226, 239, 186, .18)')
+    expect(frame.colors).toContain('rgba(20,18,14,.24)')
+  })
+
   it.each(['cityscape', 'desert'] as const)('uses the %s night palette and draws authored scenery', (environmentId) => {
     const base = createStarterTrack(asTrackId('themed'), 1)
     const [start] = base.points

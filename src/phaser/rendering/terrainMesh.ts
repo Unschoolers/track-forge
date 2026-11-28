@@ -307,16 +307,16 @@ function terrainHeightMesh(
   detail: TerrainPresentationDetail,
   regionalCache?: RegionalTerrainMeshCache,
 ): {
-  readonly slopes: readonly HillSlopeFacet[]
-  readonly plateau: readonly TerrainTriangle[]
+  readonly slopes: readonly { readonly level: number; readonly facets: readonly HillSlopeFacet[] }[]
+  readonly plateau: readonly { readonly level: number; readonly triangles: readonly TerrainTriangle[] }[]
 } {
   const triangles = regionalCache?.trianglesFor(component, detail) ?? hillTriangles(component, detail)
-  const slopes: HillSlopeFacet[] = []
-  const plateau: TerrainTriangle[] = []
+  const slopes = new Map<number, HillSlopeFacet[]>()
+  const plateau = new Map<number, TerrainTriangle[]>()
   // Interior plateau tiles share an identical material. In overview mode,
   // fuse adjacent horizontal quads into one pair of triangles, leaving the
   // height/gradient samples and finely shaded boundary slopes untouched.
-  let plateauRun: { left: number; right: number; top: number; bottom: number } | undefined
+  let plateauRun: { left: number; right: number; top: number; bottom: number; level: number } | undefined
   const flushPlateau = (): void => {
     if (!plateauRun) return
     const { left, right, top, bottom } = plateauRun
@@ -324,7 +324,12 @@ function terrainHeightMesh(
     const topRight = { x: right, y: top }
     const bottomRight = { x: right, y: bottom }
     const bottomLeft = { x: left, y: bottom }
-    plateau.push([topLeft, topRight, bottomRight], [topLeft, bottomRight, bottomLeft])
+    const triangles: TerrainTriangle[] = [
+      [topLeft, topRight, bottomRight], [topLeft, bottomRight, bottomLeft],
+    ]
+    const group = plateau.get(plateauRun.level)
+    if (group) group.push(...triangles)
+    else plateau.set(plateauRun.level, triangles)
     plateauRun = undefined
   }
 
@@ -339,21 +344,28 @@ function terrainHeightMesh(
       y: (first[0].y + first[2].y) / 2,
     }
     const sample = regionalCache?.sampleAt(surface, center) ?? surface.heightSampleAt(center)
-    if (sample.height >= WORLD_ELEVATION.levelHeight - 0.001) {
+    const step = WORLD_ELEVATION.levelHeight
+    const plateauLevel = Math.round(sample.height / step)
+    const isPlateau = plateauLevel >= 1 &&
+      Math.abs(sample.height - plateauLevel * step) < 0.001 &&
+      Math.abs(sample.gradient.x) + Math.abs(sample.gradient.y) < 0.001
+    if (isPlateau) {
       if (detail === 'overview') {
         const top = first[0].y
         const bottom = first[2].y
         const left = first[0].x
         const right = first[1].x
-        if (plateauRun && plateauRun.top === top && plateauRun.bottom === bottom &&
+        if (plateauRun && plateauRun.level === plateauLevel && plateauRun.top === top && plateauRun.bottom === bottom &&
             plateauRun.right === left) {
           plateauRun.right = right
         } else {
           flushPlateau()
-          plateauRun = { left, right, top, bottom }
+          plateauRun = { left, right, top, bottom, level: plateauLevel }
         }
       } else {
-        plateau.push(first, second)
+        const group = plateau.get(plateauLevel)
+        if (group) group.push(first, second)
+        else plateau.set(plateauLevel, [first, second])
       }
       continue
     }
@@ -366,13 +378,17 @@ function terrainHeightMesh(
       -1,
       1,
     )
-    slopes.push(
-      { triangle: first, shade },
-      { triangle: second, shade },
-    )
+    const level = Math.max(1, Math.ceil((sample.height - 0.001) / step))
+    const group = slopes.get(level)
+    const facets = [{ triangle: first, shade }, { triangle: second, shade }]
+    if (group) group.push(...facets)
+    else slopes.set(level, facets)
   }
   flushPlateau()
-  return { slopes, plateau }
+  return {
+    slopes: [...slopes.entries()].map(([level, facets]) => ({ level, facets })),
+    plateau: [...plateau.entries()].map(([level, triangles]) => ({ level, triangles })),
+  }
 }
 
 function chunks<T>(
@@ -415,12 +431,30 @@ function buildUncachedPresentation(
 ): TerrainPresentation {
   const { waterTriangles, waterTextureLines, shorelineRings, shadowTriangles, hills } =
     regionalCache?.staticGeometryFor(surface) ?? buildStaticTerrainGeometry(surface)
-  const slopeFacets: HillSlopeFacet[] = []
-  const plateauTriangles: TerrainTriangle[] = []
+  const slopeGroups = new Map<number, HillSlopeFacet[]>()
+  const plateauGroups = new Map<number, TerrainTriangle[]>()
   for (const component of hills) {
     const mesh = terrainHeightMesh(component, surface, detail, regionalCache)
-    for (const facet of mesh.slopes) slopeFacets.push(facet)
-    for (const triangle of mesh.plateau) plateauTriangles.push(triangle)
+    for (const { level, facets } of mesh.slopes) {
+      const group = slopeGroups.get(level)
+      if (group) {
+        for (const facet of facets) group.push(facet)
+      } else {
+        const newGroup: HillSlopeFacet[] = []
+        for (const facet of facets) newGroup.push(facet)
+        slopeGroups.set(level, newGroup)
+      }
+    }
+    for (const { level, triangles } of mesh.plateau) {
+      const group = plateauGroups.get(level)
+      if (group) {
+        for (const triangle of triangles) group.push(triangle)
+      } else {
+        const newGroup: TerrainTriangle[] = []
+        for (const triangle of triangles) newGroup.push(triangle)
+        plateauGroups.set(level, newGroup)
+      }
+    }
   }
 
   const primitives: TerrainPrimitive[] = []
@@ -468,46 +502,41 @@ function buildUncachedPresentation(
         WORLD_LIGHTING.shadowLengthPerHeight,
     })
   }
-  for (const facets of chunks(
-    slopeFacets,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )) {
-    primitives.push({
-      kind: 'hill-slope',
-      triangles: facets.map(({ triangle }) => triangle),
-      facets,
-      height: WORLD_ELEVATION.levelHeight,
-    })
+  for (const [level, groupedFacets] of [...slopeGroups.entries()].sort(([a], [b]) => a - b)) {
+    for (const facets of chunks(groupedFacets, TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk)) {
+      primitives.push({
+        kind: 'hill-slope', triangles: facets.map(({ triangle }) => triangle), facets,
+        height: WORLD_ELEVATION.levelHeight * level,
+      })
+    }
   }
-  for (const triangles of chunks(
-    plateauTriangles,
-    TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk,
-  )) {
-    primitives.push({
-      kind: 'hill-plateau',
-      triangles,
-      height: WORLD_ELEVATION.levelHeight,
-    })
+  for (const [level, groupedTriangles] of [...plateauGroups.entries()].sort(([a], [b]) => a - b)) {
+    for (const triangles of chunks(groupedTriangles, TERRAIN_PRESENTATION_LIMITS.trianglesPerChunk)) {
+      primitives.push({ kind: 'hill-plateau', triangles, height: WORLD_ELEVATION.levelHeight * level })
+    }
   }
+
+  const slopeFacets = [...slopeGroups.values()].reduce((count, facets) => count + facets.length, 0)
+  const plateauTriangles = [...plateauGroups.values()].reduce((count, triangles) => count + triangles.length, 0)
 
   const triangleCount =
     waterTriangles.length +
     shadowTriangles.length +
-    slopeFacets.length +
-    plateauTriangles.length
+    slopeFacets +
+    plateauTriangles
   const contourPointCount = surface.contours.reduce(
     (total, contour) => total + contour.points.length,
     0,
   )
   const stats: TerrainPresentationStats = {
     triangleCount,
-    facetCount: slopeFacets.length,
+    facetCount: slopeFacets,
     chunkCount: primitives.length,
     contourPointCount,
     textureLineCount: waterTextureLines.length,
     weight:
       triangleCount +
-      slopeFacets.length +
+      slopeFacets +
       contourPointCount +
       waterTextureLines.length * 2,
   }

@@ -31,6 +31,16 @@ Race diagnostics record canvas backing dimensions, CSS dimensions and device
 pixel ratio to distinguish source detail from display upscaling. High-DPI
 canvas changes require separate camera, input and physical GPU validation.
 
+### Multi-level hill presentation
+
+The hill mesh groups canonical height samples by their nominal terrace. A flat
+24-unit terrace remains level one; the climb from 24 to 48 and the 48-unit
+summit remain level two in full and overview meshes. Bitmap hills retain the
+rounded union silhouette and add clipped level-two faces over the first level.
+Both levels reuse the existing environment textures; level two receives a
+small baked warm shadow overlay, with a matching vector and flyover cue. This
+adds no atlas pages, textures or per-frame terrain sampling.
+
 ## Race prop occlusion
 
 Tree canopies and Cityscape house/building bodies use the tall-scenery depth above ground-level cars. Their contact/projected shadows, rocks, shrubs and other props retain the original ground layers. The existing bridge deck and elevated vehicle layers remain above this layer; this is a coarse presentation ordering, not new collision or per-prop height physics. Editor and flyover ordering are unchanged. Static tree GPU batches and cached scenery windows remain in use.
@@ -189,11 +199,9 @@ level from the canonical mesh primitive's nominal top height divided by
 the existing level height (not from individual ramp samples). The tile
 painter groups faces by actual level, then draws low to high with each
 level's slope shading and plateau material. The bounded tile cache and
-vector overview fallback are unchanged. The latter still supports only
-the existing two physical levels; extending vector rendering, editor
-commands, terrain storage, surface meshes and physics for additional
-levels is deliberately out of scope. No new height is authorable or
-persisted by this change.
+vector overview fallback are shared with the level-two terrain feature;
+see [terrain elevation](terrain-elevation.md) for its physical and storage
+contract.
 
 ### Organic ground variation across environments
 

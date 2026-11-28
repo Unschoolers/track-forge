@@ -9,6 +9,7 @@ import {
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { renderTerrainImpactPreview } from '@/phaser/rendering/terrainRenderer'
+import { renderTerrainPreview } from '@/phaser/rendering/terrainRenderer'
 
 function preview(
   cells: TerrainPreview['cells'],
@@ -29,6 +30,31 @@ function preview(
 }
 
 describe('terrain editor impact preview', () => {
+  it('keeps level-two cells in the bounded impact region and previews them as terrain', () => {
+    const terrain = normalizeTerrain({
+      cells: Array.from({ length: 16 }, (_, index) => ({
+        column: index % 4,
+        row: Math.floor(index / 4),
+        kind: 'hill',
+        level: 2,
+      })),
+    })
+    const candidate = { ...preview([{ column: 1, row: 1 }]), terrain, kind: 'hill2' as never }
+    const region = buildTerrainPreviewRegions(candidate)[0]
+    if (!region) throw new Error('Expected a level-two preview region')
+    expect(region.terrain.cells).toContainEqual({ column: 1, row: 1, kind: 'hill', level: 2 })
+
+    const graphics = {
+      fillStyle: vi.fn(), fillRect: vi.fn(), lineStyle: vi.fn(),
+      strokeCircle: vi.fn(), fillCircle: vi.fn(),
+    }
+    renderTerrainPreview(graphics as never, candidate, false, {
+      hillPlateau: 0x123456,
+    } as never)
+    expect(graphics.fillStyle).toHaveBeenNthCalledWith(1, 0x123456, 0.2)
+    expect(graphics.fillRect).toHaveBeenCalled()
+  })
+
   it('bounds candidate compilation to a fixed number of padded spatial chunks', () => {
     const cells = Array.from({ length: TERRAIN_LIMITS.maximumCells }, (_, index) => ({
       column: (index % 200) * 2,

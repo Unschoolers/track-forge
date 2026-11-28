@@ -107,6 +107,72 @@ describe('compiled terrain surface', () => {
     )
   })
 
+  it('raises level-two cells to a 48-unit plateau with continuous ground and level-one transitions', () => {
+    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill')
+    const terrain = paintTerrain(levelOne, rectangle(2, 5, 2, 5), 'hill2')
+    const surface = compile(terrain)
+
+    expect(surface.heightAt({ x: 3, y: 128 })).toBeCloseTo(3, 5)
+    expect(surface.heightAt({ x: 32, y: 128 })).toBe(24)
+    expect(surface.heightAt({ x: 65, y: 128 })).toBeCloseTo(25, 5)
+    expect(surface.heightAt({ x: 88, y: 128 })).toBe(48)
+    expect(surface.heightAt({ x: 64, y: 128 })).toBe(24)
+    expect(surface.contours.filter(({ kind }) => kind === 'hill')).toHaveLength(1)
+  })
+
+  it('transitions directly from ground to a level-two hill without a height gap', () => {
+    const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 7, 0, 7), 'hill2')
+    const surface = compile(terrain)
+
+    expect(surface.heightAt({ x: -0.001, y: 128 })).toBe(0)
+    expect(surface.heightAt({ x: 0.001, y: 128 })).toBeCloseTo(0.002, 5)
+    expect(surface.heightAt({ x: 48, y: 128 })).toBe(48)
+  })
+
+  it('uses the same two-level height contributions for road-adjacent slopes and grades', () => {
+    const terrain = paintTerrain(EMPTY_TERRAIN, rectangle(0, 30, -30, 30), 'hill2')
+    const surface = compile(terrain, [
+      { x: -1_000, y: 0 },
+      { x: 1_000, y: 0 },
+    ])
+    const position = { x: 16, y: 64 }
+    const sample = surface.heightSampleAt(position)
+
+    expect(sample.height).toBeCloseTo(8, 5)
+    expect(surface.gradeAt(position, 'road')).toBeCloseTo(0.5, 5)
+    expect(sample.gradient.x).toBeCloseTo(0.5, 5)
+    expect(sample.gradient.y).toBeCloseTo(0, 5)
+  })
+
+  it('does not report an upper-level grade on a distant level-one plateau', () => {
+    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 15, 0, 15), 'hill')
+    const terrain = paintTerrain(levelOne, rectangle(4, 11, 4, 11), 'hill2')
+    const surface = compile(terrain)
+
+    expect(surface.gradeAt({ x: 80, y: 128 }, 'natural')).toBe(0)
+    expect(surface.gradeAt({ x: 129, y: 128 }, 'natural')).toBe(1)
+  })
+
+  it('avoids upper-boundary sampling just outside a level-two cell', () => {
+    const levelOne = paintTerrain(EMPTY_TERRAIN, rectangle(0, 15, 0, 15), 'hill')
+    const twoLevels = paintTerrain(levelOne, rectangle(4, 11, 4, 11), 'hill2')
+    const oneLevelSurface = compile(levelOne)
+    const twoLevelSurface = compile(twoLevels)
+    const sampleReads = (surface: TerrainSurface): number => {
+      let reads = 0
+      const position = {
+        get x() { reads += 1; return 127.999 },
+        get y() { reads += 1; return 128 },
+      }
+      expect(surface.heightSampleAt(position)).toEqual(
+        oneLevelSurface.heightSampleAt({ x: 127.999, y: 128 }),
+      )
+      return reads
+    }
+
+    expect(sampleReads(twoLevelSurface)).toBeLessThan(sampleReads(oneLevelSurface) + 5)
+  })
+
   it('keeps road-adjacent terrain slopes gentler than natural slopes', () => {
     const terrain = paintTerrain(
       EMPTY_TERRAIN,
