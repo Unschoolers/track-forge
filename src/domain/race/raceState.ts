@@ -107,7 +107,7 @@ export interface RaceCameraHints {
 }
 
 export interface RaceState {
-  /** Explicit race-local player configuration; currently used only by offline calibration. */
+  /** Frozen player-only physics, independent of rival chassis and driving policies. */
   readonly playerPhysics?: PlayerPhysicsOverride
   /** Frozen opt-in boost rule for this race; missing means boost is off. */
   readonly driftBoostRules?: DriftBoostRules
