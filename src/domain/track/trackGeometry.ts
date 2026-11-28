@@ -10,6 +10,8 @@ import { roadPointsForPreview } from '@/domain/track/roadLength'
 
 export interface RoadRibbonSample {
   readonly center: RoadPathPoint
+  /** Signed grade from the canonical road surface, in radians. */
+  readonly grade: number
   readonly tangent: Vector2
   readonly normal: Vector2
   readonly left: Vector2
@@ -170,6 +172,7 @@ export function buildRoadRibbon(path: RoadPath): readonly RoadRibbonSample[] {
     const normal = { x: -tangent.y, y: tangent.x }
     return {
       center,
+      grade: path.roadSurface.at(index).grade,
       tangent,
       normal,
       left: offset(center, normal, surfaceHalfWidth),

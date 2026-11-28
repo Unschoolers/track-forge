@@ -16,10 +16,17 @@ Water remains a ground-level hazard. The level-two boundary index is compiled
 only when needed; ordinary level-one tracks use the existing terrain path.
 
 All four environments use the shared geometry, bounded terrain tile caches,
-and their existing textures. A subtle upper-level tint distinguishes the two
-levels in bitmap, vector, and flyover views. The rounded union hill outline
-and its level-one shadows remain unchanged. The present shadow projection does
-not yet add a second level's extra shadow length.
+and their existing textures. The upper-slope boundary adds a relief edge and
+world-aligned shadows in bitmap views. The terrace shadow is clipped to the
+lower hill; the ground projection extends farther and is covered by hill and
+water artwork. These are stylized projections at the nominal level heights,
+not ray-traced shadows of every intermediate slope. The existing rounded union
+hill outline, legacy level-one rendering, and physical height field are
+unchanged. Vector and flyover fallbacks retain their level-specific coloring.
+
+Roads use the canonical surface grade for a subtle visual cue on slopes. This
+does not project or move the road, vehicles, editor handles, or collision area;
+they remain aligned in the top-down view.
 
 ## Persistence and sharing
 

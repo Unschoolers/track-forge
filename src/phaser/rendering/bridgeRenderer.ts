@@ -426,7 +426,7 @@ export function* prepareBridgePresentation(
       {
         kind: 'surface',
         roadQuad: {
-          surface: current.surface, from: current.center,
+          surface: current.surface, grade: (currentRoad.grade + nextRoad.grade) / 2, from: current.center,
           to: nextDistance === next.center.distance ? next.center : { ...next.center, distance: nextDistance },
           edge: deck.polygon, road: [current.left, next.left, next.right, current.right],
         },

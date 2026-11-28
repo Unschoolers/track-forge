@@ -4,6 +4,7 @@ import type { RoadRibbonSample } from '@/domain/track/trackGeometry'
 
 export interface RoadRibbonQuad {
   readonly surface: SurfaceId
+  readonly grade: number
   readonly from: RoadRibbonSample['center']
   readonly to: RoadRibbonSample['center']
   readonly edge: readonly [Vector2, Vector2, Vector2, Vector2]
@@ -22,6 +23,7 @@ export function buildRoadRibbonQuads(
     if (!current || !next) continue
     quads.push({
       surface: current.surface,
+      grade: (current.grade + next.grade) / 2,
       from: current.center,
       to: path.closed && index === count - 1 ? { ...next.center, distance: path.totalLength } : next.center,
       edge: [
