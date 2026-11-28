@@ -10,7 +10,7 @@ import { captureRaceSnapshot } from '@/domain/race/raceSnapshot'
 import type { RaceState } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
-import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow } from '@/phaser/rendering/vehicleRenderer'
+import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
 import { VEHICLE_VISUAL_SCALE, vehiclePaintColor } from '@/presentation/vehicleArtwork'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 
@@ -151,9 +151,8 @@ describe('ramp vehicle rendering', () => {
     const graphics = new Graphics()
     renderVehicles(graphics as never, [car], path)
     expect(graphics.bodies).toEqual([{ x: car.x, y: car.y }])
-    expect(graphics.scales).toEqual([
-      { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
-    ])
+    const scale = elevationVisualScale(car.z)
+    expect(graphics.scales).toEqual([{ x: scale, y: scale }])
 
     // The production bitmap path must use the same position/scale and avoid
     // redrawing the vector body when the sprite successfully paints.
@@ -161,7 +160,7 @@ describe('ramp vehicle rendering', () => {
     const draw = vi.fn(() => true)
     renderVehicles(graphics as never, [{ ...car, braking: false }], path, { draw })
     expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle,
-      VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE, graphics.depth)
+      scale, scale, graphics.depth)
     expect(graphics.bodies).toEqual([])
 
   })
@@ -422,4 +421,42 @@ it('makes an intentional airborne car visibly larger and gives it a night shadow
   expect(draw.mock.calls[1]?.[4]).toBeGreaterThan(draw.mock.calls[0]?.[4] ?? 0)
   expect(projectVehicleShadow(grounded, path.terrainSurface, true)).toBeNull()
   expect(projectVehicleShadow(flying, path.terrainSurface, true)?.alpha).toBeGreaterThan(0)
+})
+
+
+it('grows continuously with absolute elevation and remains bounded', () => {
+  expect(elevationVisualScale(0)).toBe(VEHICLE_VISUAL_SCALE)
+  expect(elevationVisualScale(12)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.0375)
+  expect(elevationVisualScale(24)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.075)
+  expect(elevationVisualScale(48)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.15)
+  expect(elevationVisualScale(72)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.225)
+  expect(elevationVisualScale(999)).toBe(elevationVisualScale(72))
+  expect(elevationVisualScale(-24)).toBe(VEHICLE_VISUAL_SCALE)
+  expect(elevationVisualScale(NaN)).toBe(VEHICLE_VISUAL_SCALE)
+})
+
+it('scales player, AI, ghost and nearby body art at level two without shifting their centers or shadows', () => {
+  const path = buildRoadPath(track.points, track.terrain)
+  const race = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+  const car = { ...requireFixture(race.vehicles[0]), z: 48, grounded: true, landingIntensity: 0, suspensionCompression: 0, braking: false }
+  const scale = elevationVisualScale(48)
+  const draw = vi.fn(() => true)
+  const drawPlayer = vi.fn(() => true)
+  renderVehicles(new Graphics() as never, [car, { ...car, player: false }], path, { draw, drawPlayer })
+  expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5)
+  expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5)
+  const ghost = { car: car.car, x: car.x, y: car.y, z: car.z, angle: car.angle, t: 0, structureRunId: null }
+  const graphics = new Graphics()
+  renderGhostVehicle(graphics as never, ghost)
+  expect(graphics.scales).toEqual([{ x: scale, y: scale }])
+  graphics.clear()
+  renderNearbyVehicle(graphics as never, ghost, { draw })
+  expect(graphics.scales).toEqual([{ x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE }, { x: scale, y: scale }])
+  const groundShadow = projectVehicleShadow({ ...car, z: 0 }, path.terrainSurface, false, 0)
+  const highShadow = projectVehicleShadow(car, path.terrainSurface, false, 48)
+  expect(highShadow).toEqual(groundShadow)
+  const groundLights = transformVehicleLights(car.car, car, false)
+  const highLights = transformVehicleLights(car.car, car, false, vehicleScaleOnPath(car, path))
+  const distance = (p: Vector2) => Math.hypot(p.x - car.x, p.y - car.y)
+  expect(distance(highLights.headlights[0])).toBeCloseTo(distance(groundLights.headlights[0]) * 1.15)
 })
