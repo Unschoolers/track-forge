@@ -36,6 +36,7 @@ export const BRAKE_TAP_DRIFT_TUNING = {
 
 export interface SpeedAssist {
   readonly multiplier: number
+  readonly accelerationMultiplier?: number
   readonly ceiling: number
 }
 
@@ -188,7 +189,11 @@ export function stepVehicle(
       } : {}),
       maxSpeed,
       ...(boost ? { absoluteSpeedLimit: maxSpeed } : {}),
-      ...(boost?.active ? { accelerationMultiplier: boost.rules.accelerationMultiplier } : {}),
+      ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
+        accelerationMultiplier:
+          (boost?.active ? boost.rules.accelerationMultiplier : 1) *
+          (speedAssist?.accelerationMultiplier ?? 1),
+      } : {}),
       safetySpeed: Math.min(physicsSpeedLimit, car.max),
       engineAcceleration:
         car.accel *
