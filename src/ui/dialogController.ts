@@ -9,7 +9,7 @@ function focusable(dialog: Element): HTMLElement[] {
     ...dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
-  ]
+  ].filter(control => !control.closest('[hidden]'))
 }
 
 export class DialogController {
