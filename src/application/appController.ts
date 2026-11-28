@@ -1,4 +1,4 @@
-import { questEventForRace, type QuestService } from '@/application/progression/questService'
+import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
@@ -80,6 +80,7 @@ export class AppController {
   private readonly unsubscribeNearbyCountdown: (() => void) | undefined
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
+  private nearbyQuestWinRecorded = false
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -169,6 +170,7 @@ export class AppController {
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, gridSlot, startsAt }) => {
       if (this.state.overlay.type !== 'nearby' &&
           !(this.state.mode === 'race' && this.state.overlay.type === 'results')) return
+      this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
       dependencies.raceSession.start(track, {
         car, laps, lighting, difficulty: this.state.preferences.difficulty, mode: 'nearby',
@@ -181,6 +183,7 @@ export class AppController {
     })
     this.unsubscribeNearby = dependencies.nearby?.subscribe(() => {
       const status = dependencies.nearby?.snapshot()
+      if (status?.phase === 'racing') this.recordNearbyQuestWin()
       if (this.state.overlay.type === 'nearby' && !this.state.overlay.shareReturnTo && this.state.mode === 'race' &&
           status?.phase === 'idle' && status.error) {
         this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
@@ -223,6 +226,7 @@ export class AppController {
         this.lastQuestRunId = snapshot.runId
         dependencies.quests?.record(this.now(), questEvent)
       }
+      if (snapshot.result.mode === 'nearby') this.recordNearbyQuestWin()
       if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
@@ -1087,6 +1091,15 @@ export class AppController {
     this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
     this.update({ ...this.state, preferences })
+  }
+
+  private recordNearbyQuestWin(): void {
+    const { quests, nearby } = this.dependencies
+    if (!quests || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
+        this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
+        !isNearbyQuestWin(nearby.standings())) return
+    this.nearbyQuestWinRecorded = true
+    quests.record(this.now(), { kind: 'race', activities: ['win'] })
   }
 
   private saveCurrentTrack(): void {

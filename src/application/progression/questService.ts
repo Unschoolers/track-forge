@@ -24,6 +24,22 @@ export function questEventForRace(result: RaceResult): QuestEvent | null {
   return { kind: 'race', activities }
 }
 
+/** Use finalized peer standings, never the solo result's placeholder placement.
+ * A disconnected field alone is not a competitive victory. */
+export function isNearbyQuestWin(standings: readonly {
+  readonly local: boolean
+  readonly time: number | null | undefined
+  readonly left: boolean
+}[]): boolean {
+  if (standings.some(driver => driver.time === undefined && !driver.left)) return false
+  const local = standings.find(driver => driver.local)
+  if (!local || typeof local.time !== 'number' || !Number.isFinite(local.time) || local.time <= 0) return false
+  const time = local.time
+  const opponents = standings.filter(driver => !driver.local && typeof driver.time === 'number' &&
+    Number.isFinite(driver.time) && driver.time > 0)
+  return opponents.length > 0 && opponents.every(driver => typeof driver.time === 'number' && driver.time > time)
+}
+
 /** Progress and balance commit together. Never award against an unreadable ledger. */
 export class QuestService {
   private ledger: QuestLedger | null = null

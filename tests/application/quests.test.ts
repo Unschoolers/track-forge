@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { advanceQuests, completedQuests, newQuestLedger, refreshQuestLedger, type QuestLedger } from '@/domain/progression/quests'
-import { QuestService, questEventForRace } from '@/application/progression/questService'
+import { QuestService, isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import type { RaceResult } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
 
@@ -55,6 +55,17 @@ describe('daily and weekly quests', () => {
     expect(questEventForRace({ ...baseResult, mode: 'ghost' })).toEqual({ kind: 'race', activities: ['finish'] })
     expect(questEventForRace({ ...baseResult, mode: 'boost-practice' })).toBeNull()
     expect(questEventForRace({ ...baseResult, playerTime: null })).toBeNull()
+  })
+
+  it('credits multiplayer victories only after all opponents are terminal and a real opponent is beaten', () => {
+    const local = { local: true, time: 20, left: false }
+    const other = { local: false, time: 25, left: false }
+    expect(isNearbyQuestWin([local, other])).toBe(true)
+    expect(isNearbyQuestWin([local, { ...other, time: undefined }])).toBe(false)
+    expect(isNearbyQuestWin([local, { ...other, time: 19 }])).toBe(false)
+    expect(isNearbyQuestWin([local, { ...other, time: 20 }])).toBe(false)
+    expect(isNearbyQuestWin([local, { ...other, time: undefined, left: true }])).toBe(false)
+    expect(isNearbyQuestWin([{ ...local, time: null }, other])).toBe(false)
   })
 
   it('commits reward and progress together and does not report a failed write as earned', () => {
