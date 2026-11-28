@@ -37,12 +37,38 @@ export function getVehicleGeometry(car: CarId): VehicleGeometry {
 }
 
 
-function transform(point: Vector2, pose: Vector2 & { readonly angle: number }): Vector2 {
+/** Top-down perspective cue: 7.5% per 24 world units, capped at level 3
+ * (a bridge on level 2). Never feeds back into the simulation. */
+export function elevationVisualScale(z: number): number {
+  const levels = Number.isFinite(z) ? Math.max(0, Math.min(3, (z - WORLD_ELEVATION.baseHeight) / WORLD_ELEVATION.levelHeight)) : 0
+  return VEHICLE_VISUAL_SCALE * (1 + levels * 0.075)
+}
+
+export function vehicleRenderScale(vehicle: RaceVehicle, clearance = 0): Vector2 {
+  const liftHeight = vehicle.grounded ? 0 : Math.max(0, clearance)
+  const pitch = vehicle.grounded ? -vehicle.landingIntensity : Math.max(-1, Math.min(1, vehicle.verticalVelocity / 35))
+  const lift = vehicle.jumpFlight ? Math.min(0.26, liftHeight * 0.008) : Math.min(0.11, liftHeight * 0.012)
+  // Keep the existing jump and suspension behavior; scale the supporting
+  // elevation separately so airborne clearance is not counted twice.
+  const scale = elevationVisualScale(vehicle.z - liftHeight)
+  return {
+    x: scale * (1 + lift - 0.12 * Math.abs(pitch)),
+    y: scale * (1 + lift + 0.1 * Math.max(vehicle.landingIntensity * 0.55, Math.max(0, vehicle.suspensionCompression))),
+  }
+}
+
+export function vehicleScaleOnPath(vehicle: RaceVehicle, path: RoadPath): Vector2 {
+  return vehicleRenderScale(vehicle, vehicle.grounded ? 0 : Math.max(
+    0, vehicle.z - path.roadSurface.at(vehicle.pathIndex, vehicle).height,
+  ))
+}
+
+function transform(point: Vector2, pose: Vector2 & { readonly angle: number }, scale: Vector2): Vector2 {
   const cosine = Math.cos(pose.angle)
   const sine = Math.sin(pose.angle)
   return {
-    x: pose.x + (point.x * cosine - point.y * sine) * VEHICLE_VISUAL_SCALE,
-    y: pose.y + (point.x * sine + point.y * cosine) * VEHICLE_VISUAL_SCALE,
+    x: pose.x + point.x * scale.x * cosine - point.y * scale.y * sine,
+    y: pose.y + point.x * scale.x * sine + point.y * scale.y * cosine,
   }
 }
 
@@ -50,16 +76,17 @@ export function transformVehicleLights(
   car: CarId,
   pose: Vector2 & { readonly angle: number },
   braking: boolean,
+  scale: Vector2 = { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
 ): VehicleLightTransform {
   const geometry = getVehicleGeometry(car)
   return {
     headlights: [
-      transform(geometry.headlights[0], pose),
-      transform(geometry.headlights[1], pose),
+      transform(geometry.headlights[0], pose, scale),
+      transform(geometry.headlights[1], pose, scale),
     ],
     taillights: [
-      transform(geometry.taillights[0], pose),
-      transform(geometry.taillights[1], pose),
+      transform(geometry.taillights[0], pose, scale),
+      transform(geometry.taillights[1], pose, scale),
     ],
     angle: pose.angle,
     braking,
@@ -144,17 +171,7 @@ export function renderVehicles(
   painter?: VehicleBodyPainter,
 ): void {
   for (const vehicle of vehicles) {
-    const compression = Math.max(0, vehicle.suspensionCompression)
-    const impact = vehicle.landingIntensity
-    const clearance = vehicle.grounded ? 0 : Math.max(
-      0, vehicle.z - path.roadSurface.at(vehicle.pathIndex, vehicle).height,
-    )
-    // From above, pitch shortens the silhouette and shifts the roof toward
-    // the raised axle. A falling car visibly noses down before touchdown.
-    const pitch = vehicle.grounded ? -impact : Math.max(-1, Math.min(1, vehicle.verticalVelocity / 35))
-    const lift = vehicle.jumpFlight ? Math.min(0.26, clearance * 0.008) : Math.min(0.11, clearance * 0.012)
-    const scaleX = (1 + lift - 0.12 * Math.abs(pitch)) * VEHICLE_VISUAL_SCALE
-    const scaleY = (1 + lift + 0.1 * Math.max(impact * 0.55, compression)) * VEHICLE_VISUAL_SCALE
+    const { x: scaleX, y: scaleY } = vehicleScaleOnPath(vehicle, path)
     const painted = vehicle.player && painter?.drawPlayer
       ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
       : painter?.draw(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
@@ -181,11 +198,7 @@ export function renderBoostFlames(
   clearance = 0,
 ): void {
   if (!vehicle.player || vehicle.driftBoost?.phase !== 'active') return
-  const compression = Math.max(0, vehicle.suspensionCompression)
-  const liftHeight = vehicle.grounded ? 0 : Math.max(0, clearance)
-  const pitch = vehicle.grounded ? -vehicle.landingIntensity :
-    Math.max(-1, Math.min(1, vehicle.verticalVelocity / 35))
-  const lift = vehicle.jumpFlight ? Math.min(0.26, liftHeight * 0.008) : Math.min(0.11, liftHeight * 0.012)
+  const scale = vehicleRenderScale(vehicle, clearance)
   // Small exhaust backfires: a brighter ignition burst, then gentle intermittent flicker.
   const ignition = vehicle.driftBoost.remainingTicks >= 54
   const flicker = Math.min(1, Math.max(0, pulse))
@@ -193,10 +206,7 @@ export function renderBoostFlames(
   graphics.save()
   graphics.translateCanvas(vehicle.x, vehicle.y)
   graphics.rotateCanvas(vehicle.angle)
-  graphics.scaleCanvas(
-    (1 + lift - 0.12 * Math.abs(pitch)) * VEHICLE_VISUAL_SCALE,
-    (1 + lift + 0.1 * Math.max(vehicle.landingIntensity * 0.55, compression)) * VEHICLE_VISUAL_SCALE,
-  )
+  graphics.scaleCanvas(scale.x, scale.y)
   // Artwork owns each car's exhaust locations via its rear lamp anchors.
   // Local +X is the nose; each flame remains bounded to 9 local units.
   for (const exhaust of getVehicleGeometry(vehicle.car).taillights) {
@@ -226,10 +236,11 @@ export function renderGhostVehicle(
   ghost: GhostPose,
 ): void {
   const geometry = getVehicleGeometry(ghost.car)
+  const scale = elevationVisualScale(ghost.z)
   graphics.save()
   graphics.translateCanvas(ghost.x, ghost.y)
   graphics.rotateCanvas(ghost.angle)
-  graphics.scaleCanvas(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
+  graphics.scaleCanvas(scale, scale)
   graphics.fillStyle(0x99ecff, 0.28)
   fillPolygon(graphics, geometry.body)
   graphics.fillStyle(0xe8fbff, 0.16)
@@ -244,7 +255,8 @@ export function renderNearbyVehicle(
   painter?: VehicleBodyPainter,
   shadows?: Phaser.GameObjects.Graphics,
 ): void {
-  const painted = painter?.draw(pose.car, pose.x, pose.y, pose.angle, VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE, graphics.depth)
+  const scale = elevationVisualScale(pose.z)
+  const painted = painter?.draw(pose.car, pose.x, pose.y, pose.angle, scale, scale, graphics.depth)
   const shadow = painted && shadows ? shadows : graphics
   shadow.save()
   shadow.translateCanvas(pose.x, pose.y)
@@ -256,7 +268,7 @@ export function renderNearbyVehicle(
   graphics.save()
   graphics.translateCanvas(pose.x, pose.y)
   graphics.rotateCanvas(pose.angle)
-  graphics.scaleCanvas(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
+  graphics.scaleCanvas(scale, scale)
   if (!painted) drawVehicleBody(graphics, pose.car, false)
   drawTopper(graphics, pose.identity ?? DEFAULT_PLAYER_IDENTITY)
   graphics.restore()
@@ -308,11 +320,12 @@ export function renderPlayerTopper(
   graphics: Phaser.GameObjects.Graphics,
   pose: Pick<RaceVehicle, 'x' | 'y' | 'angle'>,
   identity: PlayerIdentity = DEFAULT_PLAYER_IDENTITY,
+  scale: Vector2 = { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
 ): void {
   graphics.save()
   graphics.translateCanvas(pose.x, pose.y)
   graphics.rotateCanvas(pose.angle)
-  graphics.scaleCanvas(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
+  graphics.scaleCanvas(scale.x, scale.y)
   drawTopper(graphics, identity)
   graphics.restore()
 }
@@ -321,11 +334,12 @@ export function renderPlayerTopper(
 export function renderCoveredPlayerOutline(
   graphics: Phaser.GameObjects.Graphics,
   player: Pick<RaceVehicle, 'car' | 'x' | 'y' | 'angle'>,
+  scale: Vector2 = { x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE },
 ): void {
   graphics.save()
   graphics.translateCanvas(player.x, player.y)
   graphics.rotateCanvas(player.angle)
-  graphics.scaleCanvas(VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE)
+  graphics.scaleCanvas(scale.x, scale.y)
   tracePolygon(graphics, getVehicleGeometry(player.car).body)
   graphics.lineStyle(4, 0x101820, 0.85)
   graphics.strokePath()

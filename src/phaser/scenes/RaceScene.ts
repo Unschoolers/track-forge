@@ -25,6 +25,7 @@ import {
   renderCoveredPlayerOutline,
   isVehicleAboveStructures,
   transformVehicleLights,
+  vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
 import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
@@ -489,6 +490,7 @@ export class RaceScene extends Phaser.Scene {
         upperVehicles.has(player.id) ? this.upperVehicleGraphics : this.vehicleGraphics,
         player,
         this.snapshot.preferences.playerIdentity,
+        vehicleScaleOnPath(player, race.path),
       )
     }
     const replayGhost = this.raceSession.snapshot().ghost
@@ -505,13 +507,13 @@ export class RaceScene extends Phaser.Scene {
     }
     this.vehicleSprites?.endFrame()
     if (player && !upperVehicles.has(player.id) && this.isCoveredByBridgeDeck?.(player)) {
-      renderCoveredPlayerOutline(this.upperVehicleGraphics, player)
+      renderCoveredPlayerOutline(this.upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
     }
     this.frameDiagnostics?.endVehicles()
     this.nightLightGraphics?.clear()
     if (this.raceSession.snapshot().setup?.lighting === 'night' && this.nightLightGraphics) {
       const lights = visibleVehicles.map((vehicle) =>
-        transformVehicleLights(vehicle.car, vehicle, vehicle.braking),
+        transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)),
       )
       this.nightBeamRenderer?.render(lights)
       // Streetlamp halos are static and already present in the culled batches.

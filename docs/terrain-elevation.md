@@ -54,3 +54,7 @@ design; this change does not add it.
 Verify editor and race appearance and frame pacing on physical Android devices
 before release. Rollback of this feature must preserve or export level-2 tracks
 first, because older local-storage readers do not understand their height.
+
+## Vehicle perspective cue
+
+Vehicle body art grows continuously by 7.5% per elevation level (100%, 107.5%, 115% at ground, level 1 and level 2), with a 122.5% cap for a bridge over level 2. The existing visual base size, jump lift, pitch and suspension deformation remain in place; airborne clearance is excluded from the support-height multiplier to avoid double counting lift. Bitmap and vector art, attached lights, boost flames, toppers and covered outlines use the same presentation scale. Ghosts and Nearby peers use their recorded absolute height. Shadows, camera, road geometry, vehicle collisions and simulation are unchanged. No additional texture allocation is introduced. Validate perceived scale on Android before release.
