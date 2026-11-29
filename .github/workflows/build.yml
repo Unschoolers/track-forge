@@ -113,15 +113,17 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ hashFiles('android/app/build.gradle') }}
-      - name: Ensure Android SDK 37
+      - name: Ensure Android SDK 37.0
         run: |
-          if [[ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" || ! -x "$ANDROID_HOME/build-tools/37.0.0/aapt" ]]; then
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/37.0.0/aapt" ]]; then
             sdk_manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
             if [[ ! -x "$sdk_manager" ]]; then
               sdk_manager=$(command -v sdkmanager) || { echo '::error::Android SDK command-line tools are missing.' >&2; exit 1; }
             fi
-            "$sdk_manager" 'platforms;android-37' 'build-tools;37.0.0'
+            "$sdk_manager" --channel=0 'platforms;android-37.0' 'build-tools;37.0.0'
           fi
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt"
       - run: npm ci
       - uses: actions/download-artifact@v8.0.2
         with:
@@ -230,7 +232,7 @@ jobs:
             if [[ ! -x "$sdk_manager" ]]; then
               sdk_manager=$(command -v sdkmanager) || { echo '::error::Android SDK command-line tools are missing.' >&2; exit 1; }
             fi
-            "$sdk_manager" 'build-tools;37.0.0'
+            "$sdk_manager" --channel=0 'build-tools;37.0.0'
           fi
       - name: Download verified unsigned APK
         uses: actions/download-artifact@v8.0.2

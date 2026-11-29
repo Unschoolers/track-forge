@@ -1,3 +1,5 @@
 # Stable framework modernization
 
 This branch is stacked on cloud progression (#504); no activation or infrastructure changes. Game Node 26 LTS, Azure API Node 24 GA (26 is preview on Azure), JDK 25 LTS for Android builds while retaining Java/Kotlin bytecode target 21 and Android minSdk 24 / targetSdk 36. Android compile SDK is 37 to support updated libraries. Use AGP 9.5 built-in Kotlin with 2.4.21 and Gradle 9.9.3. Verify native build and generated Capacitor projects before merge. No prerelease dependencies are intentionally selected. All direct npm dependencies are pinned to registry-resolved stable versions; Node typings track the matching runtime major. Existing lockfiles are refreshed using npm itself, not handcrafted. Existing tests, signing and publication gates stay enabled. Review native SDK compatibility and any dependency audit results before rollout.
+
+CI installs the stable SDK package `platforms;android-37.0` (API 37 uses a minor-version suffix), with `build-tools;37.0.0`, and checks that the platform JAR and packaging tool are actually installed. No preview channels are used.

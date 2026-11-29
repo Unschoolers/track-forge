@@ -124,3 +124,11 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
 
   expect(workflow).toContain('actions/upload-artifact@')
 })
+
+it('provisions the stable API 37.0 SDK package and checks the installed platform', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  expect(workflow).toContain("'platforms;android-37.0'")
+  expect(workflow).not.toContain("'platforms;android-37'")
+  expect(workflow).toContain('platforms/android-37.0/android.jar')
+  expect(workflow).toContain('--channel=0')
+})
