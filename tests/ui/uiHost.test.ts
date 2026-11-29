@@ -522,13 +522,18 @@ describe('DomUiHost', () => {
       expect(root.querySelector('.race-flyover')).toBe(preview)
       lobby.localCar = 'blue'
       update(overlay)
-      expect(root.querySelector('.race-flyover')).not.toBe(preview)
+      expect(root.querySelector('.race-flyover')).toBe(preview)
       expect(root.querySelector<HTMLCanvasElement>('.race-flyover')?.dataset.car).toBe('blue')
       const bluePreview = root.querySelector('.race-flyover')
       lobby.lighting = 'day'
       update(overlay)
-      expect(root.querySelector('.race-flyover')).not.toBe(bluePreview)
+      expect(root.querySelector('.race-flyover')).toBe(bluePreview)
       expect(root.querySelector<HTMLCanvasElement>('.race-flyover')?.dataset.lighting).toBe('day')
+      const nextTrack = createStarterTrack(asTrackId('nearby-next'), 3)
+      lobby.lobbyTrack = nextTrack
+      update(overlay)
+      expect(root.querySelector('.race-flyover')).not.toBe(bluePreview)
+      expect(root.querySelector('.race-flyover')?.getAttribute('aria-label')).toContain(nextTrack.name)
       update(snapshot('home'))
       expect(root.querySelector('.race-flyover')).toBeNull()
     } finally {

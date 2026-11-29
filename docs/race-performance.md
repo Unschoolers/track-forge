@@ -77,6 +77,23 @@ coordinates stay independent of the backing resolution. No extra physics work.
 Compare identical tracks and frame timings at each quality level on Android.
 Higher settings increase fill rate and framebuffer memory; Low is the fallback.
 
+## Lightweight setup flyover
+
+Race Setup and Nearby use a fixed 1× preview canvas, independent of race
+quality, cached base-resolution ground tiles, simplified terrain runs and
+water contours, and vector road surfaces. No detailed race bitmap layers,
+road texture strokes on open roads or projected car/tree/prop/bridge shadows
+are painted. Keep the camera, car artwork, bridge geometry, scenery and
+day/night palette. The view lazily retains at most two prepared renderers
+(one per lighting mode) for its current track and geometry; changing car or
+ghost mode does not rebuild terrain or road data. Dispose the cache on view
+destruction. Race atlas and race/editor quality remain unchanged.
+
+For Android verification compare cold/warm Race Setup frame pacing and touch
+latency on the same track and graphics setting, while scrolling, switching
+cars, and toggling day/night. This component policy bounds backing pixels and
+avoids race bitmap work; it does not by itself establish an Android FPS result.
+
 ## Local race countdown presentation
 
 The local countdown does not consume time before the first RaceScene update

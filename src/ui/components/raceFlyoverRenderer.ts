@@ -1,12 +1,10 @@
 import { TREE_SIZE, sceneryScale, sceneryRotation } from '@/domain/track/sceneryTransform'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
-import { environmentRoadStrokes } from '@/presentation/environments/environmentRoadStrokes'
 import { shorelineBands } from '@/presentation/environments/shorelineMaterials'
-import { createMeadowBitmapLayers, drawBitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
 import { buildBridgePresentation } from '@/phaser/rendering/bridgeRenderer'
 import { bridgePaintCommands, paintBridgeCanvas } from '@/presentation/environments/bridgeMaterials'
-import { getEnvironmentBitmapArt, getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import { getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
 import { drawVehicleArtworkOnCanvas, VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import type { CarId, LightingMode, Track, Vector2 } from '@/domain/model'
@@ -28,30 +26,24 @@ interface RoutePosition extends Vector2 {
   readonly angle: number
 }
 
-function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewport, night: boolean, environmentId: TrackEnvironmentId, lowQuality: boolean): void {
-  const tiles = visibleGroundTilesForViewport(viewport)
-  const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
-  if (base) {
-    for (const tile of tiles) ctx.drawImage(base, tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE, GROUND_TILE_SIZE, GROUND_TILE_SIZE)
-  }
-  for (const tile of tiles) {
+function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewport, night: boolean, environmentId: TrackEnvironmentId): void {
+  // Use the shared base-resolution ground tile cache, never HD ground.
+  for (const tile of visibleGroundTilesForViewport(viewport)) {
     ctx.drawImage(
-      getEnvironmentTileImage(environmentId, tile.variant, night, Boolean(base)),
+      getEnvironmentTileImage(environmentId, tile.variant, night),
       tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING,
       tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING,
     )
   }
 }
 
-/** Prepare a bounded amount of scenery once; each frame only paints nearby pieces. */
+/** Preview-only presentation: no race bitmap baking or cast shadows.
+ * Prepared terrain, road and scenery do not depend on the selected car. */
 export function createRaceFlyoverRenderer(
   geometry: TrackGeometry,
   track: Track,
-  car: CarId,
   lighting: LightingMode,
-  ghost: boolean,
-  lowQuality = false,
-): (ctx: CanvasRenderingContext2D, width: number, height: number, elapsedSeconds: number) => void {
+): (ctx: CanvasRenderingContext2D, width: number, height: number, elapsedSeconds: number, car: CarId, ghost: boolean) => void {
   const path = geometry.path
   const points = path.points
   const reverse = geometry.start.reversed
@@ -59,11 +51,12 @@ export function createRaceFlyoverRenderer(
   const night = lighting === 'night'
   const environmentId = normalizeTrackEnvironmentId(track.environmentId)
   const palette = getTrackEnvironment(environmentId)[lighting]
-  const bitmap = createMeadowBitmapLayers(geometry, night, environmentId)
-  const bridge = buildBridgePresentation(geometry).map(primitive => ({
-    points: 'polygon' in primitive ? primitive.polygon : [primitive.start, primitive.end],
-    commands: bridgePaintCommands(primitive, environmentId, night, false, path.closed ? path.totalLength : undefined),
-  }))
+  const bridge = buildBridgePresentation(geometry, 'local-ground')
+    .filter(primitive => primitive.kind !== 'shadow-soft' && primitive.kind !== 'shadow-core')
+    .map(primitive => ({
+      points: 'polygon' in primitive ? primitive.polygon : [primitive.start, primitive.end],
+      commands: bridgePaintCommands(primitive, environmentId, night, false, path.closed ? path.totalLength : undefined),
+    }))
   const treeFallback = environmentId === 'grass' ? getMeadowBitmapArt(night)?.tree : undefined
   const props = track.scenery ?? []
   let sceneryWindow = ''
@@ -80,12 +73,6 @@ export function createRaceFlyoverRenderer(
     const b = points[0]
     if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
   }
-  // Flyover frames must only paint. Prepare distance-anchored details once
-  // rather than allocating strokes for every visible section on every frame.
-  const materialSections = sections.map((section) => ({
-    ...section,
-    strokes: environmentRoadStrokes(environmentId, section.a.surface, section.a, section.b, night, path.closed ? path.totalLength : undefined),
-  }))
   // Cache actual water contour bounds once. No new geometry is compiled per frame.
   const waterRings = palette.shorelineBands ? path.terrainSurface.contours
     .filter(contour => contour.kind === 'water' && contour.points.length >= 3)
@@ -168,17 +155,11 @@ export function createRaceFlyoverRenderer(
       )
     }
     // The same body, roof, windows, wheels, bed and fixtures as the real race.
-    if (!night) {
-      ctx.fillStyle = 'rgba(0, 0, 0, .24)'
-      ctx.beginPath()
-      ctx.ellipse(2, 3, 24, 12, 0, 0, Math.PI * 2)
-      ctx.fill()
-    }
     drawVehicleArtworkOnCanvas(ctx, carId)
     ctx.restore()
   }
 
-  return (ctx, width, height, elapsedSeconds) => {
+  return (ctx, width, height, elapsedSeconds, car, ghost) => {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
     const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
@@ -218,7 +199,7 @@ export function createRaceFlyoverRenderer(
       rotation,
       minimumZoom: baseScale * (1 - 0.035),
     }
-    drawGroundTexture(ctx, worldView, night, environmentId, lowQuality)
+    drawGroundTexture(ctx, worldView, night, environmentId)
 
     const cellSize = track.terrain.cellSize
     for (let i = 0; i < runs.length; i += terrainStride) {
@@ -263,7 +244,6 @@ export function createRaceFlyoverRenderer(
       }
       ctx.globalAlpha = 1
     }
-    if (bitmap) drawBitmapTiles(ctx, bitmap.terrain, worldView)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     for (const edge of [true, false]) {
@@ -275,24 +255,6 @@ export function createRaceFlyoverRenderer(
         ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
         ctx.stroke()
       }
-    }
-    if (bitmap) drawBitmapTiles(ctx, bitmap.road, worldView)
-    // The flyover and Phaser road use identical distance-anchored material
-    // strokes, so textures never switch character between preview and race.
-    if (materialSections.length > 0 && (!bitmap || bitmap.road.visible(worldView).length === 0)) {
-      for (const section of materialSections) {
-        if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
-        for (const stroke of section.strokes) {
-          ctx.lineWidth = stroke.width
-          ctx.strokeStyle = `#${stroke.color.toString(16).padStart(6, '0')}`
-          ctx.globalAlpha = stroke.alpha
-          ctx.beginPath()
-          ctx.moveTo(stroke.start.x, stroke.start.y)
-          ctx.lineTo(stroke.end.x, stroke.end.y)
-          ctx.stroke()
-        }
-      }
-      ctx.globalAlpha = 1
     }
     // Road markings and warm pools make the direction and night scene readable at small sizes.
     ctx.setLineDash([20, 26])
@@ -315,7 +277,7 @@ export function createRaceFlyoverRenderer(
       scenery = buildSceneryRenderPlan(environmentId, props, lighting, {
         left: left * GROUND_TILE_SIZE, right: right * GROUND_TILE_SIZE,
         top: top * GROUND_TILE_SIZE, bottom: bottom * GROUND_TILE_SIZE,
-      })
+      }, undefined, undefined, false)
     }
     for (const primitive of scenery.primitives) {
       ctx.fillStyle = `#${primitive.color.toString(16).padStart(6, '0')}`
@@ -343,9 +305,6 @@ export function createRaceFlyoverRenderer(
     for (const tree of trees) {
       if (!visible(tree.x, tree.y)) continue
       const size = TREE_SIZE * sceneryScale(tree)
-      const factor = size / 34
-      ctx.fillStyle = night ? 'rgba(0, 0, 0, .26)' : 'rgba(21, 54, 31, .24)'
-      ctx.beginPath(); ctx.ellipse(tree.x + 12 * factor, tree.y + 12 * factor, 23 * factor, 13 * factor, 0, 0, Math.PI * 2); ctx.fill()
       ctx.save()
       ctx.translate(tree.x, tree.y)
       ctx.rotate(sceneryRotation(tree))
@@ -353,6 +312,7 @@ export function createRaceFlyoverRenderer(
       if (treeBitmap) {
         ctx.drawImage(treeBitmap, -size / 2, -size / 2, size, size)
       } else {
+        const factor = size / 34
         ctx.fillStyle = night ? '#1b4738' : '#2c6b3c'
         ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, Math.PI * 2); ctx.fill()
         ctx.fillStyle = night ? '#275642' : '#478c4c'
@@ -360,13 +320,10 @@ export function createRaceFlyoverRenderer(
       }
       ctx.restore()
     }
-    // Match the canonical bridge geometry and themed material painter, not an
-    // approximate centerline shadow. Tiles replace only deck surface pixels.
+    // Keep canonical bridge shapes and themed materials without bitmap bakes.
     for (const item of bridge) {
       if (item.points.some(p => visible(p.x, p.y))) paintBridgeCanvas(ctx, item.commands)
     }
-    if (bitmap?.bridgeApproach) drawBitmapTiles(ctx, bitmap.bridgeApproach, worldView)
-    if (bitmap?.bridgeDeck) drawBitmapTiles(ctx, bitmap.bridgeDeck, worldView)
     if (night && path.totalLength > 0) {
       for (const lamp of lamps) {
         if (!visible(lamp.x, lamp.y)) continue

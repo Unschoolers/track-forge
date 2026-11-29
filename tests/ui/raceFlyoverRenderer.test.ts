@@ -34,7 +34,7 @@ describe('race flyover renderer', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas().ctx)
   })
 
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('cycles from default double speed to quadruple speed, pause and back', () => {
     let scheduled: FrameRequestCallback | undefined
@@ -44,6 +44,7 @@ describe('race flyover renderer', () => {
     })
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { scheduled = undefined })
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.stubGlobal('devicePixelRatio', 3)
     const track = createStarterTrack(asTrackId('playback'), 1)
     const geometry = new TrackGeometryService().get(track)
     const playback: RaceFlyoverPlayback = { elapsedSeconds: 0 }
@@ -64,6 +65,8 @@ describe('race flyover renderer', () => {
       expect(toggle.getAttribute('aria-label')).toBe('Double flyover speed')
       expect(toggle.textContent).toBe('2×')
       frame(0)
+      expect(preview.width).toBe(320)
+      expect(preview.height).toBe(150)
       frame(50)
       expect(playback.elapsedSeconds).toBeCloseTo(0.1)
       toggle.click()
@@ -90,6 +93,47 @@ describe('race flyover renderer', () => {
     }
   })
 
+  it('reuses prepared terrain on car and mode changes and when returning to a lighting mode', () => {
+    let scheduled: FrameRequestCallback | undefined
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { scheduled = callback; return 1 })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { scheduled = undefined })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const base = createStarterTrack(asTrackId('cached-preview'), 1)
+    const readCells = vi.fn(() => base.terrain.cells)
+    const track = { ...base, terrain: { ...base.terrain, get cells() { return readCells() } } }
+    const geometry = new TrackGeometryService().get(track)
+    readCells.mockClear()
+    const view = createRaceFlyover(track, geometry, 'blue', 'day', false, { elapsedSeconds: 0, speed: 0 })
+    try {
+      const preview = view.element.querySelector('canvas')!
+      Object.defineProperties(preview, { clientWidth: { value: 320 }, clientHeight: { value: 150 } })
+      document.body.append(view.element)
+      const frame = () => {
+        const callback = scheduled
+        if (!callback) throw new Error('Expected a preview frame')
+        scheduled = undefined
+        callback(0)
+      }
+      frame()
+      expect(readCells).toHaveBeenCalled()
+      readCells.mockClear()
+      view.setPresentation('red', 'day', true)
+      frame()
+      expect(readCells).not.toHaveBeenCalled()
+      view.setPresentation('red', 'night', true)
+      frame()
+      expect(readCells).toHaveBeenCalled()
+      readCells.mockClear()
+      view.setPresentation('green', 'day', false)
+      frame()
+      expect(readCells).not.toHaveBeenCalled()
+      expect(preview.dataset.car).toBe('green')
+    } finally {
+      view.destroy()
+      view.element.remove()
+    }
+  })
+
   it.each([
     ['day', '#2d7344'],
     ['night', '#0e2b1d'],
@@ -97,7 +141,7 @@ describe('race flyover renderer', () => {
     const track = { ...createStarterTrack(asTrackId('ground'), 1), trees: [] }
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'blue', lighting, true)(frame.ctx, 320, 150, 0)
+    createRaceFlyoverRenderer(geometry, track, lighting)(frame.ctx, 320, 150, 0, 'blue', true)
     expect(frame.colors[0]).toBe(baseColor)
     expect(frame.methods.get('drawImage')).toHaveBeenCalled()
     expect(frame.methods.get('drawImage')?.mock.invocationCallOrder[0])
@@ -124,7 +168,7 @@ describe('race flyover renderer', () => {
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
 
-    createRaceFlyoverRenderer(geometry, track, 'blue', 'day', true)(frame.ctx, 320, 150, 0)
+    createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, 0, 'blue', true)
 
     expect(frame.colors).toContain('rgba(226, 239, 186, .18)')
     expect(frame.colors).toContain('rgba(20,18,14,.24)')
@@ -138,7 +182,7 @@ describe('race flyover renderer', () => {
     const track = { ...base, environmentId, scenery: [{ ...start, kind }] }
     const geometry = new TrackGeometryService().get(track)
     const frame = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'blue', 'night', true)(frame.ctx, 320, 150, 0)
+    createRaceFlyoverRenderer(geometry, track, 'night')(frame.ctx, 320, 150, 0, 'blue', true)
     expect(frame.colors[0]).toBe(getTrackEnvironment(environmentId).night.flyoverGround)
     expect(frame.methods.get('fill')).toHaveBeenCalled()
   })
@@ -146,13 +190,13 @@ describe('race flyover renderer', () => {
   it('keeps the camera continuous across the closed route seam', () => {
     const track = createStarterTrack(asTrackId('seam'), 1)
     const geometry = new TrackGeometryService().get(track)
-    const render = createRaceFlyoverRenderer(geometry, track, 'blue', 'day', true)
+    const render = createRaceFlyoverRenderer(geometry, track, 'day')
     const frame = canvas()
     const last = geometry.path.points.at(-1)
     const first = geometry.path.points[0]
     if (!last || !first) throw new Error('Expected a complete route')
     const seamMiddle = (last.distance + geometry.path.totalLength) / 2
-    render(frame.ctx, 320, 150, (seamMiddle - geometry.start.distance - 45) / 70)
+    render(frame.ctx, 320, 150, (seamMiddle - geometry.start.distance - 45) / 70, 'blue', true)
     const camera = frame.methods.get('translate')?.mock.calls[1]
     expect(camera?.[0]).toBeCloseTo(-(last.x + first.x) / 2, 4)
     expect(camera?.[1]).toBeCloseTo(-(last.y + first.y) / 2, 4)
@@ -162,15 +206,17 @@ describe('race flyover renderer', () => {
     const track = createStarterTrack(asTrackId('flyover'), 1)
     const geometry = new TrackGeometryService().get(track)
     const normal = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'blue', 'day', false)(normal.ctx, 320, 150, 0)
+    createRaceFlyoverRenderer(geometry, track, 'day')(normal.ctx, 320, 150, 0, 'blue', false)
     expect(normal.colors).toContain('#3a8cff')
     expect(normal.colors).toContain('#ff4f4f')
     expect(normal.colors).toContain('#49d66f')
+    expect(normal.colors).not.toContain('rgba(0, 0, 0, .24)')
+    expect(normal.colors).not.toContain('rgba(21, 54, 31, .24)')
     expect(normal.methods.get('scale')?.mock.calls.filter(
       ([x, y]) => x === VEHICLE_VISUAL_SCALE && y === VEHICLE_VISUAL_SCALE,
     )).toHaveLength(3)
     const ghost = canvas()
-    createRaceFlyoverRenderer(geometry, track, 'blue', 'night', true)(ghost.ctx, 320, 150, 1)
+    createRaceFlyoverRenderer(geometry, track, 'night')(ghost.ctx, 320, 150, 1, 'blue', true)
     expect(ghost.colors).toContain('#3a8cff')
     expect(ghost.colors).not.toContain('#ff4f4f')
     expect(ghost.colors).toContain('#0e2b1d')
