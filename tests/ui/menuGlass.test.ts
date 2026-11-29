@@ -21,6 +21,39 @@ afterEach(() => {
 })
 
 describe('LiquidGlass.dev menu adapter', () => {
+  it('uses the Options-style static material for results actions, never for standings or the medal', async () => {
+    const { root } = setup('high')
+    const screen = document.createElement('div')
+    screen.className = 'results-modal'
+    screen.innerHTML = '<section class="modal-card"><section class="results-celebration"></section><ol class="scoreboard"><li class="scoreboard-row player">First</li></ol><button class="button" data-action="open-race-splits">View splits</button><footer><button class="button button-primary">Retry</button><button class="button">Home</button></footer></section>'
+    root.append(screen)
+    const original = screen.querySelector<HTMLButtonElement>('[data-action="open-race-splits"]')
+    if (!original) throw new Error('Missing splits action')
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
+    expect(screen.dataset.menuMaterial).toBe('static')
+    expect(screen.querySelector('.scoreboard lg-panel, .results-celebration lg-panel')).toBeNull()
+    for (const panel of screen.querySelectorAll('lg-panel')) {
+      expect(panel.getAttribute('backdrop')).toBe('.results-modal')
+      expect(panel.getAttribute('chroma')).toBe('0.08')
+    }
+    const summary = screen.firstElementChild
+    if (!summary) throw new Error('Missing results card')
+    const details = document.createElement('section')
+    details.innerHTML = '<button class="button button-primary">Back to results</button>'
+    screen.replaceChildren(details)
+    await vi.waitFor(() => expect(details.querySelector('lg-panel')).not.toBeNull())
+    expect(summary.querySelectorAll('lg-panel')).toHaveLength(0)
+    screen.replaceChildren(summary)
+    await vi.waitFor(() => expect(original.querySelector('lg-panel')).not.toBeNull())
+    cleanup()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    root.dataset.graphicsQuality = 'low'
+    const load = vi.fn(async () => undefined)
+    attachMenuGlass(root, screen, load)()
+    expect(load).not.toHaveBeenCalled()
+  })
+
   it('uses the selected title image for exactly two startup lenses and keeps the native Start action', async () => {
     const { root } = setup('high')
     const screen = document.createElement('section')
@@ -282,7 +315,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     cleanup()
   })
 
-  it.each(['pause-modal', 'results-modal', 'nearby-race-modal', 'editor-exit-modal', 'track-name-modal', 'player-name-modal'])('never adds lenses to live %s overlays', (className) => {
+  it.each(['pause-modal', 'nearby-race-modal', 'editor-exit-modal', 'track-name-modal', 'player-name-modal'])('never adds lenses to live %s overlays', (className) => {
     const { root } = setup()
     const screen = document.createElement('div')
     screen.className = className
