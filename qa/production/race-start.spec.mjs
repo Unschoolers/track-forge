@@ -72,6 +72,25 @@ test('supports keyboard entry and reduced motion in portrait', async ({ page }) 
   expect(brand.y + brand.height).toBeLessThanOrEqual(art.y)
   expect(art.y).toBeLessThan(action.y)
   expect(art.y + art.height).toBeGreaterThanOrEqual(action.y + action.height)
+  // The fade must begin at the photo itself, not the empty letterbox inside a
+  // larger object-fit container. Check both a regular and extra-tall phone.
+  for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 920 }]) {
+    await page.setViewportSize(viewport)
+    const photo = page.locator('#title-artwork')
+    await expect.poll(() => photo.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true)
+    const layout = await photo.evaluate(image => {
+      const bounds = image.getBoundingClientRect()
+      const style = getComputedStyle(image)
+      return { width: bounds.width, height: bounds.height, bottom: bounds.bottom,
+        naturalRatio: image.naturalWidth / image.naturalHeight, mask: style.maskImage }
+    })
+    const start = await startButton(page).boundingBox()
+    expect(layout.width / layout.height).toBeCloseTo(layout.naturalRatio, 2)
+    expect(layout.width).toBeLessThanOrEqual(viewport.width + 1)
+    expect(layout.bottom).toBeGreaterThanOrEqual(start.y + start.height)
+    expect(layout.mask).toContain('26%')
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   await expect(startButton(page).locator('lg-panel')).toHaveAttribute('refraction', '32')
   await expect(startButton(page)).toHaveCSS('color', 'rgb(255, 245, 237)')
   expect(action.y + action.height).toBeLessThanOrEqual(844)

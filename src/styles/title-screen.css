@@ -268,7 +268,8 @@ html { background: #080b10; }
     align-items: stretch;
     padding-top: max(clamp(1.2rem, 4.2vh, 3rem), env(safe-area-inset-top));
     padding-bottom: max(clamp(1rem, 3.5vh, 2rem), env(safe-area-inset-bottom));
-    background: #080b10;
+    /* Extend the harbor's night sky behind the live wordmark, not a flat black strip. */
+    background: radial-gradient(ellipse at 50% 54%, #142c40 0%, #0d1c2b 44%, #080b10 94%);
   }
   .title-screen__content { display: contents; }
   .title-screen__brand {
@@ -284,7 +285,7 @@ html { background: #080b10; }
     grid-row: 2 / -1;
     inset: auto;
     display: grid;
-    place-items: center;
+    place-items: end center;
     min-width: 0;
     min-height: 0;
     margin-inline: calc(-1 * var(--title-gutter));
@@ -292,14 +293,19 @@ html { background: #080b10; }
     overflow: hidden;
   }
   .title-screen__art img {
-    width: 100%;
-    height: 100%;
+    /* Size the replaced element to its intrinsic ratio, rather than masking
+     * an oversized object-fit box whose empty space can consume the fade.
+     * Bottom alignment preserves the whole car and the glass's road reflections. */
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
     min-width: 0;
     min-height: 0;
     object-fit: contain;
     object-position: center bottom;
-    /* Only the outer edges fade; retain wet-road detail under the controls. */
-    mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 96%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 26%, #000 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 26%, #000 100%);
   }
   .title-screen::before {
     background: linear-gradient(180deg, rgb(8 11 16 / 14%), transparent 38%, transparent 74%, rgb(8 11 16 / 24%));
