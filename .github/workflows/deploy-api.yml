@@ -73,21 +73,30 @@ jobs:
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://localhost --output none
       - uses: Azure/functions-action@v1
+        id: publish
         with:
           app-name: ${{ env.APP_NAME }}
           package: package/trackforge-api.zip
           remote-build: false
       - name: Verify deployed routes remain disabled
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
         run: |
-          host=$(az functionapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query defaultHostName -o tsv)
-          test -n "$host"
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then
+            echo "::error::Deployment did not provide a valid Azure Function App HTTPS URL."
+            exit 1
+          fi
+          echo "Verifying disabled routes at $base_url"
           for route in inventory initialize claim paint; do
             method=POST
             if [[ "$route" == inventory ]]; then method=GET; fi
             verified=false
             for attempt in {1..12}; do
-              if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "https://$host/api/trackforge/$route"); then
+              if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
+                echo "$method $route (attempt $attempt): HTTP $status"
                 if [[ "$status" == 404 ]] && jq -e '.error == "Not found."' "$RUNNER_TEMP/response.json" >/dev/null; then
+                  echo "Verified application-level disabled response: $route"
                   verified=true
                   break
                 fi
