@@ -1,3 +1,4 @@
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { receivedPaint } from '@/domain/progression/carPaint'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
@@ -61,6 +62,7 @@ export interface UiControllerPort {
 }
 
 export interface UiRuntime {
+  readonly cloudProgress?: CloudProgressPort
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
   readonly nearbyConnections?: NearbyConnectionModes
@@ -558,7 +560,7 @@ export class DomUiHost implements UiHost {
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
-          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period)) : undefined
+          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period), this.runtime.cloudProgress) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-delete': {

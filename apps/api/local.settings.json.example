@@ -1,0 +1,13 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "TRACKFORGE_ENABLED": "false",
+    "TRACKFORGE_GOOGLE_CLIENT_ID": "",
+    "TRACKFORGE_COSMOS_DATABASE_ID": "trackforge-dev",
+    "COSMOSDB_ENDPOINT": "",
+    "COSMOSDB_KEY": "",
+    "TRACKFORGE_ALLOWED_ORIGINS": "https://localhost"
+  }
+}

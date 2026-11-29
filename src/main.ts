@@ -1,3 +1,4 @@
+import { createNativeCloudProgress } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider } from '@/application/updates/updateProvider'
 import { isPortableWindows } from '@/infrastructure/updates/windowsPortableUpdate'
@@ -128,7 +129,9 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 }) : undefined
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
+const cloudProgress = createNativeCloudProgress()
 const uiHost = new DomUiHost(uiRoot, controller, {
+  ...(cloudProgress ? { cloudProgress } : {}),
   playVictoryFireworks,
   ...(Capacitor.getPlatform() === 'android' ? { exitApp: () => nativeExit.exit() } : {}),
   nearby,

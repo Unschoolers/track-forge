@@ -1,16 +1,16 @@
+import type { CarId } from './carId.js'
+export { CAR_IDS, isCarId, type CarId } from './carId.js'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { SceneryTransform } from '@/domain/track/sceneryTransform'
 import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackCreator } from '@/domain/track/trackCreator'
 
 export const SURFACE_IDS = ['street', 'dirt', 'ice'] as const
-export const CAR_IDS = ['blue', 'red', 'green', 'yellow'] as const
 export const DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const
 export const LIGHTING_MODES = ['day', 'night'] as const
 export const TERRAIN_KINDS = ['hill', 'water'] as const
 
 export type SurfaceId = (typeof SURFACE_IDS)[number]
-export type CarId = (typeof CAR_IDS)[number]
 export type DifficultyId = (typeof DIFFICULTY_IDS)[number]
 export type LightingMode = (typeof LIGHTING_MODES)[number]
 export type TerrainKind = (typeof TERRAIN_KINDS)[number]
@@ -124,10 +124,6 @@ export function asTrackId(value: string): TrackId {
 
 export function isSurfaceId(value: unknown): value is SurfaceId {
   return typeof value === 'string' && SURFACE_IDS.some((id) => id === value)
-}
-
-export function isCarId(value: unknown): value is CarId {
-  return typeof value === 'string' && CAR_IDS.some((id) => id === value)
 }
 
 export function isDifficultyId(value: unknown): value is DifficultyId {

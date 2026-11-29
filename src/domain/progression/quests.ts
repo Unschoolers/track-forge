@@ -1,4 +1,4 @@
-import { addRandomCans, createPaintInventory, paintTotal, type PaintInventory, type PaintGarage } from '@/domain/progression/carPaint'
+import { addRandomCans, createPaintInventory, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
