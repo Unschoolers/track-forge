@@ -59,3 +59,7 @@ Garage UX: car tabs show unallocated points and edited drafts, the point budget 
 ## Unified garage
 
 Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (100 matching cans per new color; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.
+
+## Garage-v2 tuning envelope
+
+Ten points target +15% and one point -15% relative to each car's factory value, anchored at factory. Combined chassis and terrain modifiers can stack; Red's dirt/grass ceiling and Yellow's floor preserve a strict advantage for the truck in effective speed, acceleration and grip across legal allocations. Ice retains separate identity. This protects physical parameters, not guaranteed lap outcomes. Garage-v1 snapshots use their old mapping; saved allocations need no migration. The optimization lab exercises all five 10-point allocations and a combined speed/off-road extreme using the v2 resolver. Inspect lap and recovery evidence before merging; a 15% parameter target does not imply 15% faster laps.
