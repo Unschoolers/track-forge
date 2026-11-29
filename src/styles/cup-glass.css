@@ -7,7 +7,7 @@
   isolation: isolate;
   overflow: auto;
   background: linear-gradient(145deg, #07101ac2, #09111bd9 68%, #080d16ed),
-    url('../assets/title/city-harbor.webp') center / cover no-repeat;
+    var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
   color: var(--cup-ink);
 }

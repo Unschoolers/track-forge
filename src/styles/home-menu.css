@@ -18,7 +18,7 @@
   /* LiquidGlass.dev copies this exact background, including its scrim. */
   background-color: #080b10;
   background-image: linear-gradient(90deg, #080b10 0%, #080b10d9 20%, #080b1066 55%, transparent 85%),
-    linear-gradient(0deg, #080b1080, transparent 42%, #080b1030), var(--home-artwork-image);
+    linear-gradient(0deg, #080b1080, transparent 42%, #080b1030), var(--session-artwork-image, none);
   background-size: 100% 100%, 100% 100%, cover;
   background-position: center, center, 60% 56%;
   background-repeat: no-repeat;
@@ -156,7 +156,7 @@
 }
 @media (max-width: 600px) {
   .home-artwork {
-    background-image: linear-gradient(0deg, #080b10 0%, #080b1066 22%, #080b100a 45%, #080b1040 66%, #080b10 94%), var(--home-artwork-image);
+    background-image: linear-gradient(0deg, #080b10 0%, #080b1066 22%, #080b100a 45%, #080b1040 66%, #080b10 94%), var(--session-artwork-image, none);
     background-size: 100% 100%, 100% auto;
     background-position: center, center 65%;
   }
@@ -185,7 +185,7 @@
 #app .quests-modal {
   isolation: isolate;
   background: linear-gradient(145deg, #07101a85, #09111baf 68%, #080d16d9),
-    url('../assets/title/city-harbor.webp') center / cover no-repeat;
+    var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
 }
 #app .quests-modal .modal-card {
@@ -241,7 +241,7 @@
 .quest-row:has([data-reward-state='redeemed']) .quest-progress::-moz-progress-bar { background: #86c9a0; }
 #app .quests-modal button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (max-width: 600px) and (orientation: portrait) {
-  #app .quests-modal { padding: 0; background-image: linear-gradient(0deg, #080d16c4, #080d1644), url('../assets/title/city-harbor-portrait.webp'); }
+  #app .quests-modal { padding: 0; background-image: linear-gradient(0deg, #080d16c4, #080d1644), var(--session-artwork-image, none); }
   #app .quests-modal .modal-card { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #app .quests-modal .modal-header { padding-top: max(.7rem, env(safe-area-inset-top)); }
   #app .quests-modal .modal-body { padding: .6rem max(.65rem, env(safe-area-inset-left)) max(.7rem, env(safe-area-inset-bottom)); }

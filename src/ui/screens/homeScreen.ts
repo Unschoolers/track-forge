@@ -7,7 +7,6 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
 import { formatRaceTime } from '@/ui/format'
-import { getSessionTitleArtwork } from '@/ui/components/titlePresentation'
 
 export function createHomeScreen(
   state: AppSnapshot,
@@ -29,7 +28,6 @@ export function createHomeScreen(
 
   const trackArt = element('div', 'home-artwork')
   trackArt.setAttribute('aria-hidden', 'true')
-  trackArt.style.setProperty('--home-artwork-image', `url("${getSessionTitleArtwork()}")`)
   media.append(trackArt)
 
   const eyebrow = element('p', 'home-eyebrow', 'BUILD IT · RACE IT · MASTER IT')

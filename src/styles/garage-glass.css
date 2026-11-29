@@ -1,6 +1,6 @@
 /* Art is a static optical backdrop, never a live simulation canvas. */
 .modal-overlay.garage-modal {
-  background: linear-gradient(125deg, #070d16a8, #07101966), #080d14 url('../assets/title/city-harbor.webp') center / cover no-repeat;
+  background: linear-gradient(125deg, #070d16a8, #07101966), #080d14 var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
 }
 #app .garage-modal .modal-card {
@@ -36,7 +36,7 @@
 #app .garage-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.5fr; gap: .55rem; padding: .65rem 1rem max(.65rem, env(safe-area-inset-bottom)); }
 .garage-setup-link { margin-top: .4rem; width: 100%; }
 @media (max-width: 640px) and (orientation: portrait) {
-  .modal-overlay.garage-modal { padding: 0; background-image: linear-gradient(0deg, #080d16bb, #080d1644), url('../assets/title/city-harbor-portrait.webp'); }
+  .modal-overlay.garage-modal { padding: 0; background-image: linear-gradient(0deg, #080d16bb, #080d1644), var(--session-artwork-image, none); }
   #app .garage-modal .modal-card { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #app .garage-modal .modal-header { padding-top: max(.7rem, env(safe-area-inset-top)); }
   .garage-layout { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
