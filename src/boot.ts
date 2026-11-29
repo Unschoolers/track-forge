@@ -1,13 +1,24 @@
+import { chooseTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
+import { attachMenuGlass } from './ui/menu/menuGlass'
+import { attachGlassTouch } from './ui/menu/glassTouch'
+
 const title = document.querySelector<HTMLElement>('#title-screen')
 const app = document.querySelector<HTMLElement>('#app')
 const loadingStatus = document.querySelector<HTMLElement>('#title-status')
 const start = document.querySelector<HTMLButtonElement>('#title-start')
 const progress = document.querySelector<HTMLProgressElement>('#title-progress')
-if (!title || !app || !loadingStatus || !start || !progress) {
+const artwork = document.querySelector<HTMLImageElement>('#title-artwork')
+const circuit = document.querySelector<HTMLElement>('#title-circuit')
+if (!title || !app || !loadingStatus || !start || !progress || !artwork || !circuit) {
   throw new Error('Track Forge requires its title screen and app mount point')
 }
 
+// Only the selected image is requested, independently of gameplay randomness.
+artwork.src = chooseTitleArtwork()
+
 let enterGame: (() => void) | undefined
+let disposeGlass: () => void = () => undefined
+const disposeTouch = attachGlassTouch(title)
 
 start.addEventListener('click', () => {
   if (!enterGame) {
@@ -21,11 +32,17 @@ start.addEventListener('click', () => {
   app.querySelector<HTMLElement>('[data-action="race"]')?.focus({ preventScroll: true })
 
   const transitions = title.getAnimations().map((animation) => animation.finished)
-  void Promise.allSettled(transitions).then(() => title.remove())
+  void Promise.allSettled(transitions).then(() => {
+    disposeGlass()
+    disposeTouch()
+    title.remove()
+  })
   enterGame()
 }, { once: true })
 
 const showRetry = () => {
+  disposeGlass()
+  disposeGlass = () => undefined
   title.dataset.state = 'error'
   loadingStatus.textContent = 'Track Forge couldn’t load.'
   progress.hidden = true
@@ -64,7 +81,13 @@ try {
   const [game] = await Promise.all([import('./main'), artworkReady])
   report(40, 'Starting renderer')
   await game.gameReady
-  await game.prepareStartupRace(fraction => report(50 + fraction * 50, 'Preparing circuit textures'))
+  if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
+  title.dataset.graphicsQuality = game.startupGraphicsQuality
+  disposeGlass = attachMenuGlass(title, title)
+  await game.prepareStartupRace(
+    fraction => report(50 + fraction * 50, 'Preparing circuit textures'),
+    (name, path) => renderTitleCircuit(circuit, name, path),
+  )
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   enterGame = game.enterGame
   title.dataset.state = 'ready'

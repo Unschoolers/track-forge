@@ -6,6 +6,7 @@ import { glassOptics } from '@/ui/menu/glassMaterial'
  * visible selectable tiles in. Other content cards and live canvases stay excluded. */
 const standardActions = 'button.tf-menu-action, button.button, button.modal-close'
 const menuSurfaces = [
+  { screen: '.title-screen', backdrop: '#title-artwork', groups: '.title-screen__circuit' },
   { screen: '.home-screen', backdrop: '.home-artwork', groups: '' },
   { screen: '.track-library-modal', backdrop: '.track-library-modal', groups: '.track-library-toolbar' },
   { screen: '.race-setup-modal', backdrop: '.race-setup-modal', groups: '' },
@@ -30,7 +31,9 @@ export function attachMenuGlass(
   // Paint and optical material share this capability marker, even on Low or
   // when a browser cannot render SVG lenses.
   screen.dataset.menuMaterial = 'static'
-  const actionsSelector = screen.matches('.race-setup-modal')
+  const actionsSelector = screen.matches('.title-screen')
+    ? 'button.title-screen__start'
+    : screen.matches('.race-setup-modal')
     ? standardActions + ', .race-preparation-sections .setup-choice:not(.lighting-toggle)'
     : screen.matches('.editor-menu-modal, .track-share-modal')
       ? standardActions + ', button.track-icon-action'
@@ -45,7 +48,7 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const dynamic = library || screen.matches('.options-modal, .nearby-static-modal, .quests-modal, .garage-modal')
+  const dynamic = library || screen.matches('.title-screen, .options-modal, .nearby-static-modal, .quests-modal, .garage-modal')
   const observedCards = new Set<HTMLElement>()
   const visibleCards = new Set<HTMLElement>()
   // Limit expensive displacement maps on long scrollable libraries, including
@@ -113,7 +116,7 @@ export function attachMenuGlass(
       const panel = document.createElement('lg-panel')
       panel.setAttribute('aria-hidden', 'true')
       panel.setAttribute('backdrop', config.backdrop)
-      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .quest-reward') ? 'capsule' : '18')
+      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
       const optics = glassOptics(group ? 'group' : 'action', root.dataset.graphicsQuality === 'high')
       for (const [name, value] of Object.entries(optics)) {
         panel.setAttribute(name === 'specularWidth' ? 'specular-width' : name, String(value))

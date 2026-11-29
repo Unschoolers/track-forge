@@ -21,6 +21,61 @@ afterEach(() => {
 })
 
 describe('LiquidGlass.dev menu adapter', () => {
+  it('uses the selected title image for exactly two startup lenses and keeps the native Start action', async () => {
+    const { root } = setup('high')
+    const screen = document.createElement('section')
+    screen.className = 'title-screen'
+    screen.innerHTML = '<img id="title-artwork" alt=""><button class="title-screen__start">Tap to start</button><div class="title-screen__circuit">Last played</div>'
+    root.append(screen)
+    const start = screen.querySelector('button')!
+    const click = vi.fn()
+    start.addEventListener('click', click)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
+    expect(start.querySelector('lg-panel')?.getAttribute('radius')).toBe('capsule')
+    for (const panel of screen.querySelectorAll('lg-panel')) {
+      expect(panel.getAttribute('backdrop')).toBe('#title-artwork')
+      expect(panel.getAttribute('chroma')).toBe('0.08')
+    }
+    start.click()
+    expect(click).toHaveBeenCalledOnce()
+    cleanup()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    root.dataset.graphicsQuality = 'low'
+    const load = vi.fn(async () => undefined)
+    attachMenuGlass(root, screen, load)()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('prepares optics during loading and mounts only revealed title surfaces', async () => {
+    const { root } = setup()
+    const screen = document.createElement('section')
+    screen.className = 'title-screen'
+    screen.dataset.graphicsQuality = root.dataset.graphicsQuality ?? 'medium'
+    screen.innerHTML = '<button class="title-screen__start" hidden>Tap to start</button><div class="title-screen__circuit" hidden></div>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(screen, screen, async () => undefined)
+    const start = screen.querySelector('button')!
+    await Promise.resolve()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    start.hidden = false
+    await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(1)
+    cleanup()
+  })
+
+  it('does not mount a circuit lens for a first launch without race history', async () => {
+    const { root } = setup()
+    const screen = document.createElement('section')
+    screen.className = 'title-screen'
+    screen.innerHTML = '<button class="title-screen__start">Tap to start</button><div class="title-screen__circuit" hidden></div>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(1))
+    expect(screen.querySelector('.title-screen__circuit lg-panel')).toBeNull()
+    cleanup()
+  })
+
   it('uses real shared lenses for both app exit actions and only exits on confirmation', async () => {
     const { root } = setup()
     const stay = vi.fn()

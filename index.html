@@ -14,10 +14,9 @@
   <body>
     <div id="app" inert></div>
     <section id="title-screen" class="title-screen" data-state="loading" aria-labelledby="title-heading">
-      <picture class="title-screen__art">
-        <source media="(orientation: portrait)" srcset="/src/assets/title/city-harbor-portrait.webp" />
-        <img src="/src/assets/title/city-harbor.webp" width="1600" height="956" alt="" fetchpriority="high" />
-      </picture>
+      <div class="title-screen__art" aria-hidden="true">
+        <img id="title-artwork" alt="" fetchpriority="high" />
+      </div>
       <div class="title-screen__content">
         <h1 id="title-heading" class="title-screen__brand" aria-label="Track Forge">
           <span>TRACK</span>
@@ -29,10 +28,7 @@
           <button id="title-start" class="title-screen__start" type="button" hidden>Tap to start</button>
         </div>
       </div>
-      <div class="title-screen__circuit">
-        <img src="/src/assets/title/city-harbor-route.webp" width="192" height="116" alt="" />
-        <span>City Harbor</span>
-      </div>
+      <div id="title-circuit" class="title-screen__circuit" hidden></div>
     </section>
     <script type="module" src="/src/boot.ts"></script>
   </body>

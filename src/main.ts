@@ -45,6 +45,7 @@ import {
 import { HapticsAdapter } from '@/infrastructure/feedback/hapticsAdapter'
 import { BrowserMusicPlayer } from '@/infrastructure/feedback/musicPlayer'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import type { RoadPath } from '@/domain/track/pathBuilder'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import cityMusic from '@/assets/music/cityscape-race.mp3?url&no-inline'
 import desertMusic from '@/assets/music/desert-race.mp3?url&no-inline'
@@ -258,13 +259,18 @@ if (Capacitor.getPlatform() === 'android') {
 }
 
 export const gameReady = sceneHost.whenReady()
+export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
 /** Warm the most likely next circuit, not an unbounded library of atlases. */
-export async function prepareStartupRace(report: (progress: number) => void): Promise<void> {
+export async function prepareStartupRace(
+  report: (progress: number) => void,
+  showLastCircuit?: (name: string, path: RoadPath) => void,
+): Promise<void> {
   await gameReady
   const lastRace = lastRaceStore.load()
   const lastTrack = lastRace && (trackStore.find(lastRace.trackId) ??
     OFFICIAL_COURSES.find(({ track }) => track.id === lastRace.trackId)?.track)
+  if (lastTrack && showLastCircuit) showLastCircuit(lastTrack.name, geometry.get(lastTrack).path)
   const track = lastTrack ?? OFFICIAL_COURSES[0]?.track
   if (!track) { report(1); return }
   await sceneHost.prepareStartupRace(track, (lastTrack && lastRace ? lastRace.setup.lighting : track.lighting) ?? track.lighting, report)
