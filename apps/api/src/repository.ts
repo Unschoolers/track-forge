@@ -1,4 +1,5 @@
 import { CosmosClient } from "@azure/cosmos";
+import { ManagedIdentityCredential } from "@azure/identity";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "./cosmosErrors.js";
@@ -8,7 +9,7 @@ import type { QuestEvent } from "../../../src/domain/progression/quests.js";
 let client: CosmosClient | undefined;
 function container(config: ApiConfig) {
   const database = config.databaseId;
-  client ??= new CosmosClient({ endpoint: config.cosmosEndpoint, key: config.cosmosKey });
+  client ??= new CosmosClient({ endpoint: config.cosmosEndpoint, aadCredentials: new ManagedIdentityCredential() });
   return client.database(database).container("players");
 }
 
