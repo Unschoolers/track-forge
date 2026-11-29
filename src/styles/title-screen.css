@@ -39,7 +39,7 @@ html { background: #080b10; }
   pointer-events: none;
 }
 
-.title-screen__art { z-index: -3; left: 23%; }
+.title-screen__art { z-index: -3; }
 .title-screen__art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 58%; }
 .title-screen::before {
   z-index: -2;
@@ -193,9 +193,12 @@ html { background: #080b10; }
 
 .title-screen__start[data-liquid-glass] {
   background: transparent;
-  border-color: #ffe0c580;
-  --lg-tint: rgb(255 146 92 / 76%);
+  border-color: #ffe0c566;
+  color: #fff5ed;
+  text-shadow: 0 1px 4px #000, 0 0 10px #0008;
+  --lg-tint: rgb(130 54 22 / 32%);
   --lg-shadow-2: 0 5px 18px #0007;
+  --glass-light-color: rgb(255 216 184 / 20%);
 }
 
 .title-screen__start::after {
@@ -256,8 +259,8 @@ html { background: #080b10; }
 .title-screen__circuit-name { color: var(--title-ink); text-shadow: 0 1px 6px #080b10; letter-spacing: .07em; }
 
 @media (orientation: portrait) {
-  /* Reserve separate rows for the wordmark, artwork and actions. The photo can
-   * bleed into the circuit card through its reflection area, never the logo. */
+  /* Keep the logo in its own row. Extend the photo through the action rows
+   * so both glass surfaces refract the same real reflection area. */
   .title-screen {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -278,29 +281,28 @@ html { background: #080b10; }
   .title-screen__art {
     position: relative;
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 2 / -1;
     inset: auto;
     display: grid;
     place-items: center;
     min-width: 0;
     min-height: 0;
     margin-inline: calc(-1 * var(--title-gutter));
-    margin-bottom: calc(-1 * clamp(1rem, 5vh, 3rem));
+    margin-bottom: calc(-1 * max(clamp(1rem, 3.5vh, 2rem), env(safe-area-inset-bottom)));
     overflow: hidden;
   }
   .title-screen__art img {
-    width: auto;
-    height: auto;
-    max-width: 100%;
-    max-height: 100%;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
     min-height: 0;
     object-fit: contain;
-    object-position: center;
-    /* Mask actual image edges, not a viewport-relative letterbox. */
-    mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 82%, transparent);
+    object-position: center bottom;
+    /* Only the outer edges fade; retain wet-road detail under the controls. */
+    mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 96%, transparent);
   }
   .title-screen::before {
-    background: linear-gradient(180deg, rgb(8 11 16 / 14%), transparent 38%, transparent 74%, rgb(8 11 16 / 55%));
+    background: linear-gradient(180deg, rgb(8 11 16 / 14%), transparent 38%, transparent 74%, rgb(8 11 16 / 24%));
   }
   .title-screen::after {
     background: radial-gradient(ellipse at 50% 49%, transparent 52%, rgb(3 6 11 / 18%) 100%);

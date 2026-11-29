@@ -1,4 +1,4 @@
-import { chooseTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
+import { getSessionTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
 import { attachGlassTouch } from './ui/menu/glassTouch'
 import { attachTitleReveal } from './ui/components/titleReveal'
@@ -15,7 +15,7 @@ if (!title || !app || !loadingStatus || !start || !progress || !artwork || !circ
 }
 
 // Only the selected image is requested, independently of gameplay randomness.
-artwork.src = chooseTitleArtwork()
+artwork.src = getSessionTitleArtwork()
 
 let enterGame: (() => void) | undefined
 let disposeGlass: () => void = () => undefined

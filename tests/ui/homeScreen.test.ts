@@ -7,6 +7,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { AppSnapshot } from '@/application/appState'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { getSessionTitleArtwork } from '@/ui/components/titlePresentation'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const state: AppSnapshot = {
@@ -19,6 +20,21 @@ const state: AppSnapshot = {
 }
 
 describe('home screen', () => {
+  it('uses the session startup artwork on every home rebuild, without rerolling', () => {
+    const chosen = getSessionTitleArtwork()
+    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
+    const random = vi.spyOn(Math, 'random')
+    try {
+      for (let i = 0; i < 4; i++) {
+        const home = createHomeScreen(state, actions)
+        expect(home.querySelector<HTMLElement>('.home-artwork')?.style.getPropertyValue('--home-artwork-image')).toBe(`url("${chosen}")`)
+      }
+      expect(random).not.toHaveBeenCalled()
+    } finally {
+      random.mockRestore()
+    }
+  })
+
   it('keeps racing primary and exposes the available navigation and update actions', () => {
     const race = vi.fn()
     const raceAgain = vi.fn()
