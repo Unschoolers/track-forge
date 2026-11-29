@@ -27,7 +27,10 @@ describe('last race storage', () => {
         mode: 'normal' as const, lighting: 'night' as const, playerTuning } }
     expect(store.save(race)).toBe(true)
     expect(store.load()).toEqual(race)
-    expect(store.save({ ...race, setup: { ...race.setup, mode: 'ghost' } })).toBe(true)
+    const ghost = { ...race, setup: { ...race.setup, mode: 'ghost' as const } }
+    expect(store.save(ghost)).toBe(true)
+    expect(store.load()).toEqual(ghost)
+    expect(store.save({ ...race, setup: { ...race.setup, mode: 'boost-practice' } })).toBe(true)
     expect(store.load()).toBeNull()
   })
 

@@ -63,3 +63,7 @@ Performance and Paint use one car selector and shared preview. Paint unlock/equi
 ## Garage-v2 tuning envelope
 
 Ten points target +15% and one point -15% relative to each car's factory value, anchored at factory. Combined chassis and terrain modifiers can stack; Red's dirt/grass ceiling and Yellow's floor preserve a strict advantage for the truck in effective speed, acceleration and grip across legal allocations. Ice retains separate identity. This protects physical parameters, not guaranteed lap outcomes. Garage-v1 snapshots use their old mapping; saved allocations need no migration. The optimization lab exercises all five 10-point allocations and a combined speed/off-road extreme using the v2 resolver. Inspect lap and recovery evidence before merging; a 15% parameter target does not imply 15% faster laps.
+
+## Ranked solo races with tuning
+
+Normal, ghost and time-trial races use the selected build and share existing ranked categories by car, course, laps, difficulty and mode. Each score and local best ghost carries the frozen non-stock allocation and revision; ghost keys deliberately ignore builds. Stock and legacy entries without metadata remain readable. Results show the player, AI factory allocations and tuned ghost build if available. Quests and medals apply as for stock solo races. AI, cups, nearby and boost practice stay stock. Shared creator challenge pose exports remain compatible and do not carry tuning metadata.

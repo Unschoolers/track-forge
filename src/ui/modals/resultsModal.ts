@@ -1,3 +1,6 @@
+import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { CAR_SPECS } from '@/domain/config'
 import type { TimeMedal } from '@/application/race/raceRecords'
 import { cupRoundCount, cupStandings, type CircuitCup } from '@/application/race/circuitCup'
 import type { RaceResult } from '@/application/race/raceSession'
@@ -70,6 +73,19 @@ export function createResultsModal(
   } else if (!timeTrial) {
     frame.body.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
   }
+  if (result.standings.length || result.ghostPlayerTuning) {
+    const builds = element('details', 'results-history')
+    builds.append(element('summary', 'results-history-toggle', 'CAR BUILDS'))
+    for (const driver of result.standings) {
+      const tuning = driver.player ? result.playerTuning : undefined
+      const allocation = tuning?.allocation ?? DEFAULT_PLAYER_BUILDS[driver.car]
+      builds.append(element('p', 'modal-subtitle',
+        `${driver.player ? 'You · ' : ''}${CAR_SPECS[driver.car].name} · ${tuning ? tuning.revision : 'Factory'} · ${playerTuningLabel({ revision: PLAYER_TUNING_REVISION, allocation })}`))
+    }
+    if (result.ghostPlayerTuning) builds.append(element('p', 'modal-subtitle',
+      `Ghost · ${result.ghostPlayerTuning.revision} · ${playerTuningLabel(result.ghostPlayerTuning)}`))
+    frame.body.append(builds)
+  }
   const detailsBar = element('div', 'results-details-bar')
   addSplitsDetails(frame, result, detailsBar)
   if (result.scoreSaveFailed) {
@@ -83,10 +99,7 @@ export function createResultsModal(
     : result.savedGhostTime !== undefined
       ? element('p', 'modal-subtitle', `Best ghost ready: ${formatRaceTime(result.savedGhostTime)}`)
       : element('p', 'modal-subtitle race-diagnostics-label', 'RACE DATA READY')
-  if (result.ghostSaved === false && !result.ghostSaveFailed) {
-    frame.body.append(element('p', 'modal-subtitle', 'Best ghost could not be saved on this device.'))
-  }
-  if (boostPractice || result.playerTuning) {
+  if (boostPractice) {
     detailsBar.append(element('p', 'modal-subtitle race-diagnostics-label', 'UNRANKED · NO RECORD OR GHOST SAVED'))
   } else if (actions.exportRace) {
     const target = element('div', 'race-diagnostics-target')
