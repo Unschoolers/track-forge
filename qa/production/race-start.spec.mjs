@@ -40,7 +40,7 @@ test('shows the title during startup and starts a mobile race in the production 
   await playerName.getByRole('textbox', { name: 'PLAYER NAME' }).fill('Production QA')
   await playerName.getByRole('button', { name: "LET'S RACE" }).tap()
   await expect(playerName).toHaveCount(0)
-  await expect(page.locator('.home-artwork')).toHaveCSS('background-image', new RegExp(artwork.replace(/[.*+?^${}()|[\]\\]/g, '\\  await expect(playerName).toHaveCount(0)
+  await expect.poll(() => page.locator('.home-artwork').evaluate(el => getComputedStyle(el).backgroundImage)).toContain(artwork)
   await page.getByRole('button', { name: 'Race', exact: true }).tap()')))
   await page.getByRole('button', { name: 'Race', exact: true }).tap()
   await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).tap()
