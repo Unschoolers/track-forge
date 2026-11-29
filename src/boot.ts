@@ -47,6 +47,7 @@ const showRetry = () => {
   disposeReveal()
   disposeGlass()
   disposeGlass = () => undefined
+  title.dataset.reveal = 'complete'
   title.dataset.state = 'error'
   loadingStatus.textContent = 'Track Forge couldn’t load.'
   progress.hidden = true

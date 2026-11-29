@@ -21,11 +21,14 @@ export function attachTitleReveal(title: HTMLElement): () => void {
     finished = true
     title.dataset.reveal = 'complete'
     clearGlass()
-    scan.removeEventListener('animationend', finish)
-    scan.removeEventListener('animationcancel', finish)
+    scan.removeEventListener('animationend', onScanEnd)
+    scan.removeEventListener('animationcancel', onScanEnd)
     motion.removeEventListener('change', onMotion)
     contrast.removeEventListener('change', onOpticalPreference)
     transparency.removeEventListener('change', onOpticalPreference)
+  }
+  const onScanEnd = (event: AnimationEvent) => {
+    if (event.target === scan && event.animationName === 'title-scan') finish()
   }
   const onMotion = () => { if (motion.matches) finish() }
   const onOpticalPreference = () => { if (contrast.matches || transparency.matches) clearGlass() }
@@ -35,8 +38,8 @@ export function attachTitleReveal(title: HTMLElement): () => void {
     return finish
   }
 
-  scan.addEventListener('animationend', finish)
-  scan.addEventListener('animationcancel', finish)
+  scan.addEventListener('animationend', onScanEnd)
+  scan.addEventListener('animationcancel', onScanEnd)
   motion.addEventListener('change', onMotion)
   contrast.addEventListener('change', onOpticalPreference)
   transparency.addEventListener('change', onOpticalPreference)

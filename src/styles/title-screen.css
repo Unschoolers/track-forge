@@ -62,13 +62,15 @@ html { background: #080b10; }
   letter-spacing: -.075em;
 }
 
-.title-screen__brand span { position: relative; display: block; width: max-content; padding-right: .09em; }
+.title-screen__brand > span { position: relative; display: block; width: max-content; padding-right: .09em; }
 /* The FORGE contours are Open Sans ExtraBold Italic (see title font license).
  * A single rising construction front reveals individually traced outlines. */
 .title-screen__brand .title-screen__forge { width: 3em; height: .88em; padding: 0; }
 .title-screen__forge-art { display: block; width: 100%; height: 100%; overflow: visible; }
 .title-screen__forge-guide { stroke: #7992a7; stroke-width: .65; stroke-dasharray: .018 .012; opacity: 0; }
 .title-screen__forge-built { stroke: var(--title-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: .55; }
+.title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: .18; }
 .title-screen__forge-reveal { transform-origin: center bottom; transform-box: fill-box; }
 .title-screen__forge-scan {
   position: absolute;
@@ -335,6 +337,8 @@ html { background: #080b10; }
 
 @media (prefers-reduced-motion: reduce) {
   .title-screen { transition: none; }
+  .title-screen[data-reveal='pending'] .title-screen__forge-guide { opacity: 0; }
+  .title-screen[data-reveal='pending'] .title-screen__forge-built { opacity: 1; }
   .title-screen[data-reveal='playing'] .title-screen__forge-guide,
   .title-screen[data-reveal='playing'] .title-screen__forge-reveal,
   .title-screen[data-reveal='playing'] .title-screen__forge-built use,
