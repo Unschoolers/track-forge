@@ -5,6 +5,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { AppSnapshot } from '@/application/appState'
+import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
@@ -45,6 +46,41 @@ describe('home screen', () => {
       screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
       expect(callback).toHaveBeenCalledOnce()
     }
+  })
+
+  it('shows a header trophy only for available quests and marks unredeemed daily or weekly rewards', () => {
+    const quests = vi.fn()
+    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), quests }
+    const now = Date.UTC(2026, 10, 23)
+    let ledger = newQuestLedger(now)
+    const render = () => createHomeScreen({ ...state, quests: { ledger, error: null } }, actions)
+    const empty = render()
+    const trophy = empty.querySelector<HTMLButtonElement>('header [data-action="quests"]')
+    expect(trophy?.getAttribute('aria-label')).toBe('Quests')
+    expect(trophy?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(empty.querySelector('nav [data-action="quests"]')).toBeNull()
+    expect(empty.querySelector('.home-quest-badge')).toBeNull()
+    trophy?.click()
+    expect(quests).toHaveBeenCalledOnce()
+
+    for (const trackId of ['one', 'two', 'three']) {
+      ledger = advanceQuests(ledger, now, { kind: 'build', trackId })
+    }
+    const ready = render()
+    expect(ready.querySelector('.home-quest-badge')?.textContent).toBe('!')
+    expect(ready.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 2 rewards ready to redeem')
+    ledger = claimQuestReward(ledger, now, { period: 'daily', periodId: ledger.daily.id, reward: 'build' }, () => 0)
+    const weekly = render()
+    expect(weekly.querySelector('.home-quest-badge')?.textContent).toBe('!')
+    expect(weekly.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests · 1 reward ready to redeem')
+    ledger = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward: 'build' }, () => 0)
+    const redeemed = render()
+    expect(redeemed.querySelector('.home-quest-badge')).toBeNull()
+    expect(redeemed.querySelector('[data-action="quests"]')?.getAttribute('aria-label')).toBe('Quests')
+    expect(createHomeScreen(state, actions).querySelector('[data-action="quests"]')).toBeNull()
+    expect(createHomeScreen({ ...state, quests: { ledger, error: null } }, {
+      race: actions.race, raceAgain: actions.raceAgain, edit: actions.edit, options: actions.options,
+    }).querySelector('[data-action="quests"]')).toBeNull()
   })
 
   it('omits optional routes when their actions are unavailable', () => {

@@ -102,6 +102,15 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(confirm.disabled).toBe(false)
   })
 
+  it('uses the shared circular lens on a home icon action', async () => {
+    const { root, screen } = setup()
+    screen.insertAdjacentHTML('beforeend', '<header><button class="tf-menu-action tf-menu-icon-action" data-action="quests" aria-label="Quests"></button></header>')
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelector('[data-action="quests"] > lg-panel')?.getAttribute('radius')).toBe('capsule'))
+    expect(screen.querySelector('[data-action="quests"] > lg-panel')?.getAttribute('backdrop')).toBe('.home-artwork')
+    cleanup()
+  })
+
   it('preserves the native button and removes the decorative lens on cleanup', async () => {
     const { root, screen, button, media } = setup()
     const click = vi.fn()

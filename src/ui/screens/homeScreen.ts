@@ -34,7 +34,12 @@ export function createHomeScreen(
   const title = element('h1', 'home-title')
   title.setAttribute('aria-label', 'Track Forge')
   title.append(element('span', 'home-brand-track', 'TRACK'), element('span', 'home-brand-accent', 'FORGE'))
-  header.append(eyebrow, title)
+  const brand = element('div', 'home-brand')
+  brand.append(eyebrow, title)
+  header.append(brand)
+  if (actions.quests && state.quests) {
+    header.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
+  }
 
   const track = state.currentTrack
   const best = track ? state.scoresByTrack[track.id]?.[0] : undefined
@@ -84,11 +89,36 @@ export function createHomeScreen(
   navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
   if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
   navigationDock.append(createMenuAction('Options', 'options', actions.options))
-  if (actions.quests && state.quests) {
-    const ready = pendingQuestRewards(state.quests.ledger)
-    navigationDock.append(createMenuAction(ready ? `Quests · ${ready} ready` : `Quests · ${state.quests.ledger.balance} cans`, 'quests', actions.quests))
-  }
   if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
   footer.append(primaryDock, navigationDock)
   return screen
+}
+
+function createQuestShortcut(ready: number, open: () => void): HTMLElement {
+  const shortcut = element('div', 'home-quest-shortcut')
+  const action = createMenuAction('Quests', 'quests', open)
+  action.classList.add('tf-menu-icon-action')
+  const label = ready > 0 ? `Quests · ${ready} reward${ready === 1 ? '' : 's'} ready to redeem` : 'Quests'
+  action.setAttribute('aria-label', label)
+  action.title = label
+  const ns = 'http://www.w3.org/2000/svg'
+  const icon = document.createElementNS(ns, 'svg')
+  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('aria-hidden', 'true')
+  icon.setAttribute('fill', 'none')
+  icon.setAttribute('stroke', 'currentColor')
+  icon.setAttribute('stroke-width', '1.8')
+  icon.setAttribute('stroke-linecap', 'round')
+  icon.setAttribute('stroke-linejoin', 'round')
+  const path = document.createElementNS(ns, 'path')
+  path.setAttribute('d', 'M8 21h8 M12 17v4 M7 4h10v7a5 5 0 0 1-10 0V4Z M7 6H3v2a4 4 0 0 0 4 4 M17 6h4v2a4 4 0 0 1-4 4')
+  icon.append(path)
+  action.replaceChildren(icon)
+  shortcut.append(action)
+  if (ready > 0) {
+    const badge = element('span', 'home-quest-badge', '!')
+    badge.setAttribute('aria-hidden', 'true')
+    shortcut.append(badge)
+  }
+  return shortcut
 }

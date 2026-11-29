@@ -116,7 +116,7 @@ export function attachMenuGlass(
       const panel = document.createElement('lg-panel')
       panel.setAttribute('aria-hidden', 'true')
       panel.setAttribute('backdrop', config.backdrop)
-      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
+      panel.setAttribute('radius', surface.matches('.modal-close, .options-release-notes-button, .track-icon-action, .tf-menu-icon-action, .quest-reward, .title-screen__start') ? 'capsule' : '18')
       const optics = glassOptics(group ? 'group' : 'action', root.dataset.graphicsQuality === 'high')
       for (const [name, value] of Object.entries(optics)) {
         panel.setAttribute(name === 'specularWidth' ? 'specular-width' : name, String(value))
