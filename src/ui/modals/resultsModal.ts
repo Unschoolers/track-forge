@@ -74,7 +74,7 @@ export function createResultsModal(
     frame.body.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
   }
   if (result.standings.length || result.ghostPlayerTuning) {
-    const builds = element('details', 'results-history')
+    const builds = element('details', 'results-builds')
     builds.append(element('summary', 'results-history-toggle', 'CAR BUILDS'))
     for (const driver of result.standings) {
       const tuning = driver.player ? result.playerTuning : undefined

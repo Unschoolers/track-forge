@@ -91,7 +91,12 @@ describe('hidden race diagnostics entry', () => {
     const modal = createResultsModal({ ...result, mode: 'ghost', ghostTime: 42, playerTuning, ghostPlayerTuning,
       standings: [{ id: 'player', car: 'red', player: true, place: 1, finishTime: 40.483, lap: 1 }] },
     { retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn() })
-    expect(modal.textContent).toContain('CAR BUILDS')
+    const builds = modal.querySelector<HTMLDetailsElement>('.results-builds')
+    expect(builds?.querySelector('summary')?.textContent).toBe('CAR BUILDS')
+    expect(builds?.open).toBe(false)
+    expect(modal.querySelector('.results-history')).toBeNull()
+    builds?.querySelector('summary')?.click()
+    expect(builds?.open).toBe(true)
     expect(modal.textContent).toContain('SPD 9 · ACC 8 · HND 2 · BRK 1 · OFF 10')
     expect(modal.textContent).toContain('SPD 10 · ACC 8 · HND 4 · BRK 6 · OFF 2')
     expect(modal.textContent).not.toContain('UNRANKED')
