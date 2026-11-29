@@ -54,10 +54,6 @@ import { VictoryCelebration, type PlayVictoryFireworks } from '@/ui/components/v
 import type { FeedbackPort } from '@/application/ports/feedback'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 
-export interface UiEnvironment {
-  readonly confirm: (message: string) => boolean
-}
-
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
@@ -94,7 +90,6 @@ export class DomUiHost implements UiHost {
   private previousSnapshot: AppSnapshot | undefined
   private readonly dialogs = new DialogController()
   private readonly editorDiagnosticsMemo = createEditorDiagnosticsMemo()
-  private readonly environment: UiEnvironment
   private availableUpdate: UpdateInfo | null = null
   private updateCheckPending = false
   private lastUpdateCheckAt = Number.NEGATIVE_INFINITY
@@ -109,13 +104,7 @@ export class DomUiHost implements UiHost {
     private readonly root: HTMLElement,
     private readonly controller: UiControllerPort,
     private readonly runtime: UiRuntime,
-    environment: Partial<UiEnvironment> = {},
-  ) {
-    this.environment = {
-      confirm: (message) => window.confirm(message),
-      ...environment,
-    }
-  }
+  ) {}
 
   mount(): void {
     if (this.unsubscribe) return
@@ -480,13 +469,15 @@ export class DomUiHost implements UiHost {
     const returningThroughShare = (state.overlay.type === 'track-share' && state.overlay.returnTo.type === 'track-library') ||
       (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
       (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'nearby'))
+    const returningThroughDelete = state.overlay.type === 'track-delete' ||
+      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
     const currentLibrary = this.previousOverlayType === 'track-library' &&
-      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare)
+      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare || returningThroughDelete)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
       : null
     if (currentLibrary) {
       this.trackLibraryViewState = captureTrackLibraryViewState(currentLibrary)
-    } else if (!returningThroughSetup && !returningThroughShare) this.trackLibraryViewState = undefined
+    } else if (!returningThroughSetup && !returningThroughShare && !returningThroughDelete) this.trackLibraryViewState = undefined
     // Keep lobby scroll and diagnostics disclosure/export control across roster updates.
     const previousLobby = lobbyTrack && this.previousOverlayType === 'nearby'
       ? this.root.querySelector<HTMLElement>('.nearby-lobby-modal') : null
@@ -554,6 +545,18 @@ export class DomUiHost implements UiHost {
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period })) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
+      case 'track-delete': {
+        const { track } = state.overlay
+        const frame = createModalFrame('Delete track?', track.name, undefined, 'track-delete-modal')
+        frame.body.append(element('p', 'modal-subtitle',
+          'This permanently removes the track and its saved race records from this device.'))
+        frame.footer.append(
+          button('Cancel', 'cancel-track-delete', close, 'button'),
+          button('Delete track', 'confirm-track-delete', () =>
+            this.controller.dispatch({ type: 'confirm-track-delete', id: track.id }), 'button button-danger'),
+        )
+        return frame.overlay
+      }
       case 'track-share': {
         const { track, challenge } = state.overlay
         const nearby = this.runtime.nearby
@@ -680,14 +683,7 @@ export class DomUiHost implements UiHost {
             }),
           share: (track) => this.openTrackShare(track),
           importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
-          delete: (track) => {
-            if (this.environment.confirm(`Delete "${track.name}"?`)) {
-              this.controller.dispatch({
-                type: 'delete-track',
-                id: track.id,
-              })
-            }
-          },
+          delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
         }, this.runtime.geometry, this.trackLibraryViewState)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>

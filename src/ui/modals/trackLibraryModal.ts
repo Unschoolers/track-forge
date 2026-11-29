@@ -208,7 +208,7 @@ export function createTrackLibraryModal(
         share.setAttribute('aria-label', `Share ${track.name}`)
         menu.append(share)
       }
-      if (!race) {
+      if ((!race || racePicker) && !isSeededTrack(track)) {
         const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; actions.delete(track) }, 'danger')
         remove.setAttribute('aria-label', `Delete ${track.name}`)
         menu.append(remove)
