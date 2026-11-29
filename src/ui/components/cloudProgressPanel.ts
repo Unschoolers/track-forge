@@ -36,7 +36,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       message.setAttribute('role', 'alert')
       root.append(message)
     }
-    action('Sign in with Google', 'cloud-google-sign-in', async () => { account = await client.signIn() })
+    action('Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
     if (!account) return
     action('Refresh cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
