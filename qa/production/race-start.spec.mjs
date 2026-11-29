@@ -25,6 +25,7 @@ test('shows the title during startup and starts a mobile race in the production 
     releaseBundle()
   }
   await expect(startButton(page)).toBeVisible()
+  await expect(startButton(page).locator('lg-panel .lg-surface__copy')).toBeAttached()
   await expect(page.locator('#title-progress')).toHaveJSProperty('value', 100)
   await expect(page.locator('#title-progress')).toBeHidden()
   await expect(page.locator('#game-container canvas')).toBeAttached()

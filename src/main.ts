@@ -259,6 +259,7 @@ if (Capacitor.getPlatform() === 'android') {
 }
 
 export const gameReady = sceneHost.whenReady()
+export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
 /** Warm the most likely next circuit, not an unbounded library of atlases. */
 export async function prepareStartupRace(

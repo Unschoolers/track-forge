@@ -1,4 +1,6 @@
 import { chooseTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
+import { attachMenuGlass } from './ui/menu/menuGlass'
+import { attachGlassTouch } from './ui/menu/glassTouch'
 
 const title = document.querySelector<HTMLElement>('#title-screen')
 const app = document.querySelector<HTMLElement>('#app')
@@ -15,6 +17,8 @@ if (!title || !app || !loadingStatus || !start || !progress || !artwork || !circ
 artwork.src = chooseTitleArtwork()
 
 let enterGame: (() => void) | undefined
+let disposeGlass: () => void = () => undefined
+const disposeTouch = attachGlassTouch(title)
 
 start.addEventListener('click', () => {
   if (!enterGame) {
@@ -28,7 +32,11 @@ start.addEventListener('click', () => {
   app.querySelector<HTMLElement>('[data-action="race"]')?.focus({ preventScroll: true })
 
   const transitions = title.getAnimations().map((animation) => animation.finished)
-  void Promise.allSettled(transitions).then(() => title.remove())
+  void Promise.allSettled(transitions).then(() => {
+    disposeGlass()
+    disposeTouch()
+    title.remove()
+  })
   enterGame()
 }, { once: true })
 
@@ -82,6 +90,8 @@ try {
   progress.hidden = true
   start.textContent = 'Tap to start'
   start.hidden = false
+  title.dataset.graphicsQuality = game.startupGraphicsQuality
+  disposeGlass = attachMenuGlass(title, title)
   start.focus({ preventScroll: true, focusVisible: false })
 } catch (error) {
   console.error('Track Forge startup failed', error)
