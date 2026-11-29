@@ -190,14 +190,14 @@ export function createRaceSetupModal(
       const summary = fresh.querySelector('.car-summary')
       if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
     }
-    const tuned = raceMode === 'normal' && playerTuningForBuild(state.preferences.car, state.preferences.playerBuilds?.[state.preferences.car])
+    const tuned = raceMode !== 'boost-practice' && playerTuningForBuild(state.preferences.car, state.preferences.playerBuilds?.[state.preferences.car])
     const garageLink = frame.body.querySelector<HTMLButtonElement>('.garage-setup-link')
     if (garageLink) {
       const label = [...garageLink.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
-      if (label) label.textContent = tuned ? 'Garage · tuned (unranked)' : 'Garage · stock race'
+      if (label) label.textContent = tuned ? 'Garage · tuned (ranked)' : 'Garage · stock race'
     }
-    const startLabel = tuned ? 'Start tuned race' : raceMode === 'boost-practice' ? 'Start Boost Practice'
-      : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : 'Start Race'
+    const startLabel = raceMode === 'boost-practice' ? 'Start Boost Practice'
+      : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : tuned ? 'Start tuned race' : 'Start Race'
     if (start.textContent !== startLabel) {
       // Keep the mounted optical and touch layers.
       const label = [...start.childNodes].find(node => node.nodeType === Node.TEXT_NODE)

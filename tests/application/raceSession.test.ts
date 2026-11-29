@@ -83,7 +83,7 @@ describe('RaceSession', () => {
   })
 
 
-  it('runs tuned normal races against stock rivals without reading or writing stock records or ghosts', () => {
+  it('ranks tuned normal races with stock rivals, records build metadata and shares the car ghost', () => {
     const { store } = createScoreStore()
     const ghostStore = {
       load: vi.fn(() => ({ car: 'blue' as const, time: 10, frames: [] })),
@@ -101,15 +101,16 @@ describe('RaceSession', () => {
     session.start(track, tunedSetup)
     expect(session.snapshot().state?.vehicles).toHaveLength(4)
     expect(session.snapshot().state?.playerPhysics).toBeDefined()
-    expect(session.ghostTime(track, tunedSetup)).toBeNull()
+    expect(session.ghostTime(track, tunedSetup)).toBe(10)
     session.advance(3.7, noInput)
     session.advance(0.02, noInput)
     expect(session.snapshot().result).toMatchObject({ mode: 'normal', playerTuning,
-      playerTime: 12, newRecord: false, highScores: [] })
+      playerTime: 12, newRecord: true })
     expect(session.snapshot().result?.standings).toHaveLength(4)
-    expect(store.record).not.toHaveBeenCalled()
-    expect(ghostStore.load).not.toHaveBeenCalled()
-    expect(ghostStore.record).not.toHaveBeenCalled()
+    expect(store.record).toHaveBeenCalledWith(track.id, expect.objectContaining({ playerTuning, time: 12 }))
+    expect(ghostStore.load).toHaveBeenCalled()
+    expect(ghostStore.record).toHaveBeenCalledOnce()
+    expect(ghostStore.record.mock.calls[0]).toEqual(expect.arrayContaining([track, expect.objectContaining({ playerTuning }), 12, expect.any(Array)]))
     session.restart()
     expect(session.snapshot().setup?.playerTuning).toEqual(playerTuning)
     expect(() => session.start(track, { ...tunedSetup, mode: 'nearby' })).toThrow()

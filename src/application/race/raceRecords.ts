@@ -1,4 +1,5 @@
 import { OFFICIAL_CIRCUITS, OFFICIAL_TIME_TARGETS } from '@/domain/track/officialCircuits'
+import { playerTuningLabel } from '@/domain/race/playerTuning'
 import type { ScoreCategory, ScoreEntry } from '@/application/ports/storage'
 import { normalizeRouteKind, type Track } from '@/domain/model'
 import type { RaceSetup } from '@/application/race/raceSession'
@@ -33,7 +34,6 @@ export function courseIdentity(track: Track): string {
 }
 
 export function raceCategory(track: Track, setup: RaceSetup): ScoreCategory {
-  if (setup.playerTuning) throw new Error('Tuned races do not have a ranked stock score category.')
   if (setup.mode === 'nearby' || setup.mode === 'boost-practice') {
     throw new Error(`${setup.mode} races do not have a ranked solo score category.`)
   }
@@ -51,11 +51,12 @@ export function sameCategory(score: ScoreEntry, category: ScoreCategory, setup: 
 export function scoreCategoryLabel(score: ScoreEntry): string {
   const category = score.category
   if (!category) return 'Legacy · settings unknown'
+  const build = score.playerTuning ? ` · ${playerTuningLabel(score.playerTuning)}` : ''
   if (category.routeKind === 'point-to-point') {
     const mode = category.mode === 'normal' ? 'Race AI' : category.mode === 'time-trial' ? 'Time Trial' : 'Ghost Race'
-    return `${score.car} · ${score.difficulty} · ${mode}`
+    return `${score.car} · ${score.difficulty} · ${mode}${build}`
   }
-  return `${score.car} · ${score.difficulty} · ${category.laps} ${category.laps === 1 ? 'lap' : 'laps'} · ${category.mode}`
+  return `${score.car} · ${score.difficulty} · ${category.laps} ${category.laps === 1 ? 'lap' : 'laps'} · ${category.mode}${build}`
 }
 
 export type TimeMedal = 'bronze' | 'silver' | 'gold'

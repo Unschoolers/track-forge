@@ -1,3 +1,4 @@
+import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { normalizeRouteKind, type CarId, type Track } from '@/domain/model'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import type { RaceVehicle } from '@/domain/race/raceState'
@@ -5,6 +6,8 @@ import type { RaceVehicle } from '@/domain/race/raceState'
 export interface GhostSetup {
   readonly car: CarId
   readonly laps: number
+  /** Metadata only; never part of the ghost identity. */
+  readonly playerTuning?: PlayerTuning
 }
 export type GhostAvailability =
   | { readonly kind: 'exact'; readonly time: number }
@@ -22,6 +25,7 @@ export interface GhostFrame {
   readonly cut?: boolean
 }
 export interface GhostRun {
+  readonly playerTuning?: PlayerTuning
   readonly car: CarId
   readonly time: number
   readonly frames: readonly GhostFrame[]

@@ -90,7 +90,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.append(row)
     return { attribute, minus, plus, value, segments }
   })
-  const warning = element('p', 'garage-preview-note', 'Modified builds apply in normal AI races (unranked). Stock builds, ghosts, cups and multiplayer retain factory physics. AI opponents always remain stock.')
+  const warning = element('p', 'garage-preview-note', 'Modified builds compete in ranked solo races and ghosts. 10 points target +15% from factory; off-road identity is protected. Cups and multiplayer stay stock. AI opponents always remain stock.')
   const status = element('p', 'garage-draft-status')
   status.setAttribute('role', 'status')
   panel.append(status, warning)

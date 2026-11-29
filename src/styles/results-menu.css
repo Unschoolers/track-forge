@@ -195,7 +195,7 @@
 }
 .results-modal .results-details-bar .race-diagnostics-target { display: inline-flex; align-items: center; min-height: 44px; }
 .results-modal .results-details-bar .race-diagnostics-panel { flex: 1 1 100%; margin: 0; }
-.results-modal .results-history { margin-top: .7rem; border-top: 1px solid #344554; }
+.results-modal :is(.results-history, .results-builds) { margin-top: .7rem; border-top: 1px solid #344554; }
 .results-modal .results-history-toggle {
   display: flex;
   align-items: center;
@@ -208,7 +208,7 @@
   list-style: none;
 }
 .results-modal .results-history-toggle::after { content: '▾'; color: var(--menu-accent); }
-.results-modal .results-history[open] .results-history-toggle::after { content: '▴'; }
+.results-modal :is(.results-history, .results-builds)[open] .results-history-toggle::after { content: '▴'; }
 .results-modal .results-history-toggle::-webkit-details-marker { display: none; }
 .results-modal .results-history .scoreboard { margin-bottom: .4rem; }
 /* Results use the same static-art shell and optical action material as Options.

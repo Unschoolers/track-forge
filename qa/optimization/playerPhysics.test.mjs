@@ -41,7 +41,7 @@ test('the real simulator applies a garage build while keeping stock trials avail
     }
     const stock = await pool.submit(task)
     const tuned = await pool.submit({ ...task, candidateId: 'garage', playerTuning: {
-      revision: 'garage-v1', allocation: { speed: 10, acceleration: 10, handling: 6, braking: 3, offroad: 1 },
+      revision: 'garage-v2', allocation: { speed: 10, acceleration: 10, handling: 6, braking: 3, offroad: 1 },
     } })
     assert.equal(stock.rows[0]?.stopped_reason, 'finished')
     assert.equal(tuned.rows[0]?.stopped_reason, 'finished')

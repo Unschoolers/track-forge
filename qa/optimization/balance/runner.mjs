@@ -165,14 +165,15 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
         const stock = measured.filter(record => record.task.playerPerturbation.delta === 0)
         const builds = [
-          { name: 'speed', allocation: { speed: 9, acceleration: 7, handling: 5, braking: 5, offroad: 4 } },
-          { name: 'handling', allocation: { speed: 4, acceleration: 5, handling: 10, braking: 6, offroad: 5 } },
-          { name: 'loose', allocation: { speed: 4, acceleration: 6, handling: 5, braking: 5, offroad: 10 } },
+          ...['speed', 'acceleration', 'handling', 'braking', 'offroad'].map(attribute => ({
+            name: attribute, allocation: { speed: 5, acceleration: 5, handling: 5, braking: 5, offroad: 5, [attribute]: 10 },
+          })),
+          { name: 'speed-loose', allocation: { speed: 10, acceleration: 8, handling: 1, braking: 1, offroad: 10 } },
         ]
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
           const variant = { ...task, candidateId: task.candidateId + '-garage-' + build.name,
             playerPerturbation: { attribute: 'garage-' + build.name, delta: 1 },
-            playerTuning: { revision: 'garage-v1', allocation: build.allocation } }
+            playerTuning: { revision: 'garage-v2', allocation: build.allocation } }
           return { task: variant, result: await pool.submit(variant) }
         })))
         const garage = await tunePlayerPilots({ pool, baselines: [...stock, ...combined], trials })

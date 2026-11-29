@@ -1,3 +1,4 @@
+import { createPlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import type {
   KeyValueStore,
   ScoreEntry,
@@ -13,6 +14,11 @@ import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 function decodeScore(value: unknown): ScoreEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const item = value as Record<string, unknown>
+  let playerTuning: PlayerTuning | undefined
+  if (item.playerTuning !== undefined) {
+    try { playerTuning = createPlayerTuning(item.playerTuning) }
+    catch { return undefined } // Invalid persisted build metadata is not a stock record.
+  }
   const rawCategory = item.category
   const category = rawCategory && typeof rawCategory === 'object' ? rawCategory as Record<string, unknown> : undefined
   const validCategory = category && typeof category.course === 'string' && category.course.length > 0 &&
@@ -27,6 +33,7 @@ function decodeScore(value: unknown): ScoreEntry | undefined {
       (typeof item.date === 'number' && Number.isFinite(item.date)))
     ? {
         time: item.time,
+        ...(playerTuning ? { playerTuning } : {}),
         ...(validCategory ? { category: { course: category.course as string, laps: category.laps as number, mode: category.mode as 'normal' | 'ghost' | 'time-trial', ...(category.routeKind === 'point-to-point' ? { routeKind: 'point-to-point' as const } : {}) } } : {}),
         car: item.car,
         difficulty: item.difficulty,

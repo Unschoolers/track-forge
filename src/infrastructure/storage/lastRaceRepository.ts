@@ -37,7 +37,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || (setup.laps !== 1 && setup.laps !== 2 && setup.laps !== 3) ||
           (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial' && mode !== 'boost-practice') || !isLightingMode(setup.lighting)) return null
       if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
-      if (setup.playerTuning !== undefined && mode !== 'normal') return null
+      if (setup.playerTuning !== undefined && mode === 'boost-practice') return null
       const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)
       return {
         trackId: asTrackId(item.trackId), course: item.course,
