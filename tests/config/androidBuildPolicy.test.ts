@@ -69,19 +69,23 @@ describe('Android build identity', () => {
 			'android/signing-certificate.sha256',
 			'utf8',
 		).trim()
-		writeFileSync(certs, `Signer #1 certificate SHA-256 digest: ${pinned}\n`)
+		writeFileSync(certs, `${pinned}\n`)
 		expect(policy('verify', badging, certs, '1011701', '2.0.117.1')).toContain(
 			'Verified Android identity',
 		)
+		for (const output of ['', `${pinned}\n${pinned}\n`, `Signer #1 certificate SHA-256 digest: ${pinned}\n`, pinned.slice(1)]) {
+			writeFileSync(certs, output)
+			expect(() => policy('verify', badging, certs, '1011701', '2.0.117.1')).toThrow()
+		}
 		// Published build 116 used this other signer, despite the same application id.
 		writeFileSync(
 			certs,
-			'Signer #1 certificate SHA-256 digest: e804bcda903360172a097865c3e6a83ffd3c3bc0ada101f6a99d8dbde9d34786\n',
+			'e804bcda903360172a097865c3e6a83ffd3c3bc0ada101f6a99d8dbde9d34786\n',
 		)
 		expect(() =>
 			policy('verify', badging, certs, '1011701', '2.0.117.1'),
 		).toThrow()
-		writeFileSync(certs, `Signer #1 certificate SHA-256 digest: ${pinned}\n`)
+		writeFileSync(certs, `${pinned}\n`)
 		writeFileSync(
 			badging,
 			"package: name='io.other.app' versionCode='1011701' versionName='2.0.117.1'\n",
@@ -105,6 +109,8 @@ describe('Android build identity', () => {
 		expect(workflow).toContain('environment: android-signing')
 		expect(workflow).toContain('android/signing-certificate.sha256')
 		expect(workflow).toContain('scripts/android-build-policy.mjs verify')
+		expect(workflow).toContain('scripts/VerifyApkSigner.java trackforge-debug.apk')
+		expect(workflow).toContain('bash scripts/test-apk-signer.sh trackforge-unsigned.apk')
 		expect(workflow).toContain('TRACKFORGE_DEBUG_KEYSTORE_BASE64')
 	})
 
