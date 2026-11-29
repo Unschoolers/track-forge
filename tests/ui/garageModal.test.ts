@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintInventory } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
-import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { CAR_IDS } from '@/domain/model'
+import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 describe('garage modal', () => {
   it('keeps independent drafts, prevents overspending and saves only complete builds', () => {
@@ -70,11 +71,38 @@ describe('garage modal', () => {
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS,
       blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, braking: 5 } }, 'blue')
   })
-  it('restores saved values and explicitly identifies draft-only behavior', () => {
+  it.each(CAR_IDS)('shows factory-relative added and removed points for %s, including saved builds', car => {
+    const factory = DEFAULT_PLAYER_BUILDS[car]
+    const builds = { ...DEFAULT_PLAYER_BUILDS, [car]: { ...factory, speed: factory.speed + 1, braking: factory.braking - 1 } }
+    const modal = createGarageModal(builds, car, { close: vi.fn(), save: vi.fn() })
+    const control = (action: string) => {
+      const result = modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+      if (!result) throw new Error('Missing control: ' + action)
+      return result
+    }
+    const segments = (attribute: PlayerAttribute) =>
+      Array.from(control('garage-minus-' + attribute).closest('.garage-stat-row')?.querySelectorAll('.garage-stat-meter span') ?? [], segment => segment.className)
+    const stock = (points: number) => [...Array(points).fill('filled'), ...Array(10 - points).fill('')]
+    expect(segments('speed')).toEqual([...Array(factory.speed).fill('filled'), 'added', ...Array(9 - factory.speed).fill('')])
+    expect(segments('braking')).toEqual([...Array(factory.braking - 1).fill('filled'), 'removed', ...Array(10 - factory.braking).fill('')])
+    control('garage-minus-speed').click()
+    control('garage-plus-braking').click()
+    expect(segments('speed')).toEqual(stock(factory.speed))
+    expect(segments('braking')).toEqual(stock(factory.braking))
+    control('garage-minus-braking').click()
+    control('garage-plus-speed').click()
+    control('garage-reset').click()
+    expect(segments('speed')).toEqual(stock(factory.speed))
+    expect(segments('braking')).toEqual(stock(factory.braking))
+  })
+  it('keeps the panel compact while retaining actionable errors and close behavior', () => {
     const close = vi.fn()
-    const modal = createGarageModal(DEFAULT_PLAYER_BUILDS, 'yellow', { close, save: vi.fn() })
+    const modal = createGarageModal(DEFAULT_PLAYER_BUILDS, 'yellow', { close, save: vi.fn() }, 'Save failed')
     expect(modal.querySelector('[data-action="garage-car-yellow"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(modal.textContent).toContain('AI opponents always remain stock')
+    expect(modal.textContent).not.toContain('Ready to save')
+    expect(modal.textContent).not.toContain('Modified builds compete')
+    expect(modal.querySelector('.garage-preview-note')).toBeNull()
+    expect(modal.querySelector('[role="alert"]')?.textContent).toBe('Save failed')
     modal.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
     expect(close).toHaveBeenCalledOnce()
   })
