@@ -1,0 +1,21 @@
+name: Read public APK fingerprint
+on:
+  pull_request:
+    paths: ['.github/workflows/read-apk-fingerprint.yml']
+permissions:
+  contents: read
+jobs:
+  fingerprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Verify published APK and print public certificate fingerprints
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 'https://github.com/Unschoolers/track-forge/releases/download/android-build-2257-1/trackforge-debug.apk' -o "$RUNNER_TEMP/published.apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$signer"
+          "$signer" verify --print-certs "$RUNNER_TEMP/published.apk"
+          java --class-path "$(dirname "$signer")/lib/apksigner.jar" scripts/VerifyApkSigner.java "$RUNNER_TEMP/published.apk" > "$RUNNER_TEMP/digest.txt"
+          test "$(cat "$RUNNER_TEMP/digest.txt")" = "$(tr -d '\r\n' < android/signing-certificate.sha256)"
+          echo 'Verified pinned production certificate.'
