@@ -4,7 +4,7 @@ import './lab.css'
 import { createMenuLayout, createMenuDock } from '@/ui/menu/menuLayout'
 import { createMenuAction, createMenuChoices } from '@/ui/menu/menuControls'
 import { element } from '@/ui/dom'
-import harbor from '@/assets/title/city-harbor.webp'
+import { getSessionTitleArtwork } from '@/ui/components/titlePresentation'
 import red from '@/assets/vehicles/red.webp'
 import blue from '@/assets/vehicles/blue.webp'
 import green from '@/assets/vehicles/green.webp'
@@ -14,7 +14,7 @@ const mount = document.getElementById('lab')
 if (!mount) throw new Error('Missing design lab root')
 const layout = createMenuLayout('static')
 const background = element('img')
-background.src = harbor
+background.src = getSessionTitleArtwork()
 background.alt = ''
 layout.media.append(background)
 layout.header.append(element('p', 'lab-eyebrow', 'TRACK FORGE / DESIGN LAB'))

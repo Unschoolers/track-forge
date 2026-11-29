@@ -14,10 +14,17 @@ export function chooseTitleArtwork(random: () => number = Math.random): string {
 
 let sessionArtwork: string | undefined
 
-/** One visual identity per page lifetime, shared by startup and rebuilt home screens. */
+/** One visual identity per page lifetime, shared by startup and every static menu. */
 export function getSessionTitleArtwork(): string {
   sessionArtwork ??= chooseTitleArtwork()
   return sessionArtwork
+}
+
+/** Install the selected image once on the persistent app root, before mounting menus. */
+export function applySessionTitleArtwork(root: HTMLElement): string {
+  const selected = getSessionTitleArtwork()
+  root.style.setProperty('--session-artwork-image', `url("${selected}")`)
+  return selected
 }
 
 /** The last played circuit is independent of the decorative harbor scene. */
