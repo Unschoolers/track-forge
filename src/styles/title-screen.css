@@ -63,18 +63,87 @@ html { background: #080b10; }
 }
 
 .title-screen__brand span { position: relative; display: block; width: max-content; padding-right: .09em; }
-.title-screen__forge { color: transparent; -webkit-text-stroke: .016em var(--title-ink); }
-.title-screen__forge::after {
+/* The FORGE contours are Open Sans ExtraBold Italic (see title font license).
+ * A single rising construction front reveals individually traced outlines. */
+.title-screen__brand .title-screen__forge { width: 3em; height: .88em; padding: 0; }
+.title-screen__forge-art { display: block; width: 100%; height: 100%; overflow: visible; }
+.title-screen__forge-guide { stroke: #7992a7; stroke-width: .65; stroke-dasharray: .018 .012; opacity: 0; }
+.title-screen__forge-built { stroke: var(--title-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.title-screen__forge-reveal { transform-origin: center bottom; transform-box: fill-box; }
+.title-screen__forge-scan {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: .14em;
+  border-radius: 999px;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 120 70 / 22%) 15%, rgb(255 180 110 / 42%) 50%, rgb(80 178 255 / 24%) 85%, transparent);
+}
+.title-screen__forge-scan::before {
+  content: '';
+  position: absolute;
+  inset: 42% 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ff8a50 15%, #fff0ce 50%, #7ac8ff 85%, transparent);
+  box-shadow: 0 0 .09em #ff7846;
+}
+.title-screen__forge-scan::after {
+  content: '';
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  top: 10%;
+  left: 6%;
+  border-radius: 50%;
+  background: #fff0c5;
+  box-shadow: .24em -.035em #ff925c, .51em .07em #ffcb91, .91em -.08em #82caff, 1.22em .05em #ff925c,
+    1.55em -.06em #ffe9b2, 1.82em .04em #ff925c, 2.12em -.04em #7ccaff, 2.5em .055em #ffc68d;
+}
+.title-screen[data-reveal='playing'] .title-screen__forge-guide { animation: title-guide 1.65s ease-out both; }
+.title-screen[data-reveal='playing'] .title-screen__forge-reveal { animation: title-build 1.4s .12s linear both; }
+.title-screen[data-reveal='playing'] .title-screen__forge-built use {
+  stroke-dasharray: 1;
+  animation: title-trace 1.12s var(--trace-delay, .08s) cubic-bezier(.25, .1, .35, 1) both;
+}
+.title-screen__forge-built use:nth-child(2) { --trace-delay: .15s; }
+.title-screen__forge-built use:nth-child(3) { --trace-delay: .22s; }
+.title-screen__forge-built use:nth-child(4) { --trace-delay: .29s; }
+.title-screen__forge-built use:nth-child(5) { --trace-delay: .36s; }
+.title-screen[data-reveal='playing'] .title-screen__forge-scan { animation: title-scan 1.65s linear both; }
+.title-screen[data-reveal='playing'] .title-screen__forge-scan::after { animation: title-sparks .24s steps(3, end) 6; }
+@keyframes title-guide { 0% { opacity: .7; } 65% { opacity: .45; } 100% { opacity: 0; } }
+@keyframes title-build { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes title-trace {
+  0% { stroke-dashoffset: 1; stroke: #ff985e; }
+  76% { stroke: #ffbb83; }
+  100% { stroke-dashoffset: 0; stroke: var(--title-ink); }
+}
+@keyframes title-scan {
+  0% { transform: translateY(0); opacity: 0; }
+  9% { transform: translateY(0); opacity: 1; }
+  85% { opacity: 1; }
+  94% { transform: translateY(-.74em); opacity: 0; }
+  100% { transform: translateY(-.74em); opacity: 0; }
+}
+@keyframes title-sparks {
+  0% { opacity: .2; transform: translateY(0); }
+  50% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-.08em); }
+}
+.title-screen__atmosphere {
   position: absolute;
   inset: 0;
-  content: attr(data-glitch);
-  color: var(--title-accent);
-  -webkit-text-stroke: 0;
-  text-shadow: -.085em 0 #5eccff;
-  clip-path: polygon(0 31%, 100% 31%, 100% 37%, 0 37%, 0 63%, 100% 63%, 100% 67%, 0 67%);
-  opacity: 0;
-  animation: title-slice 2.2s step-end .24s 1;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .65;
+  background: radial-gradient(ellipse at 10% 8%, rgb(48 116 172 / 14%), transparent 44%),
+    radial-gradient(ellipse at 92% 35%, rgb(255 118 65 / 10%), transparent 42%);
 }
+.title-screen[data-reveal='playing'] .title-screen__atmosphere { animation: title-atmosphere 1.65s ease-out both; }
+@keyframes title-atmosphere { from { opacity: .2; } 52% { opacity: 1; } to { opacity: .65; } }
 
 .title-screen__action { display: grid; gap: .7rem; min-height: 3.4rem; justify-items: start; }
 .title-screen__status {
@@ -184,25 +253,72 @@ html { background: #080b10; }
 .title-screen__circuit-kicker { color: #a4b3c1; font-size: .58rem; letter-spacing: .15em; }
 .title-screen__circuit-name { color: var(--title-ink); text-shadow: 0 1px 6px #080b10; letter-spacing: .07em; }
 
-@keyframes title-slice {
-  0%, 6%, 100% { opacity: 0; translate: 0; }
-  3% { opacity: .64; translate: .06em 0; }
-  4% { opacity: .36; translate: -.034em 0; }
-}
-
 @media (orientation: portrait) {
-  .title-screen { align-items: end; padding-bottom: max(clamp(1.5rem, 8vh, 4.5rem), env(safe-area-inset-bottom)); }
-  .title-screen__art { left: 0; }
-  .title-screen__art img { object-fit: contain; object-position: center 78%; }
-  .title-screen::before {
-    background:
-      linear-gradient(0deg, #080b10 2%, rgb(8 11 16 / 70%) 15%, rgb(8 11 16 / 22%) 29%, transparent 44%),
-      linear-gradient(180deg, rgb(8 11 16 / 64%), transparent 23%);
+  /* Reserve separate rows for the wordmark, artwork and actions. The photo can
+   * bleed into the circuit card through its reflection area, never the logo. */
+  .title-screen {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    row-gap: clamp(.5rem, 1.5vh, .9rem);
+    align-items: stretch;
+    padding-top: max(clamp(1.2rem, 4.2vh, 3rem), env(safe-area-inset-top));
+    padding-bottom: max(clamp(1rem, 3.5vh, 2rem), env(safe-area-inset-bottom));
+    background: #080b10;
   }
-  .title-screen__brand { font-size: clamp(2.6rem, min(16vw, 10vh), 5.25rem); margin-bottom: clamp(1.15rem, 3vh, 2rem); }
-  .title-screen__content { width: 100%; }
-  .title-screen__start { width: min(100%, 22rem); }
-  .title-screen__circuit { top: max(1.4rem, env(safe-area-inset-top)); }
+  .title-screen__content { display: contents; }
+  .title-screen__brand {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    font-size: clamp(2.2rem, min(15vw, 8vh), 5.25rem);
+    margin: 0;
+  }
+  .title-screen__art {
+    position: relative;
+    grid-column: 1;
+    grid-row: 2;
+    inset: auto;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    margin-inline: calc(-1 * var(--title-gutter));
+    margin-bottom: calc(-1 * clamp(1rem, 5vh, 3rem));
+    overflow: hidden;
+  }
+  .title-screen__art img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    object-fit: contain;
+    object-position: center;
+    /* Mask actual image edges, not a viewport-relative letterbox. */
+    mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 82%, transparent);
+  }
+  .title-screen::before {
+    background: linear-gradient(180deg, rgb(8 11 16 / 14%), transparent 38%, transparent 74%, rgb(8 11 16 / 55%));
+  }
+  .title-screen::after {
+    background: radial-gradient(ellipse at 50% 49%, transparent 52%, rgb(3 6 11 / 18%) 100%);
+  }
+  .title-screen__atmosphere {
+    background: radial-gradient(ellipse at 22% 13%, rgb(35 106 161 / 28%), transparent 46%),
+      radial-gradient(ellipse at 96% 23%, rgb(255 115 65 / 13%), transparent 38%);
+  }
+  .title-screen__action { grid-column: 1; grid-row: 4; justify-items: stretch; }
+  .title-screen__start { width: 100%; min-width: 0; }
+  .title-screen__circuit {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: stretch;
+    max-width: 100%;
+    padding: .5rem .85rem;
+  }
+  .title-screen__circuit > svg { width: 2.2rem; height: 2.2rem; }
 }
 
 @media (max-height: 300px) {
@@ -211,9 +327,18 @@ html { background: #080b10; }
   .title-screen__action, .title-screen__start { min-height: 2.75rem; }
 }
 
-.title-screen--leaving .title-screen__forge::after { animation: none; }
+.title-screen--leaving .title-screen__forge-guide,
+.title-screen--leaving .title-screen__forge-reveal,
+.title-screen--leaving .title-screen__forge-built use,
+.title-screen--leaving .title-screen__forge-scan,
+.title-screen--leaving .title-screen__atmosphere { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .title-screen { transition: none; }
-  .title-screen__forge::after, .title-screen[data-state='ready'] .title-screen__start { animation: none; }
+  .title-screen[data-reveal='playing'] .title-screen__forge-guide,
+  .title-screen[data-reveal='playing'] .title-screen__forge-reveal,
+  .title-screen[data-reveal='playing'] .title-screen__forge-built use,
+  .title-screen[data-reveal='playing'] .title-screen__forge-scan,
+  .title-screen[data-reveal='playing'] .title-screen__atmosphere,
+  .title-screen[data-state='ready'] .title-screen__start { animation: none; }
 }

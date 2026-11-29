@@ -1,6 +1,7 @@
 import { chooseTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
 import { attachGlassTouch } from './ui/menu/glassTouch'
+import { attachTitleReveal } from './ui/components/titleReveal'
 
 const title = document.querySelector<HTMLElement>('#title-screen')
 const app = document.querySelector<HTMLElement>('#app')
@@ -18,6 +19,7 @@ artwork.src = chooseTitleArtwork()
 
 let enterGame: (() => void) | undefined
 let disposeGlass: () => void = () => undefined
+let disposeReveal: () => void = () => undefined
 const disposeTouch = attachGlassTouch(title)
 
 start.addEventListener('click', () => {
@@ -26,6 +28,7 @@ start.addEventListener('click', () => {
     return
   }
 
+  disposeReveal()
   title.inert = true
   title.classList.add('title-screen--leaving')
   app.inert = false
@@ -41,6 +44,7 @@ start.addEventListener('click', () => {
 }, { once: true })
 
 const showRetry = () => {
+  disposeReveal()
   disposeGlass()
   disposeGlass = () => undefined
   title.dataset.state = 'error'
@@ -84,6 +88,7 @@ try {
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
+  disposeReveal = attachTitleReveal(title)
   await game.prepareStartupRace(
     fraction => report(50 + fraction * 50, 'Preparing circuit textures'),
     (name, path) => renderTitleCircuit(circuit, name, path),

@@ -25,6 +25,8 @@ test('shows the title during startup and starts a mobile race in the production 
     releaseBundle()
   }
   await expect(startButton(page)).toBeVisible()
+  await expect(page.locator('#title-screen')).toHaveAttribute('data-reveal', 'complete')
+  await expect(page.locator('.title-screen__forge-scan')).not.toHaveAttribute('data-title-optics', '')
   await expect(startButton(page).locator('lg-panel .lg-surface__copy')).toBeAttached()
   await expect(page.locator('#title-progress')).toHaveJSProperty('value', 100)
   await expect(page.locator('#title-progress')).toBeHidden()
@@ -56,9 +58,18 @@ test('supports keyboard entry and reduced motion in portrait', async ({ page }) 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await expect(startButton(page)).toBeFocused()
-  const glitch = await page.locator('.title-screen__forge').evaluate(el =>
-    getComputedStyle(el, '::after').animationName)
-  expect(glitch).toBe('none')
+  await expect(page.locator('#title-screen')).toHaveAttribute('data-reveal', 'complete')
+  const scan = page.locator('.title-screen__forge-scan')
+  expect(await scan.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+  await expect(scan).not.toHaveAttribute('data-title-optics', '')
+  const [brand, art, action] = await Promise.all([
+    page.locator('.title-screen__brand').boundingBox(),
+    page.locator('.title-screen__art').boundingBox(),
+    startButton(page).boundingBox(),
+  ])
+  expect(brand.y + brand.height).toBeLessThanOrEqual(art.y)
+  expect(art.y).toBeLessThan(action.y)
+  expect(action.y + action.height).toBeLessThanOrEqual(844)
   await page.keyboard.press('Enter')
   await expect(page.locator('#title-screen')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Race', exact: true })).toBeFocused()
