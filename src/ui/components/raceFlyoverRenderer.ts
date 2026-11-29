@@ -312,6 +312,7 @@ export function createRaceFlyoverRenderer(
       if (treeBitmap) {
         ctx.drawImage(treeBitmap, -size / 2, -size / 2, size, size)
       } else {
+        const factor = size / 34
         ctx.fillStyle = night ? '#1b4738' : '#2c6b3c'
         ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, Math.PI * 2); ctx.fill()
         ctx.fillStyle = night ? '#275642' : '#478c4c'
