@@ -132,3 +132,9 @@ it('provisions the stable API 37.0 SDK package and checks the installed platform
   expect(workflow).toContain('platforms/android-37.0/android.jar')
   expect(workflow).toContain('--channel=0')
 })
+
+it('uses the AGP 9 supported default R8 rules without disabling optimization checks', () => {
+  const gradle = readFileSync('android/app/build.gradle', 'utf8')
+  expect(gradle).toContain("getDefaultProguardFile('proguard-android-optimize.txt')")
+  expect(gradle).not.toContain("getDefaultProguardFile('proguard-android.txt')")
+})
