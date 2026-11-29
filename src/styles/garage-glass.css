@@ -80,7 +80,7 @@
 /* One car selector and one active glass control panel. */
 #app .garage-modal [hidden] { display: none !important; }
 .garage-art-slot { min-width: 0; }
-.garage-mode-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; padding: .3rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435a8; }
+.garage-mode-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; padding: .3rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435a8; }
 #app .garage-modal .garage-mode-tabs .tf-menu-action { min-height: 44px; }
 #app .garage-modal :is(.garage-mode-tabs, .garage-paint-grid) .tf-menu-action[aria-pressed='true'] { border-color: var(--garage-accent); box-shadow: inset 0 -2px var(--garage-accent); background: #ffffff22; color: #fff; }
 .garage-paint-panel { padding: .75rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435b8; min-width: 0; }

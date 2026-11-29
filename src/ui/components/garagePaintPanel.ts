@@ -16,7 +16,7 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   const current = getCarPaint(ledger.paintGarage, car)
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'),
-    element('span', 'garage-paint-wallet', `${ledger.balance} cans · cosmetic only`))
+    element('span', 'garage-paint-wallet', 'Cosmetic only'))
   content.append(heading, element('p', 'modal-subtitle', 'Collect 100 matching cans to unlock a color. Owned paints equip for free.'))
   if (error) {
     const message = element('p', 'garage-error', error)

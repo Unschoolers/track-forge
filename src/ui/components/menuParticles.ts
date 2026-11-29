@@ -1,4 +1,4 @@
-import type { PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 
 export interface ParticlePoint { readonly x: number; readonly y: number }
@@ -73,7 +73,7 @@ export class MenuParticles {
     return burst
   }
 
-  private scatter(burst: HTMLElement, count: number, reward: boolean): void {
+  private scatter(burst: HTMLElement, count: number, reward: boolean, colors: readonly string[] = COLORS): void {
     for (let index = 0; index < count; index++) {
       const angle = 2 * Math.PI * index / count + Math.random() * .35
       const distance = reward ? 32 + Math.random() * 85 : 10 + Math.random() * 23
@@ -83,7 +83,7 @@ export class MenuParticles {
       particle.style.setProperty('--particle-y', `${Math.sin(angle) * distance}px`)
       particle.style.setProperty('--particle-turn', `${index * 37}deg`)
       particle.style.setProperty('--particle-size', `${reward ? 3 + Math.random() * 6 : 2 + Math.random() * 3}px`)
-      particle.style.setProperty('--particle-color', reward ? COLORS[index % COLORS.length] ?? '#ff925c' : '#f3fbff')
+      particle.style.setProperty('--particle-color', reward ? colors[index % colors.length] ?? '#ff925c' : '#f3fbff')
       burst.append(particle)
     }
   }
@@ -97,16 +97,16 @@ export class MenuParticles {
     this.scatter(burst, this.root.dataset.graphicsQuality === 'low' ? 3 : 7, false)
   }
 
-  redeem(origin: ParticlePoint, wallet: ParticlePoint, cans: number, colors: readonly PaintColor[] = []): void {
+  redeem(origin: ParticlePoint, destination: ParticlePoint, cans: number, colors: readonly PaintColor[] = []): void {
     if (!Number.isSafeInteger(cans) || cans <= 0) return
     const burst = this.makeBurst(origin, 'redeem', 1150)
     if (!burst) return
-    this.scatter(burst, this.root.dataset.graphicsQuality === 'low' ? 10 : 24, true)
+    this.scatter(burst, this.root.dataset.graphicsQuality === 'low' ? 10 : 24, true, colors.length ? colors.map(color => PAINT_COLORS[color].swatch) : COLORS)
     for (let index = 0; index < Math.min(cans, 5); index++) {
       const flight = document.createElement('span')
       flight.className = 'menu-particle-can'
-      flight.style.setProperty('--flight-x', `${wallet.x - origin.x}px`)
-      flight.style.setProperty('--flight-y', `${wallet.y - origin.y}px`)
+      flight.style.setProperty('--flight-x', `${destination.x - origin.x}px`)
+      flight.style.setProperty('--flight-y', `${destination.y - origin.y}px`)
       flight.style.setProperty('--flight-arc', `${(index - (Math.min(cans, 5) - 1) / 2) * 38}px`)
       flight.style.animationDelay = `${index * 55}ms`
       flight.append(createSprayCanIcon(colors[index]))

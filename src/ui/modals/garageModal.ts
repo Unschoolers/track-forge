@@ -6,6 +6,7 @@ import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmap
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
+import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -15,7 +16,7 @@ const labels: Record<PlayerAttribute, string> = {
   speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
 }
 
-type GarageTab = 'performance' | 'paint'
+type GarageTab = 'performance' | 'paint' | 'collection'
 const refreshers = new WeakMap<HTMLElement, (snapshot: QuestSnapshot | undefined, notice: string | null) => void>()
 
 export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot | undefined, notice: string | null): boolean {
@@ -98,7 +99,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   modeTabs.setAttribute('aria-label', 'Garage customization')
   const performanceTab = createMenuAction('Performance', 'garage-performance-tab', () => setTab('performance'))
   const paintTab = createMenuAction('Paint', 'garage-paint-tab', () => setTab('paint'))
-  modeTabs.append(performanceTab, paintTab)
+  const collectionTab = createMenuAction('My paints', 'garage-collection-tab', () => setTab('collection'))
+  collectionTab.disabled = !paintSnapshot
+  modeTabs.append(performanceTab, paintTab, collectionTab)
+  const collectionPanel = element('section', 'garage-collection-panel')
   const paintPanel = element('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
   const paintContent = element('div')
@@ -108,7 +112,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const error = element('p', 'garage-error', notice ?? '')
   error.hidden = !notice
   error.setAttribute('role', 'alert')
-  frame.body.append(error, tabs, modeTabs, layout)
+  frame.body.append(error, modeTabs, tabs, layout, collectionPanel)
   const reset = createMenuAction('Reset selected car', 'garage-reset', () => { draft[selected] = DEFAULT_PLAYER_BUILDS[selected]; update() })
   const save = createMenuAction('Save builds', 'garage-save', () => {
     if (CAR_IDS.every(car => remaining(car) === 0)) actions.save(createPlayerBuilds(draft), selected)
@@ -190,10 +194,15 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       edits ? `${edits} edited car${edits === 1 ? '' : 's'} · Ready to save.` : 'All four builds ready to save.'
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
     paintTab.setAttribute('aria-pressed', String(activeTab === 'paint'))
+    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection'))
+    collectionTab.disabled = !paintSnapshot
+    tabs.hidden = layout.hidden = activeTab === 'collection'
+    collectionPanel.hidden = activeTab !== 'collection'
+    if (activeTab === 'collection' && paintSnapshot) collectionPanel.replaceChildren(createPaintCollection(paintSnapshot.ledger))
     panel.hidden = activeTab !== 'performance'
     paintPanel.hidden = activeTab !== 'paint'
     reset.hidden = save.hidden = activeTab !== 'performance'
-    done.hidden = activeTab !== 'paint'
+    done.hidden = activeTab === 'performance'
     const label = [...done.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
     if (label) label.textContent = edits ? 'Review performance edits' : 'Done'
     if (activeTab === 'paint') updatePaintPanel()
