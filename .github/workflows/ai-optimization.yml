@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 22
+          node-version: 26
       - run: npm ci
       - run: npm run qa:optimize:test
 
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - name: Run four-car parallel AI optimization study
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - name: Tune all four cars on authored jumps and ordinary-track holdouts
@@ -109,7 +109,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - name: Run independent per-car passing duels and full-field validation
@@ -136,7 +136,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - name: Measure stock AI pace and player parameter sensitivity
