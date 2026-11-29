@@ -20,7 +20,6 @@ export function createRaceFlyover(
   lighting: LightingMode,
   ghost: boolean,
   playback: RaceFlyoverPlayback,
-  lowQuality = false,
 ) {
   const panel = element('div', 'race-flyover-panel')
   const canvas = element('canvas', 'race-flyover')
@@ -28,7 +27,16 @@ export function createRaceFlyover(
   canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
   canvas.dataset.car = car
   canvas.dataset.lighting = lighting
-  let paint = createRaceFlyoverRenderer(geometry, track, car, lighting, ghost, lowQuality)
+  // Keep at most two lazy static presentation caches for this track and geometry.
+  const renderers = new Map<LightingMode, ReturnType<typeof createRaceFlyoverRenderer>>()
+  function renderer() {
+    let paint = renderers.get(lighting)
+    if (!paint) {
+      paint = createRaceFlyoverRenderer(geometry, track, lighting)
+      renderers.set(lighting, paint)
+    }
+    return paint
+  }
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   let speed: PlaybackSpeed = playback.speed ?? (motion?.matches ? 0 : DEFAULT_SPEED)
   let visible = true
@@ -54,14 +62,12 @@ export function createRaceFlyover(
     if (!context) return
     const dt = lastFrame === undefined ? 0 : now - lastFrame
     if (lastFrame === undefined || dt >= FRAME_INTERVAL_MS || speed === 0) {
-      const pixelRatio = Math.min(2, window.devicePixelRatio || 1)
-      const pixelWidth = Math.round(width * pixelRatio)
-      const pixelHeight = Math.round(height * pixelRatio)
-      if (canvas.width !== pixelWidth) canvas.width = pixelWidth
-      if (canvas.height !== pixelHeight) canvas.height = pixelHeight
-      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0)
+      // Preview always uses 1x backing pixels, independently of race quality.
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      context.setTransform(1, 0, 0, 1, 0, 0)
       playback.elapsedSeconds += Math.min(dt, 100) * speed / 1000
-      paint(context, width, height, playback.elapsedSeconds)
+      renderer()(context, width, height, playback.elapsedSeconds, car, ghost)
       lastFrame = now
     }
     if (speed !== 0) schedule()
@@ -102,9 +108,10 @@ export function createRaceFlyover(
   setSpeed(speed)
   return {
     element: panel,
-    setPresentation(car: CarId, lighting: LightingMode, ghost: boolean, nextLowQuality = lowQuality): void {
-      lowQuality = nextLowQuality
-      paint = createRaceFlyoverRenderer(geometry, track, car, lighting, ghost, lowQuality)
+    setPresentation(nextCar: CarId, nextLighting: LightingMode, nextGhost: boolean): void {
+      car = nextCar
+      lighting = nextLighting
+      ghost = nextGhost
       canvas.dataset.car = car
       canvas.dataset.lighting = lighting
       canvas.setAttribute('aria-label', (lighting === 'night' ? 'Nighttime' : 'Daytime') + ' flyover of ' + track.name)
@@ -117,6 +124,7 @@ export function createRaceFlyover(
       intersection?.disconnect()
       motion?.removeEventListener('change', onMotionChange)
       document.removeEventListener('visibilitychange', refresh)
+      renderers.clear()
     },
   }
 }
@@ -127,7 +135,7 @@ export class RaceFlyoverLifecycle {
   private key: string | undefined
   private playback: RaceFlyoverPlayback = { elapsedSeconds: 0 }
   private current: {
-    track: Track; geometry: TrackGeometry; car: CarId; lighting: LightingMode; ghost: boolean; lowQuality: boolean
+    track: Track; geometry: TrackGeometry; car: CarId; lighting: LightingMode; ghost: boolean
     view: ReturnType<typeof createRaceFlyover>
   } | undefined
   private used = false
@@ -141,21 +149,21 @@ export class RaceFlyoverLifecycle {
     }
   }
 
-  get(track: Track, geometry: TrackGeometry, car: CarId, lighting: LightingMode, ghost: boolean, retainCanvas = false, lowQuality = false): HTMLElement {
+  get(track: Track, geometry: TrackGeometry, car: CarId, lighting: LightingMode, ghost: boolean, retainCanvas = false): HTMLElement {
     this.used = true
     const current = this.current
     if (current && current.track === track && current.geometry === geometry &&
-        current.car === car && current.lighting === lighting && current.ghost === ghost && current.lowQuality === lowQuality) {
+        current.car === car && current.lighting === lighting && current.ghost === ghost) {
       return current.view.element
     }
     if (retainCanvas && current && current.track === track && current.geometry === geometry) {
-      current.view.setPresentation(car, lighting, ghost, lowQuality)
-      this.current = { ...current, car, lighting, ghost, lowQuality }
+      current.view.setPresentation(car, lighting, ghost)
+      this.current = { ...current, car, lighting, ghost }
       return current.view.element
     }
     this.release()
-    const view = createRaceFlyover(track, geometry, car, lighting, ghost, this.playback, lowQuality)
-    this.current = { track, geometry, car, lighting, ghost, lowQuality, view }
+    const view = createRaceFlyover(track, geometry, car, lighting, ghost, this.playback)
+    this.current = { track, geometry, car, lighting, ghost, view }
     return view.element
   }
 

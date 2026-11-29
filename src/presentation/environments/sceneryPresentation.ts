@@ -55,6 +55,7 @@ export function buildSceneryRenderPlan(
   lighting: LightingMode, bounds: WorldBounds,
   resolveBitmap: SceneryBitmapResolver = getSceneryBitmap,
   isForeground?: (kind: SceneryPropKind) => boolean,
+  includeContactShadows = true,
 ): { readonly primitives: readonly SceneryPrimitive[]; readonly foregroundPrimitives: readonly SceneryPrimitive[]; readonly sprites: readonly SceneryBitmapSprite[] } {
   const primitives: SceneryPrimitive[] = []
   const foregroundPrimitives: SceneryPrimitive[] = []
@@ -67,12 +68,13 @@ export function buildSceneryRenderPlan(
     const hasShadow = shadow?.kind === 'ellipse' && shadow.alpha !== undefined && shadow.alpha < 1
     if (!image) {
       for (const [index, shape] of shapes.entries()) {
+        if (index === 0 && hasShadow && !includeContactShadows) continue
         const target = isForeground?.(prop.kind) && !(index === 0 && hasShadow) ? foregroundPrimitives : primitives
         target.push(translate(shape, prop))
       }
       continue
     }
-    if (hasShadow) primitives.push(translate(shadow, prop))
+    if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop))
     sprites.push({ kind: prop.kind, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
   }
   return { primitives, foregroundPrimitives, sprites }
