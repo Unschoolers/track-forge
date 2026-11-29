@@ -16,7 +16,8 @@ let sessionArtwork: string | undefined
 
 /** One visual identity per page lifetime, shared by startup and rebuilt home screens. */
 export function getSessionTitleArtwork(): string {
-  return sessionArtwork ??= chooseTitleArtwork()
+  sessionArtwork ??= chooseTitleArtwork()
+  return sessionArtwork
 }
 
 /** The last played circuit is independent of the decorative harbor scene. */
