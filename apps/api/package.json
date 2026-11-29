@@ -1,0 +1,27 @@
+{
+  "name": "trackforge-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/apps/api/src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run src",
+    "verify": "npm run build && npm test",
+    "start": "npm run build && func start"
+  },
+  "dependencies": {
+    "@azure/cosmos": "~4.9.3",
+    "@azure/functions": "^4.16.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@vitest/coverage-v8": "^4.1.12",
+    "rimraf": "^6.1.3",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

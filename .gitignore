@@ -12,3 +12,6 @@ qa/results/
 playwright-report/
 test-results/
 src-tauri/target/
+
+apps/api/local.settings.json
+apps/api/.env*

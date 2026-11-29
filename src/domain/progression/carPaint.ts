@@ -1,4 +1,4 @@
-import { isCarId, type CarId } from '@/domain/model'
+import { isCarId, type CarId } from '../carId.js'
 
 export const PAINT_COST = 100
 // Row-major order matches the 4×4 spray-can sprite atlas.
