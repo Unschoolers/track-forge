@@ -48,7 +48,7 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const dynamic = library || screen.matches('.options-modal, .nearby-static-modal, .quests-modal, .garage-modal')
+  const dynamic = library || screen.matches('.title-screen, .options-modal, .nearby-static-modal, .quests-modal, .garage-modal')
   const observedCards = new Set<HTMLElement>()
   const visibleCards = new Set<HTMLElement>()
   // Limit expensive displacement maps on long scrollable libraries, including

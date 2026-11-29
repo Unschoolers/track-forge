@@ -41,6 +41,8 @@ start.addEventListener('click', () => {
 }, { once: true })
 
 const showRetry = () => {
+  disposeGlass()
+  disposeGlass = () => undefined
   title.dataset.state = 'error'
   loadingStatus.textContent = 'Track Forge couldn’t load.'
   progress.hidden = true
@@ -79,6 +81,9 @@ try {
   const [game] = await Promise.all([import('./main'), artworkReady])
   report(40, 'Starting renderer')
   await game.gameReady
+  if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
+  title.dataset.graphicsQuality = game.startupGraphicsQuality
+  disposeGlass = attachMenuGlass(title, title)
   await game.prepareStartupRace(
     fraction => report(50 + fraction * 50, 'Preparing circuit textures'),
     (name, path) => renderTitleCircuit(circuit, name, path),
@@ -90,8 +95,6 @@ try {
   progress.hidden = true
   start.textContent = 'Tap to start'
   start.hidden = false
-  title.dataset.graphicsQuality = game.startupGraphicsQuality
-  disposeGlass = attachMenuGlass(title, title)
   start.focus({ preventScroll: true, focusVisible: false })
 } catch (error) {
   console.error('Track Forge startup failed', error)

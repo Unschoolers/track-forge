@@ -47,6 +47,23 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('prepares optics during loading and mounts only revealed title surfaces', async () => {
+    const { root } = setup()
+    const screen = document.createElement('section')
+    screen.className = 'title-screen'
+    screen.dataset.graphicsQuality = root.dataset.graphicsQuality ?? 'medium'
+    screen.innerHTML = '<button class="title-screen__start" hidden>Tap to start</button><div class="title-screen__circuit" hidden></div>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(screen, screen, async () => undefined)
+    const start = screen.querySelector('button')!
+    await Promise.resolve()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    start.hidden = false
+    await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(1)
+    cleanup()
+  })
+
   it('does not mount a circuit lens for a first launch without race history', async () => {
     const { root } = setup()
     const screen = document.createElement('section')
