@@ -293,18 +293,33 @@ export class DomUiHost implements UiHost {
     })
   }
 
-  private redeemQuest(claim: QuestClaim): void {
+  private redeemQuests(claims: readonly QuestClaim[], action: string, restorePeriod?: QuestClaim['period']): void {
     const before = this.previousSnapshot?.quests?.ledger
-    const button = this.root.querySelector(`[data-action="claim-${claim.period}-${claim.reward}"]`)
+    const button = this.root.querySelector(`[data-action="${action}"]`)
     const origin = button ? centerOf(button) : undefined
-    this.controller.dispatch({ type: 'claim-quest', claim })
+    let earned = 0
+    let completed = true
+    for (const claim of claims) {
+      const prior = this.previousSnapshot?.quests?.ledger
+      this.controller.dispatch({ type: 'claim-quest', claim })
+      const next = this.previousSnapshot?.quests?.ledger
+      // Only celebrate committed, current-period claims; stop a batch on failure.
+      if (!prior || !next || prior[claim.period].id !== claim.periodId ||
+          prior[claim.period].claimed.includes(claim.reward) || next[claim.period].id !== claim.periodId ||
+          !next[claim.period].claimed.includes(claim.reward)) {
+        completed = false
+        break
+      }
+      earned += next.balance - prior.balance
+    }
+    if (completed && restorePeriod && claims.at(-1)?.period !== restorePeriod) {
+      this.controller.dispatch({ type: 'select-quest-period', period: restorePeriod })
+    }
     const after = this.previousSnapshot?.quests?.ledger
-    // Celebrate only a newly committed claim, never a tap, stale claim or failed write.
-    if (!before || !after || !origin || before[claim.period].id !== claim.periodId ||
-        before[claim.period].claimed.includes(claim.reward) || after[claim.period].id !== claim.periodId ||
-        !after[claim.period].claimed.includes(claim.reward)) return
-    const wallet = this.root.querySelector('.quest-wallet')
-    if (wallet) this.particles?.redeem(origin, centerOf(wallet), after.balance - before.balance, receivedPaint(before.inventory, after.inventory))
+    const target = this.root.querySelector('.quest-collection-action')
+    if (before && after && origin && target && earned > 0) {
+      this.particles?.redeem(origin, centerOf(target), earned, receivedPaint(before.inventory, after.inventory))
+    }
   }
 
   private cancelRacePreparation(): void {
@@ -541,8 +556,9 @@ export class DomUiHost implements UiHost {
           paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
         }, state.notice, state.quests)
       case 'quests':
-        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuest(claim),
-          state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period })) : undefined
+        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
+          state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
+          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period)) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-delete': {

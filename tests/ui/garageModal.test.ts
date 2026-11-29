@@ -49,6 +49,11 @@ describe('garage modal', () => {
     expect(control('garage-save').hidden).toBe(true)
     expect(control('paint-blue-cyan').disabled).toBe(true)
     expect(control('paint-blue-violet').textContent).toContain('100/100 cans')
+    control('garage-collection-tab').click()
+    expect(modal.querySelector('[data-paint-color="violet"]')?.textContent).toContain('Ready to unlock')
+    expect(modal.querySelector('.garage-layout')?.hasAttribute('hidden')).toBe(true)
+    control('garage-paint-tab').click()
+    expect(control('garage-car-blue').dataset.draftState).toBe('incomplete')
     control('paint-blue-violet').click()
     expect(select).toHaveBeenCalledWith('blue', 'violet')
     expect(refreshGarageModal(modal, { ledger: { ...ledger, balance: 0, inventory: createPaintInventory(),

@@ -1,4 +1,4 @@
-import { PAINT_IDS, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { claimableRewards, completedQuests, isRewardComplete, pendingQuestRewards, rewardCans, QUEST_KINDS, QUEST_RULES, type QuestClaim, type QuestPeriod, type QuestProgress, type QuestReward } from '@/domain/progression/quests'
@@ -19,7 +19,7 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
   control.append(createSprayCanIcon(), element('span', 'quest-reward-count', claimed ? '✓' : `+${cans}`))
   if (ready) {
     control.setAttribute('aria-label', `Redeem ${cans} paint ${cans === 1 ? 'can' : 'cans'} — ${period} ${label}`)
-    control.append(element('span', 'quest-reward-caption', 'Redeem'))
+    control.append(element('span', 'quest-reward-caption', 'Claim'))
   } else {
     control.append(element('span', 'quest-reward-caption', claimed ? 'Redeemed' : 'Locked'))
   }
@@ -27,25 +27,48 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
 }
 
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
-  selected?: QuestPeriod, select?: (period: QuestPeriod) => void): HTMLElement {
+  selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
+  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void): HTMLElement {
   const { ledger, error } = snapshot
   const pending = pendingQuestRewards(ledger)
-  const frame = createModalFrame('Quests', `${ledger.balance} spray paint ${ledger.balance === 1 ? 'can' : 'cans'}`, close, 'quests-modal')
+  const frame = createModalFrame('Quests', '', close, 'quests-modal')
+  const title = frame.header.querySelector('.modal-title')
+  frame.header.querySelector('.modal-subtitle')?.remove()
   frame.overlay.dataset.modal = 'quests'
   const available = (period: QuestPeriod) => claimableRewards(ledger[period], period)
   let active = selected ?? (available('daily').length === 0 && available('weekly').length > 0 ? 'weekly' : 'daily')
   const readyCans = (['daily', 'weekly'] as const).reduce((sum, period) =>
     sum + available(period).reduce((total, reward) => total + rewardCans(period, reward), 0), 0)
-  const wallet = element('div', 'quest-wallet')
-  const walletIcon = createSprayCanIcon()
-  const walletDetails = element('div', 'quest-wallet-details')
-  walletDetails.append(element('span', 'quest-reset', 'PAINT WALLET'), element('strong', 'quest-wallet-balance', String(ledger.balance)))
-  const readyDetails = element('div', 'quest-wallet-ready')
-  readyDetails.append(element('strong', 'quest-ready-amount', readyCans ? `+${readyCans}` : '0'),
-    element('span', 'quest-reset', readyCans ? 'CANS TO REDEEM' : 'CANS READY'))
-  wallet.append(walletIcon, walletDetails, readyDetails)
-  const intro = element('p', 'quest-intro', pending ? `${pending} reward${pending === 1 ? '' : 's'} ready · Tap a spray can to reveal random colors.` : 'Complete quests, then tap a spray can to redeem.')
-  intro.setAttribute('role', 'status')
+  const toolbar = element('div', 'quest-toolbar')
+  const collectionButton = createMenuAction('My paints', 'quest-paint-collection', () => showCollection(true))
+  collectionButton.classList.add('quest-collection-action')
+  collectionButton.prepend(createSprayCanIcon())
+  toolbar.append(collectionButton)
+  const questView = element('div', 'quest-view')
+  const collectionView = element('div', 'quest-view')
+  collectionView.hidden = true
+  const back = createMenuAction('← Back to quests', 'quest-collection-back', () => showCollection(false))
+  collectionView.append(back, createPaintCollection(ledger))
+  function showCollection(show: boolean): void {
+    questView.hidden = show
+    collectionView.hidden = !show
+    if (title) title.textContent = show ? 'Paint collection' : 'Quests'
+    frame.overlay.querySelector('[role="dialog"]')?.setAttribute('aria-label', show ? 'Paint collection' : 'Quests')
+    frame.body.scrollTop = 0
+    ;(show ? back : collectionButton).focus({ preventScroll: true })
+  }
+  if (pending) {
+    const ready = element('span', 'quest-ready-amount', `+${readyCans} cans ready`)
+    ready.setAttribute('role', 'status')
+    toolbar.append(ready)
+    if (pending > 1 && claimAll) {
+      toolbar.append(createMenuAction('Claim all', 'claim-all-quests', () => {
+        const requests = (['daily', 'weekly'] as const).flatMap(period =>
+          available(period).map(reward => ({ period, periodId: ledger[period].id, reward })))
+        claimAll(requests, active)
+      }, 'primary'))
+    }
+  }
   const tabs = element('nav', 'quest-tabs')
   tabs.setAttribute('aria-label', 'Quest period')
   const tabButtons = new Map<QuestPeriod, HTMLButtonElement>()
@@ -69,17 +92,8 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
-  const inventory = element('details', 'quest-inventory')
-  inventory.append(element('summary', undefined, 'Paint collection · 16 colors'))
-  const grid = element('div', 'quest-inventory-grid')
-  for (const color of PAINT_IDS) {
-    const item = element('div', 'quest-inventory-item')
-    item.append(createSprayCanIcon(color), element('span', undefined, PAINT_COLORS[color].label),
-      element('strong', undefined, String(ledger.inventory[color])))
-    grid.append(item)
-  }
-  inventory.append(grid)
-  frame.body.append(wallet, intro, inventory, tabs)
+  questView.append(toolbar, tabs)
+  frame.body.append(questView, collectionView)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
     message.setAttribute('role', 'alert')
@@ -97,7 +111,11 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     const resetAt = new Date((progress.id + (period === 'daily' ? 1 : 7)) * 86_400_000)
     const reset = element('p', 'quest-reset', `Resets ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(resetAt)}`)
     reset.title = resetAt.toISOString()
-    section.append(heading, reset)
+    const overall = element('progress', 'quest-overall-progress')
+    overall.max = QUEST_KINDS.length
+    overall.value = complete
+    overall.setAttribute('aria-label', `${period} quests completed`)
+    section.append(heading, reset, overall)
     for (const kind of QUEST_KINDS) {
       const definition = QUEST_RULES[kind]
       const rule = definition[period]
@@ -112,17 +130,21 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
       bar.setAttribute('aria-label', `${period} ${definition.label}`)
       meter.append(bar, element('span', 'quest-count', `${count}/${rule.target}`))
       detail.append(meter)
-      row.append(detail, rewardControl(progress, period, kind, claim))
+      const glyph = element('span', 'quest-kind-icon', { build: '▧', finish: '⚑', win: '🏆', multiplayer: '♟', ghost: '◉' }[kind])
+      glyph.setAttribute('aria-hidden', 'true')
+      row.append(glyph, detail, rewardControl(progress, period, kind, claim))
       section.append(row)
     }
     const bonus = element('div', 'quest-row quest-bonus')
     const details = element('div', 'quest-detail')
     details.append(element('strong', 'quest-label', 'Completion bonus'), element('span', 'quest-reset', `Complete all five · ${complete}/5`))
-    bonus.append(details, rewardControl(progress, period, 'bonus', claim))
+    const glyph = element('span', 'quest-kind-icon', '✦')
+    glyph.setAttribute('aria-hidden', 'true')
+    bonus.append(glyph, details, rewardControl(progress, period, 'bonus', claim))
     section.append(bonus)
     periods.append(section)
   }
   setPeriod(active)
-  frame.body.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
+  questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
   return frame.overlay
 }
