@@ -91,10 +91,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.append(row)
     return { attribute, minus, plus, value, segments }
   })
-  const warning = element('p', 'garage-preview-note', 'Modified builds compete in ranked solo races and ghosts. 10 points target +15% from factory; off-road identity is protected. Cups and multiplayer stay stock. AI opponents always remain stock.')
-  const status = element('p', 'garage-draft-status')
+  const status = element('span', 'garage-draft-status')
   status.setAttribute('role', 'status')
-  panel.append(status, warning)
+  heading.append(status)
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
   const performanceTab = createMenuAction('Performance', 'garage-performance-tab', () => setTab('performance'))
@@ -179,19 +178,21 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     count.dataset.available = String(available > 0)
     for (const { attribute, minus, plus, value, segments } of rows) {
       const points = draft[selected][attribute]
+      const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
       value.textContent = String(points)
-      value.setAttribute('aria-label', labels[attribute] + ': ' + points + ' of ' + PLAYER_STAT_MAX)
+      value.setAttribute('aria-label', labels[attribute] + ': ' + points + ' of ' + PLAYER_STAT_MAX + ', factory ' + factory)
       minus.disabled = points <= PLAYER_STAT_MIN
       plus.disabled = points >= PLAYER_STAT_MAX || available <= 0
       for (const [index, segment] of segments.entries()) {
-        segment.classList.toggle('filled', index < points)
+        segment.classList.toggle('filled', index < points && index < factory)
+        segment.classList.toggle('added', index >= factory && index < points)
+        segment.classList.toggle('removed', index >= points && index < factory)
       }
     }
     const unfinished = CAR_IDS.filter(car => remaining(car) !== 0)
     save.disabled = unfinished.length > 0
     const edits = CAR_IDS.filter(changed).length
-    status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` :
-      edits ? `${edits} edited car${edits === 1 ? '' : 's'} · Ready to save.` : 'All four builds ready to save.'
+    status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` : ''
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
     paintTab.setAttribute('aria-pressed', String(activeTab === 'paint'))
     collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection'))
