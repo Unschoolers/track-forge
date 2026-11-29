@@ -51,15 +51,13 @@ try {
 			.toLowerCase()
 		if (!/^[a-f0-9]{64}$/.test(expectedSigner))
 			throw new Error('Invalid pinned signing certificate')
-		const signers = [
-			...certs.matchAll(
-				/^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)\r?$/gm,
-			),
-		]
-		if (
-			signers.length !== 1 ||
-			signers[0][1].toLowerCase() !== expectedSigner
-		) {
+		// VerifyApkSigner emits exactly one SHA-256 digest from the verified APK.
+		// Do not parse apksigner's human-readable, version-dependent console output.
+		const signer = certs.trim().toLowerCase()
+		if (!/^[a-f0-9]{64}$/.test(signer)) {
+			throw new Error('Expected exactly one verified APK signing certificate digest')
+		}
+		if (signer !== expectedSigner) {
 			throw new Error(
 				'APK signing certificate changed; refusing to distribute an incompatible update',
 			)

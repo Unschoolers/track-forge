@@ -150,6 +150,8 @@ jobs:
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" > "$RUNNER_TEMP/trackforge-badging.txt"
           node scripts/android-build-policy.mjs metadata "$RUNNER_TEMP/trackforge-badging.txt" "$TRACKFORGE_VERSION_CODE" "$TRACKFORGE_VERSION_NAME"
           cp "${apks[0]}" trackforge-unsigned.apk
+      - name: Verify SDK signing behavior with a disposable test identity
+        run: bash scripts/test-apk-signer.sh trackforge-unsigned.apk
       - name: Upload unsigned build for isolated signing
         id: apk
         uses: actions/upload-artifact@v7.0.2
@@ -266,7 +268,7 @@ jobs:
             exit 1
           fi
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$key_file" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out trackforge-debug.apk unsigned-apk/trackforge-unsigned.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs trackforge-debug.apk > "$RUNNER_TEMP/trackforge-certificates.txt"
+          java --class-path "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyApkSigner.java trackforge-debug.apk > "$RUNNER_TEMP/trackforge-certificates.txt"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging trackforge-debug.apk > "$RUNNER_TEMP/trackforge-badging.txt"
           node scripts/android-build-policy.mjs verify "$RUNNER_TEMP/trackforge-badging.txt" "$RUNNER_TEMP/trackforge-certificates.txt" "$VERSION_CODE" "$VERSION_NAME"
       - name: Remove temporary signing key
