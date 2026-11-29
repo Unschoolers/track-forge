@@ -211,44 +211,171 @@
 .results-modal .results-history[open] .results-history-toggle::after { content: '▴'; }
 .results-modal .results-history-toggle::-webkit-details-marker { display: none; }
 .results-modal .results-history .scoreboard { margin-bottom: .4rem; }
+/* Results use the same static-art shell and optical action material as Options.
+   The live race stays behind the opaque media layer; standings are content. */
+.results-modal .modal-card {
+  width: min(47rem, 100%);
+  min-height: 0;
+  max-height: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.results-modal .modal-header {
+  padding: 1.1rem 1.4rem .75rem;
+  border-color: #ffffff18;
+}
+.results-modal .modal-header::after { display: none; }
+.results-modal .modal-title {
+  font: italic 800 clamp(1.65rem, 4vw, 2.35rem)/1 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.045em;
+}
+.results-modal .modal-header .modal-subtitle {
+  font: 500 .9rem/1.35 var(--menu-control-font);
+  letter-spacing: 0;
+}
+.results-modal .modal-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  min-height: 0;
+  gap: .4rem;
+  padding: .75rem 1.4rem 1rem;
+  overscroll-behavior-y: contain;
+}
+/* One hero with an illuminated medal, not a collection of gold-outlined boxes. */
+.results-modal .results-celebration {
+  gap: .45rem;
+  margin: 0 0 .5rem;
+  padding: 1.1rem .8rem 1.2rem;
+  border: 1px solid #dbeafe26;
+  border-radius: 24px;
+  background: radial-gradient(ellipse at 50% 0,
+    color-mix(in srgb, var(--podium-color), transparent 77%), transparent 72%),
+    var(--menu-static-card-fill);
+  box-shadow: inset 0 1px #ffffff26;
+}
+.results-modal .results-celebration-crest {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--podium-color), white 24%);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--podium-color), white 24%),
+    color-mix(in srgb, var(--podium-color), #191e28 38%));
+  color: #20232a;
+  font-size: 1.6rem;
+  text-shadow: none;
+  box-shadow: inset 0 1px 2px #fff9, 0 3px 14px #0005;
+}
+.results-modal .results-celebration .results-celebration-place {
+  color: var(--menu-ink);
+  font: italic 800 clamp(2.1rem, 9vw, 3.7rem)/1 'Track Forge Title', system-ui, sans-serif;
+  letter-spacing: -.045em;
+}
+.results-modal .results-celebration-kicker,
+.results-modal .results-celebration-detail {
+  font: 650 .79rem/1.3 var(--menu-control-font);
+  letter-spacing: .08em;
+  color: var(--podium-color);
+}
+.results-modal .results-celebration-record {
+  border: 0;
+  border-radius: 999px;
+  background: #101821a0;
+}
+.results-modal .results-heading {
+  margin: .5rem 0 .15rem;
+  color: var(--menu-muted);
+  font: 650 .83rem/1.3 var(--menu-control-font);
+  letter-spacing: .02em;
+}
+.results-modal .scoreboard {
+  gap: 0;
+  border: 1px solid #dbeafe20;
+  border-radius: 18px;
+  background: var(--menu-static-section-fill);
+  overflow: hidden;
+}
+.results-modal .scoreboard-row {
+  min-height: 44px;
+  padding: .55rem .8rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.results-modal .scoreboard-row + .scoreboard-row { border-top: 1px solid #dbeafe18; }
+.results-modal .scoreboard-row.player {
+  background: linear-gradient(90deg, #ff925c30, transparent 90%);
+  box-shadow: inset 3px 0 #ff925c;
+}
+.results-modal .scoreboard-row span { font-family: var(--menu-mono); }
+.results-modal .results-details-bar {
+  margin-top: .35rem;
+  gap: .6rem .75rem;
+  border-top: 0;
+}
+.results-modal .results-details-bar .results-splits-action {
+  min-height: 48px;
+  padding-inline: 1rem;
+  font-size: .78rem;
+}
+.results-modal .race-diagnostics-panel {
+  border-radius: 18px;
+  background: var(--menu-static-section-fill);
+}
+.results-modal .results-finish-time {
+  border: 1px solid #dbeafe20;
+  border-radius: 18px;
+  background: var(--menu-static-section-fill);
+}
+.results-modal .results-finish-time span { color: var(--menu-muted); }
+.results-modal .results-finish-time strong { letter-spacing: -.045em; }
 .results-modal .results-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: .2rem;
-  padding: .55rem 1rem max(.55rem, env(safe-area-inset-bottom));
+  gap: .55rem;
+  padding: .65rem 1.1rem max(.8rem, env(safe-area-inset-bottom));
 }
-.results-modal .results-primary-actions {
+.results-modal :is(.results-primary-actions, .results-secondary) {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: .5rem;
-}
-.results-modal .results-primary-actions .button {
-  min-width: 0;
-  min-height: 46px;
-  padding: .45rem .3rem;
-  font: 800 .72rem/1.15 var(--menu-mono);
-  letter-spacing: .03em;
-}
-.results-modal .results-primary-actions .button:first-child { grid-column: auto; }
-.results-modal .results-secondary {
-  display: flex;
-  justify-content: center;
-  gap: 1.3rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.results-modal .results-secondary .button {
-  min-height: 44px;
-  padding: .35rem .4rem;
-  border: 0;
-  background: transparent;
-  color: var(--menu-muted);
-  font: 800 .68rem/1.1 var(--menu-mono);
+.results-modal :is(.results-primary-actions, .results-secondary) > .button {
+  min-width: 0;
+  min-height: 48px;
+  padding: .55rem .45rem;
+  font-size: .8rem;
+  overflow-wrap: anywhere;
 }
-.results-modal .results-secondary .button:hover { color: var(--menu-ink); }
-@media (max-width: 380px) {
-  .results-modal .results-primary-actions { gap: .25rem; }
-  .results-modal .results-primary-actions .button { font-size: .63rem; }
-  .results-modal .results-footer { padding-inline: .65rem; }
+.results-modal .results-primary-actions > .button:first-child:nth-last-child(3),
+.results-modal .results-secondary > .button:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+.results-modal .results-primary-actions > .button:only-child,
+.results-modal .results-secondary > .button:only-child { grid-column: 1 / -1; }
+@media (max-width: 520px) and (orientation: portrait) {
+  .results-modal { padding: 0; }
+  #app .results-modal .modal-card {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  .results-modal .modal-header { padding: max(.9rem, env(safe-area-inset-top)) 1rem .65rem; }
+  .results-modal .modal-body { padding: .65rem 1rem .85rem; }
+  .results-modal .results-footer { padding-inline: 1rem; }
+}
+@media (min-width: 640px) and (max-height: 500px) {
+  .results-modal .modal-header, .results-modal .modal-body { padding: .55rem .9rem; }
+  .results-modal .results-celebration { padding: .55rem .75rem; gap: .2rem; }
+  .results-modal .results-celebration-crest { width: 2rem; height: 2rem; font-size: 1.2rem; }
+  .results-modal .results-footer { grid-template-columns: 1fr 1fr; padding: .5rem .9rem; }
+  .results-modal :is(.results-primary-actions, .results-secondary) { display: flex; flex-wrap: wrap; }
+  .results-modal :is(.results-primary-actions, .results-secondary) > .button { flex: 1 1 5.5rem; }
+}
+[data-graphics-quality='low'] .results-modal .results-celebration { background: var(--menu-static-card-fill); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .results-modal .results-celebration { background: var(--menu-static-card-fill); }
 }

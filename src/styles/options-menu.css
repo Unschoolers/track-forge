@@ -1,10 +1,3 @@
-.options-modal {
-  isolation: isolate;
-  background: #080d14 linear-gradient(145deg, #070d1655, #080d1680) center / cover no-repeat;
-  background-image: linear-gradient(145deg, #070d1655, #080d1680), url('../assets/title/city-harbor.webp');
-  backdrop-filter: none;
-}
-
 /* Reserve the same available viewport height regardless of tab content.
    The shared modal grid keeps the header and footer fixed while its body scrolls. */
 .options-modal .modal-card {
@@ -107,7 +100,6 @@
   .modal-overlay .modal-header { padding: 1rem; }
   .modal-overlay .modal-body { padding: 1rem; }
   .modal-overlay .modal-footer { padding: .8rem 1rem 1rem; }
-  .options-modal { background-image: linear-gradient(0deg, #080d1680, #080d1655), url('../assets/title/city-harbor-portrait.webp'); }
   .options-modal .choice-row { flex-wrap: wrap; }
   .options-modal .modal-card { width: 100%; }
   .options-modal .options-tab-list { gap: .15rem; margin-inline: .7rem; padding: .25rem; }
@@ -202,7 +194,6 @@
 
 /* Reduced-transparency preferences restore opaque settings surfaces. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .options-modal { background: #05080d; }
   .options-modal .modal-card { background: #101821; backdrop-filter: none; }
   .options-modal.options-modal .options-tab-list { background: #26323e; backdrop-filter: none; }
   .options-modal .setup-section { background: #18232d; border-color: #34414e; }

@@ -12,6 +12,7 @@ const menuSurfaces = [
   { screen: '.race-setup-modal', backdrop: '.race-setup-modal', groups: '' },
   { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
+  { screen: '.results-modal', backdrop: '.results-modal', groups: '' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '' },
   { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
@@ -48,7 +49,7 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const dynamic = library || screen.matches('.title-screen, .options-modal, .nearby-static-modal, .quests-modal, .garage-modal')
+  const dynamic = library || screen.matches('.title-screen, .options-modal, .results-modal, .nearby-static-modal, .quests-modal, .garage-modal')
   const observedCards = new Set<HTMLElement>()
   const visibleCards = new Set<HTMLElement>()
   // Limit expensive displacement maps on long scrollable libraries, including
