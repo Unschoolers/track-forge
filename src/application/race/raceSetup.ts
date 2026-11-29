@@ -25,7 +25,7 @@ export function raceSetupFromPreferences(
   const preferredMode = selectedMode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE
     ? 'normal' : selectedMode
   const mode = !open && preferredMode === 'time-trial' ? 'normal' : preferredMode
-  const playerTuning = mode === 'normal' ? playerTuningForBuild(preferences.car, preferences.playerBuilds?.[preferences.car]) : undefined
+  const playerTuning = mode !== 'boost-practice' ? playerTuningForBuild(preferences.car, preferences.playerBuilds?.[preferences.car]) : undefined
   return withFreshStartGrid({
     ...(playerTuning ? { playerTuning } : {}),
     car: preferences.car,

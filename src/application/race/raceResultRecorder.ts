@@ -1,3 +1,4 @@
+import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { normalizeRouteKind, type Track } from '@/domain/model'
 import { rankVehicles } from '@/domain/race/ranking'
 import type { RaceOutcome, RaceState, RaceVehicle } from '@/domain/race/raceState'
@@ -14,10 +15,11 @@ export interface RaceResultInput {
   readonly now: () => number
   readonly splits: readonly RaceSplit[]
   readonly bestGhostTime: number | undefined
+  readonly ghostPlayerTuning?: PlayerTuning
 }
 
 /** Record a completed race once, preserving category matching and write failures. */
-export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime }: RaceResultInput): RaceResult | null {
+export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
     const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind))
     const player = ranked.find((vehicle) => vehicle.player)
@@ -44,12 +46,6 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
         highScores: [],
       }
     }
-    if (setup.playerTuning) {
-      return { mode: 'normal', playerTuning: setup.playerTuning, outcome, routeKind: normalizeRouteKind(track.routeKind),
-        splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1, trackId: track.id, trackName: track.name,
-        playerPlace: ranked.indexOf(player) + 1, playerTime: outcome === 'finished' ? player.finishedAt : null,
-        newRecord: false, standings: ranked.map(toRaceStanding), highScores: [] }
-    }
     const category = raceCategory(track, setup)
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     // Local/legacy stores can contain long histories. Never spread all
@@ -71,6 +67,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
       scoreSaved = scoreStore.record(track.id, {
         time: playerTime,
         category,
+        ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
         car: setup.car,
         difficulty: setup.difficulty,
         recordedAt: now(),
@@ -79,6 +76,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     return {
       outcome,
       mode: setup.mode ?? 'normal',
+      ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
       routeKind: normalizeRouteKind(track.routeKind),
       splits: [...splits],
       finishGate: (state.timingGates?.length ?? 0) + 1,
@@ -93,7 +91,8 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
         toRaceStanding(vehicle, index),
       ),
       highScores: scoreStore.forTrack(track.id).filter(comparable),
-      ...(setup.mode === 'ghost' && bestGhostTime !== undefined ? { ghostTime: bestGhostTime } : {}),
+      ...(setup.mode === 'ghost' && bestGhostTime !== undefined ? { ghostTime: bestGhostTime,
+        ...(ghostPlayerTuning ? { ghostPlayerTuning } : {}) } : {}),
     }
   }
 

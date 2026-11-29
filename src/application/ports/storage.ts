@@ -1,3 +1,4 @@
+import type { PlayerTuning } from '@/domain/race/playerTuning'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type {
   CarId,
@@ -42,6 +43,8 @@ export interface ScoreCategory {
 }
 
 export interface ScoreEntry {
+  /** Frozen non-stock player build; absent for stock or historical records. */
+  readonly playerTuning?: PlayerTuning
   /** Absent for historical scores whose race settings cannot be recovered. */
   readonly category?: ScoreCategory
   readonly time: number

@@ -99,6 +99,7 @@ export interface RaceStanding {
 
 export interface RaceResult {
   readonly playerTuning?: PlayerTuning
+  readonly ghostPlayerTuning?: PlayerTuning
   readonly mode?: RaceMode
   readonly routeKind?: RouteKind
   readonly splits?: readonly RaceSplit[]
@@ -224,7 +225,7 @@ export class RaceSession implements RaceSessionPort {
   start(track: Track, setup: RaceSetup, startsAt?: number): void {
     if (this.destroyed) return
     if (setup.playerTuning) {
-      if (setup.mode !== undefined && setup.mode !== 'normal') throw new Error('Garage tuning is available only in normal AI races')
+      if (setup.mode === 'nearby' || setup.mode === 'boost-practice') throw new Error('Garage tuning is not available in this race mode')
       setup = { ...setup, playerTuning: createPlayerTuning(setup.playerTuning) }
     }
     if (setup.mode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE) return
@@ -251,7 +252,7 @@ export class RaceSession implements RaceSessionPort {
     this.localCountdownCuePending = !nearby
     const boostPractice = setup.mode === 'boost-practice'
     const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
-    this.bestGhost = nearby || boostPractice || setup.playerTuning ? null
+    this.bestGhost = nearby || boostPractice ? null
       : challenge ? (challenge.laps === setup.laps ? challenge : null)
         : this.dependencies.ghostStore?.load(track, setup) ?? null
     const resolved = { ...setup, lighting: setup.lighting ?? track.lighting, mode: setup.mode === 'ghost' && !this.bestGhost ? (routeKind === 'point-to-point' ? 'time-trial' as const : 'normal' as const) : setup.mode ?? 'normal' }
@@ -279,7 +280,7 @@ export class RaceSession implements RaceSessionPort {
           vehicles: created.vehicles.filter((vehicle) => vehicle.player) }
       : created
     const player = state.vehicles.find((vehicle) => vehicle.player)
-    this.recording = !nearby && !boostPractice && !setup.playerTuning && player && this.dependencies.ghostStore
+    this.recording = !nearby && !boostPractice && player && this.dependencies.ghostStore
       ? new GhostRecording(player) : null
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
     this.runId += 1
@@ -316,7 +317,7 @@ export class RaceSession implements RaceSessionPort {
 
   ghostAvailability(track: Track, setup: RaceSetup): GhostAvailability {
     setup = oneRunForOpenRoute(track, setup)
-    if (setup.mode === 'boost-practice' || setup.playerTuning) return { kind: 'none' }
+    if (setup.mode === 'boost-practice') return { kind: 'none' }
     if (track.creatorChallenge) {
       return track.creatorChallenge.laps === setup.laps
         ? { kind: 'exact', time: track.creatorChallenge.time }
@@ -329,7 +330,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   ghostTime(track: Track, setup: RaceSetup): number | null {
-    if (setup.mode === 'boost-practice' || setup.playerTuning) return null
+    if (setup.mode === 'boost-practice') return null
     setup = oneRunForOpenRoute(track, setup)
     if (track.creatorChallenge) {
       return track.creatorChallenge.laps === setup.laps ? track.creatorChallenge.time : null
@@ -338,7 +339,6 @@ export class RaceSession implements RaceSessionPort {
   }
 
   creatorGhostChallenge(track: Track, setup: RaceSetup, completedRun = false): CreatorGhostChallenge | null {
-    if (setup.playerTuning) return null
     setup = oneRunForOpenRoute(track, setup)
     const completed = this.completedGhost
     const run = completedRun
@@ -531,6 +531,7 @@ export class RaceSession implements RaceSessionPort {
         now: this.now,
         splits: this.timing.accepted,
         bestGhostTime: this.bestGhost?.time,
+         ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
       }))
       : null
     if (nearby) {
@@ -553,13 +554,14 @@ export class RaceSession implements RaceSessionPort {
       const track = this.current.track
       const setup = this.current.setup
       const player = resultState.vehicles.find((vehicle) => vehicle.player)
-      if (track && setup && !setup.playerTuning && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
+      if (track && setup && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
           result.outcome === 'finished' && result.playerTime !== null) {
         const frames = this.recording?.finish(player, resultState.elapsed)
         if (frames) {
           const splits = this.timing.complete(setup.laps)
           this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
             run: { car: setup.car, time: result.playerTime, frames,
+               ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
               ...(splits ? { splits } : {}) } }
           const previous = this.dependencies.ghostStore.load(track, setup)
           const saved = this.dependencies.ghostStore.record(track, setup, result.playerTime, frames, splits)

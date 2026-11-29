@@ -1,3 +1,4 @@
+import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CAR_IDS, normalizeRouteKind, type Track } from '@/domain/model'
 import {
@@ -17,6 +18,10 @@ const MAX_RUNS = 20
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
+  if (run.playerTuning !== undefined) {
+    try { createPlayerTuning(run.playerTuning) }
+    catch { return false } // Do not reinterpret malformed tuning as factory physics.
+  }
   return (
     ['blue', 'red', 'green', 'yellow'].includes(run.car ?? '') &&
     Number.isFinite(run.time) && (run.time ?? 0) > 0 &&
@@ -125,7 +130,8 @@ export class BrowserGhostRepository implements GhostStore {
   }
 
   record(track: Track, setup: GhostSetup, time: number, frames: readonly GhostFrame[], splits?: readonly number[]): boolean {
-    const run = { car: setup.car, time, frames, ...(splits ? { splits } : {}) }
+    const run = { car: setup.car, time, frames, ...(splits ? { splits } : {}),
+      ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
     if (!validRun(run)) return false
     const { runs: all, migrationPending } = this.all()
     const previousCount = Object.keys(all).length
