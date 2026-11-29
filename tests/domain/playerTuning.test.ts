@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
-import { DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
 import { createPlayerTuning, playerTuningForBuild, resolvePlayerTuning, PLAYER_TUNING_REVISION, PLAYER_MAX_STAT_CHANGE, playerStatFactor } from '@/domain/race/playerTuning'
 import { CAR_PHYSICS_SPECS, VEHICLE_TERRAIN_PHYSICS_SPECS } from '@/domain/race/vehiclePhysicsConfig'
 import { runPlayerBalanceProbe } from '../../qa/lanes/balancePlayerProbes'
@@ -21,7 +21,7 @@ describe('playable garage mapping', () => {
     }
   })
   it('preserves the truck advantage in effective dirt and grass parameters across legal builds', () => {
-    const allocations = []
+    const allocations: PlayerStatAllocation[] = []
     for (let speed = 1; speed <= 10; speed++) for (let acceleration = 1; acceleration <= 10; acceleration++)
       for (let handling = 1; handling <= 10; handling++) for (let braking = 1; braking <= 10; braking++) {
         const offroad = 30 - speed - acceleration - handling - braking

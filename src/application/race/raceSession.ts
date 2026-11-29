@@ -531,7 +531,7 @@ export class RaceSession implements RaceSessionPort {
         now: this.now,
         splits: this.timing.accepted,
         bestGhostTime: this.bestGhost?.time,
-         ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
+        ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
       }))
       : null
     if (nearby) {
@@ -561,7 +561,7 @@ export class RaceSession implements RaceSessionPort {
           const splits = this.timing.complete(setup.laps)
           this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
             run: { car: setup.car, time: result.playerTime, frames,
-               ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
+              ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
               ...(splits ? { splits } : {}) } }
           const previous = this.dependencies.ghostStore.load(track, setup)
           const saved = this.dependencies.ghostStore.record(track, setup, result.playerTime, frames, splits)

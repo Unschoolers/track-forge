@@ -1,3 +1,5 @@
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -51,6 +53,25 @@ describe('personal-best ghost replay', () => {
     expect(store.load(track, setup)?.time).toBe(1)
     expect(store.load({ ...track, updatedAt: track.updatedAt + 1 }, setup)).toBeNull()
     expect(store.load(track, { ...setup, laps: 2 })).toBeNull()
+  })
+  it('shares a single personal-best replay per color across tuning builds', () => {
+    const storage = memory()
+    const store = new BrowserGhostRepository(storage)
+    const first = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 2 } })
+    const second = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, handling: 10, braking: 2 } })
+    const firstSetup = { ...setup, playerTuning: first }
+    const secondSetup = { ...setup, playerTuning: second }
+    expect(ghostRaceKey(track, firstSetup)).toBe(ghostRaceKey(track, setup))
+    expect(ghostRaceKey(track, secondSetup)).toBe(ghostRaceKey(track, setup))
+    expect(store.record(track, setup, 1, frames)).toBe(true)
+    expect(store.record(track, firstSetup, 0.8, frames.map(frame => ({ ...frame, t: frame.t * 0.8 })))).toBe(true)
+    expect(store.record(track, secondSetup, 1, frames)).toBe(false)
+    expect(new BrowserGhostRepository(storage).load(track, secondSetup)).toMatchObject({ time: 0.8, playerTuning: first })
+    expect(store.record(track, secondSetup, 0.6, frames.map(frame => ({ ...frame, t: frame.t * 0.6 })))).toBe(true)
+    expect(store.load(track, setup)).toMatchObject({ time: 0.6, playerTuning: second })
+    expect(store.load(track, { ...setup, car: 'red' })).toBeNull()
   })
   it('classifies valid ghosts for the same layout and chooses the closest, then fastest setup', () => {
     const storage = memory()

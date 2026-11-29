@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createNearbyRaceMenu } from '@/ui/modals/nearbyRaceModal'
 import { createResultsModal } from '@/ui/modals/resultsModal'
@@ -81,6 +83,20 @@ describe('hidden race diagnostics entry', () => {
     expect(modal.querySelector<HTMLElement>('.race-diagnostics-panel')?.hidden).toBe(true)
   })
 
+  it('displays the saved player and ghost allocations without an unranked warning', () => {
+    const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.red, braking: 1, handling: 2, offroad: 10 } })
+    const ghostPlayerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS.red, speed: 10, braking: 6 } })
+    const modal = createResultsModal({ ...result, mode: 'ghost', ghostTime: 42, playerTuning, ghostPlayerTuning,
+      standings: [{ id: 'player', car: 'red', player: true, place: 1, finishTime: 40.483, lap: 1 }] },
+    { retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn() })
+    expect(modal.textContent).toContain('CAR BUILDS')
+    expect(modal.textContent).toContain('SPD 9 · ACC 8 · HND 2 · BRK 1 · OFF 10')
+    expect(modal.textContent).toContain('SPD 10 · ACC 8 · HND 4 · BRK 6 · OFF 2')
+    expect(modal.textContent).not.toContain('UNRANKED')
+    expect(modal.querySelector('[data-action="race-diagnostics"]')).not.toBeNull()
+  })
   it('keeps export available for non-record races and via keyboard', () => {
     const modal = createResultsModal({ ...result, ghostSaved: false }, {
       retry: vi.fn(), edit: vi.fn(), home: vi.fn(), exportRace: vi.fn(),
