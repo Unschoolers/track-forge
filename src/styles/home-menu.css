@@ -18,7 +18,7 @@
   /* LiquidGlass.dev copies this exact background, including its scrim. */
   background-color: #080b10;
   background-image: linear-gradient(90deg, #080b10 0%, #080b10d9 20%, #080b1066 55%, transparent 85%),
-    linear-gradient(0deg, #080b1080, transparent 42%, #080b1030), url('../assets/title/city-harbor.webp');
+    linear-gradient(0deg, #080b1080, transparent 42%, #080b1030), var(--home-artwork-image);
   background-size: 100% 100%, 100% 100%, cover;
   background-position: center, center, 60% 56%;
   background-repeat: no-repeat;
@@ -156,9 +156,9 @@
 }
 @media (max-width: 600px) {
   .home-artwork {
-    background-image: linear-gradient(0deg, #080b1099 0%, #080b1066 23%, #080b1022 48%, #080b1044 68%, #080b10b0 100%), url('../assets/title/city-harbor-portrait.webp');
-    background-size: 100% 100%, cover;
-    background-position: center, center top;
+    background-image: linear-gradient(0deg, #080b10 0%, #080b1066 22%, #080b100a 45%, #080b1040 66%, #080b10 94%), var(--home-artwork-image);
+    background-size: 100% 100%, 100% auto;
+    background-position: center, center 65%;
   }
   .home-title { font-size: clamp(2.15rem, 9vw, 3.4rem); }
   .home-screen .tf-menu-actions { justify-self: center; }

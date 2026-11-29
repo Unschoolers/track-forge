@@ -66,6 +66,8 @@ describe('LiquidGlass.dev menu adapter', () => {
     const cleanup = attachMenuGlass(root, screen, async () => undefined)
     await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(2))
     expect(start.querySelector('lg-panel')?.getAttribute('radius')).toBe('capsule')
+    expect(start.querySelector('lg-panel')?.getAttribute('refraction')).toBe('32')
+    expect(screen.querySelector('.title-screen__circuit lg-panel')?.getAttribute('refraction')).toBe('22')
     for (const panel of screen.querySelectorAll('lg-panel')) {
       expect(panel.getAttribute('backdrop')).toBe('#title-artwork')
       expect(panel.getAttribute('chroma')).toBe('0.08')

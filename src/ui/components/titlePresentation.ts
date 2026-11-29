@@ -12,6 +12,14 @@ export function chooseTitleArtwork(random: () => number = Math.random): string {
   return artwork[Math.floor(random() * artwork.length)] ?? blue
 }
 
+let sessionArtwork: string | undefined
+
+/** One visual identity per page lifetime, shared by startup and rebuilt home screens. */
+export function getSessionTitleArtwork(): string {
+  sessionArtwork ??= chooseTitleArtwork()
+  return sessionArtwork
+}
+
 /** The last played circuit is independent of the decorative harbor scene. */
 export function renderTitleCircuit(root: HTMLElement, name: string, path: RoadPath): void {
   const preview = createTrackPreview(path)
