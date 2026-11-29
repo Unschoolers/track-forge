@@ -9,7 +9,10 @@ The IndexedDB repository stores one canonical record per track ID and uses a syn
 Imported originals use the persisted `origin: imported` marker. Saves check that
 marker inside the write transaction, including when another window added the
 original after cache hydration. Save As assigns a new ID and regular editing
-permissions. Deleting a local library entry remains available.
+permissions. Deleting a local library entry remains available from the garage
+and solo race picker, after an in-game confirmation naming the track and warning
+that saved race records are removed. Cancel/Back preserves the library view;
+system tracks and Cup/Nearby selection do not offer deletion.
 
 ## Migration and rollback
 

@@ -50,6 +50,7 @@ export type AppOverlay =
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
   | TrackLibraryOverlay
+  | { readonly type: 'track-delete'; readonly track: Track; readonly returnTo: TrackLibraryOverlay }
   | {
       readonly type: 'track-name'
       readonly purpose: 'create' | 'rename' | 'save-as'
@@ -218,6 +219,7 @@ export type AppCommand =
   | { readonly type: 'create-track'; readonly name: string }
   | { readonly type: 'rename-track'; readonly name: string }
   | { readonly type: 'delete-track'; readonly id: TrackId }
+  | { readonly type: 'confirm-track-delete'; readonly id: TrackId }
   | { readonly type: 'toggle-track-favorite'; readonly id: TrackId }
   | { readonly type: 'import-track'; readonly content: string }
   | { readonly type: 'report-track-import-error' }

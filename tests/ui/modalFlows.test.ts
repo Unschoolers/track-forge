@@ -64,10 +64,7 @@ function state(
   }
 }
 
-function setup(
-  initial = state(),
-  confirm: (message: string) => boolean = () => true,
-) {
+function setup(initial = state()) {
   const root = document.createElement('div')
   document.body.replaceChildren(root)
   let listener: ((snapshot: AppSnapshot) => void) | undefined
@@ -85,7 +82,6 @@ function setup(
     root,
     port,
     createUiRuntime(),
-    { confirm },
   )
   host.mount()
   return {
@@ -221,6 +217,15 @@ describe('modal application flows', () => {
       id: ready.id,
     })
     host.destroy()
+  })
+
+  it('offers deletion in the race picker but not for official or nearby selection tracks', () => {
+    const { root, port, update } = setup(state({ type: 'track-library', purpose: 'race' }))
+    expect(root.querySelectorAll('[data-action^="delete-"]')).toHaveLength(2)
+    root.querySelector<HTMLButtonElement>('[data-action="delete-ready"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'delete-track', id: ready.id })
+    update(state({ type: 'track-library', purpose: 'nearby' }))
+    expect(root.querySelector('[data-action^="delete-"]')).toBeNull()
   })
 
   it('offers EDIT in the race picker even for an incomplete personal track', () => {
@@ -525,11 +530,7 @@ describe('modal application flows', () => {
   })
 
   it('creates, renames, and confirms deletion through dialogs', () => {
-    const confirm = vi.fn(() => true)
-    const { root, port, update } = setup(
-      state({ type: 'track-library', purpose: 'edit' }),
-      confirm,
-    )
+    const { root, port, update } = setup(state({ type: 'track-library', purpose: 'edit' }))
 
     root.querySelector<HTMLButtonElement>('[data-action="new-track"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
@@ -556,11 +557,18 @@ describe('modal application flows', () => {
     root
       .querySelector<HTMLButtonElement>('[data-action="delete-ready"]')
       ?.click()
-    expect(confirm).toHaveBeenCalledWith('Delete "Starter Circuit"?')
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'delete-track',
-      id: ready.id,
-    })
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'delete-track', id: ready.id })
+    const confirmation = state({ type: 'track-delete', track: ready, returnTo: { type: 'track-library', purpose: 'edit' } })
+    update(confirmation)
+    expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Delete track?')
+    expect(root.querySelector('[role="dialog"]')?.textContent).toContain(ready.name)
+    expect(document.activeElement?.getAttribute('data-action')).toBe('cancel-track-delete')
+    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
+    root.querySelector<HTMLButtonElement>('[data-action="cancel-track-delete"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'close-overlay' })
+    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
+    root.querySelector<HTMLButtonElement>('[data-action="confirm-track-delete"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
   })
 
   it('keeps laps, car and race mode in setup while leaving AI difficulty in Options', () => {
@@ -739,6 +747,7 @@ it('hides share on built-in tracks but keeps it for player tracks', () => {
     tracks: [builtIn, own], currentTrack: builtIn }
   const { root } = setup(library)
   expect(root.querySelector('[data-action="share-system-starter-circuit"]')).toBeNull()
+  expect(root.querySelector('[data-action="delete-system-starter-circuit"]')).toBeNull()
   expect(root.querySelector('[data-action="share-my-track"]')).not.toBeNull()
   expect(root.textContent).toContain('Track Forge')
 })

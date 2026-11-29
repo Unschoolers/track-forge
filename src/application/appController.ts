@@ -658,9 +658,22 @@ export class AppController {
         this.update({ ...this.state, preferences, notice: null })
         break
       }
-      case 'delete-track':
+      case 'delete-track': {
+        const returnTo = this.state.overlay
+        if (returnTo.type !== 'track-library' ||
+            (returnTo.purpose !== 'edit' && returnTo.purpose !== 'race')) break
+        const track = this.library.list().find(candidate => candidate.id === command.id)
+        if (!track || isSeededTrack(track)) break
+        this.update({ ...this.state, overlay: { type: 'track-delete', track, returnTo }, notice: null })
+        break
+      }
+      case 'confirm-track-delete': {
+        const overlay = this.state.overlay
+        if (overlay.type !== 'track-delete' || overlay.track.id !== command.id) break
+        this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
         this.deleteTrack(command.id)
         break
+      }
       case 'import-track':
         this.importTrack(command.content)
         break
@@ -988,7 +1001,7 @@ export class AppController {
       this.editorExitFlow.resolve('cancel')
       return
     }
-    if (overlay.type === 'track-share') {
+    if (overlay.type === 'track-share' || overlay.type === 'track-delete') {
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return
     }
