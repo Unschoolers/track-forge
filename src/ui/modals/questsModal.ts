@@ -96,7 +96,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
-  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · only verified server activities earn cloud rewards. Device-local activity remains separate and can be redeemed after signing out.'))
+  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · gameplay progress is saved to your Google account.'))
   questView.append(toolbar, tabs)
   frame.body.append(questView, collectionView)
   if (error) {
