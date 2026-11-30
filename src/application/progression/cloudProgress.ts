@@ -30,6 +30,7 @@ export interface RememberedCloudAccount {
 
 export interface CloudProgressPort {
   restore?(): Promise<CloudAccount | undefined>
+  canRestore?(): boolean
   signIn(): Promise<CloudAccount>
   refresh(): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
@@ -65,9 +66,13 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.connect(() => this.identity.requestCredential())
   }
 
+  canRestore(): boolean {
+    return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
+  }
+
   restore(): Promise<CloudAccount | undefined> {
-    if (this.account && this.token) return Promise.resolve(this.account)
     if (this.restoring) return this.restoring
+    if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
     const pending = this.connect(() => this.identity.requestAutomaticCredential!(), expected)
@@ -113,7 +118,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   async refresh(): Promise<CloudAccount> {
-    if (!this.token) {
+    if (this.restoring || !this.token) {
       const restored = await this.restore()
       if (restored) return restored
       throw new Error('Sign in to access cloud progression.')
