@@ -51,6 +51,7 @@ jobs:
       - name: Build web assets with embedded release identity
         run: npm run build
         env:
+          VITE_TRACKFORGE_UPDATE_CHANNEL: production
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
@@ -65,10 +66,11 @@ jobs:
 
       # Keep the separate preview update channel for existing installations.
       # Both channels now use the same production cloud capabilities.
-      - name: Build cloud account preview web assets
+      - name: Build legacy update channel web assets
         if: steps.changes.outputs.native != 'false'
         run: npx vite build --outDir dist-preview
         env:
+          VITE_TRACKFORGE_UPDATE_CHANNEL: preview
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
