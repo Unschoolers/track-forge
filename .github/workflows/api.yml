@@ -4,15 +4,19 @@ on:
   pull_request:
     paths:
       - 'apps/api/**'
-      - 'src/domain/progression/**'
-      - 'src/domain/carId.ts'
+      - 'src/domain/**'
+      - 'src/application/library/trackImport.ts'
+      - 'src/application/library/trackSignature.ts'
+      - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/api.yml'
   push:
     branches: [main]
     paths:
       - 'apps/api/**'
-      - 'src/domain/progression/**'
-      - 'src/domain/carId.ts'
+      - 'src/domain/**'
+      - 'src/application/library/trackImport.ts'
+      - 'src/application/library/trackSignature.ts'
+      - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/api.yml'
   workflow_dispatch:
 

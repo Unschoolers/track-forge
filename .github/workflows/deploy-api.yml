@@ -36,6 +36,7 @@ jobs:
           cd "$RUNNER_TEMP/trackforge-api"
           npm ci --omit=dev
           test -f dist/apps/api/src/index.js
+          test -f dist/apps/api/src/track-validator.mjs
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -160,4 +161,15 @@ jobs:
               echo "::error::Track backup did not return the expected disabled response."
               exit 1
             fi
+          done
+      - name: Verify library and validation routes remain disabled
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
+        run: |
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          for route in library validate; do
+            status=$(curl --silent --show-error --max-time 30 -o "$RUNNER_TEMP/track-disabled.json" -w '%{http_code}' "$base_url/api/trackforge/tracks/$route")
+            echo "GET tracks/$route: HTTP $status"
+            if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/track-disabled.json" >/dev/null; then exit 1; fi
           done

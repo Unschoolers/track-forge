@@ -1,0 +1,17 @@
+import { digest } from './trackBackup.js'
+
+export type PublicationValidation =
+  | { readonly valid: false; readonly reason: string }
+  | { readonly valid: true; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean }
+
+interface ValidatorModule {
+  validateTrack(content: string): Promise<PublicationValidation>
+}
+
+/** Lazy-load the server bundle only for the allowlisted validation route.
+ * This preflight never creates a publication or verifies creator ownership. */
+export async function validatePublication(content: string) {
+  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  const result = await module.validateTrack(content)
+  return { ...result, revision: digest(content), publishable: false as const }
+}

@@ -15,6 +15,7 @@ function fixture() {
   const store = new TrackBackups({
     read: async (id, revision) => metadata.get(id + ':' + revision) ?? null,
     create,
+    list: async userId => ({ items: [...metadata.values()].filter(item => item.userId === userId) }),
   }, {
     createOnly: async (key, content) => {
       if (blobs.has(key) && blobs.get(key) !== content) throw Error('Immutable blob conflict')
@@ -77,4 +78,12 @@ it('separates ranked categories by immutable track, physics, build and race setu
   ]
   expect(new Set([base, ...variants].map(leaderboardIdentity)).size).toBe(variants.length + 1)
   expect(() => leaderboardIdentity({ ...base, routeKind: 'point-to-point' })).toThrow()
+})
+
+it('lists only the authenticated account and refuses unexpected metadata', async () => {
+  const { store } = fixture()
+  await store.save('111', track(), 1)
+  await store.save('222', track(), 2)
+  expect((await store.list('111')).items.map(item => item.userId)).toEqual(['111'])
+  expect((await store.list('333')).items).toEqual([])
 })
