@@ -3,7 +3,7 @@ import { allowedOrigin, HttpError, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { MAX_TRACK_BYTES, TrackBackups } from './trackBackup.js'
-import { cosmosTrackMetadata, privateTrackBlobs } from './trackStorage.js'
+import { cosmosTrackMetadata } from './trackStorage.js'
 import { validatePublication } from './publicationValidation.js'
 
 export function trackPreviewAllowed(userId: string): boolean {
@@ -33,7 +33,7 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
       if (page.items.some(item => item.userId !== userId || item.kind !== 'private-track-revision')) throw new Error('Invalid library partition result.')
       return response(200, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
     }
-    const store = new TrackBackups(metadata, privateTrackBlobs())
+    const store = new TrackBackups(metadata)
     if (action === 'validate') {
       if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
       const content = await store.restore(userId, request.query.get('trackId') ?? '', request.query.get('revision') ?? '')
