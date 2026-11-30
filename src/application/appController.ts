@@ -1,7 +1,7 @@
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { newQuestLedger, pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
@@ -1247,7 +1247,7 @@ export class AppController {
     }
   }
 
-  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean): Promise<string> {
+  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.()
     const history = owner ? {
       owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
@@ -1256,20 +1256,28 @@ export class AppController {
     } : undefined
     if (history) this.syncHistory = history
     try {
-      const account = await cloud.refresh()
+      signal?.throwIfAborted()
+      report?.(0, 'Connecting Google account')
+      const account = await cloud.refresh(signal)
+      signal?.throwIfAborted()
       if (owner && account.userId !== owner) throw new Error('Account changed.')
-      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
+      report?.(.2, 'Synchronizing quests')
+      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now(), signal, (done, total) => {
+        report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
+      })
+      signal?.throwIfAborted()
       const sync = this.dependencies.personalSync
       let result = 'Cloud inventory and activities synchronized.'
       const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
       if (account.trackBackupsAllowed && sync && fullSync) {
         try {
-          result = await sync.sync(explicit)
+          result = await sync.sync(explicit, false, signal, (fraction, phase) => report?.(.35 + .65 * fraction, phase))
+          signal?.throwIfAborted()
           if (history) history.lastError = result.includes('conflict(s)') ? result : null
           if (result.includes('conflict(s)')) this.personalSyncNotice = result
         } catch (error) {
           if (history) history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
-          if (explicit) throw error
+          if (explicit || signal?.aborted) throw error
           // Track backup failures must not disable inventory spending or quest claims.
           this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
           return this.personalSyncNotice
@@ -1280,10 +1288,29 @@ export class AppController {
         history.lastResult = result
         if (!history.lastError && account.progress) history.lastSuccess = this.now()
       }
+      report?.(1, 'Cloud synchronization complete')
       return result
     } catch (error) {
       if (history) history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
       throw error
+    }
+  }
+
+  async syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
+    const cloud = this.dependencies.cloudProgress
+    if (!cloud?.canRestore?.() || this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.cloudBusy) return
+    this.cloudBusy = true
+    try {
+      await this.synchronizeAccount(cloud, false, signal, report)
+      this.cloudError = null
+    } catch (error) {
+      this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
+      throw error
+    } finally {
+      this.cloudBusy = false
+      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type === 'none') {
+        this.update({ ...this.state, ...this.librarySnapshot() })
+      }
     }
   }
 
