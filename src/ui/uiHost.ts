@@ -306,6 +306,10 @@ export class DomUiHost implements UiHost {
   }
 
   private redeemQuests(claims: readonly QuestClaim[], action: string, restorePeriod?: QuestClaim['period']): void {
+    if (this.previousSnapshot?.quests?.source === 'cloud') {
+      this.controller.dispatch({ type: 'claim-cloud-quests', claims, period: restorePeriod })
+      return
+    }
     const before = this.previousSnapshot?.quests?.ledger
     const button = this.root.querySelector(`[data-action="${action}"]`)
     const origin = button ? centerOf(button) : undefined
