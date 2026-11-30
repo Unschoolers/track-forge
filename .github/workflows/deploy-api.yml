@@ -2,6 +2,11 @@ name: Deploy Track Forge API (disabled)
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_item_io:
+        description: 'Run protected synthetic Cosmos create/read/replace/delete test (no player data)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -188,3 +193,28 @@ jobs:
               if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/records-disabled.json" >/dev/null; then exit 1; fi
             done
           done
+      - name: Verify synthetic Cosmos item lifecycle
+        if: inputs.verify_item_io
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
+        run: |
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          key=$(az functionapp function keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --function-name trackForgeItemConnectivity --query default -o tsv --only-show-errors)
+          if [[ -z "$key" || "$key" == null ]]; then
+            echo "::error::Could not retrieve the synthetic diagnostic function key."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          endpoint="$base_url/api/trackforge/diagnostics/cosmos-item"
+          denied=$(curl --silent --show-error --max-time 30 -X POST -o /dev/null -w '%{http_code}' "$endpoint")
+          if [[ "$denied" != 401 && "$denied" != 403 ]]; then
+            echo "::error::Synthetic diagnostic must reject unauthorized calls (HTTP $denied)."
+            exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 60 -X POST -H "x-functions-key: $key" -o "$RUNNER_TEMP/item-probe.json" -w '%{http_code}' "$endpoint")
+          if [[ "$status" != 200 ]] || ! jq -e '.cosmos == "ok" and .itemLifecycle == "ok"' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
+            echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
+            exit 1
+          fi
+          echo "Synthetic create/read/replace/delete succeeded; no actual player records accessed."

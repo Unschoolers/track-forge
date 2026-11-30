@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      auth_preview:
+        description: 'Signed Android authentication-only preview (artifact only, never a release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +55,8 @@ jobs:
       - name: Build web assets with embedded release identity
         run: npm run build
         env:
+          VITE_TRACKFORGE_CLOUD_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.auth_preview && '1' || '0' }}
+          VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
@@ -274,7 +281,20 @@ jobs:
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/trackforge-signing.keystore"
+      - name: Upload signed authentication preview without publishing a release
+        if: github.event_name == 'workflow_dispatch' && inputs.auth_preview
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: trackforge-auth-preview-${{ github.run_number }}-${{ github.run_attempt }}
+          path: trackforge-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Explain authentication preview installation
+        if: github.event_name == 'workflow_dispatch' && inputs.auth_preview
+        run: |
+          printf '## Authentication-only preview\n\nDownload the signed auth preview artifact, extract the APK and install it as an update. Do not uninstall the existing game. Inventory remains disabled. This build is not a public release.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Publish Android APK and portable Windows EXE
+        if: github.event_name != 'workflow_dispatch' || !inputs.auth_preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

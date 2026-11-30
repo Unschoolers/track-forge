@@ -4,6 +4,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
+import { checkItemConnectivity } from './itemConnectivity.js'
 import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity } from './repository.js'
 import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
@@ -91,4 +92,20 @@ export async function connectivityHandler(_request: HttpRequest, context: Invoca
 }
 app.http('trackForgeConnectivity', {
   methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/cosmos', handler: connectivityHandler,
+})
+
+/** Operator-only synthetic item test. Azure enforces the function key. No
+ * request body/subject is consumed, and no real player records are accessed. */
+export async function itemConnectivityHandler(request: HttpRequest, context: InvocationContext) {
+  if (request.method !== 'POST') return response(405, { error: 'Method not allowed.' })
+  try {
+    await checkItemConnectivity(getConfig())
+    return response(200, { cosmos: 'ok', itemLifecycle: 'ok' })
+  } catch (error) {
+    context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
+    return response(503, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
+  }
+}
+app.http('trackForgeItemConnectivity', {
+  methods: ['POST'], authLevel: 'function', route: 'trackforge/diagnostics/cosmos-item', handler: itemConnectivityHandler,
 })
