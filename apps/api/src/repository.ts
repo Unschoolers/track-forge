@@ -92,9 +92,9 @@ async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise
 
 /** Internal only. Receipt creation and conditional progress replacement commit
  * in one logical-partition transaction. A retry after an ambiguous commit is safe. */
-export async function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, activity: VerifiedActivity): Promise<PlayerProgress> {
+export async function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, activity: VerifiedActivity, casual = false): Promise<PlayerProgress> {
   if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(404, 'Not found.');
-  const receipt = activityReceipt(userId, activity, now);
+  const receipt = activityReceipt(userId, activity, now, casual);
   const catalog = readSeasonalCatalog();
   for (let attempt = 0; attempt < 5; attempt++) {
     // Read receipt before progress so an acknowledged receipt cannot return a snapshot
