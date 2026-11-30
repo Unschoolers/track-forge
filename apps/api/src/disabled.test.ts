@@ -17,7 +17,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
@@ -74,4 +74,13 @@ it('derives the account partition exclusively from the verified Google subject',
   vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '456')
   expect((await handler('initialize')(request, context)).status).toBe(403)
   expect(initializeProgress).not.toHaveBeenCalled()
+})
+
+it('keeps the seasonal catalog separately gated before authentication or storage access', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'false')
+  const result = await handler('events')({ method: 'GET' } as HttpRequest, {} as InvocationContext)
+  expect(result.status).toBe(404)
+  expect(gameUser).not.toHaveBeenCalled()
+  expect(readProgress).not.toHaveBeenCalled()
 })
