@@ -176,3 +176,117 @@ it('reports a migration authorization failure without treating it as a network f
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('Legacy import is not authorized')
   expect(client.snapshot()?.progress).toBeNull()
 })
+
+
+function rememberedAccount(initial: string | null = null) {
+  let value = initial
+  return {
+    read: () => value,
+    write: vi.fn((userId: string) => { value = userId; return true }),
+    clear: vi.fn(() => { value = null; return true }),
+  }
+}
+
+function returningIdentity() {
+  return { ...identity(), requestAutomaticCredential: vi.fn(async () => 'fresh-google-token') }
+}
+
+it('remembers only the verified subject and restores a fresh credential after restarting', async () => {
+  const remembered = rememberedAccount()
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => progressReply(2))
+  const first = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await first.signIn()
+  expect(remembered.read()).toBe('player')
+  expect(remembered.write).toHaveBeenCalledExactlyOnceWith('player')
+  const reopened = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await expect(reopened.restore()).resolves.toMatchObject({ userId: 'player', progress: { revision: 2 } })
+  expect(google.requestCredential).toHaveBeenCalledOnce()
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
+    expect.objectContaining({ headers: { Authorization: 'Bearer fresh-google-token' } }))
+})
+
+it('does not request credentials for offline players or after explicit sign-out', async () => {
+  const remembered = rememberedAccount()
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  expect(client.canRestore()).toBe(false)
+  await expect(client.restore()).resolves.toBeUndefined()
+  expect(transport).not.toHaveBeenCalled()
+  await client.signIn()
+  await client.signOut()
+  expect(remembered.read()).toBeNull()
+  expect(google.clearCredentialState).toHaveBeenCalledOnce()
+  const reopened = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await expect(reopened.restore()).resolves.toBeUndefined()
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+})
+
+it('never restores a different Google subject and does not request its inventory', async () => {
+  const remembered = rememberedAccount('first')
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => sessionReply('second', true))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover', remembered)
+  await expect(client.restore()).rejects.toThrow('Cloud account changed')
+  expect(transport).toHaveBeenCalledTimes(1)
+  expect(client.snapshot()).toBeUndefined()
+  expect(remembered.read()).toBe('first')
+})
+
+it('renews once after an expired read and verifies the same account', async () => {
+  const remembered = rememberedAccount()
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => progressReply(2))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response('', { status: 401 })).mockResolvedValueOnce(progressReply(3))
+  await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 3 } })
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  expect(transport).toHaveBeenCalledTimes(3)
+})
+
+it('does not automatically replay a mutation rejected with an expired credential', async () => {
+  const remembered = rememberedAccount()
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+  await expect(client.paint('blue', 'factory')).rejects.toThrow('Reconnect')
+  expect(transport).toHaveBeenCalledTimes(2)
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  expect(client.snapshot()).toBeUndefined()
+  await expect(client.restore()).resolves.toMatchObject({ userId: 'player' })
+  expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/paint'))).toHaveLength(1)
+})
+
+it('deduplicates concurrent restoration and ignores a credential returned after sign-out', async () => {
+  const remembered = rememberedAccount('player')
+  const google = returningIdentity()
+  let finish!: (token: string) => void
+  google.requestAutomaticCredential.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  const pending = client.restore()
+  expect(client.restore()).toBe(pending)
+  await client.signOut()
+  finish('late-token')
+  await expect(pending).rejects.toThrow('Sign-in changed')
+  expect(transport).not.toHaveBeenCalled()
+  expect(remembered.read()).toBeNull()
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('keeps the remembered subject when automatic credentials are unavailable and supports explicit retry', async () => {
+  const remembered = rememberedAccount('player')
+  const google = returningIdentity()
+  google.requestAutomaticCredential.mockRejectedValueOnce(new Error('No Google credential is available.'))
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  await expect(client.restore()).rejects.toThrow('No Google credential')
+  expect(remembered.read()).toBe('player')
+  expect(transport).not.toHaveBeenCalled()
+  await expect(client.signIn()).resolves.toMatchObject({ userId: 'player' })
+})
