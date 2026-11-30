@@ -331,6 +331,11 @@ export class AppController {
           this.update({ ...this.state, quests: this.dependencies.quests.snapshot(now), notice: null })
         }
         break
+      case 'select-cloud-outfit':
+        if (this.state.overlay.type === 'garage' && this.usesCloudProgress()) {
+          this.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId) })
+        }
+        break
       case 'select-quest-period':
         if (this.state.overlay.type === 'quests') {
           this.update({ ...this.state, overlay: { type: 'quests', period: command.period }, notice: null })
@@ -1181,8 +1186,7 @@ export class AppController {
   }
 
   private recordQuestActivity(event: QuestEvent): void {
-    // Cloud rewards require verified server activities; never transfer local claims.
-    if (this.usesCloudProgress()) return
+    // Preserve device-local activity separately. It is never submitted as verified cloud proof.
     const quests = this.dependencies.quests
     if (!quests) return
     quests.record(this.now(), event)
@@ -1194,14 +1198,15 @@ export class AppController {
     return Boolean(cloud?.snapshot() || cloud?.canRestore?.())
   }
 
-  private gameplayQuests(): QuestSnapshot | undefined {
-    const local = this.dependencies.quests?.snapshot(this.now())
+  private gameplayQuests(local = this.dependencies.quests?.snapshot(this.now())): QuestSnapshot | undefined {
     if (!this.usesCloudProgress()) return local
     const progress = this.dependencies.cloudProgress?.snapshot()?.progress
     return {
       source: 'cloud',
       ledger: progress?.ledger ?? newQuestLedger(this.now()),
       readOnly: this.cloudBusy || !progress,
+      unavailable: !progress,
+      ...(progress ? { ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : !progress ? 'Cloud inventory unavailable. Connect or initialize it in Options → Profile.' : null),
     }
   }
@@ -1213,11 +1218,12 @@ export class AppController {
 
   private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
     this.runCloudMutation(async cloud => {
+      const userId = cloud.snapshot()?.userId
       for (const claim of claims) {
-        if (this.destroyed || this.state.overlay.type !== 'quests') break
+        if (this.destroyed || this.state.overlay.type !== 'quests' || cloud.snapshot()?.userId !== userId) break
         await cloud.claim(claim)
       }
-      if (period && this.state.overlay.type === 'quests') this.update({ ...this.state, overlay: { type: 'quests', period } })
+      if (!this.destroyed && period && this.state.overlay.type === 'quests' && cloud.snapshot()?.userId === userId) this.update({ ...this.state, overlay: { type: 'quests', period } })
     })
   }
 
@@ -1231,7 +1237,7 @@ export class AppController {
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.cloudBusy = false
-      if (!this.destroyed && this.state.mode === 'home') this.update({ ...this.state, notice: this.cloudError })
+      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, notice: this.cloudError })
     })
   }
 
@@ -1359,10 +1365,10 @@ export class AppController {
     }
     if ((normalized.mode === 'home' || this.questActivityPending) && this.dependencies.quests) {
       const localQuests = this.dependencies.quests.snapshot(this.now())
-      const quests = this.gameplayQuests() ?? localQuests
+      const quests = this.gameplayQuests(localQuests) ?? localQuests
       const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
       const newlyReady = pendingQuestRewards(quests.ledger) - previousPending
-      const message = this.questActivityPending ? quests.error : null
+      const message = this.questActivityPending ? localQuests.error : null
       const completed = this.questActivityPending && !quests.source && !quests.error && newlyReady > 0
       this.questActivityPending = false
       normalized = { ...normalized, quests, localQuests,
