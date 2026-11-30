@@ -49,6 +49,6 @@ export function rankedRecords(config: ApiConfig): RankedRecords {
 
 /** Internal verifier integration only. No route invokes this function yet. */
 export async function commitVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
-  if (!recordsPreviewEnabled()) throw new HttpError(404, 'Not found.')
+  if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
   return rankedRecords(config).commit(race, now)
 }
