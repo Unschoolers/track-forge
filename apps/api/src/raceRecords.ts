@@ -45,7 +45,7 @@ export interface RankedRecordStore {
   read(leaderboardId: string, id: string): Promise<StoredRecord | null>
   create(record: RankedRecord): Promise<boolean>
   replace(record: RankedRecord, etag: string): Promise<boolean>
-  top(leaderboardId: string): Promise<readonly RankedRecord[]>
+  top(leaderboardId: string, userId: string, trackId: string, revision: string): Promise<readonly RankedRecord[]>
 }
 
 function recordId(userId: string): string { return digest(JSON.stringify(['player', userId])) }
@@ -144,7 +144,7 @@ export class RankedRecords {
   async leaderboard(userId: string, trackId: string, revision: string, leaderboardId: string) {
     if (!isDigest(leaderboardId)) throw new HttpError(404, 'Leaderboard not found.')
     await requireOwnedRevision(this.tracks, userId, trackId, revision)
-    const rows = await this.records.top(leaderboardId)
+    const rows = await this.records.top(leaderboardId, userId, trackId, revision)
     // Private track ownership is not public sharing permission.
     for (const row of rows) {
       requireRecord(row, leaderboardId, trackId, revision)

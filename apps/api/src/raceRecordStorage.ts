@@ -30,10 +30,11 @@ export function cosmosRankedRecords(config: ApiConfig): RankedRecordStore {
         return true
       } catch (error) { if (isPreconditionFailedError(error)) return false; throw error }
     },
-    async top(leaderboardId) {
+    async top(leaderboardId, userId, trackId, revision) {
       const result = await container.items.query<RankedRecord>({
-        query: "SELECT TOP 25 * FROM c WHERE c.leaderboardId = @board AND c.kind = @kind ORDER BY c.timeMicros ASC",
-        parameters: [{ name: '@board', value: leaderboardId }, { name: '@kind', value: 'verified-best' }],
+        query: "SELECT TOP 25 * FROM c WHERE c.leaderboardId = @board AND c.kind = @kind AND c.userId = @userId AND c.category.trackId = @trackId AND c.category.revision = @revision ORDER BY c.timeMicros ASC",
+        parameters: [{ name: '@board', value: leaderboardId }, { name: '@kind', value: 'verified-best' },
+          { name: '@userId', value: userId }, { name: '@trackId', value: trackId }, { name: '@revision', value: revision }],
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll()
       return result.resources
     },
