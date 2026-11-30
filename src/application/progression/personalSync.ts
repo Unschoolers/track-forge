@@ -117,7 +117,9 @@ export class PersonalSync {
           const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
           check()
           if (localHash === item.hash) baseline.set(item.key, item.hash)
-          else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
+          else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
+            // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
+          } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
             conflicts++
             conflicted.add(item.key)
             continue
