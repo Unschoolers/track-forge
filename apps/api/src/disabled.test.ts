@@ -32,18 +32,16 @@ describe('disabled cloud progression', () => {
   })
 })
 
-it('keeps sign-in separately disabled and never enables inventory with auth preview', async () => {
+it('uses the same operational switch for sign-in and inventory', async () => {
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
-  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'false')
   expect((await sessionHandler(request, context)).status).toBe(404)
   expect(gameUser).not.toHaveBeenCalled()
-  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
   vi.mocked(gameUser).mockResolvedValue('123')
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true })
-  expect((await handler('initialize')(request, context)).status).toBe(404)
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true })
   expect(initializeProgress).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
@@ -63,8 +61,6 @@ it('reports the read-only connectivity probe without exposing storage details', 
 
 it('derives the account partition exclusively from the verified Google subject', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '123')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
   vi.mocked(gameUser).mockResolvedValue('123')
   const request = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ userId: 'victim', legacy: { version: 3 } }) } as unknown as HttpRequest
@@ -72,18 +68,19 @@ it('derives the account partition exclusively from the verified Google subject',
   await handler('initialize')(request, context)
   expect(initializeProgress).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), { version: 3 })
   vi.clearAllMocks()
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '456')
-  expect((await handler('initialize')(request, context)).status).toBe(403)
-  expect(initializeProgress).not.toHaveBeenCalled()
+  vi.mocked(gameUser).mockResolvedValue('456')
+  expect((await handler('initialize')(request, context)).status).toBe(200)
+  expect(initializeProgress).toHaveBeenCalledWith(expect.anything(), '456', expect.any(Number), { version: 3 })
 })
 
-it('keeps the seasonal catalog separately gated before authentication or storage access', async () => {
+it('returns an empty event catalog when no events are configured', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'false')
-  const result = await handler('events')({ method: 'GET' } as HttpRequest, {} as InvocationContext)
-  expect(result.status).toBe(404)
-  expect(gameUser).not.toHaveBeenCalled()
-  expect(readProgress).not.toHaveBeenCalled()
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(readProgress).mockResolvedValue(null)
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  expect((await handler('events')(request, {} as InvocationContext)).jsonBody).toEqual({ events: [] })
 })
 
 it('keeps deployment CORS aligned with the Android WebView and permits only its preflight', async () => {
@@ -112,7 +109,7 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   })
   expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
-  expect((await handler('inventory')(preflight(origin), context)).status).toBe(404)
+  expect((await handler('inventory')(preflight(origin), context)).status).toBe(204)
   expect(gameUser).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
@@ -129,38 +126,17 @@ it('advertises inventory availability only when explicitly enabled without readi
   expect(initializeProgress).not.toHaveBeenCalled()
 })
 
-it('advertises legacy import only to the verified allowlisted account', async () => {
+it('advertises one-time import and private sync to every authenticated account', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'false')
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '123')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
   vi.mocked(readProgress).mockResolvedValue(null)
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
-  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '123', progress: null })
-  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'true')
-  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '123', progress: null, legacyImportAllowed: true })
-  vi.mocked(gameUser).mockResolvedValue('456')
-  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '456', progress: null })
+  for (const userId of ['123', '456']) {
+    vi.mocked(gameUser).mockResolvedValue(userId)
+    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, legacyImportAllowed: true, trackBackupsAllowed: true, personalRecordsAllowed: true })
+  }
   expect(initializeProgress).not.toHaveBeenCalled()
-})
-
-
-it('advertises private backups only when tracks are enabled for this verified subject', async () => {
-  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_TRACKS_ENABLED', 'false')
-  vi.stubEnv('TRACKFORGE_TRACK_PREVIEW_USERS', '123')
-  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
-  vi.mocked(gameUser).mockResolvedValue('123')
-  vi.mocked(readProgress).mockResolvedValue(null)
-  const request = { method: 'GET', headers: new Headers() } as HttpRequest
-  const context = { error: vi.fn() } as unknown as InvocationContext
-  expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('trackBackupsAllowed')
-  vi.stubEnv('TRACKFORGE_TRACKS_ENABLED', 'true')
-  expect((await handler('inventory')(request, context)).jsonBody).toMatchObject({ userId: '123', trackBackupsAllowed: true })
-  vi.mocked(gameUser).mockResolvedValue('456')
-  expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('trackBackupsAllowed')
 })
 
 
