@@ -72,6 +72,13 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verify Azure platform CORS allows the Android WebView
+        run: |
+          origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
+          if ! jq -e 'type == "array" and (index("https://trackforge.local") != null) and (index("*") == null)' <<< "$origins" > /dev/null; then
+            echo "::error::Azure platform CORS must explicitly allow https://trackforge.local without a wildcard. Configure API > CORS before deploying."
+            exit 1
+          fi
       - name: Enforce disabled feature and scoped database configuration
         run: |
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
