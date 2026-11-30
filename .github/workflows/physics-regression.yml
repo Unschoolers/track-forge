@@ -19,6 +19,11 @@ on:
       - 'package-lock.json'
       - '.github/workflows/physics-regression.yml'
       - '.github/workflows/ai-optimization.yml'
+      # Cloud identity/inventory adapters do not participate in the racing simulator.
+      # Keep exclusions last so other changed racing paths still trigger the studies.
+      - '!src/application/progression/cloudProgress.ts'
+      - '!src/infrastructure/auth/nativeCloudProgress.ts'
+
 permissions:
   contents: read
 
