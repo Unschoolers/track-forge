@@ -1,3 +1,4 @@
+import './recordRoutes.js'
 import './trackRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
