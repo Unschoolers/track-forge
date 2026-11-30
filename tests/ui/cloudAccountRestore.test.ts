@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { CloudProgressClient, type CloudProgressPort, type CloudSyncInfo, type CloudAccount } from '@/application/progression/cloudProgress'
+import { newQuestLedger } from '@/domain/progression/quests'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 
 afterEach(() => document.body.replaceChildren())
@@ -27,7 +28,11 @@ function mount(rememberedId: string | null) {
 
 it('automatically reconnects returning players and exposes sign-out', async () => {
   const { root, client, google } = mount('player')
-  await vi.waitFor(() => expect(root.querySelector('[data-action="cloud-sign-out"]')).not.toBeNull())
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain('Connected'))
+  expect(root.querySelector('[data-action="cloud-sign-out"]')).toBeNull()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  expect(root.querySelector('[data-action="cloud-sign-out"]')).not.toBeNull()
+  expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
   expect(client.snapshot()?.userId).toBe('player')
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(google.requestCredential).not.toHaveBeenCalled()
@@ -38,7 +43,63 @@ it('automatically reconnects returning players and exposes sign-out', async () =
 
 it('leaves offline players alone', () => {
   const { root, google, transport } = mount(null)
+  expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).not.toBeNull()
+  expect(root.querySelector('[data-action="cloud-sign-out"]')).toBeNull()
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(transport).not.toHaveBeenCalled()
+})
+
+
+function connectedPanel(lastError: string | null = null, enabled = true) {
+  const account: CloudAccount = { userId: 'private-google-subject', trackBackupsAllowed: true,
+    personalRecordsAllowed: true, progress: { ledger: newQuestLedger(0), revision: 7,
+      ownedOutfits: [], equippedOutfits: {}, legacyImported: true } }
+  const client = { snapshot: () => account, refresh: vi.fn(async () => account) } as unknown as CloudProgressPort
+  const info: CloudSyncInfo = { enabled, busy: false, lastAttempt: 100, lastSuccess: lastError ? null : 100,
+    lastError, lastResult: null, pendingActivities: 0 }
+  const sync = vi.fn(async () => 'Sync completed')
+  const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info)
+  document.body.append(root)
+  const control = (action: string) => root.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+  return { root, control, sync }
+}
+
+it('shows one compact row when synced, with only Disconnect and Diagnostics in the overflow', async () => {
+  const { root, control } = connectedPanel()
+  await vi.waitFor(() => expect(root.textContent).toContain('Connected · Synced'))
+  expect(root.querySelectorAll('button')).toHaveLength(1)
+  control('cloud-account-menu')!.click()
+  expect(control('cloud-sign-out')?.textContent).toBe('Disconnect')
+  expect(control('cloud-diagnostics')).not.toBeNull()
+  expect(control('cloud-device-sync')).toBeNull()
+  expect(control('cloud-google-sign-in')).toBeNull()
+})
+
+it('offers Sync only after a failure and exports diagnostics without credentials or account identifiers', async () => {
+  const { root, control, sync } = connectedPanel('HTTP 503; Bearer private-token')
+  await vi.waitFor(() => expect(root.textContent).toContain('Connected · Sync failed'))
+  control('cloud-account-menu')!.click()
+  expect(control('cloud-device-sync')?.textContent).toBe('Sync')
+  control('cloud-diagnostics')!.click()
+  const report = JSON.parse(root.querySelector('pre')!.textContent!)
+  expect(report).toMatchObject({ inventoryRevision: 7, pendingActivities: 0, lastError: 'HTTP 503; Bearer [redacted]' })
+  expect(JSON.stringify(report)).not.toContain('private-google-subject')
+  expect(JSON.stringify(report)).not.toContain('private-token')
+  expect(control('cloud-export-diagnostics')).not.toBeNull()
+  expect(sync).not.toHaveBeenCalled()
+})
+
+it('preserves explicit first-time device upload consent', async () => {
+  const { root, control, sync } = connectedPanel(null, false)
+  await vi.waitFor(() => expect(root.textContent).toContain('Sync not enabled'))
+  control('cloud-account-menu')!.click()
+  expect(control('cloud-device-sync')?.textContent).toBe('Enable sync')
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  try {
+    control('cloud-device-sync')!.click()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(sync).not.toHaveBeenCalled()
+  } finally { confirm.mockRestore() }
 })
