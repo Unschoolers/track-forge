@@ -103,6 +103,30 @@ public class TrackForgeUpdatesPluginTest {
         }
     }
 
+    @Test public void officialDownloadUrlsAreBoundToChannel() {
+        String tag = "android-build-909-1";
+        String base = "https://github.com/Unschoolers/track-forge/releases/download/" + tag + "/";
+        assertTrue(TrackForgeUpdatesPlugin.isOfficialUpdateUrl(base + "trackforge-debug.apk", tag, "production"));
+        assertTrue(TrackForgeUpdatesPlugin.isOfficialUpdateUrl(base + "trackforge-preview.apk", tag, "preview"));
+        assertFalse(TrackForgeUpdatesPlugin.isOfficialUpdateUrl(base + "trackforge-debug.apk", tag, "preview"));
+        assertFalse(TrackForgeUpdatesPlugin.isOfficialUpdateUrl(base + "trackforge-preview.apk", tag, "production"));
+        assertFalse(TrackForgeUpdatesPlugin.isOfficialUpdateUrl("https://example.test/trackforge-preview.apk", tag, "preview"));
+        assertFalse(TrackForgeUpdatesPlugin.isOfficialUpdateUrl(base + "trackforge-preview.apk?x=1", tag, "preview"));
+    }
+
+    @Test public void switchingChannelClearsPendingDownloadWithoutDeletingSaves() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = context.getSharedPreferences("trackforge_updates", Context.MODE_PRIVATE);
+        prefs.edit().putLong("downloadId", 88006L).putString("version", "android-build-909-1").commit();
+        try {
+            assertFalse(TrackForgeUpdatesPlugin.clearInstalledDownload(context, 1_090_801L, "production"));
+            assertTrue(TrackForgeUpdatesPlugin.clearInstalledDownload(context, 1_090_801L, "preview"));
+            assertEquals(-1L, prefs.getLong("downloadId", -1));
+        } finally {
+            prefs.edit().clear().commit();
+        }
+    }
+
     @Test public void releaseComparisonHandlesNewerInstalledVersionAndInvalidTags() {
         assertTrue(TrackForgeUpdatesPlugin.isInstalledVersionAtLeast("android-build-908-1", 1_091_001L));
         assertFalse(TrackForgeUpdatesPlugin.isInstalledVersionAtLeast("android-build-909-1", 1_090_801L));

@@ -5,11 +5,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      auth_preview:
-        description: 'Signed Android authentication-only preview (artifact only, never a release)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -26,6 +21,7 @@ jobs:
       native: ${{ steps.changes.outputs.native }}
       release: ${{ steps.changes.outputs.release }}
       web_artifact_id: ${{ steps.web-artifact.outputs.artifact-id }}
+      preview_web_artifact_id: ${{ steps.preview-web-artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -55,7 +51,7 @@ jobs:
       - name: Build web assets with embedded release identity
         run: npm run build
         env:
-          VITE_TRACKFORGE_CLOUD_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.auth_preview && '1' || '0' }}
+          VITE_TRACKFORGE_CLOUD_PREVIEW: '0'
           VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
@@ -65,6 +61,26 @@ jobs:
         with:
           name: web-build-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      # Build separately so the Windows and production Android artifacts never
+      # inherit preview flags. Both use the same source and release identity.
+      - name: Build authentication-only preview web assets
+        if: steps.changes.outputs.native != 'false'
+        run: npx vite build --outDir dist-preview
+        env:
+          VITE_TRACKFORGE_CLOUD_PREVIEW: '1'
+          VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'
+          VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
+          VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.changes.outputs.native != 'false'
+        id: preview-web-artifact
+        with:
+          name: preview-web-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-preview/
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
@@ -101,6 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       apk_artifact_id: ${{ steps.apk.outputs.artifact-id }}
+      preview_apk_artifact_id: ${{ steps.preview-apk.outputs.artifact-id }}
       version_code: ${{ steps.version.outputs.TRACKFORGE_VERSION_CODE }}
       version_name: ${{ steps.version.outputs.TRACKFORGE_VERSION_NAME }}
       build_run: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
@@ -165,6 +182,44 @@ jobs:
         with:
           name: trackforge-unsigned-${{ github.run_number }}-${{ github.run_attempt }}-${{ github.sha }}
           path: trackforge-unsigned.apk
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.web-build.outputs.preview_web_artifact_id }}
+          path: dist-preview
+          merge-multiple: true
+      - name: Assemble separate unsigned authentication preview APK
+        env:
+          TRACKFORGE_UPDATE_CHANNEL: preview
+        run: |
+          rm -rf dist
+          mv dist-preview dist
+          npx cap sync android
+          cd android
+          ./gradlew assembleDebug --build-cache
+      - name: Verify unsigned preview APK metadata
+        run: |
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/debug/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo 'Expected exactly one unsigned preview APK.' >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" > "$RUNNER_TEMP/trackforge-preview-badging.txt"
+          node scripts/android-build-policy.mjs metadata "$RUNNER_TEMP/trackforge-preview-badging.txt" "$TRACKFORGE_VERSION_CODE" "$TRACKFORGE_VERSION_NAME"
+          cp "${apks[0]}" trackforge-preview-unsigned.apk
+          if cmp -s trackforge-unsigned.apk trackforge-preview-unsigned.apk; then
+            echo 'Production and preview APKs must not be identical.' >&2
+            exit 1
+          fi
+      - name: Upload unsigned preview for isolated signing
+        id: preview-apk
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: trackforge-preview-unsigned-${{ github.run_number }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: trackforge-preview-unsigned.apk
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
@@ -249,6 +304,12 @@ jobs:
           artifact-ids: ${{ needs.android.outputs.apk_artifact_id }}
           path: unsigned-apk
           merge-multiple: true
+      - name: Download verified unsigned preview APK
+        uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.android.outputs.preview_apk_artifact_id }}
+          path: unsigned-preview
+          merge-multiple: true
       - name: Download verified Windows executable
         uses: actions/download-artifact@v8.0.2
         with:
@@ -278,23 +339,14 @@ jobs:
           java --class-path "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyApkSigner.java trackforge-debug.apk > "$RUNNER_TEMP/trackforge-certificates.txt"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging trackforge-debug.apk > "$RUNNER_TEMP/trackforge-badging.txt"
           node scripts/android-build-policy.mjs verify "$RUNNER_TEMP/trackforge-badging.txt" "$RUNNER_TEMP/trackforge-certificates.txt" "$VERSION_CODE" "$VERSION_NAME"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$key_file" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out trackforge-preview.apk unsigned-preview/trackforge-preview-unsigned.apk
+          java --class-path "$ANDROID_HOME/build-tools/37.0.0/lib/apksigner.jar" scripts/VerifyApkSigner.java trackforge-preview.apk > "$RUNNER_TEMP/trackforge-preview-certificates.txt"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging trackforge-preview.apk > "$RUNNER_TEMP/trackforge-preview-badging.txt"
+          node scripts/android-build-policy.mjs verify "$RUNNER_TEMP/trackforge-preview-badging.txt" "$RUNNER_TEMP/trackforge-preview-certificates.txt" "$VERSION_CODE" "$VERSION_NAME"
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/trackforge-signing.keystore"
-      - name: Upload signed authentication preview without publishing a release
-        if: github.event_name == 'workflow_dispatch' && inputs.auth_preview
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: trackforge-auth-preview-${{ github.run_number }}-${{ github.run_attempt }}
-          path: trackforge-debug.apk
-          retention-days: 7
-          if-no-files-found: error
-      - name: Explain authentication preview installation
-        if: github.event_name == 'workflow_dispatch' && inputs.auth_preview
-        run: |
-          printf '## Authentication-only preview\n\nDownload the signed auth preview artifact, extract the APK and install it as an update. Do not uninstall the existing game. Inventory remains disabled. This build is not a public release.\n' >> "$GITHUB_STEP_SUMMARY"
-      - name: Publish Android APK and portable Windows EXE
-        if: github.event_name != 'workflow_dispatch' || !inputs.auth_preview
+      - name: Publish production APK, authentication preview APK and portable Windows EXE
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -326,6 +378,9 @@ jobs:
             fi
             if ! jq -e '.assets[] | select(.name == "trackforge-debug.apk")' existing-release.json > /dev/null; then
               gh release upload "$tag" trackforge-debug.apk --repo "$GH_REPO"
+            fi
+            if ! jq -e '.assets[] | select(.name == "trackforge-preview.apk")' existing-release.json > /dev/null; then
+              gh release upload "$tag" trackforge-preview.apk --repo "$GH_REPO"
             fi
             if ! jq -e '.assets[] | select(.name == "TrackForge.exe")' existing-release.json > /dev/null; then
               gh release upload "$tag" windows-exe/TrackForge.exe --repo "$GH_REPO"
@@ -360,18 +415,18 @@ jobs:
             {
               cat generated-notes.md
               printf '\n### Build details\n\nTrackForge %s (Android version code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE"
-              printf 'Android APK is signed with the fixed original TrackForge certificate. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-preview.apk is opt-in authentication-only; inventory remains disabled. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
             for attempt in 1 2 3; do
-              if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md "${latest[@]}"; then
+              if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md "${latest[@]}"; then
                 break
               fi
-              # A 502 can happen after GitHub committed the release. Confirm both assets
+              # A 502 can happen after GitHub committed the release. Confirm all three assets
               # before treating it as success; partial releases remain a hard failure.
               if gh release view "$tag" --repo "$GH_REPO" --json targetCommitish,assets > recovered-release.json 2>/dev/null; then
                 if [ "$(jq -r '.targetCommitish' recovered-release.json)" = "$GITHUB_SHA" ] &&
-                   jq -e '([.assets[].name] | index("trackforge-debug.apk") != null and index("TrackForge.exe") != null)' recovered-release.json > /dev/null; then
-                  echo "GitHub release exists with both verified artifacts after a retryable API error."
+                   jq -e '([.assets[].name] | index("trackforge-debug.apk") != null and index("TrackForge.exe") != null and index("trackforge-preview.apk") != null)' recovered-release.json > /dev/null; then
+                  echo "GitHub release exists with all three verified artifacts after a retryable API error."
                   break
                 fi
                 echo 'GitHub created an incomplete or mismatched release; rerun signing/publication to recover.' >&2
@@ -385,4 +440,5 @@ jobs:
             done
           fi
           printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Download Android authentication preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
