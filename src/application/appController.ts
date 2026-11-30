@@ -1104,6 +1104,7 @@ export class AppController {
       return
     }
     if (overlay.type === 'options') {
+      this.cloudError = null
       this.update({
         ...this.state,
         overlay:
@@ -1231,10 +1232,13 @@ export class AppController {
   private runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || this.cloudBusy || (!read && (!cloud.snapshot()?.progress || this.cloudError))) return
+    const owner = cloud.snapshot()?.userId
     this.cloudBusy = true
     this.cloudError = null
     this.update({ ...this.state, notice: null })
     void operation(cloud).catch((error: unknown) => {
+      const currentOwner = cloud.snapshot()?.userId
+      if (owner && currentOwner && owner !== currentOwner) return
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.cloudBusy = false
