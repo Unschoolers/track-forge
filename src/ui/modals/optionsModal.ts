@@ -53,6 +53,7 @@ interface OptionsNavigation {
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
   readonly syncDevice?: (() => Promise<string>) | undefined
+  readonly disableDeviceSync?: (() => void) | undefined
 }
 
 export function createOptionsModal(
@@ -491,7 +492,7 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, (state.localQuests ?? state.quests)?.error ? undefined : (state.localQuests ?? state.quests)?.ledger, navigation.syncDevice))
+      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, (state.localQuests ?? state.quests)?.error ? undefined : (state.localQuests ?? state.quests)?.ledger, navigation.syncDevice, navigation.disableDeviceSync))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab
