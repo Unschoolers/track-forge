@@ -1,5 +1,5 @@
 import { HttpError } from './http.js'
-import { digest, isDigest, type TrackBlobStore, type TrackBackupStore } from './trackBackup.js'
+import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
 
 export const MAX_GHOST_BYTES = 1_000_000
@@ -88,7 +88,7 @@ export function describeVerifiedRace(race: VerifiedRace, now: number): { record:
     ghostDigest: digest(content), ghostBytes: bytes } }
 }
 
-export async function requireOwnedRevision(tracks: TrackBackupStore, userId: string, trackId: string, revision: string) {
+export async function requireOwnedRevision(tracks: TrackRevisionReader, userId: string, trackId: string, revision: string) {
   if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')
   const row = await tracks.read(trackId, revision)
   if (!row || row.kind !== 'private-track-revision' || row.userId !== userId ||
@@ -110,8 +110,8 @@ function publicRecord(record: RankedRecord, viewer: string) {
 }
 
 export class RankedRecords {
-  constructor(private readonly tracks: TrackBackupStore, private readonly records: RankedRecordStore,
-    private readonly ghosts: TrackBlobStore) {}
+  constructor(private readonly tracks: TrackRevisionReader, private readonly records: RankedRecordStore,
+    private readonly ghosts: GhostContentStore) {}
 
   /** Private-track preview: only the track owner can submit a verified result.
    * Shared competition requires a separate published-revision authorization policy. */
@@ -126,7 +126,7 @@ export class RankedRecords {
         if (previous.sessionId === record.sessionId) {
           if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
               previous.finishedAt !== record.finishedAt) throw new HttpError(409, 'Verified race session reused with different facts.')
-          // Retry can repair a missing blob; createOnly never replaces existing content.
+          // Retry can repair a missing ghost document; createOnly never replaces existing content.
           await this.ghosts.createOnly(ghostKey(previous), content)
           return { improved: false, best: publicRecord(previous, race.userId) }
         }
