@@ -5,9 +5,10 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { checkItemConnectivity } from './itemConnectivity.js'
-import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity } from './repository.js'
+import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
 import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
+import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
 function legacyImportAllowed(userId: string): boolean {
@@ -15,7 +16,7 @@ function legacyImportAllowed(userId: string): boolean {
     (process.env.TRACKFORGE_LEGACY_IMPORT_USERS ?? '').split(',').map(id => id.trim()).includes(userId)
 }
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
@@ -39,6 +40,8 @@ export function handler(action: Action) {
             throw new HttpError(403, 'Legacy import is not authorized for this account.')
           }
           progress = await initializeProgress(config, userId, now, body.legacy)
+        } else if (action === 'activity') {
+          progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
         } else progress = await changeProgress(config, userId, current => {
           if (action === 'claim') return claimReward(current, now, body)
           requireRevision(current, body)
@@ -57,7 +60,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity'] as const) {
   app.http('trackForge' + action, {
     methods: [action === 'inventory' || action === 'events' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),
