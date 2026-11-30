@@ -1,5 +1,5 @@
 import './recordRoutes.js'
-import './trackRoutes.js'
+import { trackPreviewAllowed } from './trackRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
@@ -47,7 +47,8 @@ export function handler(action: Action) {
         })
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
-        ...(!progress && legacyImportAllowed(userId) ? { legacyImportAllowed: true } : {}) }, origin)
+        ...(!progress && legacyImportAllowed(userId) ? { legacyImportAllowed: true } : {}),
+        ...(trackPreviewAllowed(userId) ? { trackBackupsAllowed: true } : {}) }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
