@@ -423,3 +423,8 @@ pilot study before these data can support point prices.
 ### CI scope for cloud authentication changes
 
 The AI optimization and matched-physics workflows exclude only the two cloud authentication/inventory transport modules (`src/application/progression/cloudProgress.ts` and `src/infrastructure/auth/nativeCloudProgress.ts`) from their otherwise conservative source-path triggers. Neither is imported by the simulation harness or race engine. Mixed changes touching racing code, fixtures, or optimization tooling still trigger the existing studies. API checks, game build, unit tests, and mobile gameplay QA remain unchanged. Manual AI optimization dispatch remains available. Revisit these exclusions if either transport becomes a simulator dependency.
+
+
+## Current CI layout
+
+The Frontend workflow automatically runs deterministic lane and matched-physics regression checks on relevant PRs. Expensive candidate tuning (optimization, passing, jumps, balance) is now explicitly selected in AI & Physics Lab, not triggered by unrelated changes. Lab also exposes lane telemetry, reliability, fast experiment and Hard AI diagnostics. Run relevant seeded optimization before promoting improvements to car times. The former separate workflow names above describe historical runs.
