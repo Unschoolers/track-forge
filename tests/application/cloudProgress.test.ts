@@ -354,3 +354,15 @@ it('verifies downloaded track content against its immutable revision hash', asyn
   transport.mockResolvedValueOnce(new Response(content + ' '))
   await expect(client.restoreTrackBackup(trackId, digest)).rejects.toThrow('checksum')
 })
+
+
+it('submits a stable casual activity ID and never sends another account identity', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const activity = { id: 'race-1', occurredAt: 500, event: { kind: 'race', activities: ['finish'] } } as const
+  await client.recordActivity(activity)
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/activity', expect.objectContaining({
+    method: 'POST', body: JSON.stringify(activity),
+  }))
+})
