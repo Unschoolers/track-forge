@@ -17,7 +17,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
@@ -58,4 +58,20 @@ it('reports the read-only connectivity probe without exposing storage details', 
   expect(failure.jsonBody).toEqual({ cosmos: 'unavailable' })
   expect(readProgress).not.toHaveBeenCalled()
   expect(changeProgress).not.toHaveBeenCalled()
+})
+
+it('derives the account partition exclusively from the verified Google subject', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '123')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const request = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ userId: 'victim', legacy: { version: 3 } }) } as unknown as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  await handler('initialize')(request, context)
+  expect(initializeProgress).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), { version: 3 })
+  vi.clearAllMocks()
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '456')
+  expect((await handler('initialize')(request, context)).status).toBe(403)
+  expect(initializeProgress).not.toHaveBeenCalled()
 })

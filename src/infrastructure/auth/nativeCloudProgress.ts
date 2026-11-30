@@ -18,5 +18,5 @@ export function createNativeCloudProgress(): CloudProgressPort | undefined {
       return result.idToken
     },
     clearCredentialState: () => plugin.clearCredentialState(),
-  }, fetch, true)
+  }, fetch, import.meta.env.VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW !== '1')
 }

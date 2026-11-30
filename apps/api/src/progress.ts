@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
+import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, PAINT_IDS, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
@@ -10,6 +11,7 @@ export interface PlayerProgress {
   schemaVersion: 1;
   ledger: QuestLedger;
   ownedOutfits: string[];
+  equippedOutfits?: OutfitSelection;
   legacyImported: boolean;
   revision: number;
   activityWeek: number;
@@ -58,8 +60,34 @@ export function equipPaint(current: PlayerProgress, body: unknown): PlayerProgre
   }
   const selected = selectCarPaint(current.ledger.paintGarage, current.ledger.inventory, body.car, body.choice);
   if (!selected) throw new HttpError(409, "Not enough matching cans or paint unavailable.");
+  if (selected.inventory === current.ledger.inventory && selected.garage === current.ledger.paintGarage) return current;
   return { ...current, ledger: { ...current.ledger, inventory: selected.inventory,
     balance: paintTotal(selected.inventory), paintGarage: selected.garage } };
+}
+
+/** A stale cosmetic selection must not overwrite another device's newer choice. */
+export function requireRevision(current: PlayerProgress, body: unknown): void {
+  if (!object(body) || typeof body.expectedRevision !== "number" || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1) {
+    throw new HttpError(400, "Expected inventory revision.");
+  }
+  if (current.revision !== body.expectedRevision) throw new HttpError(409, "Inventory changed; refresh before retrying.");
+}
+
+export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgress {
+  if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
+    throw new HttpError(400, "Outfit is not owned for this car.");
+  }
+  if (equippedOutfit(current.equippedOutfits, body.car, current.ownedOutfits) === body.outfitId) return current;
+  return { ...current, equippedOutfits: { ...current.equippedOutfits, [body.car]: body.outfitId } };
+}
+
+/** Internal only: a verified reward/purchase service must authorize the exact catalog ID.
+ * No public grant route. Permanent ownership is independent of seasons. */
+export function grantVerifiedOutfit(current: PlayerProgress, id: string): PlayerProgress {
+  if (!isCollectibleOutfit(id)) throw new Error("Invalid collectible outfit ID.");
+  if (current.ownedOutfits.includes(id)) return current;
+  if (current.ownedOutfits.length >= MAX_COLLECTIBLE_OUTFITS) throw new HttpError(409, "Outfit storage limit reached.");
+  return { ...current, ownedOutfits: [...current.ownedOutfits, id] };
 }
 
 /** Internal-only boundary: callers must have independently verified the activity.
@@ -74,6 +102,7 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 }
 
 export function publicProgress(current: PlayerProgress) {
-  return { ledger: current.ledger, ownedOutfits: current.ownedOutfits, revision: current.revision,
+  return { ledger: current.ledger, ownedOutfits: current.ownedOutfits,
+    equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     legacyImported: current.legacyImported };
 }

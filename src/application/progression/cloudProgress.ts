@@ -1,10 +1,12 @@
-import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CarId } from '@/domain/model'
-import type { PaintChoice } from '@/domain/progression/carPaint'
+import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
+import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
+import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger } from '@/domain/progression/quests'
 
 export interface CloudProgress {
   readonly ledger: QuestLedger
   readonly ownedOutfits: readonly string[]
+  readonly equippedOutfits: OutfitSelection
   readonly revision: number
   readonly legacyImported: boolean
 }
@@ -20,7 +22,9 @@ export interface GoogleIdentityPort {
 export interface CloudProgressPort {
   signIn(): Promise<CloudAccount>
   refresh(): Promise<CloudAccount>
-  initialize(legacy: QuestLedger): Promise<CloudAccount>
+  initialize(legacy?: QuestLedger): Promise<CloudAccount>
+  equipOutfit(car: CarId, outfitId: string): Promise<CloudAccount>
+  snapshot(): CloudAccount | undefined
   claim(claim: QuestClaim): Promise<CloudAccount>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
   signOut(): Promise<void>
@@ -31,6 +35,9 @@ export class CloudProgressClient implements CloudProgressPort {
   private token: string | undefined
   private generation = 0
   private userId: string | undefined
+  private account: CloudAccount | undefined
+  private sequence = 0
+  private acceptedSequence = 0
   constructor(private readonly baseUrl: string, private readonly identity: GoogleIdentityPort,
     private readonly fetcher: typeof fetch = fetch, private readonly authOnly = false) {
     const url = new URL(baseUrl)
@@ -42,6 +49,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const generation = ++this.generation
     this.token = undefined
     this.userId = undefined
+    this.account = undefined
     const credential = await this.identity.requestCredential()
     if (generation !== this.generation) throw new Error('Sign-in changed.')
     if (!credential) throw new Error('Google did not return a credential.')
@@ -49,7 +57,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       return await this.refresh()
     } catch (error) {
-      if (generation === this.generation) { this.token = undefined; this.userId = undefined }
+      if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined }
       throw error
     }
   }
@@ -57,16 +65,29 @@ export class CloudProgressClient implements CloudProgressPort {
     ++this.generation
     this.token = undefined
     this.userId = undefined
+    this.account = undefined
     await this.identity.clearCredentialState()
   }
   refresh() { return this.request(this.authOnly ? 'session' : 'inventory') }
-  initialize(legacy: QuestLedger) { return this.request('initialize', { legacy }) }
+  snapshot() { return this.account }
+  initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
-  paint(car: CarId, choice: PaintChoice) { return this.request('paint', { car, choice }) }
+  async paint(car: CarId, choice: PaintChoice) {
+    return this.request('paint', { car, choice, expectedRevision: this.revision() })
+  }
+  async equipOutfit(car: CarId, outfitId: string) {
+    return this.request('outfit', { car, outfitId, expectedRevision: this.revision() })
+  }
+  private revision(): number {
+    if (this.authOnly) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
+    return this.account.progress.revision
+  }
   private async request(action: string, body?: unknown): Promise<CloudAccount> {
     if (this.authOnly && action !== 'session') throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
     const generation = this.generation
+    const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const response = await this.fetcher(this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
       method: body === undefined ? 'GET' : 'POST',
@@ -79,8 +100,11 @@ export class CloudProgressClient implements CloudProgressPort {
     if (response.status === 401) {
       this.token = undefined
       this.userId = undefined
+      this.account = undefined
+      ++this.generation
       throw new Error('Google sign-in expired. Sign in again.')
     }
+    if (response.status === 409) throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
     if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
     const value: unknown = await response.json()
     if (generation !== this.generation) throw new Error('Account changed.')
@@ -90,7 +114,49 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
     if (this.authOnly && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+    const progress = decodeProgress(value.progress)
+    if (progress === undefined) throw new Error('Invalid cloud inventory response.')
+    const previous = this.account?.progress
+    if (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision))) {
+      throw new Error('Stale cloud inventory response. Refresh before retrying.')
+    }
+    this.acceptedSequence = sequence
     this.userId = value.userId
-    return value as CloudAccount
+    this.account = { userId: value.userId, progress, ...(this.authOnly ? { authOnly: true } : {}) }
+    return this.account
   }
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function validPeriod(value: unknown, period: QuestPeriod): boolean {
+  if (!object(value) || !Number.isSafeInteger(value.id) || !object(value.counts) ||
+      !Array.isArray(value.claimed) || !Array.isArray(value.builtTracks)) return false
+  const counts = value.counts
+  return QUEST_KINDS.every(kind => {
+    const count = counts[kind]
+    return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && count <= QUEST_RULES[kind][period].target
+  }) && value.claimed.every(reward => QUEST_REWARDS.some(candidate => candidate === reward)) &&
+    value.builtTracks.every(track => typeof track === 'string')
+}
+
+/** Treat the server snapshot as untrusted wire data; never replace local storage. */
+function decodeProgress(value: unknown): CloudProgress | null | undefined {
+  if (value === null) return null
+  if (!object(value) || !object(value.ledger) || !Array.isArray(value.ownedOutfits) ||
+      value.ownedOutfits.length > MAX_COLLECTIBLE_OUTFITS || !value.ownedOutfits.every(isCollectibleOutfit) ||
+      new Set(value.ownedOutfits).size !== value.ownedOutfits.length ||
+      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 1 ||
+      typeof value.legacyImported !== 'boolean') return undefined
+  const ledger = value.ledger
+  const inventory = decodePaintInventory(ledger.inventory)
+  if (ledger.version !== 3 || !inventory || ledger.balance !== paintTotal(inventory) ||
+      !validPeriod(ledger.daily, 'daily') || !validPeriod(ledger.weekly, 'weekly')) return undefined
+  if (ledger.paintGarage !== undefined && !decodePaintGarage(ledger.paintGarage)) return undefined
+  const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
+  return { ledger: ledger as unknown as QuestLedger, ownedOutfits: value.ownedOutfits,
+    equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
+    revision: value.revision, legacyImported: value.legacyImported }
 }
