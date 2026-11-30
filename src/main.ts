@@ -241,9 +241,6 @@ if (showAccountWelcome) {
   })
 } else {
   ensurePlayerName()
-  if (cloudProgress?.canRestore?.() && controller.snapshot().overlay.type === 'none') {
-    controller.dispatch({ type: 'refresh-cloud-gameplay' })
-  }
 }
 
 if (Capacitor.getPlatform() === 'android') {
@@ -289,6 +286,14 @@ if (Capacitor.getPlatform() === 'android') {
 }
 
 export const gameReady = sceneHost.whenReady()
+
+export function hasStartupCloudSync(): boolean {
+  return Boolean(cloudProgress?.canRestore?.() && controller.snapshot().overlay.type === 'none' && navigator.onLine)
+}
+
+export function syncStartupCloud(signal: AbortSignal, report: (fraction: number, phase: string) => void): Promise<void> {
+  return controller.syncStartupCloud(signal, report)
+}
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
 /** Warm the most likely next circuit, not an unbounded library of atlases. */
