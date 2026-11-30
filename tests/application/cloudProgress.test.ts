@@ -340,3 +340,17 @@ it('rejects a late track list after switching accounts', async () => {
   finish(new Response(JSON.stringify({ items: [trackRevision()] })))
   await expect(pending).rejects.toThrow('Account changed')
 })
+
+
+it('verifies downloaded track content against its immutable revision hash', async () => {
+  const content = '{"format":"trackforge-track"}'
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  const transport = vi.fn<typeof fetch>(async () => backupAccount())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(content))
+  await expect(client.restoreTrackBackup(trackId, digest)).resolves.toBe(content)
+  transport.mockResolvedValueOnce(new Response(content + ' '))
+  await expect(client.restoreTrackBackup(trackId, digest)).rejects.toThrow('checksum')
+})
