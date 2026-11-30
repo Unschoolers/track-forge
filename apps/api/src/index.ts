@@ -5,10 +5,13 @@ import { getConfig } from './config.js'
 import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity } from './repository.js'
 import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit'
+import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
+
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+    if (action === 'events' && process.env.TRACKFORGE_EVENTS_ENABLED !== 'true') return response(404, { error: 'Not found.' })
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
@@ -16,6 +19,9 @@ export function handler(action: Action) {
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
+      if (action === 'events') {
+        return response(200, { events: seasonalStatus(await readProgress(config, userId), readSeasonalCatalog(), now) }, origin)
+      }
       let progress: Awaited<ReturnType<typeof readProgress>>
       if (action === 'inventory') progress = await readProgress(config, userId)
       else {
@@ -43,9 +49,9 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events'] as const) {
   app.http('trackForge' + action, {
-    methods: [action === 'inventory' ? 'GET' : 'POST', 'OPTIONS'],
+    methods: [action === 'inventory' || action === 'events' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),
   })
 }

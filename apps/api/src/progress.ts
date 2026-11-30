@@ -5,6 +5,8 @@ import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleO
 import { decodePaintGarage, decodePaintInventory, isPaintColor, PAINT_IDS, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
+import type { SeasonalProgress } from './seasonal.js';
+
 export interface PlayerProgress {
   id: "progress";
   userId: string;
@@ -16,6 +18,7 @@ export interface PlayerProgress {
   revision: number;
   activityWeek: number;
   activityIds: string[];
+  seasonalProgress?: SeasonalProgress[];
 }
 
 export function object(value: unknown): value is Record<string, unknown> {

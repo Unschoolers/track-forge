@@ -71,6 +71,7 @@ jobs:
             TRACKFORGE_ENABLED=false \
             TRACKFORGE_AUTH_PREVIEW_ENABLED=false \
             TRACKFORGE_LEGACY_IMPORT_ENABLED=false \
+            TRACKFORGE_EVENTS_ENABLED=false \
             TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://localhost --output none
@@ -90,9 +91,9 @@ jobs:
             exit 1
           fi
           echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint outfit session; do
+          for route in inventory initialize claim paint outfit session events; do
             method=POST
-            if [[ "$route" == inventory || "$route" == session ]]; then method=GET; fi
+            if [[ "$route" == inventory || "$route" == session || "$route" == events ]]; then method=GET; fi
             verified=false
             for attempt in {1..12}; do
               if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then

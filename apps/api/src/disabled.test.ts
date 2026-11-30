@@ -17,7 +17,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
