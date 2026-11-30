@@ -170,7 +170,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
     undefined,
     isPortableWindows() ? 'windows' : 'android',
-    import.meta.env.VITE_TRACKFORGE_CLOUD_PREVIEW === '1' ? 'preview' : 'production',
+    import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'preview' ? 'preview' : 'production',
   ) } : {}),
 })
 const racePerformance = (import.meta.env.DEV || import.meta.env.VITE_TRACKFORGE_RACE_PERF === '1') &&
