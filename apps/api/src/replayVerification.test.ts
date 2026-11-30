@@ -50,3 +50,24 @@ it('runs real packaged physics twice and generates the same finish and ghost', a
   await expect(verifyRaceProof(session, '111', track, encode([[simulated.ticks + 1, 0, 1, 0, 0]]), now + 60_000)).rejects.toThrow('after finish')
   await expect(verifyRaceProof(session, '111', track, encode([[60, 0, 0, 0, 0]]), now + 60_000)).rejects.toThrow('before finish')
 })
+
+it('records only accepted manual recovery cuts at the pre-step time', async () => {
+  const { simulateReplay } = await import(engine) as { simulateReplay(c: string, s: ReplaySetup, inputs: unknown): Promise<ReplayOutcome> }
+  const setup: ReplaySetup = { car: 'blue', laps: 1, seed: 123 }
+  const lead = [60, 0, 1, 0, 0]
+  const reset = [1, 0, 1, 0, 1]
+  const single = await simulateReplay(track, setup, [lead, reset, [3599, 0, 1, 0, 0]])
+  const repeated = await simulateReplay(track, setup, [lead, reset,
+    ...Array.from({ length: 20 }, () => [1, 0, 1, 0, 1]), [3579, 0, 1, 0, 0]])
+  expect(single.finished).toBe(true)
+  expect(repeated.finished).toBe(true)
+  if (!single.finished || !repeated.finished) throw Error('Recovery regression stage did not finish.')
+  expect(repeated.ticks).toBe(single.ticks)
+  expect(repeated.timeMicros).toBe(single.timeMicros)
+  expect(repeated.frames).toEqual(single.frames)
+  const cuts = single.frames.filter(frame => frame.cut)
+  expect(cuts).toHaveLength(1)
+  expect(cuts[0]?.t).toBeCloseTo(60 / 60, 9)
+  const resetIndex = single.frames.findIndex(frame => frame.cut)
+  expect(single.frames[resetIndex - 1]?.t).toBeCloseTo(1 - 0.000001, 9)
+})
