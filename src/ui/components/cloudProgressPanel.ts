@@ -74,7 +74,6 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       return
     }
     root.append(element('p', 'quest-reset', 'Cloud inventory loaded · revision ' + account.progress.revision + '. Your paints and outfits are available in Garage. Cloud rewards are shown in Quests.'))
-
   }
   render()
   if (account) run(async () => { account = await client.refresh() })
