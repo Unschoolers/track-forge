@@ -13,6 +13,10 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
     return content
   }
   const { ledger, error } = snapshot
+  if (snapshot.unavailable) {
+    content.append(element('p', 'garage-error', error ?? 'Cloud inventory is unavailable.'))
+    return content
+  }
   const current = getCarPaint(ledger.paintGarage, car)
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'),
