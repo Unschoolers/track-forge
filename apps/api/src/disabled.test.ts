@@ -75,3 +75,12 @@ it('derives the account partition exclusively from the verified Google subject',
   expect((await handler('initialize')(request, context)).status).toBe(403)
   expect(initializeProgress).not.toHaveBeenCalled()
 })
+
+it('keeps the seasonal catalog separately gated before authentication or storage access', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'false')
+  const result = await handler('events')({ method: 'GET' } as HttpRequest, {} as InvocationContext)
+  expect(result.status).toBe(404)
+  expect(gameUser).not.toHaveBeenCalled()
+  expect(readProgress).not.toHaveBeenCalled()
+})
