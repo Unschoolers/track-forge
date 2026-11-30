@@ -9,9 +9,9 @@ interface NativeGoogleIdentity {
 }
 const plugin = registerPlugin<NativeGoogleIdentity>('TrackForgeGoogleIdentity')
 
-/** Preview only: absent configuration leaves the current offline game untouched. */
+/** Android production and preview share the optional cloud account client. Server flags control capabilities. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
-  if (import.meta.env.VITE_TRACKFORGE_CLOUD_PREVIEW !== '1' || Capacitor.getPlatform() !== 'android') return undefined
+  if (Capacitor.getPlatform() !== 'android') return undefined
   const api = 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api'
   return new CloudProgressClient(api, {
     async requestCredential() {
@@ -25,7 +25,7 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
       return result.idToken
     },
     clearCredentialState: () => plugin.clearCredentialState(),
-  }, fetch, import.meta.env.VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW === '1' ? 'discover' : true, {
+  }, fetch, 'discover', {
     read: () => storage.get(STORAGE_KEYS.rememberedCloudAccount),
     write: userId => storage.set(STORAGE_KEYS.rememberedCloudAccount, userId),
     clear: () => storage.remove(STORAGE_KEYS.rememberedCloudAccount),
