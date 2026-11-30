@@ -52,7 +52,7 @@ interface OptionsNavigation {
   readonly initialTab?: 'updates' | undefined
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
-  readonly syncDevice?: (() => Promise<string>) | undefined
+  readonly syncDevice?: ((recoverMissing?: boolean) => Promise<string>) | undefined
   readonly disableDeviceSync?: (() => void) | undefined
 }
 

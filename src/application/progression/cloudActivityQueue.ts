@@ -24,12 +24,14 @@ export class CloudActivityQueue {
   async flush(cloud: CloudProgressPort, now: number): Promise<number> {
     const userId = cloud.snapshot()?.userId
     if (!userId || !cloud.snapshot()?.progress || !cloud.recordActivity) return 0
+    const epoch = cloud.accountEpoch?.()
     let expired = 0
     for (const activity of this.read(userId)) {
-      if (cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
+      if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
       // Daily quests expire at UTC midnight; do not credit yesterday to today.
       if (periodIds(activity.occurredAt).daily !== periodIds(now).daily) expired++
       else await cloud.recordActivity(activity)
+      if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
       this.save(userId, this.read(userId).filter(entry => entry.id !== activity.id))
     }
     return expired

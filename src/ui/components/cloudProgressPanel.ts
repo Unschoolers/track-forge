@@ -6,7 +6,7 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** An opt-in development preview, not a second production economy. */
-export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined, syncDevice?: () => Promise<string>, disableDeviceSync?: () => void): HTMLElement {
+export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined, syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void): HTMLElement {
   const root = element('section', 'quest-view')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
@@ -27,7 +27,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
   }
   function render(): void {
     root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account'),
-      element('p', 'quest-reset', 'Optional cloud inventory preview. Your device’s offline paints and quests remain separate.'))
+      element('p', 'quest-reset', 'Optional Google account. Your device’s offline paints and quests remain separate.'))
     const action = (label: string, id: string, operation: () => Promise<void>) => {
       const control = createMenuAction(label, id, () => run(operation))
       control.disabled = busy
@@ -79,6 +79,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     if (account.trackBackupsAllowed && syncDevice) {
       root.append(element('p', 'quest-reset', 'Sync this device’s saved tracks and, when enabled, personal race records and ghosts to this Google account. Local edits are retained on conflict. Automatic sync follows on returning home.'))
       action('Sync device data', 'cloud-device-sync', async () => { syncStatus = await syncDevice() })
+      action('Recover missing cloud data', 'cloud-device-recover', async () => { syncStatus = await syncDevice(true) })
       if (disableDeviceSync) action('Disable automatic device sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); syncStatus = 'Automatic device sync disabled.' })
       if (syncStatus) root.append(element('p', 'quest-reset', syncStatus))
     }

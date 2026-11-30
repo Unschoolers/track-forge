@@ -17,7 +17,7 @@ interface SyncGhostStore {
 }
 
 const consentKey = 'trackforge-personal-sync-owner-v1'
-interface Manifest { seen: string[]; tracks: Record<string, string> }
+interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string> }
 
 /** Private device sync. Immutable server versions preserve conflicting edits.
  * Explicit initial consent avoids silently uploading this device's library to a new account. */
@@ -36,34 +36,38 @@ export class PersonalSync {
     return Boolean(account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
   }
 
-  sync(explicit = false): Promise<string> {
-    if (this.pending) return this.pending
+  sync(explicit = false, recoverMissing = false): Promise<string> {
+    if (this.pending) return recoverMissing ? Promise.reject(new Error('Synchronization already in progress; retry recovery when it completes.')) : this.pending
     const owner = this.cloud.snapshot()?.userId
     if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
-    if (explicit && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
-    const pending = this.run(owner)
+    if (explicit && !recoverMissing && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
+    const pending = this.run(owner, recoverMissing)
     this.pending = pending
     void pending.then(() => { if (this.pending === pending) this.pending = undefined },
       () => { if (this.pending === pending) this.pending = undefined })
     return pending
   }
 
-  private async run(owner: string): Promise<string> {
+  private async run(owner: string, recoverMissing: boolean): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
     const key = 'trackforge-personal-sync-manifest-v1:' + owner
     const manifest: Manifest = JSON.parse(this.storage.get(key) ?? '{"seen":[],"tracks":{}}')
+    if (!Array.isArray(manifest.seen) || !manifest.tracks || typeof manifest.tracks !== 'object') throw new Error('Invalid sync checkpoint; local data kept.')
     const seen = new Set(manifest.seen)
     const baseline = new Map(Object.entries(manifest.tracks))
+    const pendingTracks = new Map(Object.entries(manifest.pendingTracks ?? {}))
+    const epoch = cloud.accountEpoch?.()
     let uploaded = 0, downloaded = 0, conflicts = 0
     const check = () => {
-      if (cloud.snapshot()?.userId !== owner || this.storage.get(consentKey) !== owner || !this.canApply()) {
+      if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== owner || (!recoverMissing && this.storage.get(consentKey) !== owner) || !this.canApply()) {
         throw new Error('Synchronization paused because the account or screen changed.')
       }
     }
     const checkpoint = () => {
-      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline) }))) {
+      check()
+      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline), pendingTracks: Object.fromEntries(pendingTracks) }))) {
         throw new Error('Could not save sync checkpoint.')
       }
     }
@@ -88,11 +92,19 @@ export class PersonalSync {
         if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
       }
       const known = new Set(remote.map(item => JSON.stringify([item.key, item.hash])))
+      // Recover writes which committed but lost their HTTP acknowledgement.
+      if (kind === 'track') for (const [trackKey, hash] of pendingTracks) {
+        if (known.has(JSON.stringify([trackKey, hash]))) {
+          baseline.set(trackKey, hash)
+          pendingTracks.delete(trackKey)
+          checkpoint()
+        }
+      }
       const conflicted = new Set<string>()
       const candidates = kind === 'track' ? [...latest.values()] : remote
       for (const item of candidates) {
         check()
-        if (seen.has(item.id)) continue
+        if (seen.has(item.id) && !recoverMissing) continue
         const value = await cloud.downloadPersonal(kind, item.id)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
@@ -101,20 +113,26 @@ export class PersonalSync {
           const track = await decodePrivateTrack(decoded, item.key)
           check()
           const existing = this.tracks.find(track.id)
-          const localHash = existing ? await personalHash(JSON.stringify(existing)) : undefined
+          const localContent = existing ? JSON.stringify(existing) : undefined
+          const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
           check()
           if (localHash === item.hash) baseline.set(item.key, item.hash)
-          else if (existing && localHash !== baseline.get(item.key)) {
+          else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
+            // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
+          } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
             conflicts++
             conflicted.add(item.key)
             continue
-          } else if (!existing && baseline.has(item.key)) {
+          } else if (!existing && baseline.has(item.key) && !recoverMissing) {
             // A local deletion is not silently reversed on this device.
             seen.add(item.id)
             checkpoint()
             continue
           } else {
+            const latestLocal = this.tracks.find(track.id)
+            if ((latestLocal ? JSON.stringify(latestLocal) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
             if (!await this.tracks.save(track)) throw new Error('Could not restore cloud track.')
+            check()
             baseline.set(item.key, await personalHash(JSON.stringify(this.tracks.find(track.id) ?? track)))
             downloaded++
           }
@@ -128,6 +146,7 @@ export class PersonalSync {
         seen.add(item.id)
         checkpoint()
       }
+      if (recoverMissing) continue // Explicit recovery never pushes local data.
       const allTracks = this.tracks.list()
       const entries: [string, unknown][] = kind === 'track'
         ? allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
@@ -142,11 +161,12 @@ export class PersonalSync {
         const hash = await personalHash(content)
         check()
         if (known.has(JSON.stringify([itemKey, hash]))) continue
+        if (kind === 'track') { pendingTracks.set(itemKey, hash); checkpoint() }
         const item = await cloud.uploadPersonal(kind, itemKey, content)
         check()
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
-        if (kind === 'track') baseline.set(itemKey, hash)
+        if (kind === 'track') { baseline.set(itemKey, hash); pendingTracks.delete(itemKey) }
         uploaded++
         checkpoint()
       }

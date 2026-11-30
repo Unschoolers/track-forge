@@ -1227,10 +1227,10 @@ export class AppController {
     }
   }
 
-  async syncPersonalData(): Promise<string> {
+  async syncPersonalData(recoverMissing = false): Promise<string> {
     const sync = this.dependencies.personalSync
     if (!sync || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
-    return sync.sync(true)
+    return sync.sync(true, recoverMissing)
   }
 
   private refreshCloudGameplay(): void {
@@ -1238,7 +1238,7 @@ export class AppController {
     this.runCloudMutation(async cloud => {
       await cloud.refresh()
       const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
-      if (expired) this.cloudError = 'Some pending activities expired at the daily reset.'
+      if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
       const sync = this.dependencies.personalSync
       if (sync?.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none') {
         try {
