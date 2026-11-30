@@ -1,4 +1,4 @@
-import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
+import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
@@ -6,8 +6,15 @@ import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/do
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import type { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
-import type { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+import type { GhostRun } from '@/application/race/ghostReplay'
+
+interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'> {
+  mergeCloudScores(trackId: Track['id'], value: unknown): boolean
+}
+interface SyncGhostStore {
+  cloudRuns(): Readonly<Record<string, GhostRun>>
+  mergeCloudRun(key: string, value: unknown): boolean
+}
 
 const consentKey = 'trackforge-personal-sync-owner-v1'
 interface Manifest { seen: string[]; tracks: Record<string, string> }
@@ -17,8 +24,8 @@ interface Manifest { seen: string[]; tracks: Record<string, string> }
 export class PersonalSync {
   private pending: Promise<string> | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
-    private readonly tracks: TrackStore, private readonly scores: BrowserScoreRepository,
-    private readonly ghosts: BrowserGhostRepository, private readonly canApply: () => boolean) {}
+    private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
+    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean) {}
 
   disable(): void {
     if (!this.storage.remove(consentKey)) throw new Error('Could not disable device synchronization.')
