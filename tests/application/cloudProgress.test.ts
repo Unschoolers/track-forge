@@ -104,3 +104,13 @@ it('does not accept malformed entitlement data or leak the old account during a 
   await expect(client.signIn()).rejects.toThrow('Invalid cloud inventory')
   expect(client.snapshot()).toBeUndefined()
 })
+
+it('invokes browser fetch with the global receiver in the Android authentication preview', async () => {
+  const transport: typeof fetch = function (this: unknown) {
+    if (this !== globalThis) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation")
+    return Promise.resolve(new Response(JSON.stringify({ userId: '123', progress: null, authOnly: true })))
+  }
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport, true)
+  await expect(client.signIn()).resolves.toEqual({ userId: '123', progress: null, authOnly: true })
+  await expect(client.refresh()).resolves.toMatchObject({ userId: '123' })
+})

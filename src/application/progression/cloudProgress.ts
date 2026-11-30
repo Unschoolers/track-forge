@@ -89,7 +89,9 @@ export class CloudProgressClient implements CloudProgressPort {
     const generation = this.generation
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
-    const response = await this.fetcher(this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
+    // Native Window.fetch must not be invoked with CloudProgressClient as its receiver.
+    const fetcher = this.fetcher
+    const response = await fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'omit',
       cache: 'no-store',
