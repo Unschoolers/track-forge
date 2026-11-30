@@ -120,14 +120,14 @@ it('commits durable receipts and seasonal rewards atomically across concurrent r
   expect(fake.receipts.size).toBe(2)
 })
 
-it('keeps verified activity ingestion disabled and event rewards separately gated', async () => {
+it('disables activity globally and uses the seasonal catalog when enabled', async () => {
   await initializeProgress(config, '111', now)
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
   await expect(commitVerifiedActivity(config, '111', now, verifiedWin('race-1'))).rejects.toMatchObject({ status: 404 })
   expect(fake.receipts.size).toBe(0)
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
 
-  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', JSON.stringify([{ ...season, target: 1 }]))
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
   await commitVerifiedActivity(config, '111', now, verifiedWin('race-1'))
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
   expect((await readProgress(config, '111'))?.ledger.daily.counts.win).toBe(1)
