@@ -7,6 +7,8 @@ on:
       - 'src/domain/**'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
+      - 'src/application/race/ghostRecording.ts'
+      - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/api.yml'
   push:
@@ -16,6 +18,8 @@ on:
       - 'src/domain/**'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
+      - 'src/application/race/ghostRecording.ts'
+      - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/api.yml'
   workflow_dispatch:
