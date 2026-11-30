@@ -366,3 +366,20 @@ it('submits a stable casual activity ID and never sends another account identity
     method: 'POST', body: JSON.stringify(activity),
   }))
 })
+
+
+it('ignores a late cloud inventory response after startup cancellation', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  let complete!: (response: Response) => void
+  transport.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
+  const controller = new AbortController()
+  const pending = client.refresh(controller.signal)
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
+    expect.objectContaining({ signal: controller.signal }))
+  controller.abort(new Error('Boot deadline'))
+  complete(progressReply(2))
+  await expect(pending).rejects.toThrow('Boot deadline')
+  expect(client.snapshot()?.progress?.revision).toBe(1)
+})
