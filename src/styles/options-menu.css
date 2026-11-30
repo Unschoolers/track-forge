@@ -222,7 +222,8 @@
 .options-modal .cloud-account-row > svg { width: 2rem; height: 2rem; color: var(--menu-ink); }
 .options-modal .cloud-account-title { margin: 0; font: 750 1rem/1.25 system-ui, sans-serif; color: var(--menu-ink); }
 .options-modal .cloud-account-status { margin: .22rem 0 0; font: 550 .8rem/1.35 system-ui, sans-serif; color: var(--menu-muted); }
-.options-modal .cloud-account-status[data-status='connected'] { color: #77e0ad; }
+.options-modal .cloud-account-status[data-status='synced'] { color: #77e0ad; }
+.options-modal .cloud-account-status[data-status='synced']::before { content: '✓ '; }
 .options-modal .cloud-account-status[data-status='error'] { color: #ffb09d; }
 .options-modal .cloud-account-more {
   display: grid; place-items: center; width: 44px; height: 44px;
