@@ -17,7 +17,7 @@ export interface ActivityReceipt {
   readonly occurredAt: number
 }
 
-export function activityReceipt(userId: string, activity: VerifiedActivity, now: number): ActivityReceipt {
+export function activityReceipt(userId: string, activity: VerifiedActivity, now: number, casual = false): ActivityReceipt {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(activity.id) || !Number.isSafeInteger(activity.occurredAt) ||
       activity.occurredAt < 0 || activity.occurredAt > now) throw new Error('Invalid verified activity identity or time.')
   const event = activity.event
@@ -26,7 +26,7 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
     if (typeof event.trackId !== 'string' || !event.trackId || event.trackId.length > 128) throw new Error('Invalid verified track.')
     canonical = ['build', event.trackId]
   } else if (event.kind === 'race') {
-    if (!Array.isArray(event.activities) || !event.activities.includes('finish') ||
+    if (!Array.isArray(event.activities) || (!event.activities.includes('finish') && !(casual && event.activities.length === 1 && event.activities[0] === 'win')) ||
         event.activities.some(kind => !QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
       throw new Error('Invalid verified race activities.')
     }
@@ -41,4 +41,23 @@ export function requireCurrentActivity(activity: VerifiedActivity, now: number):
   if (periodIds(activity.occurredAt).daily !== periodIds(now).daily) {
     throw new HttpError(409, 'Verified activity is outside the current UTC day.')
   }
+}
+
+/** Client-trusted casual activity, not proof of a real race. Strict shape validation only. */
+export function decodeCasualActivity(value: Record<string, unknown>, now: number): VerifiedActivity {
+  if (typeof value.id !== 'string' || typeof value.occurredAt !== 'number' ||
+      !value.event || typeof value.event !== 'object' || Array.isArray(value.event)) {
+    throw new HttpError(400, 'Invalid casual activity.')
+  }
+  const event = value.event as Record<string, unknown>
+  let activity: VerifiedActivity
+  if (event.kind === 'build' && typeof event.trackId === 'string') {
+    activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'build', trackId: event.trackId } }
+  } else if (event.kind === 'race' && Array.isArray(event.activities) && event.activities.length <= 4 &&
+      event.activities.every(kind => QUEST_KINDS.some(candidate => candidate === kind && candidate !== 'build'))) {
+    activity = { id: value.id, occurredAt: value.occurredAt, event: { kind: 'race', activities: event.activities } }
+  } else throw new HttpError(400, 'Invalid casual activity.')
+  try { activityReceipt('validation', activity, now, true) }
+  catch { throw new HttpError(400, 'Invalid casual activity.') }
+  return activity
 }
