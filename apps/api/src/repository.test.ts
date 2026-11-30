@@ -100,7 +100,7 @@ const season = { id: 'winter-test-v1', title: 'Test event', startsAt: now, endsA
 
 it('commits durable receipts and seasonal rewards atomically across concurrent requests', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'true')
+
   vi.stubEnv('TRACKFORGE_EVENT_CATALOG', JSON.stringify([season]))
   await initializeProgress(config, '111', now)
   await Promise.all([
@@ -126,7 +126,7 @@ it('keeps verified activity ingestion disabled and event rewards separately gate
   await expect(commitVerifiedActivity(config, '111', now, verifiedWin('race-1'))).rejects.toMatchObject({ status: 404 })
   expect(fake.receipts.size).toBe(0)
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'false')
+
   vi.stubEnv('TRACKFORGE_EVENT_CATALOG', JSON.stringify([{ ...season, target: 1 }]))
   await commitVerifiedActivity(config, '111', now, verifiedWin('race-1'))
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
