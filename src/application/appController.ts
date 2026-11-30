@@ -1,7 +1,7 @@
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { newQuestLedger, pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
@@ -94,6 +94,7 @@ export class AppController {
   private cloudBusy = false
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
+  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -1227,27 +1228,77 @@ export class AppController {
     }
   }
 
+  cloudSyncInfo(): CloudSyncInfo {
+    const cloud = this.dependencies.cloudProgress
+    const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.()
+    const history = owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
+    let pendingActivities: number | null = null
+    let queueError: string | null = null
+    try { if (owner) pendingActivities = this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null }
+    catch (error) { queueError = error instanceof Error ? error.message : 'Pending activity storage unavailable.' }
+    return {
+      enabled: this.dependencies.personalSync?.enabled() ?? false,
+      busy: this.cloudBusy,
+      lastAttempt: history?.lastAttempt ?? null,
+      lastSuccess: history?.lastSuccess ?? null,
+      lastError: queueError ?? history?.lastError ?? this.cloudError,
+      lastResult: history?.lastResult ?? null,
+      pendingActivities,
+    }
+  }
+
+  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean): Promise<string> {
+    const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.()
+    const history = owner ? {
+      owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
+      lastError: null as string | null, lastResult: null as string | null,
+    } : undefined
+    if (history) this.syncHistory = history
+    try {
+      const account = await cloud.refresh()
+      if (owner && account.userId !== owner) throw new Error('Account changed.')
+      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
+      const sync = this.dependencies.personalSync
+      let result = 'Cloud inventory and activities synchronized.'
+      if (account.trackBackupsAllowed && sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none'))) {
+        result = await sync.sync(explicit)
+        if (result.includes('conflict(s)')) {
+          if (history) history.lastError = result
+          this.personalSyncNotice = result
+        }
+      }
+      if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
+      if (history) {
+        history.lastResult = result
+        if (!history.lastError) history.lastSuccess = this.now()
+      }
+      return result
+    } catch (error) {
+      if (history) history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
+      throw error
+    }
+  }
+
   async syncPersonalData(recoverMissing = false): Promise<string> {
-    const sync = this.dependencies.personalSync
-    if (!sync || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
-    return sync.sync(true, recoverMissing)
+    const cloud = this.dependencies.cloudProgress
+    if (!cloud || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
+    if (this.cloudBusy) throw new Error('Synchronization already in progress.')
+    this.cloudBusy = true
+    try {
+      if (recoverMissing) {
+        if (!this.dependencies.personalSync) throw new Error('Cloud recovery unavailable.')
+        return await this.dependencies.personalSync.sync(true, true)
+      }
+      const result = await this.synchronizeAccount(cloud, true)
+      this.cloudError = null
+      return result
+    } finally { this.cloudBusy = false }
   }
 
   private refreshCloudGameplay(): void {
     if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
     this.runCloudMutation(async cloud => {
-      await cloud.refresh()
-      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
-      if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
-      const sync = this.dependencies.personalSync
-      if (sync?.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none') {
-        try {
-          const result = await sync.sync()
-          if (result.includes('conflict(s)')) this.personalSyncNotice = result
-        } catch (error) {
-          this.personalSyncNotice = error instanceof Error ? error.message : 'Device synchronization failed.'
-        }
-      }
+      await this.synchronizeAccount(cloud, false)
     }, true)
   }
 
