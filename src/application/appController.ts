@@ -93,6 +93,7 @@ export class AppController {
   private questActivityPending = false
   private cloudBusy = false
   private cloudError: string | null = null
+  private personalSyncNotice: string | null = null
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -1240,8 +1241,12 @@ export class AppController {
       if (expired) this.cloudError = 'Some pending activities expired at the daily reset.'
       const sync = this.dependencies.personalSync
       if (sync?.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none') {
-        const result = await sync.sync()
-        if (result.includes('conflict(s)')) this.cloudError = result
+        try {
+          const result = await sync.sync()
+          if (result.includes('conflict(s)')) this.personalSyncNotice = result
+        } catch (error) {
+          this.personalSyncNotice = error instanceof Error ? error.message : 'Device synchronization failed.'
+        }
       }
     }, true)
   }
@@ -1263,6 +1268,7 @@ export class AppController {
     const owner = cloud.snapshot()?.userId
     this.cloudBusy = true
     this.cloudError = null
+    this.personalSyncNotice = null
     this.update({ ...this.state, notice: null })
     void operation(cloud).catch((error: unknown) => {
       const currentOwner = cloud.snapshot()?.userId
@@ -1270,7 +1276,7 @@ export class AppController {
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.cloudBusy = false
-      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError })
+      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
     })
   }
 
