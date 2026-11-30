@@ -1241,7 +1241,7 @@ export class AppController {
       busy: this.cloudBusy,
       lastAttempt: history?.lastAttempt ?? null,
       lastSuccess: history?.lastSuccess ?? null,
-      lastError: queueError ?? history?.lastError ?? this.cloudError,
+      lastError: queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
       lastResult: history?.lastResult ?? null,
       pendingActivities,
     }
@@ -1251,7 +1251,8 @@ export class AppController {
     const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.()
     const history = owner ? {
       owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
-      lastError: null as string | null, lastResult: null as string | null,
+      lastError: this.syncHistory?.owner === owner ? this.syncHistory.lastError : null,
+      lastResult: this.syncHistory?.owner === owner ? this.syncHistory.lastResult : null,
     } : undefined
     if (history) this.syncHistory = history
     try {
@@ -1260,17 +1261,24 @@ export class AppController {
       const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
       const sync = this.dependencies.personalSync
       let result = 'Cloud inventory and activities synchronized.'
-      if (account.trackBackupsAllowed && sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none'))) {
-        result = await sync.sync(explicit)
-        if (result.includes('conflict(s)')) {
-          if (history) history.lastError = result
-          this.personalSyncNotice = result
+      const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
+      if (account.trackBackupsAllowed && sync && fullSync) {
+        try {
+          result = await sync.sync(explicit)
+          if (history) history.lastError = result.includes('conflict(s)') ? result : null
+          if (result.includes('conflict(s)')) this.personalSyncNotice = result
+        } catch (error) {
+          if (history) history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
+          if (explicit) throw error
+          // Track backup failures must not disable inventory spending or quest claims.
+          this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
+          return this.personalSyncNotice
         }
-      }
+      } else if (fullSync && history) history.lastError = null
       if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
-      if (history) {
+      if (history && fullSync) {
         history.lastResult = result
-        if (!history.lastError) history.lastSuccess = this.now()
+        if (!history.lastError && account.progress) history.lastSuccess = this.now()
       }
       return result
     } catch (error) {
