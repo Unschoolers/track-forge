@@ -419,3 +419,7 @@ is logged as a warning and never credited as distance; inconsistent jumps
 remain errors. AI checks remain unchanged. Sensitivity schema 3 rejects
 comparisons with any non-recovery error on either side. CI must rerun the
 pilot study before these data can support point prices.
+
+### CI scope for cloud authentication changes
+
+The AI optimization and matched-physics workflows exclude only the two cloud authentication/inventory transport modules (`src/application/progression/cloudProgress.ts` and `src/infrastructure/auth/nativeCloudProgress.ts`) from their otherwise conservative source-path triggers. Neither is imported by the simulation harness or race engine. Mixed changes touching racing code, fixtures, or optimization tooling still trigger the existing studies. API checks, game build, unit tests, and mobile gameplay QA remain unchanged. Manual AI optimization dispatch remains available. Revisit these exclusions if either transport becomes a simulator dependency.
