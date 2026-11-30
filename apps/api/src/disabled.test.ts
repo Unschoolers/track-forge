@@ -92,8 +92,7 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
   expect(deployment).toContain(`TRACKFORGE_ALLOWED_ORIGINS=${origin} --output none`)
   expect(local.Values.TRACKFORGE_ALLOWED_ORIGINS).toBe(origin)
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
-  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   const context = { error: vi.fn() } as unknown as InvocationContext
   const preflight = (requestOrigin: string) => ({
     method: 'OPTIONS', headers: new Headers({
@@ -115,7 +114,6 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
 })
 
 it('advertises inventory availability only when explicitly enabled without reading player data', async () => {
-  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
   vi.mocked(gameUser).mockResolvedValue('123')
