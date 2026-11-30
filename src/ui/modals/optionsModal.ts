@@ -115,10 +115,8 @@ export function createOptionsModal(
   )
   topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
   frame.body.append(topper)
-  if (navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
-    frame.body.append(createCloudProgressPanel(navigation.cloudProgress, state.quests?.error ? undefined : state.quests?.ledger))
-  }
   capture('profile', profileStart)
+  let cloudPanelMounted = false
   const raceStart = frame.body.children.length
   if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
     const raceSettings = element('section', 'options-race-settings')
@@ -490,6 +488,10 @@ export function createOptionsModal(
   const buttons = new Map<OptionsTab, HTMLButtonElement>()
   const tabScroll = new Map<OptionsTab, number>()
   const selectTab = (tab: OptionsTab) => {
+    if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
+      cloudPanelMounted = true
+      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, state.quests?.error ? undefined : state.quests?.ledger))
+    }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab
     for (const [key, panel] of tabSections) {
