@@ -228,7 +228,7 @@ jobs:
             exit 1
           fi
           status=$(curl --silent --show-error --max-time 60 -X POST -H "x-functions-key: $key" -o "$RUNNER_TEMP/item-probe.json" -w '%{http_code}' "$endpoint")
-          if [[ "$status" != 200 ]] || ! jq -e '.cosmos == "ok" and .itemLifecycle == "ok"' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
+          if [[ "$status" != 200 ]] || ! jq -e '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == ["players","tracks","records","ghosts"]' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
           fi
