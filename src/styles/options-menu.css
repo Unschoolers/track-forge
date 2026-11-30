@@ -205,3 +205,40 @@
 [data-graphics-quality='low'] .options-modal .setup-section { background: #18232d; }
 [data-graphics-quality='low'] .options-modal .options-tab-panel .setup-choice:not(.active),
 [data-graphics-quality='low'] .options-modal .toggle-button:not(.active) { background: #22313e; }
+
+/* Account state is a compact settings row, not a separate technical dashboard. */
+.options-modal .cloud-account {
+  min-width: 0;
+  border-bottom: 1px solid #ffffff26;
+  padding: .25rem .15rem .8rem;
+}
+.options-modal .cloud-account-row {
+  display: grid;
+  grid-template-columns: 2.35rem minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: .75rem;
+  min-height: 64px;
+}
+.options-modal .cloud-account-row > svg { width: 2rem; height: 2rem; color: var(--menu-ink); }
+.options-modal .cloud-account-title { margin: 0; font: 750 1rem/1.25 system-ui, sans-serif; color: var(--menu-ink); }
+.options-modal .cloud-account-status { margin: .22rem 0 0; font: 550 .8rem/1.35 system-ui, sans-serif; color: var(--menu-muted); }
+.options-modal .cloud-account-status[data-status='synced'] { color: #77e0ad; }
+.options-modal .cloud-account-status[data-status='synced']::before { content: '✓ '; }
+.options-modal .cloud-account-status[data-status='error'] { color: #ffb09d; }
+.options-modal .cloud-account-more {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border: 0; border-radius: 50%; background: transparent;
+  color: var(--menu-ink); font: 800 1.65rem/1 system-ui, sans-serif;
+  touch-action: manipulation;
+}
+.options-modal .cloud-account-more[aria-expanded='true'], .options-modal .cloud-account-more:focus-visible { background: #ffffff19; }
+.options-modal .cloud-account-actions, .options-modal .cloud-account-diagnostics {
+  display: grid; gap: .5rem; margin-top: .55rem;
+  padding: .65rem; border-radius: 1rem; border: 1px solid #ffffff20;
+  background: #17232de8;
+}
+.options-modal .cloud-account-actions .tf-menu-action { min-height: 44px; text-align: left; justify-content: flex-start; padding: .6rem .85rem; }
+.options-modal .cloud-account-report {
+  margin: 0; max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .72rem/1.5 var(--menu-mono); color: var(--menu-muted); user-select: text;
+}

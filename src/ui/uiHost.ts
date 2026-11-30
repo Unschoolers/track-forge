@@ -1,4 +1,4 @@
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { receivedPaint } from '@/domain/progression/carPaint'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
@@ -65,6 +65,7 @@ export interface UiControllerPort {
 export interface UiRuntime {
   readonly cloudProgress?: CloudProgressPort
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
+  readonly cloudSyncInfo?: () => CloudSyncInfo
   readonly disableDeviceSync?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
@@ -826,6 +827,7 @@ export class DomUiHost implements UiHost {
           availableUpdate: this.availableUpdate,
           cloudProgress: this.runtime.cloudProgress,
           syncDevice: this.runtime.syncDevice,
+          cloudSyncInfo: this.runtime.cloudSyncInfo,
           disableDeviceSync: this.runtime.disableDeviceSync,
         })
       case 'pause': {

@@ -1,5 +1,5 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
-import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind } from './cloudProgress'
+import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
@@ -36,20 +36,20 @@ export class PersonalSync {
     return Boolean(account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
   }
 
-  sync(explicit = false, recoverMissing = false): Promise<string> {
+  sync(explicit = false, recoverMissing = false, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     if (this.pending) return recoverMissing ? Promise.reject(new Error('Synchronization already in progress; retry recovery when it completes.')) : this.pending
     const owner = this.cloud.snapshot()?.userId
     if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
     if (explicit && !recoverMissing && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
-    const pending = this.run(owner, recoverMissing)
+    const pending = this.run(owner, recoverMissing, signal, report)
     this.pending = pending
     void pending.then(() => { if (this.pending === pending) this.pending = undefined },
       () => { if (this.pending === pending) this.pending = undefined })
     return pending
   }
 
-  private async run(owner: string, recoverMissing: boolean): Promise<string> {
+  private async run(owner: string, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
     const key = 'trackforge-personal-sync-manifest-v1:' + owner
@@ -61,6 +61,7 @@ export class PersonalSync {
     const epoch = cloud.accountEpoch?.()
     let uploaded = 0, downloaded = 0, conflicts = 0
     const check = () => {
+      signal?.throwIfAborted()
       if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== owner || (!recoverMissing && this.storage.get(consentKey) !== owner) || !this.canApply()) {
         throw new Error('Synchronization paused because the account or screen changed.')
       }
@@ -72,13 +73,17 @@ export class PersonalSync {
       }
     }
     const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
-    for (const kind of kinds) {
+    for (const [index, kind] of kinds.entries()) {
+      const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
+      const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
+      check()
+      emit(0, 'Checking ' + label)
       const remote: PersonalSyncItem[] = []
       let cursor: string | undefined
       const cursors = new Set<string>()
       do {
         check()
-        const page = await cloud.listPersonal(kind, cursor)
+        const page = await cloud.listPersonal(kind, cursor, signal)
         check()
         remote.push(...page.items)
         cursor = page.cursor
@@ -102,10 +107,12 @@ export class PersonalSync {
       }
       const conflicted = new Set<string>()
       const candidates = kind === 'track' ? [...latest.values()] : remote
+      let checked = 0
       for (const item of candidates) {
+        emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
         if (seen.has(item.id) && !recoverMissing) continue
-        const value = await cloud.downloadPersonal(kind, item.id)
+        const value = await cloud.downloadPersonal(kind, item.id, signal)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
         const decoded: unknown = JSON.parse(value.content)
@@ -154,7 +161,9 @@ export class PersonalSync {
           ? [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
             .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
           : Object.entries(this.ghosts.cloudRuns())
+      let pushed = 0
       for (const [itemKey, value] of entries) {
+        emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
         check()
         if (conflicted.has(itemKey)) continue
         const content = JSON.stringify(value)
@@ -162,7 +171,7 @@ export class PersonalSync {
         check()
         if (known.has(JSON.stringify([itemKey, hash]))) continue
         if (kind === 'track') { pendingTracks.set(itemKey, hash); checkpoint() }
-        const item = await cloud.uploadPersonal(kind, itemKey, content)
+        const item = await cloud.uploadPersonal(kind, itemKey, content, signal)
         check()
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
@@ -170,6 +179,8 @@ export class PersonalSync {
         uploaded++
         checkpoint()
       }
+      check()
+      emit(1, 'Synchronized ' + label)
     }
     return 'Cloud sync: ' + uploaded + ' uploaded, ' + downloaded + ' restored.' +
       (conflicts ? ' ' + conflicts + ' track conflict(s); local and cloud edits retained separately; manual resolution required.' : '')
