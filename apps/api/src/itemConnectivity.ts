@@ -52,9 +52,15 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
 }
 
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
-  const container = cosmosContainer(config, 'players')
-  await exerciseItemLifecycle({
-    async create(document) { await container.items.create(document) },
+  for (const [name, partitionKey] of [['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId']] as const) {
+    const container = cosmosContainer(config, name)
+    const { resource } = await container.read()
+    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== '/' + partitionKey) {
+      throw new Error('Unexpected Cosmos container configuration: ' + name)
+    }
+    try {
+      await exerciseItemLifecycle({
+    async create(document) { await container.items.create({ ...document, [partitionKey]: document.userId }) },
     async read(id, userId) {
       try {
         const { resource } = await container.item(id, userId).read<ProbeDocument & { _etag: string }>()
@@ -62,10 +68,12 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
     },
     async replace(document, etag) {
-      await container.item(document.id, document.userId).replace(document, {
+      await container.item(document.id, document.userId).replace({ ...document, [partitionKey]: document.userId }, {
         accessCondition: { type: 'IfMatch', condition: etag },
       })
     },
     async remove(id, userId) { await container.item(id, userId).delete() },
-  })
+      })
+    } catch (error) { throw new Error('Cosmos item lifecycle failed for ' + name + ': ' + (error instanceof Error ? error.message : 'Unknown error'), { cause: error }) }
+  }
 }
