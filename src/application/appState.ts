@@ -75,6 +75,7 @@ export type AppOverlay =
 
 export interface AppSnapshot {
   readonly quests?: QuestSnapshot | undefined
+  readonly localQuests?: QuestSnapshot | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
@@ -133,6 +134,8 @@ export type AppCommand =
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
+  | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }
+  | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'go-home' }
