@@ -1,0 +1,167 @@
+import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
+import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind } from './cloudProgress'
+import { personalHash } from './cloudProgress'
+import { asTrackId, type Track } from '@/domain/model'
+import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
+import { isSeededTrack } from '@/domain/track/trackCreator'
+import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
+import type { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
+import type { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+
+const consentKey = 'trackforge-personal-sync-owner-v1'
+interface Manifest { seen: string[]; tracks: Record<string, string> }
+
+/** Private device sync. Immutable server versions preserve conflicting edits.
+ * Explicit initial consent avoids silently uploading this device's library to a new account. */
+export class PersonalSync {
+  private pending: Promise<string> | undefined
+  constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
+    private readonly tracks: TrackStore, private readonly scores: BrowserScoreRepository,
+    private readonly ghosts: BrowserGhostRepository, private readonly canApply: () => boolean) {}
+
+  enabled(): boolean {
+    const account = this.cloud.snapshot()
+    return Boolean(account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
+  }
+
+  sync(explicit = false): Promise<string> {
+    if (this.pending) return this.pending
+    const owner = this.cloud.snapshot()?.userId
+    if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
+    if (!explicit && !this.enabled()) return Promise.resolve('')
+    if (explicit && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
+    const pending = this.run(owner)
+    this.pending = pending
+    void pending.then(() => { if (this.pending === pending) this.pending = undefined },
+      () => { if (this.pending === pending) this.pending = undefined })
+    return pending
+  }
+
+  private async run(owner: string): Promise<string> {
+    const cloud = this.cloud
+    if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
+    const key = 'trackforge-personal-sync-manifest-v1:' + owner
+    const manifest: Manifest = JSON.parse(this.storage.get(key) ?? '{"seen":[],"tracks":{}}')
+    const seen = new Set(manifest.seen)
+    const baseline = new Map(Object.entries(manifest.tracks))
+    let uploaded = 0, downloaded = 0, conflicts = 0
+    const check = () => {
+      if (cloud.snapshot()?.userId !== owner || this.storage.get(consentKey) !== owner || !this.canApply()) {
+        throw new Error('Synchronization paused because the account or screen changed.')
+      }
+    }
+    const checkpoint = () => {
+      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline) }))) {
+        throw new Error('Could not save sync checkpoint.')
+      }
+    }
+    const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
+    for (const kind of kinds) {
+      const remote: PersonalSyncItem[] = []
+      let cursor: string | undefined
+      const cursors = new Set<string>()
+      do {
+        check()
+        const page = await cloud.listPersonal(kind, cursor)
+        check()
+        remote.push(...page.items)
+        cursor = page.cursor
+        if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
+        if (cursor) cursors.add(cursor)
+      } while (cursor)
+      // Only the most recently stored track version is considered for automatic restore.
+      const latest = new Map<string, PersonalSyncItem>()
+      for (const item of remote) {
+        const previous = latest.get(item.key)
+        if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
+      }
+      const known = new Set(remote.map(item => JSON.stringify([item.key, item.hash])))
+      const candidates = kind === 'track' ? [...latest.values()] : remote
+      for (const item of candidates) {
+        check()
+        if (seen.has(item.id)) continue
+        const value = await cloud.downloadPersonal(kind, item.id)
+        check()
+        if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
+        const decoded: unknown = JSON.parse(value.content)
+        if (kind === 'track') {
+          const track = await decodePrivateTrack(decoded, item.key)
+          check()
+          const existing = this.tracks.find(track.id)
+          const localHash = existing ? await personalHash(JSON.stringify(existing)) : undefined
+          check()
+          if (localHash === item.hash) baseline.set(item.key, item.hash)
+          else if (existing && localHash !== baseline.get(item.key)) {
+            conflicts++
+            continue
+          } else if (!existing && baseline.has(item.key)) {
+            // A local deletion is not silently reversed on this device.
+            seen.add(item.id)
+            checkpoint()
+            continue
+          } else {
+            if (!await this.tracks.save(track)) throw new Error('Could not restore cloud track.')
+            baseline.set(item.key, await personalHash(JSON.stringify(this.tracks.find(track.id) ?? track)))
+            downloaded++
+          }
+        } else if (kind === 'score') {
+          if (!await this.scores.mergeCloudScores(asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
+          downloaded++
+        } else {
+          if (!this.ghosts.mergeCloudRun(item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
+          downloaded++
+        }
+        seen.add(item.id)
+        checkpoint()
+      }
+      const allTracks = this.tracks.list()
+      const entries: [string, unknown][] = kind === 'track'
+        ? allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
+        : kind === 'score'
+          ? [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
+            .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
+          : Object.entries(this.ghosts.cloudRuns())
+      for (const [itemKey, value] of entries) {
+        check()
+        const content = JSON.stringify(value)
+        const hash = await personalHash(content)
+        check()
+        if (known.has(JSON.stringify([itemKey, hash]))) continue
+        const item = await cloud.uploadPersonal(kind, itemKey, content)
+        check()
+        if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
+        seen.add(item.id)
+        if (kind === 'track') baseline.set(itemKey, hash)
+        uploaded++
+        checkpoint()
+      }
+    }
+    return 'Cloud sync: ' + uploaded + ' uploaded, ' + downloaded + ' restored.' +
+      (conflicts ? ' ' + conflicts + ' track conflict(s); local edits retained, cloud versions preserved.' : '')
+  }
+}
+
+async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
+  if (!value || typeof value !== 'object') throw new Error('Invalid cloud track.')
+  const track = decodeTrack(value, Date.now())
+  if (!track || track.id !== key || isSeededTrack(track)) throw new Error('Invalid private track identity.')
+  const source = track.signedChallengeSource ?? track.signedSource
+  const payload = { ...track }
+  delete payload.signedSource
+  delete payload.signedChallengeSource
+  delete payload.creatorChallenge
+  const content = source ?? JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
+  const validated = await parseSharedTrackImport(content)
+  if (!validated.ok) throw new Error(validated.message)
+  if (source) {
+    // Preserve the signed original's geometry and local identity used by records.
+    if (track.origin !== 'imported') throw new Error('Invalid signed track provenance.')
+    return { ...validated.track, id: track.id, name: track.name, origin: 'imported',
+      createdAt: track.createdAt, updatedAt: track.updatedAt,
+      ...(track.raceRevision !== undefined ? { raceRevision: track.raceRevision } : {}),
+      ...(validated.signedSource ? { signedSource: validated.signedSource } : {}),
+      ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}) }
+  }
+  return track
+}
