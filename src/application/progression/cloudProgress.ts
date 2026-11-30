@@ -13,6 +13,7 @@ export interface CloudProgress {
 export interface CloudAccount {
   readonly userId: string
   readonly authOnly?: boolean
+  readonly inventoryEnabled?: boolean
   readonly progress: CloudProgress | null
 }
 export interface GoogleIdentityPort {
@@ -39,7 +40,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private sequence = 0
   private acceptedSequence = 0
   constructor(private readonly baseUrl: string, private readonly identity: GoogleIdentityPort,
-    private readonly fetcher: typeof fetch = fetch, private readonly authOnly = false) {
+    private readonly fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false) {
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
       throw new Error('Cloud progression requires HTTPS.')
@@ -68,7 +69,15 @@ export class CloudProgressClient implements CloudProgressPort {
     this.account = undefined
     await this.identity.clearCredentialState()
   }
-  refresh() { return this.request(this.authOnly ? 'session' : 'inventory') }
+  async refresh(): Promise<CloudAccount> {
+    if (this.mode === true) return this.request('session')
+    if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory')
+    const generation = this.generation
+    const session = await this.request('session')
+    if (generation !== this.generation) throw new Error('Account changed.')
+    if (!session.inventoryEnabled) return session
+    return this.request('inventory')
+  }
   snapshot() { return this.account }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
@@ -79,12 +88,13 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.request('outfit', { car, outfitId, expectedRevision: this.revision() })
   }
   private revision(): number {
-    if (this.authOnly) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if (this.mode === true || this.account?.authOnly) throw new Error('Cloud inventory is disabled in the authentication preview.')
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }
   private async request(action: string, body?: unknown): Promise<CloudAccount> {
-    if (this.authOnly && action !== 'session') throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if ((this.mode === true && action !== 'session') ||
+        (this.mode === 'discover' && action !== 'session' && action !== 'inventory' && (!this.account || this.account.authOnly))) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -115,7 +125,8 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Invalid cloud account response.')
     }
     if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
-    if (this.authOnly && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+    if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+    if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
     const progress = decodeProgress(value.progress)
     if (progress === undefined) throw new Error('Invalid cloud inventory response.')
     const previous = this.account?.progress
@@ -124,7 +135,8 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     this.acceptedSequence = sequence
     this.userId = value.userId
-    this.account = { userId: value.userId, progress, ...(this.authOnly ? { authOnly: true } : {}) }
+    this.account = { userId: value.userId, progress, ...(action === 'session' ? { authOnly: true,
+      ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
     return this.account
   }
 }

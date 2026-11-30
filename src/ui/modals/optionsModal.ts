@@ -2,6 +2,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { createReleaseNotesButton, openReleaseNotesView } from '@/ui/modals/updateReleaseNotes'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import type { AppSnapshot } from '@/application/appState'
 import { audioVolumes, type AudioVolumeSetting } from '@/application/audioVolume'
 import { DIFFICULTY_IDS } from '@/domain/model'
@@ -49,6 +51,7 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 interface OptionsNavigation {
   readonly initialTab?: 'updates' | undefined
   readonly availableUpdate?: UpdateInfo | null
+  readonly cloudProgress?: CloudProgressPort | undefined
 }
 
 export function createOptionsModal(
@@ -113,6 +116,7 @@ export function createOptionsModal(
   topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
   frame.body.append(topper)
   capture('profile', profileStart)
+  let cloudPanelMounted = false
   const raceStart = frame.body.children.length
   if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
     const raceSettings = element('section', 'options-race-settings')
@@ -484,6 +488,10 @@ export function createOptionsModal(
   const buttons = new Map<OptionsTab, HTMLButtonElement>()
   const tabScroll = new Map<OptionsTab, number>()
   const selectTab = (tab: OptionsTab) => {
+    if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
+      cloudPanelMounted = true
+      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, state.quests?.error ? undefined : state.quests?.ledger))
+    }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab
     for (const [key, panel] of tabSections) {

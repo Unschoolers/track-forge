@@ -86,3 +86,11 @@
   letter-spacing: 0;
   text-transform: none;
 }
+
+/* The welcome is the first visible surface, not a translucent Home dialog. */
+#app .account-welcome-modal {
+  background: linear-gradient(115deg, #080b10e6, #080b1099), var(--session-artwork-image, none) center / cover no-repeat, #080b10;
+  backdrop-filter: none;
+}
+.account-welcome-modal .modal-body { display: grid; gap: .75rem; }
+.account-welcome-modal .tf-menu-action { min-height: 48px; }

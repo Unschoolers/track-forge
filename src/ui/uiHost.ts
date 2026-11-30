@@ -24,6 +24,7 @@ import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
+import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
 import { createRaceHud } from '@/ui/screens/raceHud'
@@ -591,7 +592,9 @@ export class DomUiHost implements UiHost {
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
-          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period), this.runtime.cloudProgress) : undefined
+          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period)) : undefined
+      case 'account-welcome':
+        return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-delete': {
@@ -814,6 +817,7 @@ export class DomUiHost implements UiHost {
         }, {
           initialTab: this.previousOverlayType !== 'options' ? state.overlay.tab : undefined,
           availableUpdate: this.availableUpdate,
+          cloudProgress: this.runtime.cloudProgress,
         })
       case 'pause': {
         const nearby = this.runtime.nearby

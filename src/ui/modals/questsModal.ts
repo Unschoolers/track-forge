@@ -1,5 +1,3 @@
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -30,7 +28,7 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
 
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
   selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
-  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void, cloud?: CloudProgressPort): HTMLElement {
+  claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void): HTMLElement {
   const { ledger, error } = snapshot
   const pending = pendingQuestRewards(ledger)
   const frame = createModalFrame('Quests', '', close, 'quests-modal')
@@ -148,6 +146,5 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   }
   setPeriod(active)
   questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
-  if (cloud) frame.body.append(createCloudProgressPanel(cloud, error ? undefined : ledger))
   return frame.overlay
 }

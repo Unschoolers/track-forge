@@ -33,8 +33,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     })
   }
   function render(): void {
-    root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account preview'),
-      element('p', 'quest-reset', 'Experimental cloud account. Offline paints and quests are unchanged.'))
+    root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account'),
+      element('p', 'quest-reset', 'Optional cloud inventory preview. Your device’s offline paints and quests remain separate.'))
     const action = (label: string, id: string, operation: () => Promise<void>) => {
       const control = createMenuAction(label, id, () => run(operation))
       control.disabled = busy
@@ -46,9 +46,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       message.setAttribute('role', 'alert')
       root.append(message)
     }
-    action('Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
+    action(account ? 'Switch Google account' : 'Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
     if (busy || !account) return
-    action(account.authOnly ? 'Verify account' : 'Refresh cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
+    action(account.authOnly ? 'Verify account' : 'Sync cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
       account = undefined
       await client.signOut()
@@ -67,6 +67,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       }
       return
     }
+    root.append(element('p', 'quest-reset', 'Cloud inventory loaded · revision ' + account.progress.revision + '. Changes made here are saved to your Google account.'))
     const { ledger, ownedOutfits, equippedOutfits } = account.progress
     root.append(createPaintCollection(ledger))
     root.append(element('h3', 'quest-period-title', 'Cloud garage'))
