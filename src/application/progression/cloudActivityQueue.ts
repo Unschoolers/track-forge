@@ -1,0 +1,37 @@
+import type { KeyValueStore } from '@/application/ports/storage'
+import type { CasualActivity, CloudProgressPort } from './cloudProgress'
+import { periodIds, type QuestEvent } from '@/domain/progression/quests'
+
+/** Stable IDs survive connection failures and restarts; never replay into another account. */
+export class CloudActivityQueue {
+  constructor(private readonly storage: KeyValueStore, private readonly createId = () => crypto.randomUUID()) {}
+  private key(userId: string) { return 'trackforge-cloud-activity-v1:' + userId }
+  private read(userId: string): CasualActivity[] {
+    const raw = this.storage.get(this.key(userId))
+    if (!raw) return []
+    const entries: unknown = JSON.parse(raw)
+    if (!Array.isArray(entries)) throw new Error('Invalid pending cloud activity storage.')
+    return entries as CasualActivity[]
+  }
+  private save(userId: string, entries: CasualActivity[]) {
+    if (!this.storage.set(this.key(userId), JSON.stringify(entries))) throw new Error('Could not save pending cloud activity.')
+  }
+  enqueue(userId: string, occurredAt: number, event: QuestEvent) {
+    const entries = this.read(userId)
+    if (entries.length >= 1000) throw new Error('Cloud activity queue is full. Synchronize before continuing.')
+    this.save(userId, [...entries, { id: this.createId(), occurredAt, event }])
+  }
+  async flush(cloud: CloudProgressPort, now: number): Promise<number> {
+    const userId = cloud.snapshot()?.userId
+    if (!userId || !cloud.snapshot()?.progress || !cloud.recordActivity) return 0
+    let expired = 0
+    for (const activity of this.read(userId)) {
+      if (cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
+      // Daily quests expire at UTC midnight; do not credit yesterday to today.
+      if (periodIds(activity.occurredAt).daily !== periodIds(now).daily) expired++
+      else await cloud.recordActivity(activity)
+      this.save(userId, this.read(userId).filter(entry => entry.id !== activity.id))
+    }
+    return expired
+  }
+}
