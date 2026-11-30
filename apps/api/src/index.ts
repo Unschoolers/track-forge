@@ -3,9 +3,9 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity } from './repository.js'
-import { claimReward, equipPaint, publicProgress, refreshProgress } from './progress.js'
+import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
@@ -20,9 +20,19 @@ export function handler(action: Action) {
       if (action === 'inventory') progress = await readProgress(config, userId)
       else {
         const body = await readBody(request)
-        if (action === 'initialize') progress = await initializeProgress(config, userId, now, body.legacy)
-        else progress = await changeProgress(config, userId, current => action === 'claim'
-          ? claimReward(current, now, body) : equipPaint(refreshProgress(current, now), body))
+        if (action === 'initialize') {
+          if (body.legacy !== undefined &&
+              (process.env.TRACKFORGE_LEGACY_IMPORT_ENABLED !== 'true' ||
+               !(process.env.TRACKFORGE_LEGACY_IMPORT_USERS ?? '').split(',').map(id => id.trim()).includes(userId))) {
+            throw new HttpError(403, 'Legacy import is not authorized for this account.')
+          }
+          progress = await initializeProgress(config, userId, now, body.legacy)
+        } else progress = await changeProgress(config, userId, current => {
+          if (action === 'claim') return claimReward(current, now, body)
+          requireRevision(current, body)
+          const refreshed = refreshProgress(current, now)
+          return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
+        })
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null }, origin)
     } catch (error) {
@@ -33,7 +43,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit'] as const) {
   app.http('trackForge' + action, {
     methods: [action === 'inventory' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),

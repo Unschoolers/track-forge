@@ -1,13 +1,22 @@
 import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
 import { claimableRewards, rewardCans, type QuestLedger } from '@/domain/progression/quests'
+import { CAR_IDS } from '@/domain/carId'
+import { CAR_PALETTE, getCarPaint, PAINT_COLORS } from '@/domain/progression/carPaint'
+import { availableOutfits, defaultOutfit, equippedOutfit } from '@/domain/progression/outfits'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import blue from '@/assets/avatars/blue.webp?url'
+import red from '@/assets/avatars/red.webp?url'
+import green from '@/assets/avatars/green.webp?url'
+import yellow from '@/assets/avatars/yellow.webp?url'
+
+const avatarImages = { blue, red, green, yellow }
 
 /** An opt-in development preview, not a second production economy. */
 export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined): HTMLElement {
   const root = element('section', 'quest-view')
-  let account: CloudAccount | undefined
+  let account: CloudAccount | undefined = client.snapshot()
   let busy = false
   let error = ''
   function run(operation: () => Promise<void>): void {
@@ -16,6 +25,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     error = ''
     render()
     void operation().catch((cause: unknown) => {
+      account = client.snapshot()
       error = cause instanceof Error ? cause.message : 'Cloud progression unavailable.'
     }).finally(() => {
       busy = false
@@ -50,11 +60,43 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     if (!account.progress) {
       root.append(element('p', 'quest-reset', 'Import your current cans and acquired paints once. Existing local data will not be deleted. Unverified quest progress is not imported.'))
       if (local) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })
-      else root.append(element('p', 'quest-reset', 'Local inventory unavailable. Import disabled.'))
+      else {
+        root.append(element('p', 'quest-reset', 'Local inventory unavailable. Starting fresh permanently closes legacy import for this account.'))
+        action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
+      }
       return
     }
-    const { ledger } = account.progress
+    const { ledger, ownedOutfits, equippedOutfits } = account.progress
     root.append(createPaintCollection(ledger))
+    root.append(element('h3', 'quest-period-title', 'Cloud garage'))
+    for (const car of CAR_IDS) {
+      root.append(element('h4', 'quest-label', car.toUpperCase()))
+      const paint = getCarPaint(ledger.paintGarage, car)
+      for (const choice of ['factory', ...new Set([...CAR_PALETTE[car], ...paint.owned])] as const) {
+        const label = choice === 'factory' ? 'Factory paint' : PAINT_COLORS[choice].label
+        if (paint.equipped === choice) {
+          root.append(element('p', 'quest-reset', label + ' equipped'))
+          continue
+        }
+        const unlocked = choice === 'factory' || paint.owned.includes(choice)
+        if (unlocked || (choice !== 'factory' && ledger.inventory[choice] >= PAINT_COLORS[choice].cost)) {
+          action(unlocked ? 'Equip ' + label : 'Unlock ' + label, 'cloud-paint-' + car + '-' + choice,
+            async () => { account = await client.paint(car, choice) })
+        }
+      }
+      const image = document.createElement('img')
+      image.src = avatarImages[car]
+      image.alt = car + ' default racer'
+      image.loading = 'lazy'
+      image.decoding = 'async'
+      image.style.cssText = 'width:96px;height:128px;object-fit:contain'
+      root.append(image)
+      for (const outfit of availableOutfits(car, ownedOutfits)) {
+        const label = outfit === defaultOutfit(car) ? 'Default racer · free' : outfit
+        if (equippedOutfit(equippedOutfits, car, ownedOutfits) === outfit) root.append(element('p', 'quest-reset', label + ' equipped'))
+        else action('Equip ' + label, 'cloud-outfit-' + outfit, async () => { account = await client.equipOutfit(car, outfit) })
+      }
+    }
     for (const period of ['daily', 'weekly'] as const) {
       for (const reward of claimableRewards(ledger[period], period)) {
         action('Claim ' + rewardCans(period, reward) + ' cloud cans · ' + period + ' ' + reward,
@@ -65,5 +107,6 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     }
   }
   render()
+  if (account) run(async () => { account = await client.refresh() })
   return root
 }

@@ -70,6 +70,7 @@ jobs:
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
             TRACKFORGE_ENABLED=false \
             TRACKFORGE_AUTH_PREVIEW_ENABLED=false \
+            TRACKFORGE_LEGACY_IMPORT_ENABLED=false \
             TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://localhost --output none
@@ -89,7 +90,7 @@ jobs:
             exit 1
           fi
           echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint session; do
+          for route in inventory initialize claim paint outfit session; do
             method=POST
             if [[ "$route" == inventory || "$route" == session ]]; then method=GET; fi
             verified=false

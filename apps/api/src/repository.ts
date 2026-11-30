@@ -3,7 +3,7 @@ import { ManagedIdentityCredential } from "@azure/identity";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "./cosmosErrors.js";
-import { createProgress, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
+import { createProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import type { QuestEvent } from "../../../src/domain/progression/quests.js";
 
 let client: CosmosClient | undefined;
@@ -27,7 +27,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
   try {
     const { resource } = await withCosmosRetry(() => container(config).item("progress", userId).read<StoredProgress>());
     if (!resource) return null;
-    if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag) {
+    if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag || !Number.isSafeInteger(resource.revision) || resource.revision < 1) {
       throw new Error("Invalid Track Forge progress document.");
     }
     return resource;
@@ -60,9 +60,10 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
     const current = await readProgress(config, userId);
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     const next = change(current);
+    if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
     if (next === current) return current;
     const document: PlayerProgress = { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
-      ledger: next.ledger, ownedOutfits: next.ownedOutfits, legacyImported: next.legacyImported,
+      ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits, legacyImported: next.legacyImported,
       revision: current.revision + 1, activityWeek: next.activityWeek, activityIds: next.activityIds };
     try {
       await container(config).item("progress", userId).replace(document, {
@@ -79,4 +80,9 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
 /** Called by a future server-side race/track verifier, not by a client route. */
 export function commitVerifiedActivity(config: ApiConfig, userId: string, now: number, id: string, event: QuestEvent) {
   return changeProgress(config, userId, current => recordVerifiedActivity(current, now, id, event));
+}
+
+/** Future verified event/purchase integration; never directly callable by HTTP clients. */
+export function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
+  return changeProgress(config, userId, current => grantVerifiedOutfit(current, outfitId));
 }
