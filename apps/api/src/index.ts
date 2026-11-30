@@ -110,7 +110,7 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
   if (request.method !== 'POST') return response(405, { error: 'Method not allowed.' })
   try {
     await checkItemConnectivity(getConfig())
-    return response(200, { cosmos: 'ok', itemLifecycle: 'ok' })
+    return response(200, { cosmos: 'ok', itemLifecycle: 'ok', containers: ['players', 'tracks', 'records', 'ghosts'] })
   } catch (error) {
     context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
     return response(503, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
