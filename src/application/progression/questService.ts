@@ -11,6 +11,8 @@ export interface QuestStore {
 export interface QuestSnapshot {
   readonly ledger: QuestLedger
   readonly error: string | null
+  readonly source?: 'cloud'
+  readonly readOnly?: boolean
 }
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
