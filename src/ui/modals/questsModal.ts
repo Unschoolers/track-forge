@@ -35,6 +35,10 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   const title = frame.header.querySelector('.modal-title')
   frame.header.querySelector('.modal-subtitle')?.remove()
   frame.overlay.dataset.modal = 'quests'
+  if (snapshot.unavailable) {
+    frame.body.append(element('p', 'modal-subtitle', error ?? 'Cloud inventory is unavailable.'))
+    return frame.overlay
+  }
   const available = (period: QuestPeriod) => claimableRewards(ledger[period], period)
   let active = selected ?? (available('daily').length === 0 && available('weekly').length > 0 ? 'weekly' : 'daily')
   const readyCans = (['daily', 'weekly'] as const).reduce((sum, period) =>
@@ -92,7 +96,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
-  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · only verified server activities earn cloud rewards. Local progress is separate.'))
+  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · only verified server activities earn cloud rewards. Device-local activity remains separate and can be redeemed after signing out.'))
   questView.append(toolbar, tabs)
   frame.body.append(questView, collectionView)
   if (error) {
