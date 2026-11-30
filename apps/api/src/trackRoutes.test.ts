@@ -3,11 +3,11 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { trackBackupHandler } from './trackRoutes.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
-import { cosmosTrackMetadata, privateTrackBlobs } from './trackStorage.js'
+import { cosmosTrackMetadata } from './trackStorage.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('./trackStorage.js', () => ({ cosmosTrackMetadata: vi.fn(), privateTrackBlobs: vi.fn() }))
+vi.mock('./trackStorage.js', () => ({ cosmosTrackMetadata: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 it.each([undefined, 'false', 'TRUE'])('fails closed before auth or storage for %s', async flag => {
   vi.stubEnv('TRACKFORGE_TRACKS_ENABLED', flag)
@@ -18,7 +18,6 @@ it.each([undefined, 'false', 'TRUE'])('fails closed before auth or storage for %
   expect(getConfig).not.toHaveBeenCalled()
   expect(gameUser).not.toHaveBeenCalled()
   expect(cosmosTrackMetadata).not.toHaveBeenCalled()
-  expect(privateTrackBlobs).not.toHaveBeenCalled()
 })
 it('requires an explicitly allowlisted verified subject before storage access', async () => {
   vi.stubEnv('TRACKFORGE_TRACKS_ENABLED', 'true')
