@@ -1,4 +1,5 @@
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { newQuestLedger, pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
@@ -58,6 +59,7 @@ export interface AppControllerDependencies {
   readonly cupStore?: CupStore
   readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
+  readonly cloudActivityQueue?: CloudActivityQueue
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -1187,7 +1189,15 @@ export class AppController {
   }
 
   private recordQuestActivity(event: QuestEvent): void {
-    // Preserve device-local activity separately. It is never submitted as verified cloud proof.
+    const cloud = this.dependencies.cloudProgress
+    const queue = this.dependencies.cloudActivityQueue
+    const account = cloud?.snapshot()
+    const owner = account?.progress ? account.userId : !account ? cloud?.rememberedUserId?.() : undefined
+    if (owner && queue && cloud?.recordActivity) {
+      try { queue.enqueue(owner, this.now(), event) }
+      catch (error) { this.cloudError = error instanceof Error ? error.message : 'Could not save cloud activity.' }
+      return
+    }
     const quests = this.dependencies.quests
     if (!quests) return
     quests.record(this.now(), event)
@@ -1215,7 +1225,11 @@ export class AppController {
 
   private refreshCloudGameplay(): void {
     if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
-    this.runCloudMutation(async cloud => { await cloud.refresh() }, true)
+    this.runCloudMutation(async cloud => {
+      await cloud.refresh()
+      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
+      if (expired) this.cloudError = 'Some pending activities expired at the daily reset.'
+    }, true)
   }
 
   private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
@@ -1362,6 +1376,7 @@ export class AppController {
       }
     }
     let normalized = editorUi === state.editorUi ? state : { ...state, editorUi }
+    const enteringHome = this.state.mode !== 'home' && normalized.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalized.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalized.overlay.type !== 'nearby' && normalized.mode !== 'race'
     if (leavingRace && this.beforeNearbyTrack !== undefined) {
@@ -1384,5 +1399,8 @@ export class AppController {
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: normalized })
+    if (enteringHome && this.dependencies.cloudActivityQueue && this.usesCloudProgress()) {
+      queueMicrotask(() => { if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.refreshCloudGameplay() })
+    }
   }
 }
