@@ -162,3 +162,17 @@ it('advertises private backups only when tracks are enabled for this verified su
   vi.mocked(gameUser).mockResolvedValue('456')
   expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('trackBackupsAllowed')
 })
+
+
+it('accepts casual activity only for the authenticated player and rejects invalid events', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const activity = { id: 'race-123', occurredAt: Date.now() - 1000, event: { kind: 'race', activities: ['finish', 'win'] } }
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+  expect((await handler('activity')(request({ ...activity, userId: 'other' }), context)).status).toBe(200)
+  expect(commitVerifiedActivity).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), activity, true)
+  expect((await handler('activity')(request({ ...activity, event: { kind: 'race', activities: ['paint'] } }), context)).status).toBe(400)
+  expect(commitVerifiedActivity).toHaveBeenCalledTimes(1)
+})
