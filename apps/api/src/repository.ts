@@ -116,7 +116,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     try {
       const result = await container(config).items.batch([
         { operationType: "Create", resourceBody: { ...receipt } },
-        { operationType: "Replace", id: "progress", ifMatch: current._etag, resourceBody: { ...document } },
+        { operationType: "Replace", id: "progress", ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
       ], userId);
       const statuses = result.result?.map(operation => operation.statusCode) ?? [];
       if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return document;
