@@ -19,7 +19,7 @@ interface ProbeStore {
 /** Never operates on a Google subject or a progress document. Generated
  * identities are reserved to this diagnostic and cannot be caller supplied. */
 export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
-  const userId = 'diagnostic:' + randomUUID()
+  const userId = `diagnostic:${randomUUID()}`
   const id = 'item-probe'
   const original: ProbeDocument = { id, userId, kind: 'diagnostic-item', value: 1 }
   function validate(row: (ProbeDocument & { _etag: string }) | null, value: number) {
@@ -28,21 +28,27 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
     }
     return row
   }
+  const failures: unknown[] = []
   try {
     await store.create(original)
     const first = validate(await store.read(id, userId), 1)
     await store.replace({ ...original, value: 2 }, first._etag)
     const second = validate(await store.read(id, userId), 2)
     if (first._etag === second._etag) throw new Error('Synthetic diagnostic ETag did not change.')
-  } finally {
-    // Even an ambiguous create response may have committed. Always attempt
-    // cleanup; a cleanup failure must surface rather than report success.
-    try { await store.remove(id, userId) }
-    catch (error) {
-      if (!isNotFoundError(error)) throw new Error('Synthetic diagnostic cleanup failed for ' + userId, { cause: error })
-    }
+  } catch (error) {
+    failures.push(error)
   }
-  if (await store.read(id, userId)) throw new Error('Synthetic diagnostic deletion was not confirmed.')
+  // Even an ambiguous create response may have committed. Always attempt
+  // cleanup, preserving both the original error and any cleanup error.
+  try {
+    try { await store.remove(id, userId) }
+    catch (error) { if (!isNotFoundError(error)) throw error }
+    if (await store.read(id, userId)) throw new Error('Synthetic diagnostic deletion was not confirmed.')
+  } catch (error) {
+    failures.push(new Error(`Synthetic diagnostic cleanup failed for ${userId}`, { cause: error }))
+  }
+  if (failures.length > 1) throw new AggregateError(failures, `Synthetic diagnostic operation and cleanup failed for ${userId}`)
+  if (failures.length === 1) throw failures[0]
 }
 
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {

@@ -50,3 +50,14 @@ it('fails visibly if deletion fails', async () => {
   store.remove.mockRejectedValueOnce(Error('delete failed'))
   await expect(exerciseItemLifecycle(store)).rejects.toThrow('cleanup failed for diagnostic:')
 })
+
+it('preserves both operation and cleanup failures', async () => {
+  const { store } = fixture()
+  store.read.mockRejectedValueOnce(Error('read failed'))
+  store.remove.mockRejectedValueOnce(Error('delete failed'))
+  await expect(exerciseItemLifecycle(store)).rejects.toMatchObject({
+    name: 'AggregateError',
+    errors: [expect.objectContaining({ message: 'read failed' }),
+      expect.objectContaining({ cause: expect.objectContaining({ message: 'delete failed' }) })],
+  })
+})
