@@ -37,11 +37,11 @@ export class PersonalSync {
   }
 
   sync(explicit = false, recoverMissing = false): Promise<string> {
-    if (this.pending) return this.pending
+    if (this.pending) return recoverMissing ? Promise.reject(new Error('Synchronization already in progress; retry recovery when it completes.')) : this.pending
     const owner = this.cloud.snapshot()?.userId
     if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
-    if (explicit && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
+    if (explicit && !recoverMissing && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
     const pending = this.run(owner, recoverMissing)
     this.pending = pending
     void pending.then(() => { if (this.pending === pending) this.pending = undefined },
@@ -61,7 +61,7 @@ export class PersonalSync {
     const epoch = cloud.accountEpoch?.()
     let uploaded = 0, downloaded = 0, conflicts = 0
     const check = () => {
-      if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== owner || this.storage.get(consentKey) !== owner || !this.canApply()) {
+      if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== owner || (!recoverMissing && this.storage.get(consentKey) !== owner) || !this.canApply()) {
         throw new Error('Synchronization paused because the account or screen changed.')
       }
     }
@@ -113,10 +113,11 @@ export class PersonalSync {
           const track = await decodePrivateTrack(decoded, item.key)
           check()
           const existing = this.tracks.find(track.id)
-          const localHash = existing ? await personalHash(JSON.stringify(existing)) : undefined
+          const localContent = existing ? JSON.stringify(existing) : undefined
+          const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
           check()
           if (localHash === item.hash) baseline.set(item.key, item.hash)
-          else if (existing && (recoverMissing || localHash !== baseline.get(item.key))) {
+          else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
             conflicts++
             conflicted.add(item.key)
             continue
@@ -126,7 +127,8 @@ export class PersonalSync {
             checkpoint()
             continue
           } else {
-            if (this.tracks.find(track.id) !== existing) throw new Error('Local track changed during sync; retry.')
+            const latestLocal = this.tracks.find(track.id)
+            if ((latestLocal ? JSON.stringify(latestLocal) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
             if (!await this.tracks.save(track)) throw new Error('Could not restore cloud track.')
             check()
             baseline.set(item.key, await personalHash(JSON.stringify(this.tracks.find(track.id) ?? track)))
