@@ -229,7 +229,12 @@ if (showAccountWelcome) {
     if (!storage.set(STORAGE_KEYS.accountWelcome, '1')) console.error('Could not save account welcome preference.')
     ensurePlayerName()
   })
-} else ensurePlayerName()
+} else {
+  ensurePlayerName()
+  if (cloudProgress?.canRestore?.() && controller.snapshot().overlay.type === 'none') {
+    controller.dispatch({ type: 'refresh-cloud-gameplay' })
+  }
+}
 
 if (Capacitor.getPlatform() === 'android') {
   let incomingTrackImports: Promise<void> = Promise.resolve()
