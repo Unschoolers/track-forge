@@ -1,17 +1,11 @@
-import { CosmosClient } from "@azure/cosmos";
-import { ManagedIdentityCredential } from "@azure/identity";
+import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from "./cosmosErrors.js";
 import { createProgress, grantVerifiedOutfit, recordVerifiedActivity, type PlayerProgress } from "./progress.js";
 import type { QuestEvent } from "../../../src/domain/progression/quests.js";
 
-let client: CosmosClient | undefined;
-function container(config: ApiConfig) {
-  const database = config.databaseId;
-  client ??= new CosmosClient({ endpoint: config.cosmosEndpoint, aadCredentials: new ManagedIdentityCredential() });
-  return client.database(database).container("players");
-}
+function container(config: ApiConfig) { return cosmosContainer(config, "players"); }
 
 /** Read only container metadata. No player item reads, writes, or test records. */
 export async function checkPlayersConnectivity(config: ApiConfig): Promise<void> {

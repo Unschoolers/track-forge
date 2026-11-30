@@ -1,0 +1,63 @@
+import { ManagedIdentityCredential } from '@azure/identity'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
+import { HttpError } from './http.js'
+import { digest, MAX_TRACK_BYTES, type TrackBackupRevision, type TrackBackupStore, type TrackBlobStore } from './trackBackup.js'
+
+export function cosmosTrackMetadata(config: ApiConfig): TrackBackupStore {
+  const container = cosmosContainer(config, 'tracks')
+  return {
+    async read(trackId, revision) {
+      try {
+        const result = await withCosmosRetry(() => container.item(revision, trackId).read<TrackBackupRevision>())
+        return result.resource ?? null
+      } catch (error) {
+        if (isNotFoundError(error)) return null
+        throw error
+      }
+    },
+    async create(metadata) {
+      try { await container.items.create({ ...metadata }) }
+      catch (error) { if (!isConflictError(error)) throw error }
+    },
+  }
+}
+
+const credential = new ManagedIdentityCredential()
+/** Managed identity REST adapter. No SAS, account keys, or caller-controlled host. */
+export function privateTrackBlobs(): TrackBlobStore {
+  const account = process.env.TRACKFORGE_TRACK_STORAGE_ACCOUNT ?? ''
+  if (!/^[a-z0-9]{3,24}$/.test(account)) throw new HttpError(503, 'Track backup storage is not configured.')
+  const base = 'https://' + account + '.blob.core.windows.net/tracks/'
+  async function request(key: string, init: RequestInit): Promise<Response> {
+    if (!/^[a-f0-9]{64}\/[a-f0-9]{64}\.json$/.test(key)) throw new Error('Invalid track blob key.')
+    const token = await credential.getToken('https://storage.azure.com/.default')
+    if (!token) throw new Error('Storage identity unavailable.')
+    return fetch(base + key, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000),
+      headers: { ...init.headers, Authorization: 'Bearer ' + token.token,
+        'x-ms-version': '2023-11-03', 'x-ms-date': new Date().toUTCString() } })
+  }
+  const read = async (key: string): Promise<string | null> => {
+    const response = await request(key, { method: 'GET' })
+    if (response.status === 404) return null
+    if (!response.ok) throw new Error('Track blob read failed: ' + response.status)
+    if (Number(response.headers.get('content-length')) > MAX_TRACK_BYTES) throw new Error('Oversized track blob.')
+    const content = await response.text()
+    if (Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES) throw new Error('Oversized track blob.')
+    return content
+  }
+  return {
+    read,
+    async createOnly(key, content) {
+      const response = await request(key, { method: 'PUT', body: content,
+        headers: { 'If-None-Match': '*', 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/json; charset=utf-8' } })
+      if (response.status === 201) return
+      if (response.status === 409 || response.status === 412) {
+        const stored = await read(key)
+        if (stored !== null && digest(stored) === digest(content)) return
+      }
+      throw new Error('Track blob create failed: ' + response.status)
+    },
+  }
+}
