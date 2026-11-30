@@ -1,7 +1,7 @@
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import type { ApiConfig } from './config.js'
-import { cosmosTrackMetadata, privateJsonBlobs } from './trackStorage.js'
+import { cosmosTrackMetadata, cosmosGhostContent } from './trackStorage.js'
 import { MAX_GHOST_BYTES, RankedRecords, type RankedRecord, type RankedRecordStore, type StoredRecord, type VerifiedRace } from './raceRecords.js'
 import { HttpError } from './http.js'
 
@@ -49,7 +49,7 @@ export function requirePreviewUser(userId: string): void {
   }
 }
 export function rankedRecords(config: ApiConfig): RankedRecords {
-  return new RankedRecords(cosmosTrackMetadata(config), cosmosRankedRecords(config), privateJsonBlobs('ghosts', MAX_GHOST_BYTES))
+  return new RankedRecords(cosmosTrackMetadata(config), cosmosRankedRecords(config), cosmosGhostContent(config, MAX_GHOST_BYTES))
 }
 
 /** Internal verifier integration only. No route invokes this function yet. */
