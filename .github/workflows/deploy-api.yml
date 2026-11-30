@@ -37,6 +37,7 @@ jobs:
           npm ci --omit=dev
           test -f dist/apps/api/src/index.js
           test -f dist/apps/api/src/track-validator.mjs
+          test -f dist/apps/api/src/race-verifier.mjs
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .
       - uses: actions/upload-artifact@v7.0.2
         with:
