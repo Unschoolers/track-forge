@@ -44,3 +44,20 @@ it('keeps offline play available if sign-in fails', async () => {
   click('welcome-play-offline')
   expect(close).toHaveBeenCalledOnce()
 })
+
+it('uses modal buttons with painted primary and secondary fallbacks, and supports retry after cancellation', async () => {
+  const { root, click, requestCredential, close } = mount()
+  const primary = root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')!
+  const secondary = root.querySelector<HTMLButtonElement>('[data-action="welcome-play-offline"]')!
+  expect(primary.classList.contains('button-primary')).toBe(true)
+  expect(primary.classList.contains('button')).toBe(true)
+  expect(secondary.classList.contains('button')).toBe(true)
+  expect(primary.dataset.menuActionIntent).toBe('primary')
+  requestCredential.mockRejectedValueOnce(new Error('Google sign-in cancelled.'))
+  click('welcome-google-sign-in')
+  await vi.waitFor(() => expect(primary.disabled).toBe(false))
+  expect(secondary.disabled).toBe(false)
+  click('welcome-google-sign-in')
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(requestCredential).toHaveBeenCalledTimes(2)
+})
