@@ -130,7 +130,7 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 }) : undefined
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
-const cloudProgress = createNativeCloudProgress()
+const cloudProgress = createNativeCloudProgress(storage)
 const uiHost = new DomUiHost(uiRoot, controller, {
   ...(cloudProgress ? { cloudProgress } : {}),
   playVictoryFireworks,
