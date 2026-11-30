@@ -96,3 +96,8 @@ Profile starts with one Google account row and a state-sensitive overflow menu. 
 ### Production deployment defaults
 
 Deploy Track Forge API runs automatically on main when API verification dependency paths or the deployment workflow change. Manual dispatch without inputs remains available for retries. Every deployment runs the protected four-container synthetic item lifecycle check and enables TRACKFORGE_ENABLED only after all preceding checks succeed. If any check fails, the API remains disabled. No operator activation checkbox or optional storage-test checkbox is required.
+
+
+### Consolidated Backend workflow
+
+The Backend workflow (deploy-api.yml) replaces the separate Verify Track Forge API and Deploy Track Forge API entries. PRs verify and package without Azure access; eligible main changes automatically deploy, check all four Cosmos containers and activate production. Manual dispatch is for retries only. No activation inputs are required.
