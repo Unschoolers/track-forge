@@ -90,6 +90,12 @@ jobs:
             TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://trackforge.local --output none
+      - name: Remove obsolete preview settings
+        run: |
+          az functionapp config appsettings delete -g "$RESOURCE_GROUP" -n "$APP_NAME" --setting-names \
+            TRACKFORGE_TRACKS_ENABLED TRACKFORGE_RECORDS_ENABLED TRACKFORGE_TRACK_PREVIEW_USERS \
+            TRACKFORGE_AUTH_PREVIEW_ENABLED TRACKFORGE_LEGACY_IMPORT_ENABLED TRACKFORGE_LEGACY_IMPORT_USERS \
+            TRACKFORGE_EVENTS_ENABLED --output none
       - uses: Azure/functions-action@v1
         id: publish
         with:
