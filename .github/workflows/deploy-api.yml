@@ -68,10 +68,10 @@ jobs:
       - name: Enforce disabled feature and scoped database configuration
         run: |
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
+            TRACKFORGE_TRACKS_ENABLED=false \
             TRACKFORGE_ENABLED=false \
             TRACKFORGE_AUTH_PREVIEW_ENABLED=false \
             TRACKFORGE_LEGACY_IMPORT_ENABLED=false \
-            TRACKFORGE_TRACKS_ENABLED=false \
             TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://localhost --output none
@@ -91,9 +91,9 @@ jobs:
             exit 1
           fi
           echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint outfit session tracks/backup; do
+          for route in inventory initialize claim paint outfit session; do
             method=POST
-            if [[ "$route" == inventory || "$route" == session || "$route" == tracks/backup ]]; then method=GET; fi
+            if [[ "$route" == inventory || "$route" == session ]]; then method=GET; fi
             verified=false
             for attempt in {1..12}; do
               if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
@@ -146,3 +146,17 @@ jobs:
           done
           echo "::error::Managed identity Cosmos connectivity has not been verified."
           exit 1
+      - name: Verify private track backup remains disabled
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
+        run: |
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          for method in GET POST OPTIONS; do
+            status=$(curl --silent --show-error --max-time 30 -X "$method" -o "$RUNNER_TEMP/track-disabled.json" -w '%{http_code}' "$base_url/api/trackforge/tracks/backup")
+            echo "$method tracks/backup: HTTP $status"
+            if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/track-disabled.json" >/dev/null; then
+              echo "::error::Track backup did not return the expected disabled response."
+              exit 1
+            fi
+          done

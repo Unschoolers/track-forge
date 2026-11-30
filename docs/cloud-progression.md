@@ -1,5 +1,7 @@
 # Cloud progression preview
 
+See [cloud track storage](cloud-track-storage.md) for the separate disabled Phase 5a backup preview and future record identity contract.
+
 The standalone Azure Functions API is in `apps/api`. No Calcul8 changes or runtime dependency. Track Forge remains offline-first and keeps the existing version 3 quest ledger unchanged. This branch does not migrate automatically, replace the garage or enable paid outfits.
 
 ## Opt-in Android preview (disabled in normal builds)
@@ -35,5 +37,3 @@ Keep TRACKFORGE_ENABLED=false, TRACKFORGE_AUTH_PREVIEW_ENABLED=false and TRACKFO
 All player queries and mutations derive the partition key from the verified token subject, never from the body. One bounded progress document embeds related inventory and cosmetic selections; all permanent entitlements remain after UTC quest rollover. Collectible IDs are stable car-prefixed identifiers, up to 128 per account in this initial model; move entitlement records to separate documents in the same partition before approaching that limit. Actual reward catalog/purchase validation is a later phase. Default artwork stays local, independent of paint or cloud entitlement.
 
 Commands use ETag conditional replacement; claim period/reward identities prevent repeat credit, and paint/outfit commands also require the current revision so stale devices cannot overwrite newer selections. The client rejects stale account generations and older revisions; a conflict requires refreshing and explicitly retrying the desired action. No offline cloud write queue, no last-write-wins ledger upload, no polling during gameplay. Cloud UI is a separately gated preview; normal offline garage and quests remain unchanged. Main-game integration and verified offline activity reconciliation are intentionally not enabled: the server-authoritative economy must replace the local economy only after the migration policy and verified reward pipeline are approved.
-
-See [cloud track storage](cloud-track-storage.md) for the separate disabled Phase 5a backup preview and future record identity contract.
