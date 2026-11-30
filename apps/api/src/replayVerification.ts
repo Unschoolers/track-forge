@@ -6,7 +6,8 @@ import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type Repl
 const bundleUrl = new URL('./race-verifier.mjs', import.meta.url)
 let version: Promise<string> | undefined
 export function physicsVersion(): Promise<string> {
-  return version ??= readFile(bundleUrl).then(bytes => digest(bytes.toString('utf8')))
+  version ??= readFile(bundleUrl).then(bytes => digest(bytes.toString('utf8')))
+  return version
 }
 export interface RaceProofSession {
   readonly sessionId: string
