@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
+import { CloudProgressClient } from '@/application/progression/cloudProgress'
 
 const native = vi.hoisted(() => ({
   current: vi.fn(),
@@ -288,4 +289,30 @@ describe('options category navigation', () => {
     controls.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     expect(modal.querySelector('[data-action="options-tab-updates"]')?.getAttribute('aria-selected')).toBe('true')
   })
+})
+
+it('places the optional account exclusively in the home Options profile tab', () => {
+  native.current.mockReset().mockResolvedValue({ state: 'none' })
+  const requestCredential = vi.fn(async () => 'token')
+  const transport = vi.fn<typeof fetch>()
+  const cloudProgress = new CloudProgressClient('https://game.example/api', {
+    requestCredential, clearCredentialState: vi.fn(async () => undefined),
+  }, transport, true)
+  const state = {
+    overlay: { type: 'options', returnTo: 'home' },
+    preferences: { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+  } as AppSnapshot
+  const actions = {
+    close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
+  }
+  const overlay = createOptionsModal(state, actions, { initialTab: 'updates', cloudProgress })
+  document.body.replaceChildren(overlay)
+  expect(overlay.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
+  overlay.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  expect(overlay.querySelector('[data-options-tab="profile"] [data-action="cloud-google-sign-in"]')).not.toBeNull()
+  expect(requestCredential).not.toHaveBeenCalled()
+  expect(transport).not.toHaveBeenCalled()
+  const paused = createOptionsModal({ ...state, overlay: { type: 'options', returnTo: 'race' } }, actions, { cloudProgress })
+  paused.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  expect(paused.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
 })
