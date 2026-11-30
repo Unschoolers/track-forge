@@ -37,9 +37,13 @@ export function cosmosTrackMetadata(config: ApiConfig): TrackBackupStore {
 const credential = new ManagedIdentityCredential()
 /** Managed identity REST adapter. No SAS, account keys, or caller-controlled host. */
 export function privateTrackBlobs(): TrackBlobStore {
+  return privateJsonBlobs('tracks', MAX_TRACK_BYTES)
+}
+
+export function privateJsonBlobs(container: 'tracks' | 'ghosts', maximumBytes: number): TrackBlobStore {
   const account = process.env.TRACKFORGE_TRACK_STORAGE_ACCOUNT ?? ''
-  if (!/^[a-z0-9]{3,24}$/.test(account)) throw new HttpError(503, 'Track backup storage is not configured.')
-  const base = 'https://' + account + '.blob.core.windows.net/tracks/'
+  if (!/^[a-z0-9]{3,24}$/.test(account)) throw new HttpError(503, 'Private blob storage is not configured.')
+  const base = 'https://' + account + '.blob.core.windows.net/' + container + '/'
   async function request(key: string, init: RequestInit): Promise<Response> {
     if (!/^[a-f0-9]{64}\/[a-f0-9]{64}\.json$/.test(key)) throw new Error('Invalid track blob key.')
     const token = await credential.getToken('https://storage.azure.com/.default')
@@ -52,14 +56,15 @@ export function privateTrackBlobs(): TrackBlobStore {
     const response = await request(key, { method: 'GET' })
     if (response.status === 404) return null
     if (!response.ok) throw new Error('Track blob read failed: ' + response.status)
-    if (Number(response.headers.get('content-length')) > MAX_TRACK_BYTES) throw new Error('Oversized track blob.')
+    if (Number(response.headers.get('content-length')) > maximumBytes) throw new Error('Oversized track blob.')
     const content = await response.text()
-    if (Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES) throw new Error('Oversized track blob.')
+    if (Buffer.byteLength(content, 'utf8') > maximumBytes) throw new Error('Oversized track blob.')
     return content
   }
   return {
     read,
     async createOnly(key, content) {
+      if (Buffer.byteLength(content, 'utf8') > maximumBytes) throw new HttpError(413, 'Blob payload is too large.')
       const response = await request(key, { method: 'PUT', body: content,
         headers: { 'If-None-Match': '*', 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/json; charset=utf-8' } })
       if (response.status === 201) return
