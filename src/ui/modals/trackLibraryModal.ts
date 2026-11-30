@@ -1,3 +1,5 @@
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createCloudTrackBackupsPanel } from '@/ui/components/cloudTrackBackupsPanel'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -75,6 +77,7 @@ export function createTrackLibraryModal(
   actions: TrackLibraryActions,
   geometry: TrackGeometryService,
   initialViewState?: TrackLibraryViewState,
+  cloud?: CloudProgressPort,
 ): HTMLElement {
   if (state.overlay.type !== 'track-library') {
     throw new Error('Track library requires a track-library overlay')
@@ -265,6 +268,9 @@ export function createTrackLibraryModal(
     fileInput.value = ''
   })
   frame.body.append(libraryContent, fileInput)
+  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
+    frame.body.append(createCloudTrackBackupsPanel(cloud, state.tracks, actions.importFile))
+  }
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
