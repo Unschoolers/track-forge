@@ -741,7 +741,7 @@ export class DomUiHost implements UiHost {
           share: (track) => this.openTrackShare(track),
           importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
           delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
-        }, this.runtime.geometry, this.trackLibraryViewState)
+        }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
           this.controller.dispatch({ type: 'set-player-name', name }))
