@@ -138,6 +138,7 @@ export type AppCommand =
   | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
+  | { readonly type: 'select-cloud-outfit'; readonly car: CarId; readonly outfitId: string }
   | { readonly type: 'go-home' }
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }
