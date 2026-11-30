@@ -34,7 +34,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
   }
   function render(): void {
     root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account preview'),
-      element('p', 'quest-reset', 'Experimental sign-in. Offline paints and quests are unchanged.'))
+      element('p', 'quest-reset', 'Experimental cloud account. Offline paints and quests are unchanged.'))
     const action = (label: string, id: string, operation: () => Promise<void>) => {
       const control = createMenuAction(label, id, () => run(operation))
       control.disabled = busy
@@ -47,7 +47,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       root.append(message)
     }
     action('Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
-    if (!account) return
+    if (busy || !account) return
     action(account.authOnly ? 'Verify account' : 'Refresh cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
       account = undefined

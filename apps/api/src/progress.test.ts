@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPaintInventory } from "../../../src/domain/progression/carPaint.js";
-import { createProgress, claimReward, equipPaint, recordVerifiedActivity, refreshProgress } from "./progress.js";
+import { createProgress, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "./progress.js";
 
 const now = Date.UTC(2026, 10, 29, 12);
 describe("Track Forge cloud progression", () => {
@@ -43,4 +43,32 @@ describe("Track Forge cloud progression", () => {
     expect(reequipped.ledger.balance).toBe(1500);
     expect(reequipped.ledger.paintGarage?.blue?.owned).toEqual(["violet"]);
   });
+});
+
+it("provides free default avatars without storing or charging for them", () => {
+  const player = createProgress("player", now);
+  expect(publicProgress(player).equippedOutfits).toEqual({ blue: "blue:default", red: "red:default", green: "green:default", yellow: "yellow:default" });
+  expect(equipOutfit(player, { car: "blue", outfitId: "blue:default" })).toBe(player);
+  expect(player.ownedOutfits).toEqual([]);
+  expect(() => equipOutfit(player, { car: "blue", outfitId: "red:default" })).toThrow();
+  expect(() => equipOutfit(player, { car: "blue", outfitId: "blue:season-one" })).toThrow();
+});
+
+it("retains verified collectible grants and selections permanently through rollover", () => {
+  const initial = createProgress("player", now);
+  const granted = grantVerifiedOutfit(initial, "blue:season-one");
+  expect(grantVerifiedOutfit(granted, "blue:season-one")).toBe(granted);
+  expect(() => grantVerifiedOutfit(granted, "blue:default")).toThrow();
+  const equipped = equipOutfit(granted, { car: "blue", outfitId: "blue:season-one" });
+  expect(() => equipOutfit(equipped, { car: "red", outfitId: "blue:season-one" })).toThrow();
+  const next = refreshProgress(equipped, now + 14 * 86400000);
+  expect(publicProgress(next).equippedOutfits.blue).toBe("blue:season-one");
+  expect(equipOutfit(next, { car: "blue", outfitId: "blue:default" }).ownedOutfits).toEqual(["blue:season-one"]);
+});
+
+it("rejects stale or missing cosmetic revisions", () => {
+  const current = { ...createProgress("player", now), revision: 3 };
+  expect(() => requireRevision(current, { expectedRevision: 2 })).toThrow("refresh");
+  expect(() => requireRevision(current, {})).toThrow("revision");
+  expect(() => requireRevision(current, { expectedRevision: 3 })).not.toThrow();
 });

@@ -1,8 +1,7 @@
-import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CarId } from '@/domain/model'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
-import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod } from '@/domain/progression/quests'
+import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger } from '@/domain/progression/quests'
 
 export interface CloudProgress {
   readonly ledger: QuestLedger
@@ -80,6 +79,7 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.request('outfit', { car, outfitId, expectedRevision: this.revision() })
   }
   private revision(): number {
+    if (this.authOnly) throw new Error('Cloud inventory is disabled in the authentication preview.')
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }

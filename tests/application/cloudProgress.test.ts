@@ -63,3 +63,44 @@ it('rejects an old account response after switching accounts', async () => {
   complete(reply('first'))
   await expect(pending).rejects.toThrow('Account changed')
 })
+
+const progressReply = (revision: number, userId = 'player', ownedOutfits: string[] = []) => new Response(JSON.stringify({
+  userId, progress: { ledger: newQuestLedger(0), revision, ownedOutfits, legacyImported: false },
+}))
+
+it('uses the current revision for cosmetic mutations and refreshes after conflict', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+  await expect(client.paint('blue', 'factory')).rejects.toThrow('Refresh')
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/paint',
+    expect.objectContaining({ body: JSON.stringify({ car: 'blue', choice: 'factory', expectedRevision: 1 }) }))
+  transport.mockResolvedValueOnce(progressReply(2))
+  await client.refresh()
+  transport.mockResolvedValueOnce(progressReply(3))
+  await client.equipOutfit('blue', 'blue:default')
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/outfit',
+    expect.objectContaining({ body: JSON.stringify({ car: 'blue', outfitId: 'blue:default', expectedRevision: 2 }) }))
+  expect(client.snapshot()?.progress?.revision).toBe(3)
+})
+
+it('rejects lower revisions and never replaces a newer account snapshot', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(4))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(progressReply(2))
+  await expect(client.refresh()).rejects.toThrow('Stale')
+  expect(client.snapshot()?.progress?.revision).toBe(4)
+  await client.signOut()
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('does not accept malformed entitlement data or leak the old account during a switch', async () => {
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(progressReply(1, 'second', ['red:default']))
+  await expect(client.signIn()).rejects.toThrow('Invalid cloud inventory')
+  expect(client.snapshot()).toBeUndefined()
+})
