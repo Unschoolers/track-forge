@@ -6,11 +6,12 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** An opt-in development preview, not a second production economy. */
-export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined): HTMLElement {
+export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined, syncDevice?: () => Promise<string>): HTMLElement {
   const root = element('section', 'quest-view')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
   let error = ''
+  let syncStatus = ''
   function run(operation: () => Promise<void>): void {
     if (busy) return
     busy = true
@@ -72,6 +73,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
       }
       return
+    }
+    if (account.trackBackupsAllowed && syncDevice) {
+      root.append(element('p', 'quest-reset', 'Sync this device’s saved tracks and, when enabled, personal race records and ghosts to this Google account. Local edits are retained on conflict. Automatic sync follows on returning home.'))
+      action('Sync device data', 'cloud-device-sync', async () => { syncStatus = await syncDevice() })
+      if (syncStatus) root.append(element('p', 'quest-reset', syncStatus))
     }
     root.append(element('p', 'quest-reset', 'Cloud inventory loaded · revision ' + account.progress.revision + '. Your paints and outfits are available in Garage. Cloud rewards are shown in Quests.'))
   }
