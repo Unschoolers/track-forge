@@ -90,7 +90,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     }, 'cloud-account-more')
     more.setAttribute('aria-label', 'Google account actions')
     more.setAttribute('aria-expanded', String(menuOpen))
-    more.disabled = syncing
+    more.disabled = busy
     row.append(accountIcon(), identity, more)
     root.replaceChildren(row)
     const action = (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>) => {
@@ -100,7 +100,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     }
     if (menuOpen) {
       const menu = element('div', 'cloud-account-actions')
-      if (connected || client.canRestore?.()) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
+      if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
         disableDeviceSync?.()
         result = ''
         await client.signOut()
@@ -109,7 +109,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         // Reconnect a remembered account first; do not upload another account's data.
         if (client.canRestore?.()) {
           try { if (await client.restore?.()) return }
-          catch (cause) { error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.'; throw cause }
+          catch { /* Explicit Connect permits interactive sign-in when restoration is unavailable. */ }
         }
         disableDeviceSync?.()
         await client.signIn()
@@ -141,6 +141,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { result = await syncDevice(true) })
         if (info?.enabled && disableDeviceSync) action(panel, 'Disable automatic sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); result = '' })
       }
+      if (!account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => { disableDeviceSync?.(); await client.signOut() })
       if (account && !account.authOnly && !account.progress) {
         const accountId = element('input', 'name-input')
         accountId.readOnly = true
@@ -154,7 +155,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
           action(panel, 'Create empty cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
         }
       }
-      if (error) panel.append(element('p', 'modal-subtitle', error))
+      if (error) panel.append(element('p', 'modal-subtitle', data.lastError ?? 'Cloud operation failed.'))
       panel.append(createMenuAction('Close diagnostics', 'cloud-close-diagnostics', () => { diagnosticsOpen = false; render() }))
       root.append(panel)
     }
