@@ -2,6 +2,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { createReleaseNotesButton, openReleaseNotesView } from '@/ui/modals/updateReleaseNotes'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import type { AppSnapshot } from '@/application/appState'
 import { audioVolumes, type AudioVolumeSetting } from '@/application/audioVolume'
 import { DIFFICULTY_IDS } from '@/domain/model'
@@ -49,6 +51,7 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 interface OptionsNavigation {
   readonly initialTab?: 'updates' | undefined
   readonly availableUpdate?: UpdateInfo | null
+  readonly cloudProgress?: CloudProgressPort | undefined
 }
 
 export function createOptionsModal(
@@ -112,6 +115,9 @@ export function createOptionsModal(
   )
   topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
   frame.body.append(topper)
+  if (navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
+    frame.body.append(createCloudProgressPanel(navigation.cloudProgress, state.quests?.error ? undefined : state.quests?.ledger))
+  }
   capture('profile', profileStart)
   const raceStart = frame.body.children.length
   if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
