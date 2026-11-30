@@ -6,11 +6,12 @@ import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** An opt-in development preview, not a second production economy. */
-export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined): HTMLElement {
+export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined, syncDevice?: () => Promise<string>, disableDeviceSync?: () => void): HTMLElement {
   const root = element('section', 'quest-view')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
   let error = ''
+  let syncStatus = ''
   function run(operation: () => Promise<void>): void {
     if (busy) return
     busy = true
@@ -38,17 +39,19 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       message.setAttribute('role', 'alert')
       root.append(message)
     }
-    action(account ? 'Switch Google account' : 'Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
+    action(account ? 'Switch Google account' : 'Sign in with Google', 'cloud-google-sign-in', async () => { disableDeviceSync?.(); syncStatus = ''; account = undefined; account = await client.signIn() })
     if (busy) return
     if (!account) {
       if (client.canRestore?.() && client.restore) {
         action('Reconnect Google account', 'cloud-reconnect', async () => { account = await client.restore?.() })
-        action('Forget remembered account', 'cloud-forget', async () => { await client.signOut() })
+        action('Forget remembered account', 'cloud-forget', async () => { disableDeviceSync?.(); await client.signOut() })
       }
       return
     }
     action(account.authOnly ? 'Verify account' : 'Sync cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
+      disableDeviceSync?.()
+      syncStatus = ''
       account = undefined
       await client.signOut()
     })
@@ -72,6 +75,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
       }
       return
+    }
+    if (account.trackBackupsAllowed && syncDevice) {
+      root.append(element('p', 'quest-reset', 'Sync this device’s saved tracks and, when enabled, personal race records and ghosts to this Google account. Local edits are retained on conflict. Automatic sync follows on returning home.'))
+      action('Sync device data', 'cloud-device-sync', async () => { syncStatus = await syncDevice() })
+      if (disableDeviceSync) action('Disable automatic device sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); syncStatus = 'Automatic device sync disabled.' })
+      if (syncStatus) root.append(element('p', 'quest-reset', syncStatus))
     }
     root.append(element('p', 'quest-reset', 'Cloud inventory loaded · revision ' + account.progress.revision + '. Your paints and outfits are available in Garage. Cloud rewards are shown in Quests.'))
   }

@@ -64,6 +64,8 @@ export interface UiControllerPort {
 
 export interface UiRuntime {
   readonly cloudProgress?: CloudProgressPort
+  readonly syncDevice?: () => Promise<string>
+  readonly disableDeviceSync?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
   readonly nearbyConnections?: NearbyConnectionModes
@@ -823,6 +825,8 @@ export class DomUiHost implements UiHost {
           initialTab: this.previousOverlayType !== 'options' ? state.overlay.tab : undefined,
           availableUpdate: this.availableUpdate,
           cloudProgress: this.runtime.cloudProgress,
+          syncDevice: this.runtime.syncDevice,
+          disableDeviceSync: this.runtime.disableDeviceSync,
         })
       case 'pause': {
         const nearby = this.runtime.nearby

@@ -1,7 +1,7 @@
 import type { CarId } from '@/domain/model'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
-import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger } from '@/domain/progression/quests'
+import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
   readonly ledger: QuestLedger
@@ -16,6 +16,7 @@ export interface CloudAccount {
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
+  readonly personalRecordsAllowed?: boolean
   readonly progress: CloudProgress | null
 }
 export interface GoogleIdentityPort {
@@ -41,12 +42,26 @@ export interface CloudTrackPage {
   readonly cursor?: string
 }
 
+export interface CasualActivity {
+  readonly id: string
+  readonly occurredAt: number
+  readonly event: QuestEvent
+}
+
+export type PersonalSyncKind = 'track' | 'score' | 'ghost'
+export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
+export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
 export interface CloudProgressPort {
+  listPersonal?(kind: PersonalSyncKind, cursor?: string): Promise<PersonalSyncPage>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string): Promise<PersonalSyncItem>
+  downloadPersonal?(kind: PersonalSyncKind, id: string): Promise<PersonalSyncItem & { content: string }>
+  recordActivity?(activity: CasualActivity): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
   restoreTrackBackup?(trackId: string, revision: string): Promise<string>
   restore?(): Promise<CloudAccount | undefined>
   canRestore?(): boolean
+  rememberedUserId?(): string | null
   signIn(): Promise<CloudAccount>
   refresh(): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
@@ -81,6 +96,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.identity.requestCredential())
   }
+
+  rememberedUserId(): string | null { return this.remembered?.read() ?? null }
 
   canRestore(): boolean {
     return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
@@ -160,6 +177,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   snapshot() { return this.account }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
+  recordActivity(activity: CasualActivity) { return this.request('activity', activity) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
@@ -201,13 +219,35 @@ export class CloudProgressClient implements CloudProgressPort {
       })
   }
 
+  async listPersonal(kind: PersonalSyncKind, cursor?: string): Promise<PersonalSyncPage> {
+    return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
+      return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+    })
+  }
+  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string): Promise<PersonalSyncItem> {
+    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()))
+  }
+  async downloadPersonal(kind: PersonalSyncKind, id: string): Promise<PersonalSyncItem & { content: string }> {
+    return this.personalRequest(kind, { id }, { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      const item = decodePersonalItem(value)
+      if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || item.id !== id || await personalHash(value.content) !== item.hash) throw new Error('Corrupted personal sync content.')
+      return { ...item, content: value.content }
+    })
+  }
+  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response) => Promise<T>) {
+    if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
+    return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true)
+  }
   private async trackRequest<T>(path: string, init: RequestInit,
-    decode: (response: Response, userId: string) => Promise<T>): Promise<T> {
+    decode: (response: Response, userId: string) => Promise<T>, personal = false): Promise<T> {
     const account = this.account
     const token = this.token
     const generation = this.generation
     if (!account?.trackBackupsAllowed || !token || this.restoring) throw new Error('Cloud track backup is unavailable. Refresh your account.')
-    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/tracks/' + path, {
+    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + (personal ? '/trackforge/' : '/trackforge/tracks/') + path, {
       ...init, credentials: 'omit', cache: 'no-store',
       headers: { ...init.headers, Authorization: 'Bearer ' + token },
     })
@@ -281,6 +321,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.userId = value.userId
     this.account = { userId: value.userId, progress,
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
+      ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
     return this.account
@@ -291,6 +332,15 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+export async function personalHash(content: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+function decodePersonalItem(value: unknown): PersonalSyncItem {
+  if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||
+      !value.key || value.key.length > 512 || typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt)) throw new Error('Invalid sync item.')
+  return { id: value.id, key: value.key, hash: value.hash, createdAt: value.createdAt }
+}
 function isDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 
 function decodeTrackRevision(value: unknown, userId: string): CloudTrackRevision {

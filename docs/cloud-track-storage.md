@@ -61,3 +61,8 @@ The inventory response advertises trackBackupsAllowed only when the existing TRA
 ## Storage cutover
 
 This replaces the inactive Blob-backed preview, not a data migration. If any old metadata-only revisions were written, do not enable the new storage against them until they have been migrated and verified; the new reader fails closed on missing compressed content. No old data is deleted or automatically overwritten. Ghost writes and best-record pointers are still separate Cosmos items; superseded/orphaned ghost cleanup remains a release gate. The prior Blob storage app setting is no longer used.
+
+
+## Casual device sync
+
+The /api/trackforge/personal-sync route uses authenticated, allowlisted private items of kind personal-sync. It requires TRACKFORGE_ENABLED and TRACKFORGE_TRACKS_ENABLED; score and ghost items additionally require TRACKFORGE_RECORDS_ENABLED. Each container uses its existing partition field with a hash of the verified account subject and a distinct personal-sync namespace. IDs hash kind, local key and content digest. Immutable creates and metadata-only paginated listings allow safe retries; payload size limits and SHA-256 verification still apply. These are client-trusted personal data, not ranked submissions. Exclude /payload/* from indexing in **records** as well as tracks and ghosts, keeping other metadata indexed. The old explicit track backup API remains available. No Blob resources required.

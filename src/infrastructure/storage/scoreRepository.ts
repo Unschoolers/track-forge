@@ -96,6 +96,15 @@ export class BrowserScoreRepository implements ScoreStore {
     return this.write(all)
   }
 
+  mergeCloudScores(trackId: TrackId, value: unknown): boolean {
+    if (!Array.isArray(value) || value.length > 1000 || value.some(item => !decodeScore(item))) throw new Error('Invalid cloud scores.')
+    const all = this.read()
+    const unique = new Map<string, ScoreEntry>()
+    for (const score of [...decodedScores(all[trackId]), ...decodedScores(value)]) unique.set(JSON.stringify(score), score)
+    all[trackId] = bestScores([...unique.values()])
+    return this.write(all)
+  }
+
   removeTrack(trackId: TrackId): boolean {
     const all = this.read()
     delete all[trackId]

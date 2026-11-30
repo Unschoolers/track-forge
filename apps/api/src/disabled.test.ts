@@ -4,13 +4,13 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from './index.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
-import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity } from './repository.js'
+import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./repository.js', () => ({
-  readProgress: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(),
+  readProgress: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
 }))
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
@@ -18,7 +18,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
@@ -26,7 +26,7 @@ describe('disabled cloud progression', () => {
         expect(result.jsonBody).toEqual({ error: 'Not found.' })
       }
     }
-    for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress]) {
+    for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress, commitVerifiedActivity]) {
       expect(dependency).not.toHaveBeenCalled()
     }
   })
@@ -161,4 +161,18 @@ it('advertises private backups only when tracks are enabled for this verified su
   expect((await handler('inventory')(request, context)).jsonBody).toMatchObject({ userId: '123', trackBackupsAllowed: true })
   vi.mocked(gameUser).mockResolvedValue('456')
   expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('trackBackupsAllowed')
+})
+
+
+it('accepts casual activity only for the authenticated player and rejects invalid events', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const activity = { id: 'race-123', occurredAt: Date.now() - 1000, event: { kind: 'race', activities: ['finish', 'win'] } }
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+  expect((await handler('activity')(request({ ...activity, userId: 'other' }), context)).status).toBe(200)
+  expect(commitVerifiedActivity).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), activity, true)
+  expect((await handler('activity')(request({ ...activity, event: { kind: 'race', activities: ['paint'] } }), context)).status).toBe(400)
+  expect(commitVerifiedActivity).toHaveBeenCalledTimes(1)
 })
