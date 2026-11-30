@@ -2,15 +2,6 @@ name: Deploy Track Forge API
 
 on:
   workflow_dispatch:
-    inputs:
-      verify_item_io:
-        description: 'Run protected synthetic create/read/replace/delete on all four Cosmos containers (no player data)'
-        type: boolean
-        default: false
-      activate_production:
-        description: 'Activate production cloud features only after all Cosmos tests pass'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -206,7 +197,6 @@ jobs:
             done
           done
       - name: Verify synthetic Cosmos item lifecycle
-        if: inputs.verify_item_io || inputs.activate_production
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
         run: |
@@ -231,7 +221,6 @@ jobs:
           fi
           echo "Synthetic create/read/replace/delete succeeded in players, tracks, records and ghosts; no actual player records accessed."
       - name: Activate production cloud features after connectivity verification
-        if: inputs.activate_production
         run: |
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings TRACKFORGE_ENABLED=true --output none
           echo "Production cloud features enabled for all authenticated users."
