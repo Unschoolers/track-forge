@@ -13,6 +13,15 @@ function container(config: ApiConfig) {
   return client.database(database).container("players");
 }
 
+/** Read only container metadata. No player item reads, writes, or test records. */
+export async function checkPlayersConnectivity(config: ApiConfig): Promise<void> {
+  const { resource } = await container(config).read();
+  if (!resource || resource.id !== "players" || resource.partitionKey?.paths?.length !== 1 ||
+      resource.partitionKey.paths[0] !== "/userId") {
+    throw new Error("Unexpected Track Forge players container configuration.");
+  }
+}
+
 type StoredProgress = PlayerProgress & { _etag?: string };
 export async function readProgress(config: ApiConfig, userId: string): Promise<StoredProgress | null> {
   try {

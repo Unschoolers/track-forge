@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { handler } from './index.js'
+import { handler, sessionHandler, connectivityHandler } from './index.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
-import { readProgress, initializeProgress, changeProgress } from './repository.js'
+import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./repository.js', () => ({
-  readProgress: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(),
+  readProgress: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(),
 }))
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
@@ -29,4 +29,33 @@ describe('disabled cloud progression', () => {
       expect(dependency).not.toHaveBeenCalled()
     }
   })
+})
+
+it('keeps sign-in separately disabled and never enables inventory with auth preview', async () => {
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'false')
+  expect((await sessionHandler(request, context)).status).toBe(404)
+  expect(gameUser).not.toHaveBeenCalled()
+  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true })
+  expect((await handler('initialize')(request, context)).status).toBe(404)
+  expect(initializeProgress).not.toHaveBeenCalled()
+  expect(readProgress).not.toHaveBeenCalled()
+})
+
+it('reports the read-only connectivity probe without exposing storage details', async () => {
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = {} as HttpRequest
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(checkPlayersConnectivity).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('database details'))
+  expect((await connectivityHandler(request, context)).jsonBody).toEqual({ cosmos: 'ok' })
+  const failure = await connectivityHandler(request, context)
+  expect(failure.status).toBe(503)
+  expect(failure.jsonBody).toEqual({ cosmos: 'unavailable' })
+  expect(readProgress).not.toHaveBeenCalled()
+  expect(changeProgress).not.toHaveBeenCalled()
 })

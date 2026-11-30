@@ -8,4 +8,5 @@
     <string name="exit_track_forge_message">Ready to leave the game?</string>
     <string name="exit_track_forge_stay">STAY</string>
     <string name="exit_track_forge_exit">EXIT</string>
+    <string name="trackforge_google_web_client_id" translatable="false">718293345043-adi2tlf8qnd6ecoip9kmgp1b8vrnhcco.apps.googleusercontent.com</string>
 </resources>
