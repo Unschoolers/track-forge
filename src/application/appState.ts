@@ -93,6 +93,8 @@ export interface AppSnapshot {
     Record<string, readonly ScoreEntry[]>
   >
   readonly notice: string | null
+  /** Identity changes only when a committed activity unlocks new rewards. */
+  readonly questCompletion?: { readonly count: number }
 }
 
 export type EditorSceneryChoice = 'tree' | SceneryPropKind | 'erase-scenery'
