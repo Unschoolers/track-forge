@@ -67,7 +67,7 @@ jobs:
 
       # Build separately so the Windows and production Android artifacts never
       # inherit preview flags. Both use the same source and release identity.
-      - name: Build authentication-only preview web assets
+      - name: Build cloud account preview web assets
         if: steps.changes.outputs.native != 'false'
         run: npx vite build --outDir dist-preview
         env:
@@ -190,7 +190,7 @@ jobs:
           artifact-ids: ${{ needs.web-build.outputs.preview_web_artifact_id }}
           path: dist-preview
           merge-multiple: true
-      - name: Assemble separate unsigned authentication preview APK
+      - name: Assemble separate unsigned cloud account preview APK
         env:
           TRACKFORGE_UPDATE_CHANNEL: preview
         run: |
@@ -346,7 +346,7 @@ jobs:
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/trackforge-signing.keystore"
-      - name: Publish production APK, authentication preview APK and portable Windows EXE
+      - name: Publish production APK, cloud account preview APK and portable Windows EXE
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -415,7 +415,7 @@ jobs:
             {
               cat generated-notes.md
               printf '\n### Build details\n\nTrackForge %s (Android version code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE"
-              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-preview.apk is opt-in authentication-only; inventory remains disabled. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-preview.apk is opt-in cloud account testing; inventory is controlled by the server. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
             for attempt in 1 2 3; do
               if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md "${latest[@]}"; then
@@ -440,5 +440,5 @@ jobs:
             done
           fi
           printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Download Android authentication preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Download Android cloud account preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Windows EXE](%s/%s/releases/download/%s/TrackForge.exe)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
