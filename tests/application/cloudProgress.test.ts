@@ -45,7 +45,8 @@ it('authentication-only mode verifies the account without allowing inventory wri
   const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'one', progress: null, authOnly: true })))
   const client = new CloudProgressClient('https://game.example/api', identity(), transport, true)
   await expect(client.signIn()).resolves.toMatchObject({ userId: 'one', authOnly: true })
-  expect(transport.mock.calls[0][0]).toBe('https://game.example/api/trackforge/session')
+  expect(transport).toHaveBeenNthCalledWith(1, 'https://game.example/api/trackforge/session',
+    expect.objectContaining({ method: 'GET', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token' } }))
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
   expect(transport).toHaveBeenCalledTimes(1)
 })
