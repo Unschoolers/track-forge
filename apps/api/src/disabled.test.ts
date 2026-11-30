@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from './index.js'
@@ -81,6 +82,37 @@ it('keeps the seasonal catalog separately gated before authentication or storage
   vi.stubEnv('TRACKFORGE_EVENTS_ENABLED', 'false')
   const result = await handler('events')({ method: 'GET' } as HttpRequest, {} as InvocationContext)
   expect(result.status).toBe(404)
+  expect(gameUser).not.toHaveBeenCalled()
+  expect(readProgress).not.toHaveBeenCalled()
+})
+
+it('keeps deployment CORS aligned with the Android WebView and permits only its preflight', async () => {
+  const root = new URL('../../../', import.meta.url)
+  const capacitor = JSON.parse(readFileSync(new URL('capacitor.config.json', root), 'utf8'))
+  const origin = `${capacitor.server.androidScheme}://${capacitor.server.hostname}`
+  const deployment = readFileSync(new URL('.github/workflows/deploy-api.yml', root), 'utf8')
+  const local = JSON.parse(readFileSync(new URL('apps/api/local.settings.json.example', root), 'utf8'))
+  expect(deployment).toContain(`TRACKFORGE_ALLOWED_ORIGINS=${origin} --output none`)
+  expect(local.Values.TRACKFORGE_ALLOWED_ORIGINS).toBe(origin)
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
+  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const preflight = (requestOrigin: string) => ({
+    method: 'OPTIONS', headers: new Headers({
+      origin: requestOrigin,
+      'access-control-request-method': 'GET',
+      'access-control-request-headers': 'authorization',
+    }),
+  }) as HttpRequest
+  const accepted = await sessionHandler(preflight(origin), context)
+  expect(accepted.status).toBe(204)
+  expect(accepted.headers).toMatchObject({
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  })
+  expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
+  expect((await handler('inventory')(preflight(origin), context)).status).toBe(404)
   expect(gameUser).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
