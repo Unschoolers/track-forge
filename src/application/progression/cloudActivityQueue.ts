@@ -16,6 +16,7 @@ export class CloudActivityQueue {
   private save(userId: string, entries: CasualActivity[]) {
     if (!this.storage.set(this.key(userId), JSON.stringify(entries))) throw new Error('Could not save pending cloud activity.')
   }
+  pendingCount(userId: string): number { return this.read(userId).length }
   enqueue(userId: string, occurredAt: number, event: QuestEvent) {
     const entries = this.read(userId)
     if (entries.length >= 1000) throw new Error('Cloud activity queue is full. Synchronize before continuing.')
