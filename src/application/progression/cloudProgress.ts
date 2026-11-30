@@ -169,7 +169,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
 
-  async refresh(): Promise<CloudAccount> {
+  async refresh(signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
     if (this.restoring || !this.token) {
       const restored = await this.restore(signal)
