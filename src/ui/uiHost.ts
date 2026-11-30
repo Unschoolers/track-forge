@@ -64,7 +64,7 @@ export interface UiControllerPort {
 
 export interface UiRuntime {
   readonly cloudProgress?: CloudProgressPort
-  readonly syncDevice?: () => Promise<string>
+  readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
   readonly disableDeviceSync?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
