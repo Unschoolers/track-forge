@@ -1,6 +1,5 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { element } from '@/ui/dom'
-import { createMenuAction } from '@/ui/menu/menuControls'
+import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
 /** Never starts sign-in automatically; existing local gameplay remains accessible. */
@@ -10,7 +9,7 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
   frame.body.append(element('p', 'modal-subtitle', 'Connect your Google account to access cloud features across devices. An account is optional.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
-  const signIn = createMenuAction('Continue with Google', 'welcome-google-sign-in', () => {
+  const signIn = button('Continue with Google', 'welcome-google-sign-in', () => {
     signIn.disabled = true
     offline.disabled = true
     status.textContent = 'Connecting…'
@@ -21,8 +20,8 @@ export function createAccountWelcomeModal(client: CloudProgressPort, close: () =
       signIn.disabled = false
       offline.disabled = false
     })
-  }, 'primary')
-  const offline = createMenuAction('Play offline', 'welcome-play-offline', close)
+  }, 'button button-primary')
+  const offline = button('Play offline', 'welcome-play-offline', close)
   frame.body.append(signIn, offline, status, element('p', 'modal-subtitle', 'You can manage your account later in Options → Profile.'))
   return frame.overlay
 }
