@@ -24,6 +24,7 @@ import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferenc
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserQuestRepository } from '@/infrastructure/storage/questRepository'
+import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { QuestService } from '@/application/progression/questService'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
@@ -103,21 +104,25 @@ const feedback = new FeedbackRouter({
     true,
   ),
 })
+const ghostStore = new BrowserGhostRepository(storage)
 const raceSession = new RaceSession({
   nearby,
   scoreStore,
-  ghostStore: new BrowserGhostRepository(storage),
+  ghostStore,
   random: mathRandom,
   feedback,
   geometry,
 })
 const raceControls = new RaceInputController()
 const cloudProgress = createNativeCloudProgress(storage)
+let canApplyPersonalSync = () => false
+const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync()) : undefined
 const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   quests: new QuestService(new BrowserQuestRepository(storage)),
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
+  ...(personalSync ? { personalSync } : {}),
   trackStore,
   scoreStore,
   lastRaceStore,
@@ -125,6 +130,10 @@ const controller = new AppController({
   raceSession,
   geometry,
 })
+canApplyPersonalSync = () => {
+  const state = controller.snapshot()
+  return state.mode === 'home' && (state.overlay.type === 'none' || state.overlay.type === 'options')
+}
 const frameDiagnostics = new RaceFrameDiagnostics()
 const supportsLongTasks = typeof PerformanceObserver !== 'undefined' &&
   PerformanceObserver.supportedEntryTypes?.includes('longtask')
@@ -134,7 +143,7 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
-  ...(cloudProgress ? { cloudProgress } : {}),
+  ...(cloudProgress ? { cloudProgress, syncDevice: () => controller.syncPersonalData() } : {}),
   playVictoryFireworks,
   ...(Capacitor.getPlatform() === 'android' ? { exitApp: () => nativeExit.exit() } : {}),
   nearby,
