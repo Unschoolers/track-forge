@@ -68,7 +68,8 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
-    return response(200, { userId, progress: null, authOnly: true }, origin)
+    return response(200, { userId, progress: null, authOnly: true,
+      ...(process.env.TRACKFORGE_ENABLED === 'true' ? { inventoryEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
