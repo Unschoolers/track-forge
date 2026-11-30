@@ -27,9 +27,8 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Server-owned configuration only. An absent/disabled catalog offers no events. */
+/** Server-owned configuration only. An absent or empty catalog offers no events. */
 export function readSeasonalCatalog(): SeasonalEvent[] {
-  if (process.env.TRACKFORGE_EVENTS_ENABLED !== 'true') return []
   const raw = process.env.TRACKFORGE_EVENT_CATALOG ?? '[]'
   if (raw.length > 16384) throw new Error('Seasonal catalog exceeds size limit.')
   return decodeSeasonalCatalog(JSON.parse(raw))
