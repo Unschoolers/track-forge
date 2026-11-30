@@ -1,44 +1,41 @@
-name: AI optimization lab
+name: AI & Physics Lab
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
-    paths:
-      - 'src/domain/**'
-      - 'src/application/**'
-      - 'src/infrastructure/**'
-      - 'src/adapters/**'
-      - 'qa/lanes/**'
-      - 'qa/optimization/**'
-      - 'qa/race-analysis/**'
-      - 'tests/fixtures/**'
-      - 'src/domain/race/ai/**'
-      - 'src/domain/race/raceFactory.ts'
-      - 'src/domain/race/vehicleDynamics.ts'
-      - 'src/domain/race/vehiclePhysicsConfig.ts'
-      - 'src/domain/race/vehiclePhysics.ts'
-      - 'src/domain/race/raceRecovery.ts'
-      - 'src/domain/race/raceEngine.ts'
-      - 'src/domain/race/arcadeTimingGate.ts'
-      - 'src/domain/race/progress.ts'
-      - 'tests/fixtures/desertSandAi.trackforge.json'
-      - 'docs/ai-optimization.md'
-      - '.github/workflows/ai-optimization.yml'
-      - 'package.json'
-      # Cloud identity/inventory adapters do not participate in the racing simulator.
-      # Keep exclusions last so other changed racing paths still trigger the studies.
-      - '!src/application/progression/cloudProgress.ts'
-      - '!src/infrastructure/auth/nativeCloudProgress.ts'
-
   workflow_dispatch:
+    inputs:
+      study:
+        description: Simulation or tuning study
+        type: choice
+        default: optimization
+        options:
+          - optimization
+          - jumps
+          - passing
+          - balance
+          - lanes
+          - physics
+          - reliability
+          - fast
+          - hard-ai
+          - all
+      seeds:
+        description: Lane seeds per scenario (1–100)
+        type: number
+        default: 3
+      base_sha:
+        description: Full base commit SHA (required for physics comparison)
+        type: string
+        default: ''
+      behavior_preserving:
+        description: Require behavior-preserving comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-    # Running worker-thread studies are short but do not cancel promptly mid-trial.
-  # Finish the active study; GitHub keeps only the latest pending revision.
-  group: trackforge-ai-study-${{ github.event.pull_request.number || github.ref }}
+  group: trackforge-ai-study-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -54,10 +51,11 @@ jobs:
       - run: npm run qa:optimize:test
 
   optimize:
+    if: inputs.study == 'optimization' || inputs.study == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      BEHAVIOR_PRESERVING: ${{ contains(github.event.pull_request.labels.*.name, 'behavior-preserving') }}
+      BEHAVIOR_PRESERVING: ${{ inputs.behavior_preserving }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -86,6 +84,7 @@ jobs:
           retention-days: 14
 
   jump-ramps:
+    if: inputs.study == 'jumps' || inputs.study == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -108,6 +107,7 @@ jobs:
           retention-days: 14
 
   passing:
+    if: inputs.study == 'passing' || inputs.study == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -135,6 +135,7 @@ jobs:
           retention-days: 14
 
   player-stat-calibration:
+    if: inputs.study == 'balance' || inputs.study == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -153,3 +154,201 @@ jobs:
           path: qa/results/player-stat-calibration/
           if-no-files-found: error
           retention-days: 14
+
+  lanes:
+    if: inputs.study == 'lanes' || inputs.study == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Simulate the requested seed range
+        env:
+          LANE_SEEDS: ${{ inputs.seeds || 1 }}
+        run: npm run qa:lanes -- --scenario all --mode both --seeds "$LANE_SEEDS"
+      - name: Upload dot trails and telemetry
+        if: always()
+        id: report
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ai-lane-report
+          path: qa/results/lanes/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Link report
+        if: always() && steps.report.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: printf '## AI lane checker\n\n[Download dot trails and JSON telemetry](%s).\n\nManual lab runs report all findings.\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  matched-physics:
+    if: inputs.study == 'physics'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BEHAVIOR_PRESERVING: ${{ inputs.behavior_preserving }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Capture matched base physics
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]; then echo "::error::Provide a full base commit SHA for matched physics."; exit 1; fi
+          git fetch --no-tags origin "$BASE_SHA"
+          baseline="$RUNNER_TEMP/trackforge-physics-baseline"
+          git worktree add --detach "$baseline" "$BASE_SHA"
+          # Use the candidate's harness and fixtures on both engines so the
+          # comparison isolates the code under review with identical inputs.
+          cp package.json package-lock.json vite.config.ts tsconfig*.json "$baseline/"
+          cp -R qa/optimization/. "$baseline/qa/optimization/"
+          cp -R qa/race-analysis/. "$baseline/qa/race-analysis/"
+          cp -R qa/lanes/. "$baseline/qa/lanes/"
+          cp tests/fixtures/*.trackforge.json "$baseline/tests/fixtures/"
+          behavior_flags=()
+          if [[ "$BEHAVIOR_PRESERVING" == true ]]; then behavior_flags+=(--behavior-preserving); fi
+          (
+            cd "$baseline"
+            npm ci
+            GITHUB_SHA="$BASE_SHA" npm run qa:optimize -- --baseline-only --no-telemetry --workers 2 --trials 1 --seeds 1,4331 --out "$GITHUB_WORKSPACE/qa/results/physics-regression/before" "${behavior_flags[@]}"
+          )
+      - name: Capture current physics outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          behavior_flags=()
+          if [[ "$BEHAVIOR_PRESERVING" == true ]]; then behavior_flags+=(--behavior-preserving); fi
+          npm run qa:optimize -- --baseline-only --no-telemetry --workers 2 --trials 1 --seeds 1,4331 --out qa/results/physics-regression/after "${behavior_flags[@]}"
+      - name: Compare matched physics outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s qa/results/physics-regression/before/summary.json
+          test -s qa/results/physics-regression/after/summary.json
+          flags=()
+          if [[ "$BEHAVIOR_PRESERVING" == true ]]; then flags+=(--behavior-preserving); fi
+          node qa/optimization/comparePhysics.mjs qa/results/physics-regression/before/summary.json qa/results/physics-regression/after/summary.json "${flags[@]}"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: physics-regression-${{ github.sha }}
+          path: qa/results/physics-regression/
+          if-no-files-found: error
+          retention-days: 14
+
+  reliability:
+    if: inputs.study == 'reliability'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install vitest run tests/domain/technicalCornerScale.test.ts tests/domain/aiHardPace.test.ts tests/domain/emileHardRace.test.ts --maxWorkers=2
+      - run: npm run qa:optimize:test
+      - name: Recovery-first per-car search and combined six-track validation
+        run: node qa/optimization/reliability.mjs --verify-only
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: reliability-${{ github.sha }}
+          path: qa/results/reliability/
+          if-no-files-found: warn
+
+  experiment:
+    if: inputs.study == 'fast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Focused vehicle physics and car identity contracts
+        run: npx --no-install vitest run tests/domain/vehicleDynamics.test.ts tests/domain/vehiclePhysics.test.ts tests/domain/vehiclePhysicsConfig.test.ts tests/domain/carHandlingIdentity.test.ts tests/domain/carSpeedIdentity.test.ts tests/domain/aiRecoveryEvents.test.ts tests/domain/raceRecovery.test.ts tests/domain/missedCheckpointRecovery.test.ts tests/domain/missedFinishRecoveryRegression.test.ts tests/domain/waterRace.test.ts tests/domain/raceCameraContinuity.test.ts tests/domain/reverseRace.test.ts tests/domain/aiDifficultyPolicy.test.ts tests/domain/aiCompactRivalClearance.test.ts tests/domain/checkpointProgressJitter.test.ts tests/domain/diagonalGates.test.ts tests/domain/openRaceGateIntegration.test.ts tests/domain/sharedTimingGate.test.ts tests/domain/raceSimulation.test.ts tests/application/raceSession.test.ts --maxWorkers=2
+      - run: npm run qa:optimize:test
+      - name: Hairpin checkpoint diagnostics
+        if: '!cancelled()'
+        run: npm run qa:lanes -- --scenario hairpin --difficulty all --mode both --car all --seeds 1 --fail-on-regressions
+      - name: Recalibrate AI against main with full steering gain
+        if: '!cancelled()'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          base_sha="$(git rev-parse FETCH_HEAD)"
+          baseline="$RUNNER_TEMP/trackforge-lab-baseline"
+          report="$GITHUB_WORKSPACE/qa/results/fast-lab"
+          git worktree add --detach "$baseline" "$base_sha"
+          # Use the same CLI selection logic; retain the baseline's real engine,
+          # profiles, fixtures and simulator. Never copy candidate physics.
+          cp qa/optimization/cli.mjs qa/optimization/score.mjs qa/optimization/scenarios.mjs "$baseline/qa/optimization/"
+          cp qa/lanes/emileRecovery.benchmark.ts "$baseline/qa/lanes/"
+          (
+            cd "$baseline"
+            npm ci
+            AI_BENCHMARK=1 npx --no-install vitest run qa/lanes/emileRecovery.benchmark.ts --maxWorkers=2
+            GITHUB_SHA="$base_sha" npm run qa:optimize -- --scenarios pine-hairpins,meadow-loop,desert-reverse,kids-room,figure-eight-replay,emile --seeds 1 --workers 2 --trials 1 --baseline-only --no-telemetry --out "$report/before"
+          )
+          AI_BENCHMARK=1 npx --no-install vitest run qa/lanes/emileRecovery.benchmark.ts --maxWorkers=2
+          npm run qa:optimize -- --scenarios pine-hairpins,meadow-loop,desert-reverse,kids-room,figure-eight-replay,emile --seeds 1 --workers 2 --trials 14 --no-telemetry --reference "$report/before/baseline-results.json" --gameplay-improvement --out "$report/after"
+      - name: Production Émile balance guard
+        if: '!cancelled()'
+        run: npx --no-install vitest run tests/domain/emileHardRace.test.ts --maxWorkers=2
+      - name: Publish quick experiment results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fast-lab-${{ github.sha }}
+          path: qa/results/fast-lab/
+          if-no-files-found: warn
+          retention-days: 7
+
+  hard-ai-benchmark:
+    if: inputs.study == 'hard-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Race analysis unit checks
+        run: npm run qa:race:test
+      - name: Typed analyzer and AI compilation
+        run: npm run typecheck
+      - name: Exported-track simulation smoke test
+        run: npm run qa:race -- simulate tests/fixtures/kidsRoomAi.trackforge.json --car blue --mode solo --difficulty hard --seed 1 --laps 2 --seconds 120
+      - name: Kids Room all cars and difficulties, plus Pine and policy regressions
+        run: npx vitest run tests/domain/kidsRoomAiBenchmark.test.ts tests/domain/kidsRoomAiPace.test.ts tests/domain/aiHardPace.test.ts tests/domain/aiDifficultyPolicy.test.ts --reporter=verbose
+      - name: Diagnostic car-specific Hard profile sweep
+        env:
+          AI_PROFILE_SWEEP: '1'
+        run: npx vitest run tests/domain/aiHardProfileSweep.test.ts --reporter=verbose
+      - name: Roundabout Blue traffic and recovery diagnostic
+        env:
+          AI_ROUNDABOUT_SWEEP: '1'
+        run: npx vitest run tests/domain/roundaboutDiagnostic.test.ts --reporter=verbose
+      - name: All domain regression tests
+        run: npx vitest run tests/domain --maxWorkers=4
+      - name: Lane checker
+        run: npm run qa:lanes -- --scenario all --mode both --seeds 1 --fail-on-regressions
