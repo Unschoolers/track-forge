@@ -19,6 +19,7 @@ import { isUntouchedLegacyStarter } from '@/migrations/legacyStarterIdentity'
 // TEMPORARY one-time release migration: delete this import and startup call together.
 import { migrateTrackCreatorCredits } from '@/migrations/migration_track_creator_v1'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
+import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
@@ -202,6 +203,8 @@ sceneHost.setRacePreparationForeground(!document.hidden)
 music.setForeground(!document.hidden)
 syncAudio(controller.snapshot())
 await startupArtworkReady
+const showAccountWelcome = Boolean(cloudProgress && storage.get(STORAGE_KEYS.accountWelcome) !== '1')
+if (showAccountWelcome) controller.dispatch({ type: 'open-account-welcome' })
 application.start()
 
 // Android sends system Back through this cancelable event. When game navigation
@@ -214,11 +217,18 @@ const onAndroidBack = (event: Event): void => {
 if (Capacitor.isNativePlatform()) {
   window.addEventListener('trackforge:android-back', onAndroidBack)
 }
-// No online account exists yet: the first local launch establishes a persistent
-// player display name, reused when creating or crediting tracks.
-if (!controller.snapshot().preferences.displayName) {
-  controller.dispatch({ type: 'open-player-name' })
+// The optional account welcome precedes the existing local display-name flow.
+const ensurePlayerName = () => {
+  if (!controller.snapshot().preferences.displayName) controller.dispatch({ type: 'open-player-name' })
 }
+if (showAccountWelcome) {
+  const unsubscribeWelcome = controller.subscribe(snapshot => {
+    if (snapshot.overlay.type === 'account-welcome') return
+    unsubscribeWelcome()
+    if (!storage.set(STORAGE_KEYS.accountWelcome, '1')) console.error('Could not save account welcome preference.')
+    ensurePlayerName()
+  })
+} else ensurePlayerName()
 
 if (Capacitor.getPlatform() === 'android') {
   let incomingTrackImports: Promise<void> = Promise.resolve()
@@ -226,11 +236,11 @@ if (Capacitor.getPlatform() === 'android') {
   let unsubscribePlayerName: (() => void) | undefined
 
   const processIncomingTrack = async (): Promise<void> => {
-    if (!controller.snapshot().preferences.displayName) {
+    if (!controller.snapshot().preferences.displayName || controller.snapshot().overlay.type === 'account-welcome') {
       if (!waitingForPlayerName) {
         waitingForPlayerName = true
         unsubscribePlayerName = controller.subscribe(snapshot => {
-          if (!snapshot.preferences.displayName) return
+          if (!snapshot.preferences.displayName || snapshot.overlay.type === 'account-welcome') return
           unsubscribePlayerName?.()
           unsubscribePlayerName = undefined
           waitingForPlayerName = false
