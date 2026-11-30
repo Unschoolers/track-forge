@@ -1195,7 +1195,8 @@ export class AppController {
 
   private usesCloudProgress(): boolean {
     const cloud = this.dependencies.cloudProgress
-    return Boolean(cloud?.snapshot() || cloud?.canRestore?.())
+    const account = cloud?.snapshot()
+    return Boolean(account?.progress || (!account && cloud?.canRestore?.()))
   }
 
   private gameplayQuests(local = this.dependencies.quests?.snapshot(this.now())): QuestSnapshot | undefined {
@@ -1204,7 +1205,7 @@ export class AppController {
     return {
       source: 'cloud',
       ledger: progress?.ledger ?? newQuestLedger(this.now()),
-      readOnly: this.cloudBusy || !progress,
+      readOnly: this.cloudBusy || !progress || Boolean(this.cloudError),
       unavailable: !progress,
       ...(progress ? { ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : !progress ? 'Cloud inventory unavailable. Connect or initialize it in Options → Profile.' : null),
@@ -1212,7 +1213,7 @@ export class AppController {
   }
 
   private refreshCloudGameplay(): void {
-    if (!this.usesCloudProgress()) return
+    if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
     this.runCloudMutation(async cloud => { await cloud.refresh() }, true)
   }
 
@@ -1229,7 +1230,7 @@ export class AppController {
 
   private runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
     const cloud = this.dependencies.cloudProgress
-    if (!cloud || this.cloudBusy || (!read && !cloud.snapshot()?.progress)) return
+    if (!cloud || this.cloudBusy || (!read && (!cloud.snapshot()?.progress || this.cloudError))) return
     this.cloudBusy = true
     this.cloudError = null
     this.update({ ...this.state, notice: null })
