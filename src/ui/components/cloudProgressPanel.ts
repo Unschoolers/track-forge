@@ -47,7 +47,14 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       root.append(message)
     }
     action(account ? 'Switch Google account' : 'Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
-    if (busy || !account) return
+    if (busy) return
+    if (!account) {
+      if (client.canRestore?.() && client.restore) {
+        action('Reconnect Google account', 'cloud-reconnect', async () => { account = await client.restore?.() })
+        action('Forget remembered account', 'cloud-forget', async () => { await client.signOut() })
+      }
+      return
+    }
     action(account.authOnly ? 'Verify account' : 'Sync cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
       account = undefined
@@ -117,5 +124,6 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
   }
   render()
   if (account) run(async () => { account = await client.refresh() })
+  else if (client.canRestore?.() && client.restore) run(async () => { account = await client.restore?.() })
   return root
 }
