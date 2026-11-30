@@ -23,8 +23,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     })
   }
   function render(): void {
-    root.replaceChildren(element('h3', 'quest-period-title', 'Cloud inventory preview'),
-      element('p', 'quest-reset', 'Experimental account inventory. Offline paints and quests are unchanged; this is not live synchronization.'))
+    root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account preview'),
+      element('p', 'quest-reset', 'Experimental sign-in. Offline paints and quests are unchanged.'))
     const action = (label: string, id: string, operation: () => Promise<void>) => {
       const control = createMenuAction(label, id, () => run(operation))
       control.disabled = busy
@@ -38,11 +38,15 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     }
     action('Sign in with Google', 'cloud-google-sign-in', async () => { account = undefined; account = await client.signIn() })
     if (!account) return
-    action('Refresh cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
+    action(account.authOnly ? 'Verify account' : 'Refresh cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
     action('Sign out', 'cloud-sign-out', async () => {
       account = undefined
       await client.signOut()
     })
+    if (account.authOnly) {
+      root.append(element('p', 'quest-reset', 'Google account verified. Cloud inventory and synchronization remain disabled.'))
+      return
+    }
     if (!account.progress) {
       root.append(element('p', 'quest-reset', 'Import your current cans and acquired paints once. Existing local data will not be deleted. Unverified quest progress is not imported.'))
       if (local) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })

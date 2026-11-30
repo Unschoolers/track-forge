@@ -1,25 +1,32 @@
 import type { HttpRequest } from '@azure/functions'
+import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from './http.js'
 
-/** Preview only: use Google's tokeninfo verifier, with a dedicated audience.
- * Before production replace this with Google's supported local ID-token verifier. */
+const google = new OAuth2Client()
+const issuers = ['accounts.google.com', 'https://accounts.google.com']
+
+/** Google public certificates are cached by the SDK. Never send the bearer to tokeninfo or log it. */
 export async function gameUser(request: HttpRequest, clientId: string): Promise<string> {
-  const match = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')
-  const token = match?.[1]
-  if (!token || token.length > 8192) throw new HttpError(401, 'Google sign-in required.')
-  let result: Response
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  if (!token || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
+    throw new HttpError(401, 'Google sign-in required.')
+  }
+  let certificates: Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>
   try {
-    result = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), {
-      signal: AbortSignal.timeout(8000), cache: 'no-store',
-    })
-  } catch { throw new HttpError(503, 'Google identity verification unavailable.') }
-  if (result.status === 400 || result.status === 401) throw new HttpError(401, 'Invalid Google credential.')
-  if (!result.ok) throw new HttpError(503, 'Google identity verification unavailable.')
-  const claims = await result.json() as { aud?: string; iss?: string; exp?: string; sub?: string }
-  const expires = Number(claims.exp)
-  if (claims.aud !== clientId || (claims.iss !== 'accounts.google.com' && claims.iss !== 'https://accounts.google.com') ||
-      !Number.isFinite(expires) || expires <= Date.now() / 1000 || typeof claims.sub !== 'string' || !/^[0-9]{1,128}$/.test(claims.sub)) {
+    certificates = await google.getFederatedSignonCertsAsync()
+  } catch {
+    throw new HttpError(503, 'Google identity verification unavailable.')
+  }
+  try {
+    const ticket = await google.verifySignedJwtWithCertsAsync(token, certificates.certs, clientId, issuers)
+    const claims = ticket.getPayload()
+    if (!claims || claims.aud !== clientId || !issuers.includes(claims.iss) ||
+        !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000 ||
+        typeof claims.sub !== 'string' || !/^[0-9]{1,128}$/.test(claims.sub)) {
+      throw new Error('Invalid claims')
+    }
+    return claims.sub
+  } catch {
     throw new HttpError(401, 'Invalid Google credential.')
   }
-  return claims.sub
 }

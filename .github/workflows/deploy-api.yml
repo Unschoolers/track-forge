@@ -69,6 +69,7 @@ jobs:
         run: |
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
             TRACKFORGE_ENABLED=false \
+            TRACKFORGE_AUTH_PREVIEW_ENABLED=false \
             TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
             COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
             TRACKFORGE_ALLOWED_ORIGINS=https://localhost --output none
@@ -88,9 +89,9 @@ jobs:
             exit 1
           fi
           echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint; do
+          for route in inventory initialize claim paint session; do
             method=POST
-            if [[ "$route" == inventory ]]; then method=GET; fi
+            if [[ "$route" == inventory || "$route" == session ]]; then method=GET; fi
             verified=false
             for attempt in {1..12}; do
               if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
@@ -108,3 +109,38 @@ jobs:
               exit 1
             fi
           done
+      - name: Verify managed identity can read players container metadata
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
+        run: |
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          # No debug output, no key in the URL, no key exposed to the game.
+          key=""
+          for attempt in {1..12}; do
+            if key=$(az functionapp function keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --function-name trackForgeConnectivity --query default -o tsv --only-show-errors) && [[ -n "$key" && "$key" != null ]]; then break; fi
+            sleep 5
+          done
+          if [[ -z "$key" || "$key" == null ]]; then
+            echo "::error::Could not retrieve the connectivity function key."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          endpoint="$base_url/api/trackforge/diagnostics/cosmos"
+          unauthenticated=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$endpoint")
+          if [[ "$unauthenticated" != 401 && "$unauthenticated" != 403 ]]; then
+            echo "::error::Connectivity probe must reject unauthenticated requests (HTTP $unauthenticated)."
+            exit 1
+          fi
+          for attempt in {1..6}; do
+            if status=$(curl --silent --show-error --max-time 30 -H "x-functions-key: $key" -o "$RUNNER_TEMP/cosmos-probe.json" -w '%{http_code}' "$endpoint"); then
+              echo "Protected Cosmos metadata probe (attempt $attempt): HTTP $status"
+              if [[ "$status" == 200 ]] && jq -e '.cosmos == "ok"' "$RUNNER_TEMP/cosmos-probe.json" >/dev/null; then
+                echo "Managed identity can read players container metadata. No player data was accessed."
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::Managed identity Cosmos connectivity has not been verified."
+          exit 1

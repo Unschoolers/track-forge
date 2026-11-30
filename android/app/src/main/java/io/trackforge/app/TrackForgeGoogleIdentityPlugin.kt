@@ -36,7 +36,7 @@ class TrackForgeGoogleIdentityPlugin : Plugin() {
 
     @PluginMethod
     fun requestCredential(call: PluginCall) {
-        val clientId = call.getString("clientId", "")?.trim().orEmpty()
+        val clientId = context.getString(R.string.trackforge_google_web_client_id).trim()
         Log.i(TAG, "requestCredential called; clientId present=${clientId.isNotEmpty()}")
         if (clientId.isEmpty()) {
             Log.w(TAG, "Google identity not configured (empty clientId)")
