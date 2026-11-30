@@ -20,6 +20,10 @@ export class PersonalSync {
     private readonly tracks: TrackStore, private readonly scores: BrowserScoreRepository,
     private readonly ghosts: BrowserGhostRepository, private readonly canApply: () => boolean) {}
 
+  disable(): void {
+    if (!this.storage.remove(consentKey)) throw new Error('Could not disable device synchronization.')
+  }
+
   enabled(): boolean {
     const account = this.cloud.snapshot()
     return Boolean(account?.trackBackupsAllowed && account.userId === this.storage.get(consentKey))
@@ -77,6 +81,7 @@ export class PersonalSync {
         if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
       }
       const known = new Set(remote.map(item => JSON.stringify([item.key, item.hash])))
+      const conflicted = new Set<string>()
       const candidates = kind === 'track' ? [...latest.values()] : remote
       for (const item of candidates) {
         check()
@@ -94,6 +99,7 @@ export class PersonalSync {
           if (localHash === item.hash) baseline.set(item.key, item.hash)
           else if (existing && localHash !== baseline.get(item.key)) {
             conflicts++
+            conflicted.add(item.key)
             continue
           } else if (!existing && baseline.has(item.key)) {
             // A local deletion is not silently reversed on this device.
@@ -124,6 +130,7 @@ export class PersonalSync {
           : Object.entries(this.ghosts.cloudRuns())
       for (const [itemKey, value] of entries) {
         check()
+        if (conflicted.has(itemKey)) continue
         const content = JSON.stringify(value)
         const hash = await personalHash(content)
         check()
@@ -138,7 +145,7 @@ export class PersonalSync {
       }
     }
     return 'Cloud sync: ' + uploaded + ' uploaded, ' + downloaded + ' restored.' +
-      (conflicts ? ' ' + conflicts + ' track conflict(s); local edits retained, cloud versions preserved.' : '')
+      (conflicts ? ' ' + conflicts + ' track conflict(s); local and cloud edits retained separately; manual resolution required.' : '')
   }
 }
 
