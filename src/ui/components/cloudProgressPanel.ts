@@ -120,6 +120,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         if (syncDevice) result = await syncDevice()
         else await client.refresh()
       })
+      if (account && !account.authOnly && !account.progress) menu.append(createMenuAction('Complete setup', 'cloud-complete-setup', () => {
+        menuOpen = false
+        diagnosticsOpen = true
+        render()
+      }))
       menu.append(createMenuAction('Diagnostics', 'cloud-diagnostics', () => {
         menuOpen = false
         diagnosticsOpen = true

@@ -103,3 +103,22 @@ it('preserves explicit first-time device upload consent', async () => {
     expect(sync).not.toHaveBeenCalled()
   } finally { confirm.mockRestore() }
 })
+
+it('offers a direct setup action that opens diagnostics with inventory initialization options', async () => {
+  const account: CloudAccount = { userId: 'player', trackBackupsAllowed: true,
+    legacyImportAllowed: true, progress: null }
+  const client = { snapshot: () => account, refresh: vi.fn(async () => account) } as unknown as CloudProgressPort
+  const root = createCloudProgressPanel(client, newQuestLedger(0))
+  document.body.append(root)
+
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Setup required'))
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  expect(root.textContent).toContain('Connected · Setup required')
+  expect(root.querySelector('[data-action="cloud-complete-setup"]')?.textContent).toBe('Complete setup')
+
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-complete-setup"]')!.click()
+
+  expect(root.querySelector('[data-action="cloud-diagnostics"]')).toBeNull()
+  expect(root.querySelector('[data-action="cloud-import"]')?.textContent).toBe('Import local paints once')
+  expect(root.querySelector('[data-action="cloud-create-empty"]')?.textContent).toBe('Create empty cloud inventory')
+})
