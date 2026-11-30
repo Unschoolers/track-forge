@@ -44,8 +44,6 @@ function fixture() {
   })
   const service = new RankedRecords({
     read: async (id, revision) => tracks.get(id + ':' + revision) ?? null,
-    create: async () => { throw Error('unexpected track write') },
-    list: async () => ({ items: [] }),
   }, { read, create, replace, top }, { read: readBlob, createOnly: createBlob })
   return { service, rows, blobs, read, create, replace, top, readBlob, createBlob }
 }

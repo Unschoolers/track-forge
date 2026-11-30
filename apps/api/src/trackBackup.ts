@@ -21,16 +21,23 @@ export interface TrackBackupRevision {
   readonly bytes: number
   readonly createdAt: number
 }
-export interface TrackBackupStore {
+export interface TrackRevisionReader {
   read(trackId: string, revision: string): Promise<TrackBackupRevision | null>
-  create(metadata: TrackBackupRevision): Promise<void>
+}
+export interface StoredTrackRevision {
+  readonly metadata: TrackBackupRevision
+  readContent(): string
+}
+export interface TrackBackupStore extends TrackRevisionReader {
+  readRevision(trackId: string, revision: string): Promise<StoredTrackRevision | null>
+  create(metadata: TrackBackupRevision, content: string): Promise<void>
   list(userId: string, cursor?: string): Promise<TrackBackupPage>
 }
 export interface TrackBackupPage {
   readonly items: readonly TrackBackupRevision[]
   readonly cursor?: string
 }
-export interface TrackBlobStore {
+export interface GhostContentStore {
   createOnly(key: string, content: string): Promise<void>
   read(key: string): Promise<string | null>
 }
@@ -61,29 +68,25 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   return { id: revision, trackId, userId, localTrackId: track.id, kind: 'private-track-revision',
     name: track.name, revision, formatVersion: envelope.formatVersion, bytes: Buffer.byteLength(content, 'utf8'), createdAt: now }
 }
-function blobKey(trackId: string, revision: string): string { return trackId + '/' + revision + '.json' }
 function owned(metadata: TrackBackupRevision | null, userId: string, trackId: string, revision: string): TrackBackupRevision {
   if (!metadata || metadata.userId !== userId || metadata.kind !== 'private-track-revision' ||
       metadata.trackId !== trackId || metadata.id !== revision || metadata.revision !== revision) throw new HttpError(404, 'Track revision not found.')
   return metadata
 }
 export class TrackBackups {
-  constructor(private readonly metadata: TrackBackupStore, private readonly blobs: TrackBlobStore) {}
+  constructor(private readonly metadata: TrackBackupStore) {}
   async save(userId: string, content: string, now: number): Promise<TrackBackupRevision> {
     const candidate = describeBackup(userId, content, now)
-    const previous = await this.metadata.read(candidate.trackId, candidate.revision)
-    if (previous) {
-      const committed = owned(previous, userId, candidate.trackId, candidate.revision)
-      // A retry also repairs a missing blob without altering an existing revision.
-      await this.blobs.createOnly(blobKey(candidate.trackId, candidate.revision), content)
-      return committed
+    // One atomic create contains both the metadata and compressed content.
+    // A duplicate revision never overwrites the original.
+    const previous = await this.metadata.readRevision(candidate.trackId, candidate.revision)
+    if (!previous) await this.metadata.create(candidate, content)
+    const committed = previous ?? await this.metadata.readRevision(candidate.trackId, candidate.revision)
+    const metadata = owned(committed?.metadata ?? null, userId, candidate.trackId, candidate.revision)
+    if (!committed || committed.readContent() !== content || metadata.bytes !== candidate.bytes) {
+      throw new Error('Track revision content is missing or corrupted.')
     }
-    // Blob before metadata. The deterministic key allows an interrupted write to
-    // be retried safely. Orphan blobs require a future garbage collection policy.
-    await this.blobs.createOnly(blobKey(candidate.trackId, candidate.revision), content)
-    await this.metadata.create(candidate)
-    const committed = owned(await this.metadata.read(candidate.trackId, candidate.revision), userId, candidate.trackId, candidate.revision)
-    return committed
+    return metadata
   }
   async list(userId: string, cursor?: string): Promise<TrackBackupPage> {
     const page = await this.metadata.list(userId, cursor)
@@ -92,8 +95,9 @@ export class TrackBackups {
   }
   async restore(userId: string, trackId: string, revision: string): Promise<string> {
     if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')
-    const metadata = owned(await this.metadata.read(trackId, revision), userId, trackId, revision)
-    const content = await this.blobs.read(blobKey(trackId, revision))
+    const stored = await this.metadata.readRevision(trackId, revision)
+    const metadata = owned(stored?.metadata ?? null, userId, trackId, revision)
+    const content = stored?.readContent() ?? null
     if (content === null || digest(content) !== revision || Buffer.byteLength(content, 'utf8') !== metadata.bytes) {
       throw new Error('Track revision content is missing or corrupted.')
     }
