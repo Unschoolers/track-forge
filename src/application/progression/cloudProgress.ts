@@ -14,6 +14,7 @@ export interface CloudAccount {
   readonly userId: string
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
+  readonly legacyImportAllowed?: boolean
   readonly progress: CloudProgress | null
 }
 export interface GoogleIdentityPort {
@@ -117,6 +118,12 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Google sign-in expired. Sign in again.')
     }
     if (response.status === 409) throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
+    if (response.status === 403 && action === 'initialize') {
+      const failure: unknown = await response.json().catch(() => undefined)
+      if (object(failure) && failure.error === 'Legacy import is not authorized for this account.') {
+        throw new Error('Legacy import is not authorized for this account. Refresh after authorization.')
+      }
+    }
     if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
     const value: unknown = await response.json()
     if (generation !== this.generation) throw new Error('Account changed.')
@@ -135,7 +142,8 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     this.acceptedSequence = sequence
     this.userId = value.userId
-    this.account = { userId: value.userId, progress, ...(action === 'session' ? { authOnly: true,
+    this.account = { userId: value.userId, progress,
+      ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
     return this.account
   }
