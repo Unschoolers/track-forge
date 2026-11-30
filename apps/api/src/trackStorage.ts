@@ -17,6 +17,16 @@ export function cosmosTrackMetadata(config: ApiConfig): TrackBackupStore {
         throw error
       }
     },
+    async list(userId, cursor) {
+      // Cross-partition metadata-only query; partition key stays /trackId.
+      // Never accept a userId filter from the HTTP caller.
+      const iterator = container.items.query<TrackBackupRevision>({
+        query: "SELECT c.id, c.trackId, c.userId, c.localTrackId, c.kind, c.name, c.revision, c.formatVersion, c.bytes, c.createdAt FROM c WHERE c.userId = @userId AND c.kind = @kind ORDER BY c.createdAt DESC",
+        parameters: [{ name: "@userId", value: userId }, { name: "@kind", value: "private-track-revision" }],
+      }, { maxItemCount: 25, ...(cursor ? { continuationToken: cursor } : {}) })
+      const page = await iterator.fetchNext()
+      return { items: page.resources, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
+    },
     async create(metadata) {
       try { await container.items.create({ ...metadata }) }
       catch (error) { if (!isConflictError(error)) throw error }

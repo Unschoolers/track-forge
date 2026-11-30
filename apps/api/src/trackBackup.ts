@@ -24,6 +24,11 @@ export interface TrackBackupRevision {
 export interface TrackBackupStore {
   read(trackId: string, revision: string): Promise<TrackBackupRevision | null>
   create(metadata: TrackBackupRevision): Promise<void>
+  list(userId: string, cursor?: string): Promise<TrackBackupPage>
+}
+export interface TrackBackupPage {
+  readonly items: readonly TrackBackupRevision[]
+  readonly cursor?: string
 }
 export interface TrackBlobStore {
   createOnly(key: string, content: string): Promise<void>
@@ -79,6 +84,11 @@ export class TrackBackups {
     await this.metadata.create(candidate)
     const committed = owned(await this.metadata.read(candidate.trackId, candidate.revision), userId, candidate.trackId, candidate.revision)
     return committed
+  }
+  async list(userId: string, cursor?: string): Promise<TrackBackupPage> {
+    const page = await this.metadata.list(userId, cursor)
+    for (const item of page.items) owned(item, userId, item.trackId, item.revision)
+    return page
   }
   async restore(userId: string, trackId: string, revision: string): Promise<string> {
     if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')

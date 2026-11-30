@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-track-validator.mjs",
     "test": "vitest run src",
     "verify": "npm run build && npm test",
     "start": "npm run build && func start"
@@ -24,6 +24,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "rimraf": "6.1.4",
     "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "rolldown": "1.3.4"
   }
 }
