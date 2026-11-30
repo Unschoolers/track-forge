@@ -35,7 +35,8 @@ export class CloudActivityQueue {
       if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
       // Daily quests expire at UTC midnight; do not credit yesterday to today.
       if (periodIds(activity.occurredAt).daily !== periodIds(now).daily) expired++
-      else await cloud.recordActivity(activity, signal)
+      else if (signal) await cloud.recordActivity(activity, signal)
+      else await cloud.recordActivity(activity)
       signal?.throwIfAborted()
       if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== userId) throw new Error('Account changed.')
       this.save(userId, this.read(userId).filter(entry => entry.id !== activity.id))
