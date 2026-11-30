@@ -79,7 +79,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     const identity = element('div', 'cloud-account-identity')
     identity.append(element('h3', 'cloud-account-title', 'Google account'))
     const line = element('p', 'cloud-account-status', status)
-    line.dataset.status = syncing ? 'busy' : failed ? 'error' : connected ? 'connected' : 'offline'
+    line.dataset.status = syncing ? 'busy' : failed ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
     line.setAttribute('role', 'status')
     identity.append(line)
     const more = button('⋯', 'cloud-account-menu', () => {
@@ -109,10 +109,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         // Reconnect a remembered account first; do not upload another account's data.
         if (client.canRestore?.()) {
           try { if (await client.restore?.()) return }
-          catch { /* Explicit Connect permits interactive sign-in when restoration is unavailable. */ }
+          catch (cause) { error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.' }
         }
         disableDeviceSync?.()
         await client.signIn()
+        error = ''
       })
       if (connected && (failed || setup)) action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
         if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Google account?')) return
