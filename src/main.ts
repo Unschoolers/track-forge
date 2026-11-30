@@ -24,6 +24,7 @@ import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferenc
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserQuestRepository } from '@/infrastructure/storage/questRepository'
+import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { QuestService } from '@/application/progression/questService'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
@@ -116,7 +117,7 @@ const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   quests: new QuestService(new BrowserQuestRepository(storage)),
-  ...(cloudProgress ? { cloudProgress } : {}),
+  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   trackStore,
   scoreStore,
   lastRaceStore,
