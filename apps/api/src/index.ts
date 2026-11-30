@@ -1,6 +1,6 @@
 import './recordRoutes.js'
 import './personalSync.js'
-import { trackPreviewAllowed } from './trackRoutes.js'
+import './trackRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
@@ -12,16 +12,10 @@ import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
-function legacyImportAllowed(userId: string): boolean {
-  return process.env.TRACKFORGE_LEGACY_IMPORT_ENABLED === 'true' &&
-    (process.env.TRACKFORGE_LEGACY_IMPORT_USERS ?? '').split(',').map(id => id.trim()).includes(userId)
-}
-
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
-    if (action === 'events' && process.env.TRACKFORGE_EVENTS_ENABLED !== 'true') return response(404, { error: 'Not found.' })
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
@@ -37,9 +31,6 @@ export function handler(action: Action) {
       else {
         const body = await readBody(request)
         if (action === 'initialize') {
-          if (body.legacy !== undefined && !legacyImportAllowed(userId)) {
-            throw new HttpError(403, 'Legacy import is not authorized for this account.')
-          }
           progress = await initializeProgress(config, userId, now, body.legacy)
         } else if (action === 'activity') {
           progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
@@ -51,8 +42,8 @@ export function handler(action: Action) {
         })
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
-        ...(!progress && legacyImportAllowed(userId) ? { legacyImportAllowed: true } : {}),
-        ...(trackPreviewAllowed(userId) ? { trackBackupsAllowed: true, ...(process.env.TRACKFORGE_RECORDS_ENABLED === 'true' ? { personalRecordsAllowed: true } : {}) } : {}) }, origin)
+        ...(!progress ? { legacyImportAllowed: true } : {}),
+        trackBackupsAllowed: true, personalRecordsAllowed: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
@@ -68,9 +59,9 @@ for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'ev
   })
 }
 
-/** Separate opt-in authentication preview: never reads or mutates player inventory. */
+/** Backward-compatible session discovery; never reads or mutates inventory. */
 export async function sessionHandler(request: HttpRequest, context: InvocationContext) {
-  if (process.env.TRACKFORGE_AUTH_PREVIEW_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
@@ -78,7 +69,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     return response(200, { userId, progress: null, authOnly: true,
-      ...(process.env.TRACKFORGE_ENABLED === 'true' ? { inventoryEnabled: true } : {}) }, origin)
+      inventoryEnabled: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')

@@ -51,8 +51,7 @@ jobs:
       - name: Build web assets with embedded release identity
         run: npm run build
         env:
-          VITE_TRACKFORGE_CLOUD_PREVIEW: '0'
-          VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'
+          VITE_TRACKFORGE_UPDATE_CHANNEL: production
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
@@ -65,14 +64,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Build separately so the Windows and production Android artifacts never
-      # inherit preview flags. Both use the same source and release identity.
-      - name: Build cloud account preview web assets
+      # Keep the separate preview update channel for existing installations.
+      # Both channels now use the same production cloud capabilities.
+      - name: Build legacy update channel web assets
         if: steps.changes.outputs.native != 'false'
         run: npx vite build --outDir dist-preview
         env:
-          VITE_TRACKFORGE_CLOUD_PREVIEW: '1'
-          VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '1'
+          VITE_TRACKFORGE_UPDATE_CHANNEL: preview
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2

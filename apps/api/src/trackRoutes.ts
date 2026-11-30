@@ -6,24 +6,15 @@ import { MAX_TRACK_BYTES, TrackBackups } from './trackBackup.js'
 import { cosmosTrackMetadata } from './trackStorage.js'
 import { validatePublication } from './publicationValidation.js'
 
-export function trackPreviewAllowed(userId: string): boolean {
-  return process.env.TRACKFORGE_TRACKS_ENABLED === 'true' &&
-    (process.env.TRACKFORGE_TRACK_PREVIEW_USERS ?? '').split(',').map(id => id.trim()).includes(userId)
-}
-
 export function trackHandler(action: 'backup' | 'library' | 'validate') {
   return async (request: HttpRequest, context: InvocationContext) => {
-  if (process.env.TRACKFORGE_TRACKS_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
-    // Until quota, deletion and rate limiting are implemented, use named test accounts only.
-    if (!trackPreviewAllowed(userId)) {
-      throw new HttpError(403, 'Track backup preview is not authorized for this account.')
-    }
     const metadata = cosmosTrackMetadata(config)
     if (action === 'library') {
       if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')

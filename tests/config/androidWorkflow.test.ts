@@ -122,9 +122,10 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('artifact-ids: ${{ needs.windows.outputs.exe_artifact_id }}')
   expect(workflow).toContain('gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk')
 
-  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_PREVIEW: '0'")
-  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_PREVIEW: '1'")
-  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'")
+  expect(workflow).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: production')
+  expect(workflow).toContain('VITE_TRACKFORGE_UPDATE_CHANNEL: preview')
+  expect(workflow).not.toContain('VITE_TRACKFORGE_CLOUD_PREVIEW:')
+  expect(workflow).not.toContain('VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW:')
   expect(workflow).toContain('TRACKFORGE_UPDATE_CHANNEL: preview')
   expect(workflow).toContain('artifact-ids: ${{ needs.android.outputs.preview_apk_artifact_id }}')
   expect(workflow).toContain('scripts/VerifyApkSigner.java trackforge-preview.apk')

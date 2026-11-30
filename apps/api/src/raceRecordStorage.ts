@@ -40,13 +40,8 @@ export function cosmosRankedRecords(config: ApiConfig): RankedRecordStore {
     },
   }
 }
-export function recordsPreviewEnabled(): boolean {
-  return process.env.TRACKFORGE_RECORDS_ENABLED === 'true' && process.env.TRACKFORGE_TRACKS_ENABLED === 'true'
-}
-export function requirePreviewUser(userId: string): void {
-  if (!(process.env.TRACKFORGE_TRACK_PREVIEW_USERS ?? '').split(',').map(id => id.trim()).includes(userId)) {
-    throw new HttpError(403, 'Records preview is not authorized for this account.')
-  }
+export function recordsEnabled(): boolean {
+  return process.env.TRACKFORGE_ENABLED === 'true'
 }
 export function rankedRecords(config: ApiConfig): RankedRecords {
   return new RankedRecords(cosmosTrackMetadata(config), cosmosRankedRecords(config), cosmosGhostContent(config, MAX_GHOST_BYTES))
@@ -54,7 +49,6 @@ export function rankedRecords(config: ApiConfig): RankedRecords {
 
 /** Internal verifier integration only. No route invokes this function yet. */
 export async function commitVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
-  if (!recordsPreviewEnabled()) throw new HttpError(404, 'Not found.')
-  requirePreviewUser(race.userId)
+  if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
   return rankedRecords(config).commit(race, now)
 }

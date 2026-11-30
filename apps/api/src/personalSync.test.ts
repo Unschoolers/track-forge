@@ -3,6 +3,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { personalSyncHandler } from './personalSync.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { getConfig } from './config.js'
+import { HttpError } from './http.js'
 import { gameUser } from './auth.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -24,9 +25,6 @@ it('fails closed without touching identity or Cosmos', async () => {
 
 it('stores immutable compressed private snapshots, deduplicates retries and denies other accounts', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_TRACKS_ENABLED', 'true')
-  vi.stubEnv('TRACKFORGE_TRACK_PREVIEW_USERS', '111,222')
-  vi.stubEnv('TRACKFORGE_RECORDS_ENABLED', 'false')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
   vi.mocked(gameUser).mockResolvedValue('111')
   const rows = new Map<string, Record<string, unknown>>()
@@ -47,5 +45,9 @@ it('stores immutable compressed private snapshots, deduplicates retries and deni
   expect((await personalSyncHandler(request('GET', { kind: 'track', id }), context)).jsonBody).toMatchObject({ content: body.content })
   vi.mocked(gameUser).mockResolvedValue('222')
   expect((await personalSyncHandler(request('GET', { kind: 'track', id }), context)).status).toBe(404)
-  expect((await personalSyncHandler(request('GET', { kind: 'ghost' }), context)).status).toBe(404)
+  const second = await personalSyncHandler(request('POST', { kind: 'track' }, body), context)
+  expect(second.status).toBe(200)
+  expect([...rows.values()].map(row => row.userId)).toEqual(['111', '222'])
+  vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(401, 'Google sign-in required.'))
+  expect((await personalSyncHandler(request('GET', { kind: 'ghost' }), context)).status).toBe(401)
 })

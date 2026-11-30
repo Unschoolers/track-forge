@@ -6,7 +6,6 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { decodeContent, encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
-import { trackPreviewAllowed } from './trackRoutes.js'
 
 const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records', 'leaderboardId', 500_000],
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
@@ -21,17 +20,15 @@ function metadata(row: SyncDocument, userId: string): SyncMetadata {
 }
 
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {
-  if (process.env.TRACKFORGE_ENABLED !== 'true' || process.env.TRACKFORGE_TRACKS_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
-    if (!trackPreviewAllowed(userId)) throw new HttpError(403, 'Private synchronization is not authorized.')
     const kind = request.query.get('kind')
     if (!kind || !Object.hasOwn(kinds, kind)) throw new HttpError(400, 'Invalid sync kind.')
-    if (kind !== 'track' && process.env.TRACKFORGE_RECORDS_ENABLED !== 'true') throw new HttpError(404, 'Record synchronization is disabled.')
     const [name, partitionField, maximum] = kinds[kind as Kind]
     const partition = digest(JSON.stringify(['personal-sync', userId]))
     const container = cosmosContainer(config, name)
