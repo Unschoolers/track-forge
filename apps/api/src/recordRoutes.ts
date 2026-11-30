@@ -2,11 +2,11 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, response } from './http.js'
-import { rankedRecords, recordsPreviewEnabled, requirePreviewUser } from './raceRecordStorage.js'
+import { rankedRecords, recordsEnabled } from './raceRecordStorage.js'
 
 export function recordHandler(action: 'leaderboard' | 'ghost') {
   return async (request: HttpRequest, context: InvocationContext) => {
-    if (!recordsPreviewEnabled()) return response(404, { error: 'Not found.' })
+    if (!recordsEnabled()) return response(404, { error: 'Not found.' })
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
@@ -14,7 +14,6 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
       if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
-      requirePreviewUser(userId)
       const trackId = request.query.get('trackId') ?? ''
       const revision = request.query.get('revision') ?? ''
       const leaderboardId = request.query.get('leaderboardId') ?? ''
