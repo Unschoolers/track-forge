@@ -42,10 +42,10 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   // Replies preserve the signed original verbatim; use its track metadata for grouping.
   let source: unknown = envelope
   if (envelope.format === 'trackforge-track-reply') {
-    if (typeof envelope.original !== 'string') throw new HttpError(400, 'Missing original track.')
+    if (envelope.formatVersion !== 1 || typeof envelope.original !== 'string') throw new HttpError(400, 'Missing original track.')
     try { source = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid original track.') }
   }
-  if (!object(source) || source.format !== 'trackforge-track' || !object(source.track)) throw new HttpError(400, 'Missing track.')
+  if (!object(source) || source.format !== 'trackforge-track' || typeof source.formatVersion !== 'number' || !Number.isSafeInteger(source.formatVersion) || source.formatVersion < 1 || source.formatVersion > 6 || !object(source.track)) throw new HttpError(400, 'Missing track.')
   const track = source.track
   if (typeof track.id !== 'string' || !track.id.trim() || track.id.length > 256 ||
       typeof track.name !== 'string' || !track.name.trim() || track.name.length > 128 ||
@@ -67,7 +67,12 @@ export class TrackBackups {
   async save(userId: string, content: string, now: number): Promise<TrackBackupRevision> {
     const candidate = describeBackup(userId, content, now)
     const previous = await this.metadata.read(candidate.trackId, candidate.revision)
-    if (previous) return owned(previous, userId, candidate.trackId, candidate.revision)
+    if (previous) {
+      const committed = owned(previous, userId, candidate.trackId, candidate.revision)
+      // A retry also repairs a missing blob without altering an existing revision.
+      await this.blobs.createOnly(blobKey(candidate.trackId, candidate.revision), content)
+      return committed
+    }
     // Blob before metadata. The deterministic key allows an interrupted write to
     // be retried safely. Orphan blobs require a future garbage collection policy.
     await this.blobs.createOnly(blobKey(candidate.trackId, candidate.revision), content)
