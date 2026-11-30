@@ -1258,7 +1258,7 @@ export class AppController {
     try {
       signal?.throwIfAborted()
       report?.(0, 'Connecting Google account')
-      const account = await cloud.refresh(signal)
+      const account = await (signal ? cloud.refresh(signal) : cloud.refresh())
       signal?.throwIfAborted()
       if (owner && account.userId !== owner) throw new Error('Account changed.')
       report?.(.2, 'Synchronizing quests')
@@ -1277,7 +1277,7 @@ export class AppController {
           if (result.includes('conflict(s)')) this.personalSyncNotice = result
         } catch (error) {
           if (history) history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
-          if (explicit || signal?.aborted) throw error
+          if (explicit || signal) throw error
           // Track backup failures must not disable inventory spending or quest claims.
           this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
           return this.personalSyncNotice
@@ -1288,7 +1288,7 @@ export class AppController {
         history.lastResult = result
         if (!history.lastError && account.progress) history.lastSuccess = this.now()
       }
-      report?.(1, 'Cloud synchronization complete')
+      report?.(1, history?.lastError ? 'Cloud sync needs attention' : account.progress ? (fullSync ? 'Cloud synchronization complete' : 'Cloud inventory synchronized') : 'Account connected')
       return result
     } catch (error) {
       if (history) history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
