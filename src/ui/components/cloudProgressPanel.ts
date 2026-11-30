@@ -60,8 +60,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     if (!account.progress) {
       root.append(element('p', 'quest-reset', 'Import your current cans and acquired paints once. Existing local data will not be deleted. Unverified quest progress is not imported.'))
       if (local) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })
-      else {
-        root.append(element('p', 'quest-reset', 'Local inventory unavailable. Starting fresh permanently closes legacy import for this account.'))
+      else root.append(element('p', 'quest-reset', 'Local inventory unavailable. Resolve the local save error before initializing.'))
+      if (local && local.balance === 0 && CAR_IDS.every(car => getCarPaint(local.paintGarage, car).owned.length === 0)) {
+        root.append(element('p', 'quest-reset', 'Creating an empty inventory permanently closes legacy import for this account.'))
         action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
       }
       return
@@ -79,7 +80,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
           continue
         }
         const unlocked = choice === 'factory' || paint.owned.includes(choice)
-        if (unlocked || (choice !== 'factory' && ledger.inventory[choice] >= PAINT_COLORS[choice].cost)) {
+        if (unlocked || ledger.inventory[choice] >= PAINT_COLORS[choice].cost) {
           action(unlocked ? 'Equip ' + label : 'Unlock ' + label, 'cloud-paint-' + car + '-' + choice,
             async () => { account = await client.paint(car, choice) })
         }
