@@ -93,6 +93,15 @@ export class BrowserGhostRepository implements GhostStore {
     return { runs, migrationPending }
   }
 
+  cloudRuns(): Readonly<Record<string, GhostRun>> { return this.all().runs }
+
+  mergeCloudRun(key: string, value: unknown): boolean {
+    if (!validRun(value) || key.length > 512 || !key.match(/\|(forward|reverse)\|(blue|red|green|yellow)\|[1-3]$/) || !key.endsWith('|' + value.car + '|' + key.split('|').at(-1))) throw new Error('Invalid cloud ghost.')
+    const { runs } = this.all()
+    if (runs[key] && runs[key].time <= value.time) return true
+    return this.write({ ...runs, [key]: value })
+  }
+
   availableSetups(track: Track): readonly GhostSetup[] {
     // Validate/read the bank once, not once for each button in the menu.
     const { runs } = this.all()
