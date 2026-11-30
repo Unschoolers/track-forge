@@ -51,6 +51,16 @@ export interface CasualActivity {
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
+export interface CloudSyncInfo {
+  readonly enabled: boolean
+  readonly busy: boolean
+  readonly lastAttempt: number | null
+  readonly lastSuccess: number | null
+  readonly lastError: string | null
+  readonly lastResult: string | null
+  readonly pendingActivities: number | null
+}
+
 export interface CloudProgressPort {
   listPersonal?(kind: PersonalSyncKind, cursor?: string): Promise<PersonalSyncPage>
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string): Promise<PersonalSyncItem>
