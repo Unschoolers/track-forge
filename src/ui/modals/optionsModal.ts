@@ -248,6 +248,7 @@ export function createOptionsModal(
   capture('controls', controlsStart)
   const updatesStart = frame.body.children.length
   if (Capacitor.isNativePlatform()) {
+    const channel = import.meta.env.VITE_TRACKFORGE_CLOUD_PREVIEW === '1' ? 'preview' : 'production'
     const currentRun = Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN)
     const currentAttempt = Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT)
     const hasBuildId = Number.isSafeInteger(currentRun) && currentRun > 0 &&
@@ -255,7 +256,7 @@ export function createOptionsModal(
     const installed = element(
       'p',
       'modal-subtitle options-installed-build',
-      hasBuildId ? `Installed build: ${currentRun}.${currentAttempt}` : 'Installed build: unavailable',
+      hasBuildId ? `Installed build: ${currentRun}.${currentAttempt}${channel === 'preview' ? ' · Preview' : ''}` : 'Installed build: unavailable',
     )
     const status = element('p', 'modal-subtitle', 'Check GitHub Releases for a newer Android build.')
     let activeDownload: DownloadState | null = null
@@ -263,7 +264,7 @@ export function createOptionsModal(
     const notesButton = createReleaseNotesButton(() => {
       const target = notesTarget
       if (!target) return
-      const provider = new GitHubUpdateProvider(currentRun, currentAttempt)
+      const provider = new GitHubUpdateProvider(currentRun, currentAttempt, undefined, 'android', channel)
       openReleaseNotesView(frame.overlay, () => provider.changesSince(target), () => {
         if (activeDownload && activeDownload.state !== 'complete' && activeDownload.state !== 'failed') monitor()
       })
@@ -382,6 +383,9 @@ export function createOptionsModal(
       const provider = new GitHubUpdateProvider(
         currentRun,
         currentAttempt,
+        undefined,
+        'android',
+        channel,
       )
       void provider.check().then((update) => {
         if (!update) {

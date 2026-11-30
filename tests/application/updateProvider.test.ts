@@ -116,3 +116,22 @@ Commit: abc123`)).toEqual(['Fix checkpoints missed at an angle', 'Improve tire g
   })
 
 })
+
+it('selects only the installed Android channel from a paired release', async () => {
+  const base = 'https://github.com/Unschoolers/track-forge/releases/download/android-build-535-1/'
+  const assets = ['trackforge-debug.apk', 'trackforge-preview.apk', 'TrackForge.exe'].map(name => ({
+    name, browser_download_url: base + name,
+  }))
+  const request: typeof fetch = async () => new Response(JSON.stringify({ tag_name: 'android-build-535-1', assets }))
+  expect((await new GitHubUpdateProvider(534, 1, request, 'android', 'preview').check())?.apkUrl).toBe(base + 'trackforge-preview.apk')
+  expect((await new GitHubUpdateProvider(534, 1, request).check())?.apkUrl).toBe(base + 'trackforge-debug.apk')
+  expect((await new GitHubUpdateProvider(534, 1, request, 'windows', 'preview').check())?.exeUrl).toBe(base + 'TrackForge.exe')
+})
+it('never falls back to production if a preview asset is missing or mismatched', async () => {
+  const base = 'https://github.com/Unschoolers/track-forge/releases/download/android-build-535-1/'
+  const request = (assets: unknown[]): typeof fetch => async () => new Response(JSON.stringify({ tag_name: 'android-build-535-1', assets }))
+  const production = { name: 'trackforge-debug.apk', browser_download_url: base + 'trackforge-debug.apk' }
+  for (const assets of [[production], [production, { name: 'trackforge-preview.apk', browser_download_url: base + 'trackforge-debug.apk' }]]) {
+    await expect(new GitHubUpdateProvider(534, 1, request(assets), 'android', 'preview').check()).rejects.toThrow('no verified preview APK')
+  }
+})

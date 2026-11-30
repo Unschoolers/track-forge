@@ -10,6 +10,7 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "io.trackforge.app"
+        manifestPlaceholders = [trackforgeUpdateChannel: System.getenv('TRACKFORGE_UPDATE_CHANNEL') == 'preview' ? 'preview' : 'production']
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = (System.getenv("TRACKFORGE_VERSION_CODE") ?: "3").toInteger()

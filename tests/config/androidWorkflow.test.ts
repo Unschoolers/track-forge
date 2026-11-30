@@ -120,8 +120,16 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('runs-on: windows-latest')
   expect(workflow).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release')
   expect(workflow).toContain('artifact-ids: ${{ needs.windows.outputs.exe_artifact_id }}')
-  expect(workflow).toContain('gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe')
+  expect(workflow).toContain('gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk')
 
+  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_PREVIEW: '0'")
+  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_PREVIEW: '1'")
+  expect(workflow).toContain("VITE_TRACKFORGE_CLOUD_INVENTORY_PREVIEW: '0'")
+  expect(workflow).toContain('TRACKFORGE_UPDATE_CHANNEL: preview')
+  expect(workflow).toContain('artifact-ids: ${{ needs.android.outputs.preview_apk_artifact_id }}')
+  expect(workflow).toContain('scripts/VerifyApkSigner.java trackforge-preview.apk')
+  expect(workflow).toContain('index("trackforge-preview.apk") != null')
+  expect(workflow).not.toContain('inputs.auth_preview')
   expect(workflow).toContain('actions/upload-artifact@')
 })
 

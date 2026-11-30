@@ -33,9 +33,27 @@ public class TrackForgeUpdatesPlugin extends Plugin {
     private static final String PREFS = "trackforge_updates";
     private static final String ID = "downloadId";
     private static final String VERSION = "version";
+    private static final String CHANNEL = "channel";
+    private static final String CHANNEL_METADATA = "io.trackforge.app.UPDATE_CHANNEL";
     private static final Pattern RELEASE_TAG = Pattern.compile("^android-build-(\\d+)-(\\d+)$");
     private static final long RELEASE_VERSION_OFFSET = 1_000_000L;
     private static final long MAX_APK_BYTES = 256L * 1024 * 1024;
+
+    static String updateChannel(PackageInfo info) {
+        if (info.applicationInfo == null || info.applicationInfo.metaData == null) return "production";
+        return "preview".equals(info.applicationInfo.metaData.getString(CHANNEL_METADATA)) ? "preview" : "production";
+    }
+
+    static boolean isOfficialUpdateUrl(String url, String version, String channel) {
+        if (url == null || version == null || !RELEASE_TAG.matcher(version).matches()) return false;
+        if (!"production".equals(channel) && !"preview".equals(channel)) return false;
+        String asset = "preview".equals(channel) ? "trackforge-preview.apk" : "trackforge-debug.apk";
+        return url.equals("https://github.com/Unschoolers/track-forge/releases/download/" + version + "/" + asset);
+    }
+
+    private PackageInfo installedMetadata() throws PackageManager.NameNotFoundException {
+        return getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), PackageManager.GET_META_DATA);
+    }
 
     private long savedId() {
         return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(ID, -1);
@@ -67,9 +85,14 @@ public class TrackForgeUpdatesPlugin extends Plugin {
      * really installs its version (or a newer one), even if the installer opened.
      */
     static boolean clearInstalledDownload(Context context, long installedCode) {
+        return clearInstalledDownload(context, installedCode, "production");
+    }
+
+    static boolean clearInstalledDownload(Context context, long installedCode, String channel) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long id = prefs.getLong(ID, -1);
-        if (id <= 0 || !isInstalledVersionAtLeast(prefs.getString(VERSION, ""), installedCode)) {
+        if (id <= 0 || (channel.equals(prefs.getString(CHANNEL, "production"))
+                && !isInstalledVersionAtLeast(prefs.getString(VERSION, ""), installedCode))) {
             return false;
         }
         DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
@@ -87,10 +110,10 @@ public class TrackForgeUpdatesPlugin extends Plugin {
         if (savedId() <= 0) return;
         try {
             Context context = getContext();
-            PackageInfo installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            PackageInfo installed = installedMetadata();
             long installedCode = Build.VERSION.SDK_INT >= 28
                     ? installed.getLongVersionCode() : installed.versionCode;
-            clearInstalledDownload(context, installedCode);
+            clearInstalledDownload(context, installedCode, updateChannel(installed));
         } catch (PackageManager.NameNotFoundException error) {
             throw new IllegalStateException("Could not read installed Track Forge version.", error);
         }
@@ -208,12 +231,16 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             // Public Downloads is not directly readable through File on recent Android releases.
             File apk = stageDownloadedApk(manager, id);
             PackageManager pm = getContext().getPackageManager();
-            int signingFlag = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            int signingFlag = (Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES)
+                    | PackageManager.GET_META_DATA;
             PackageInfo candidate = pm.getPackageArchiveInfo(apk.getAbsolutePath(), signingFlag);
             PackageInfo installed = pm.getPackageInfo(getContext().getPackageName(), signingFlag);
             if (candidate == null || !getContext().getPackageName().equals(candidate.packageName)
                     || !sameSigner(candidate, installed)) {
                 throw new SecurityException("APK package or signing certificate does not match Track Forge.");
+            }
+            if (!updateChannel(candidate).equals(updateChannel(installed))) {
+                throw new SecurityException("Downloaded APK belongs to a different update channel.");
             }
             long candidateCode = Build.VERSION.SDK_INT >= 28 ? candidate.getLongVersionCode() : candidate.versionCode;
             long installedCode = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
@@ -264,13 +291,12 @@ public class TrackForgeUpdatesPlugin extends Plugin {
     public void download(PluginCall call) {
         String url = call.getString("url");
         String version = call.getString("version");
-        if (url == null || version == null ||
-                !version.matches("android-build-[0-9]+-[0-9]+") ||
-                !url.equals("https://github.com/Unschoolers/track-forge/releases/download/" + version + "/trackforge-debug.apk")) {
-            call.reject("Invalid official Track Forge release URL.");
-            return;
-        }
         try {
+            String channel = updateChannel(installedMetadata());
+            if (!isOfficialUpdateUrl(url, version, channel)) {
+                call.reject("Invalid official Track Forge release URL for this update channel.");
+                return;
+            }
             clearIfAlreadyInstalled();
             long previous = savedId();
             if (previous > 0) {
@@ -293,7 +319,7 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             request.setDescription("Game update APK");
             request.setMimeType("application/vnd.android.package-archive");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "trackforge-" + version + ".apk");
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "trackforge-" + channel + "-" + version + ".apk");
             DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) {
                 call.reject("Android Download Manager is unavailable.");
@@ -301,10 +327,10 @@ public class TrackForgeUpdatesPlugin extends Plugin {
             }
             long downloadId = manager.enqueue(request);
             JSObject result = new JSObject();
-            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(ID, downloadId).putString(VERSION, version).apply();
+            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(ID, downloadId).putString(VERSION, version).putString(CHANNEL, channel).apply();
             result.put("downloadId", downloadId);
             call.resolve(result);
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | PackageManager.NameNotFoundException error) {
             call.reject("Could not start APK download.", error);
         }
     }
