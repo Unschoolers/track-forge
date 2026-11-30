@@ -592,6 +592,7 @@ export class DomUiHost implements UiHost {
         return createGarageModal(state.overlay.draft ?? state.preferences.playerBuilds, state.overlay.car ?? state.preferences.car, {
           close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
           paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+          outfit: (car, outfitId) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId }),
         }, state.notice, state.quests)
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
