@@ -111,10 +111,12 @@ const raceSession = new RaceSession({
   geometry,
 })
 const raceControls = new RaceInputController()
+const cloudProgress = createNativeCloudProgress(storage)
 const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   quests: new QuestService(new BrowserQuestRepository(storage)),
+  ...(cloudProgress ? { cloudProgress } : {}),
   trackStore,
   scoreStore,
   lastRaceStore,
@@ -130,7 +132,6 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 }) : undefined
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
-const cloudProgress = createNativeCloudProgress(storage)
 const uiHost = new DomUiHost(uiRoot, controller, {
   ...(cloudProgress ? { cloudProgress } : {}),
   playVictoryFireworks,
