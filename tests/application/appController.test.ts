@@ -139,7 +139,7 @@ describe('AppController', () => {
       expect(result.quests?.ledger.daily.counts.finish).toBe(1)
       expect(result.quests?.ledger.balance).toBe(0)
       expect(result.questCompletion?.count).toBeGreaterThan(0)
-      expect(result.notice).not.toContain('Redeem your spray paint')
+      expect(result.notice ?? '').not.toContain('Redeem your spray paint')
       controller.dispatch({ type: 'go-home' })
       controller.dispatch({ type: 'open-quests' })
       expect(controller.snapshot().quests?.ledger.balance).toBe(result.quests?.ledger.balance)
