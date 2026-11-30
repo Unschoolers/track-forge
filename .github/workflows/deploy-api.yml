@@ -107,7 +107,7 @@ jobs:
             exit 1
           fi
           echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint outfit session events; do
+          for route in inventory initialize claim paint outfit session events activity personal-sync; do
             method=POST
             if [[ "$route" == inventory || "$route" == session || "$route" == events ]]; then method=GET; fi
             verified=false
