@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { createReleaseNotesButton, openReleaseNotesView } from '@/ui/modals/updateReleaseNotes'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import type { AppSnapshot } from '@/application/appState'
 import { audioVolumes, type AudioVolumeSetting } from '@/application/audioVolume'
@@ -53,6 +53,7 @@ interface OptionsNavigation {
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
   readonly syncDevice?: ((recoverMissing?: boolean) => Promise<string>) | undefined
+  readonly cloudSyncInfo?: (() => CloudSyncInfo) | undefined
   readonly disableDeviceSync?: (() => void) | undefined
 }
 
@@ -492,7 +493,7 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, (state.localQuests ?? state.quests)?.error ? undefined : (state.localQuests ?? state.quests)?.ledger, navigation.syncDevice, navigation.disableDeviceSync))
+      tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, (state.localQuests ?? state.quests)?.error ? undefined : (state.localQuests ?? state.quests)?.ledger, navigation.syncDevice, navigation.disableDeviceSync, navigation.cloudSyncInfo))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab

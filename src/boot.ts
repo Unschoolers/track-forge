@@ -1,6 +1,7 @@
 import { applySessionTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
 import { attachGlassTouch } from './ui/menu/glassTouch'
+import { runStartupCloudSync } from './application/progression/startupCloudSync'
 import { attachTitleReveal } from './ui/components/titleReveal'
 
 const title = document.querySelector<HTMLElement>('#title-screen')
@@ -87,11 +88,17 @@ try {
   report(40, 'Starting renderer')
   await game.gameReady
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')
+  const syncCloud = game.hasStartupCloudSync()
+  if (syncCloud) {
+    report(45, 'Connecting Google account')
+    const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(45 + fraction * 30, phase))
+    if (outcome !== 'complete') report(75, 'Cloud sync deferred')
+  }
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
   disposeReveal = attachTitleReveal(title)
   await game.prepareStartupRace(
-    fraction => report(50 + fraction * 50, 'Preparing circuit textures'),
+    fraction => report((syncCloud ? 75 : 50) + fraction * (syncCloud ? 25 : 50), 'Preparing circuit textures'),
     (name, path) => renderTitleCircuit(circuit, name, path),
   )
   if (title.dataset.state !== 'loading') throw new Error('Startup exceeded its progress deadline')

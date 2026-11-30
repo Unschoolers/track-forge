@@ -51,20 +51,32 @@ export interface CasualActivity {
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
+export type CloudSyncProgress = (fraction: number, phase: string) => void
+
+export interface CloudSyncInfo {
+  readonly enabled: boolean
+  readonly busy: boolean
+  readonly lastAttempt: number | null
+  readonly lastSuccess: number | null
+  readonly lastError: string | null
+  readonly lastResult: string | null
+  readonly pendingActivities: number | null
+}
+
 export interface CloudProgressPort {
-  listPersonal?(kind: PersonalSyncKind, cursor?: string): Promise<PersonalSyncPage>
-  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string): Promise<PersonalSyncItem>
-  downloadPersonal?(kind: PersonalSyncKind, id: string): Promise<PersonalSyncItem & { content: string }>
-  recordActivity?(activity: CasualActivity): Promise<CloudAccount>
+  listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem>
+  downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
+  recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
   restoreTrackBackup?(trackId: string, revision: string): Promise<string>
-  restore?(): Promise<CloudAccount | undefined>
+  restore?(signal?: AbortSignal): Promise<CloudAccount | undefined>
   canRestore?(): boolean
   rememberedUserId?(): string | null
   accountEpoch?(): number
   signIn(): Promise<CloudAccount>
-  refresh(): Promise<CloudAccount>
+  refresh(signal?: AbortSignal): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
   equipOutfit(car: CarId, outfitId: string): Promise<CloudAccount>
   snapshot(): CloudAccount | undefined
@@ -106,12 +118,13 @@ export class CloudProgressClient implements CloudProgressPort {
     return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
   }
 
-  restore(): Promise<CloudAccount | undefined> {
+  restore(signal?: AbortSignal): Promise<CloudAccount | undefined> {
+    if (signal?.aborted) return Promise.reject(signal.reason)
     if (this.restoring) return this.restoring
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
-    const pending = this.connect(() => this.identity.requestAutomaticCredential!(), expected)
+    const pending = this.connect(() => this.identity.requestAutomaticCredential!(), expected, signal)
     this.restoring = pending
     void pending.then(() => {
       if (this.restoring === pending) this.restoring = undefined
@@ -121,18 +134,21 @@ export class CloudProgressClient implements CloudProgressPort {
     return pending
   }
 
-  private async connect(credentialProvider: () => Promise<string>, expected?: string): Promise<CloudAccount> {
+  private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal): Promise<CloudAccount> {
     const generation = ++this.generation
     this.restoring = undefined
     this.token = undefined
     this.userId = expected
     this.account = undefined
     try {
-      const credential = await credentialProvider()
+      signal?.throwIfAborted()
+      const credential = await abortableCredential(credentialProvider(), signal)
+      signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       if (!credential) throw new Error('Google did not return a credential.')
       this.token = credential
-      const account = await this.readAccount()
+      const account = await this.readAccount(signal)
+      signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
       return account
@@ -153,34 +169,36 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
 
-  async refresh(): Promise<CloudAccount> {
+  async refresh(signal?: AbortSignal): Promise<CloudAccount> {
+    signal?.throwIfAborted()
     if (this.restoring || !this.token) {
-      const restored = await this.restore()
+      const restored = await this.restore(signal)
       if (restored) return restored
       throw new Error('Sign in to access cloud progression.')
     }
     try {
-      return await this.readAccount()
+      return await this.readAccount(signal)
     } catch (error) {
       if (!(error instanceof ExpiredCredential)) throw error
-      const restored = await this.restore()
+      const restored = await this.restore(signal)
       if (restored) return restored
       throw error
     }
   }
 
-  private async readAccount(): Promise<CloudAccount> {
-    if (this.mode === true) return this.request('session')
-    if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory')
+  private async readAccount(signal?: AbortSignal): Promise<CloudAccount> {
+    if (this.mode === true) return this.request('session', undefined, signal)
+    if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory', undefined, signal)
     const generation = this.generation
-    const session = await this.request('session')
+    const session = await this.request('session', undefined, signal)
+    signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     if (!session.inventoryEnabled) return session
-    return this.request('inventory')
+    return this.request('inventory', undefined, signal)
   }
   snapshot() { return this.account }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
-  recordActivity(activity: CasualActivity) { return this.request('activity', activity) }
+  recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', activity, signal) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
@@ -222,38 +240,40 @@ export class CloudProgressClient implements CloudProgressPort {
       })
   }
 
-  async listPersonal(kind: PersonalSyncKind, cursor?: string): Promise<PersonalSyncPage> {
+  async listPersonal(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage> {
     return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
       return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
-    })
+    }, signal)
   }
-  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string): Promise<PersonalSyncItem> {
-    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()))
+  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem> {
+    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
-  async downloadPersonal(kind: PersonalSyncKind, id: string): Promise<PersonalSyncItem & { content: string }> {
+  async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }> {
     return this.personalRequest(kind, { id }, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       const item = decodePersonalItem(value)
       if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || item.id !== id || await personalHash(value.content) !== item.hash) throw new Error('Corrupted personal sync content.')
       return { ...item, content: value.content }
-    })
+    }, signal)
   }
-  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response) => Promise<T>) {
+  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response) => Promise<T>, signal?: AbortSignal) {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
-    return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true)
+    return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true, signal)
   }
   private async trackRequest<T>(path: string, init: RequestInit,
-    decode: (response: Response, userId: string) => Promise<T>, personal = false): Promise<T> {
+    decode: (response: Response, userId: string) => Promise<T>, personal = false, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted()
     const account = this.account
     const token = this.token
     const generation = this.generation
     if (!account?.trackBackupsAllowed || !token || this.restoring) throw new Error('Cloud track backup is unavailable. Refresh your account.')
     const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + (personal ? '/trackforge/' : '/trackforge/tracks/') + path, {
-      ...init, credentials: 'omit', cache: 'no-store',
+      ...init, credentials: 'omit', cache: 'no-store', ...(signal ? { signal } : {}),
       headers: { ...init.headers, Authorization: 'Bearer ' + token },
     })
+    signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     if (response.status === 401) {
       this.token = undefined
@@ -264,6 +284,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     if (!response.ok) throw new Error('Cloud track request failed (' + response.status + ').')
     const result = await decode(response, account.userId)
+    signal?.throwIfAborted()
     if (generation !== this.generation || !this.account?.trackBackupsAllowed) throw new Error('Account changed.')
     return result
   }
@@ -273,7 +294,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }
-  private async request(action: string, body?: unknown): Promise<CloudAccount> {
+  private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
+    signal?.throwIfAborted()
     if ((this.mode === true && action !== 'session') ||
         (this.mode === 'discover' && action !== 'session' && action !== 'inventory' && (!this.account || this.account.authOnly))) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
@@ -286,9 +308,11 @@ export class CloudProgressClient implements CloudProgressPort {
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'omit',
       cache: 'no-store',
+      ...(signal ? { signal } : {}),
       headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
+    signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     if (response.status === 401) {
       this.token = undefined
@@ -306,6 +330,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
     const value: unknown = await response.json()
+    signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
     if (typeof value !== 'object' || value === null || !('userId' in value) ||
         typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
@@ -329,6 +354,23 @@ export class CloudProgressClient implements CloudProgressPort {
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
     return this.account
   }
+}
+
+/** Credential Manager itself may outlive the boot budget. Ignore late results. */
+function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) abort()
+    void pending.then(value => {
+      signal.removeEventListener('abort', abort)
+      resolve(value)
+    }, error => {
+      signal.removeEventListener('abort', abort)
+      reject(error)
+    })
+  })
 }
 
 function object(value: unknown): value is Record<string, unknown> {

@@ -1,19 +1,38 @@
-import type { CloudAccount, CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { CAR_IDS } from '@/domain/carId'
 import { getCarPaint } from '@/domain/progression/carPaint'
-import { element } from '@/ui/dom'
+import { saveJsonFile } from '@/infrastructure/export/trackExport'
+import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
-/** An opt-in development preview, not a second production economy. */
-export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined, syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void): HTMLElement {
-  const root = element('section', 'quest-view')
+function accountIcon(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '1.7')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svg.namespaceURI, 'path')
+  path.setAttribute('d', 'M20 21a8 8 0 0 0-16 0 M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8')
+  svg.append(path)
+  return svg
+}
+
+export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined,
+  syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
+  syncInfo?: () => CloudSyncInfo): HTMLElement {
+  const root = element('section', 'cloud-account')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
   let error = ''
-  let syncStatus = ''
+  let result = ''
+  let menuOpen = false
+  let diagnosticsOpen = false
   function run(operation: () => Promise<void>): void {
     if (busy) return
+    menuOpen = false
     busy = true
     error = ''
     render()
@@ -25,68 +44,132 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       render()
     })
   }
+  function report(info: CloudSyncInfo | undefined) {
+    const redact = (value: string | null | undefined) => value?.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}/g, '[redacted token]').slice(0, 1000) ?? null
+    return {
+      format: 'trackforge-cloud-diagnostics', version: 1, capturedAt: new Date().toISOString(),
+      buildRun: import.meta.env.VITE_TRACKFORGE_BUILD_RUN ?? null,
+      buildAttempt: import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT ?? null,
+      connected: Boolean(account), remembered: Boolean(client.canRestore?.()),
+      online: navigator.onLine, authOnly: account?.authOnly ?? false,
+      inventoryRevision: account?.progress?.revision ?? null,
+      legacyImportAllowed: account?.legacyImportAllowed ?? false,
+      trackBackupsAllowed: account?.trackBackupsAllowed ?? false,
+      personalRecordsAllowed: account?.personalRecordsAllowed ?? false,
+      automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
+      lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
+      lastError: redact(error || info?.lastError), lastResult: redact(result || info?.lastResult),
+    }
+  }
   function render(): void {
-    root.replaceChildren(element('h3', 'quest-period-title', 'Cloud account'),
-      element('p', 'quest-reset', 'Optional Google account. Your device’s offline paints and quests remain separate.'))
-    const action = (label: string, id: string, operation: () => Promise<void>) => {
+    account = client.snapshot()
+    const info = syncInfo?.()
+    const failed = Boolean(error || info?.lastError)
+    const setup = Boolean(account?.trackBackupsAllowed && account.progress && syncDevice && !info?.enabled)
+    const connected = Boolean(account)
+    const syncing = busy || Boolean(info?.busy)
+    const status = syncing ? 'Synchronizing…' : !connected
+      ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
+      : failed ? 'Connected · Sync failed'
+        : !account?.progress ? 'Connected · Setup required'
+          : setup ? 'Connected · Sync not enabled'
+            : info?.pendingActivities ? 'Connected · Pending sync'
+              : info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
+    const row = element('div', 'cloud-account-row')
+    const identity = element('div', 'cloud-account-identity')
+    identity.append(element('h3', 'cloud-account-title', 'Google account'))
+    const line = element('p', 'cloud-account-status', status)
+    line.dataset.status = syncing ? 'busy' : failed ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
+    line.setAttribute('role', 'status')
+    identity.append(line)
+    const more = button('⋯', 'cloud-account-menu', () => {
+      menuOpen = !menuOpen
+      diagnosticsOpen = false
+      render()
+      root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')?.focus()
+    }, 'cloud-account-more')
+    more.setAttribute('aria-label', 'Google account actions')
+    more.setAttribute('aria-expanded', String(menuOpen))
+    more.disabled = busy
+    row.append(accountIcon(), identity, more)
+    root.replaceChildren(row)
+    const action = (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>) => {
       const control = createMenuAction(label, id, () => run(operation))
-      control.disabled = busy
-      root.append(control)
+      control.disabled = syncing
+      parent.append(control)
     }
-    if (busy) root.append(element('p', 'quest-reset', 'Connecting…'))
-    if (error) {
-      const message = element('p', 'modal-subtitle', error)
-      message.setAttribute('role', 'alert')
-      root.append(message)
+    if (menuOpen) {
+      const menu = element('div', 'cloud-account-actions')
+      if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
+        disableDeviceSync?.()
+        result = ''
+        await client.signOut()
+      })
+      if (!connected) action(menu, 'Connect', 'cloud-google-sign-in', async () => {
+        // Reconnect a remembered account first; do not upload another account's data.
+        if (client.canRestore?.()) {
+          try { if (await client.restore?.()) return }
+          catch (cause) { error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.' }
+        }
+        disableDeviceSync?.()
+        await client.signIn()
+        error = ''
+      })
+      if (connected && (failed || setup)) action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
+        if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Google account?')) return
+        if (syncDevice) result = await syncDevice()
+        else await client.refresh()
+      })
+      if (account && !account.authOnly && !account.progress) menu.append(createMenuAction('Complete setup', 'cloud-complete-setup', () => {
+        menuOpen = false
+        diagnosticsOpen = true
+        render()
+      }))
+      menu.append(createMenuAction('Diagnostics', 'cloud-diagnostics', () => {
+        menuOpen = false
+        diagnosticsOpen = true
+        render()
+      }))
+      root.append(menu)
     }
-    action(account ? 'Switch Google account' : 'Sign in with Google', 'cloud-google-sign-in', async () => { disableDeviceSync?.(); syncStatus = ''; account = undefined; account = await client.signIn() })
-    if (busy) return
-    if (!account) {
-      if (client.canRestore?.() && client.restore) {
-        action('Reconnect Google account', 'cloud-reconnect', async () => { account = await client.restore?.() })
-        action('Forget remembered account', 'cloud-forget', async () => { disableDeviceSync?.(); await client.signOut() })
+    if (diagnosticsOpen) {
+      const panel = element('section', 'cloud-account-diagnostics')
+      panel.append(element('h4', 'setup-label', 'Cloud diagnostics'))
+      const data = report(info)
+      const details = element('pre', 'cloud-account-report', JSON.stringify(data, null, 2))
+      panel.append(details)
+      action(panel, 'Export diagnostics', 'cloud-export-diagnostics', async () => {
+        if (!await saveJsonFile({ filename: 'trackforge-cloud-diagnostics-' + Date.now() + '.json', content: JSON.stringify(report(syncInfo?.()), null, 2) })) {
+          throw new Error('Could not export cloud diagnostics.')
+        }
+      })
+      if (account?.trackBackupsAllowed && account.progress && syncDevice) {
+        action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { result = await syncDevice(true) })
+        if (info?.enabled && disableDeviceSync) action(panel, 'Disable automatic sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); result = '' })
       }
-      return
-    }
-    action(account.authOnly ? 'Verify account' : 'Sync cloud inventory', 'cloud-refresh', async () => { account = await client.refresh() })
-    action('Sign out', 'cloud-sign-out', async () => {
-      disableDeviceSync?.()
-      syncStatus = ''
-      account = undefined
-      await client.signOut()
-    })
-    if (account.authOnly) {
-      root.append(element('p', 'quest-reset', 'Google account verified. Cloud inventory and synchronization remain disabled.'))
-      return
-    }
-    if (!account.progress) {
-      const accountId = element('input', 'name-input')
-      accountId.readOnly = true
-      accountId.value = account.userId
-      accountId.setAttribute('aria-label', 'Verified Google account ID')
-      accountId.addEventListener('focus', () => accountId.select())
-      root.append(element('p', 'quest-reset', 'Verified Google account ID (for migration authorization)'), accountId)
-      root.append(element('p', 'quest-reset', 'Import your current cans and acquired paints once. Existing local data will not be deleted. Unverified quest progress is not imported.'))
-      if (!local) root.append(element('p', 'quest-reset', 'Local inventory unavailable. Resolve the local save error before initializing.'))
-      else if (account.legacyImportAllowed) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })
-      else root.append(element('p', 'quest-reset', 'Legacy import is not yet authorized for this account. Your local collection is unchanged. Sync cloud inventory after authorization.'))
-      if (local && local.balance === 0 && CAR_IDS.every(car => getCarPaint(local.paintGarage, car).owned.length === 0)) {
-        root.append(element('p', 'quest-reset', 'Creating an empty inventory permanently closes legacy import for this account.'))
-        action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
+      if (!account && client.canRestore?.()) action(panel, 'Forget remembered account', 'cloud-forget', async () => { disableDeviceSync?.(); await client.signOut() })
+      if (account && !account.authOnly && !account.progress) {
+        const accountId = element('input', 'name-input')
+        accountId.readOnly = true
+        accountId.value = account.userId
+        accountId.setAttribute('aria-label', 'Verified Google account ID')
+        accountId.addEventListener('focus', () => accountId.select())
+        panel.append(accountId)
+        if (local && account.legacyImportAllowed) action(panel, 'Import local paints once', 'cloud-import', async () => { await client.initialize(local) })
+        else panel.append(element('p', 'modal-subtitle', 'Legacy import is not authorized or local inventory is unavailable.'))
+        if (local && local.balance === 0 && CAR_IDS.every(car => getCarPaint(local.paintGarage, car).owned.length === 0)) {
+          action(panel, 'Create empty cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
+        }
       }
-      return
+      if (error) panel.append(element('p', 'modal-subtitle', data.lastError ?? 'Cloud operation failed.'))
+      panel.append(createMenuAction('Close diagnostics', 'cloud-close-diagnostics', () => { diagnosticsOpen = false; render() }))
+      root.append(panel)
     }
-    if (account.trackBackupsAllowed && syncDevice) {
-      root.append(element('p', 'quest-reset', 'Sync this device’s saved tracks and, when enabled, personal race records and ghosts to this Google account. Local edits are retained on conflict. Automatic sync follows on returning home.'))
-      action('Sync device data', 'cloud-device-sync', async () => { syncStatus = await syncDevice() })
-      action('Recover missing cloud data', 'cloud-device-recover', async () => { syncStatus = await syncDevice(true) })
-      if (disableDeviceSync) action('Disable automatic device sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); syncStatus = 'Automatic device sync disabled.' })
-      if (syncStatus) root.append(element('p', 'quest-reset', syncStatus))
-    }
-    root.append(element('p', 'quest-reset', 'Cloud inventory loaded · revision ' + account.progress.revision + '. Your paints and outfits are available in Garage. Cloud rewards are shown in Quests.'))
   }
   render()
-  if (account) run(async () => { account = await client.refresh() })
-  else if (client.canRestore?.() && client.restore) run(async () => { account = await client.restore?.() })
+  if (!syncInfo?.().busy) {
+    if (account) run(async () => { await client.refresh() })
+    else if (client.canRestore?.() && client.restore) run(async () => { await client.restore?.() })
+  }
   return root
 }
