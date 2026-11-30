@@ -331,6 +331,11 @@ export class AppController {
           this.update({ ...this.state, overlay: { type: 'quests', period: command.claim.period }, notice: cans > 0 ? `+${cans} paint ${cans === 1 ? 'can' : 'cans'} redeemed!` : null })
         }
         break
+      case 'open-account-welcome':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
+          this.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
+        }
+        break
       case 'open-quests':
         if (this.state.mode === 'home' && this.dependencies.quests) {
           this.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
