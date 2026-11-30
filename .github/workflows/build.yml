@@ -415,7 +415,7 @@ jobs:
             {
               cat generated-notes.md
               printf '\n### Build details\n\nTrackForge %s (Android version code %s).\n\n' "$VERSION_NAME" "$VERSION_CODE"
-              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-preview.apk is opt-in cloud account testing; inventory is controlled by the server. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-debug.apk includes optional Google account sign-in and server-controlled cloud sync. trackforge-preview.apk remains a separate compatibility update channel. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
             for attempt in 1 2 3; do
               if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md "${latest[@]}"; then
