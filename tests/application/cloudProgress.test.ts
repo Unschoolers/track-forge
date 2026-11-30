@@ -114,3 +114,46 @@ it('invokes browser fetch with the global receiver in the Android authentication
   await expect(client.signIn()).resolves.toEqual({ userId: '123', progress: null, authOnly: true })
   await expect(client.refresh()).resolves.toMatchObject({ userId: '123' })
 })
+
+const sessionReply = (userId = 'player', inventoryEnabled = false) => new Response(JSON.stringify({
+  userId, progress: null, authOnly: true, ...(inventoryEnabled ? { inventoryEnabled: true } : {}),
+}))
+
+it('discovers inventory only after server authorization and preserves auth-only behavior', async () => {
+  const transport = vi.fn<typeof fetch>(async () => sessionReply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport, 'discover')
+  await expect(client.signIn()).resolves.toMatchObject({ authOnly: true })
+  await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('disabled')
+  expect(transport).toHaveBeenCalledTimes(1)
+  transport.mockResolvedValueOnce(sessionReply('player', true)).mockResolvedValueOnce(progressReply(3))
+  await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 3 } })
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory', expect.anything())
+  transport.mockResolvedValueOnce(progressReply(4))
+  await expect(client.refresh()).resolves.toMatchObject({ progress: { revision: 4 } })
+})
+
+it('does not accept an inventory belonging to a different verified Google subject', async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(sessionReply('first', true)).mockResolvedValueOnce(progressReply(1, 'second'))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport, 'discover')
+  await expect(client.signIn()).rejects.toThrow('Cloud account changed')
+  expect(client.snapshot()).toBeUndefined()
+})
+
+it('two clients read updated inventory from the same account without overwriting local data', async () => {
+  let revision = 1
+  const transport: typeof fetch = async (input, init) => {
+    if (String(input).endsWith('/session')) return sessionReply('player', true)
+    if (String(input).endsWith('/paint')) {
+      expect(JSON.parse(String(init?.body)).expectedRevision).toBe(revision)
+      revision++
+    }
+    return progressReply(revision)
+  }
+  const first = new CloudProgressClient('https://game.example/api', identity(), transport, 'discover')
+  const second = new CloudProgressClient('https://game.example/api', identity(), transport, 'discover')
+  await first.signIn()
+  await second.signIn()
+  await first.paint('blue', 'factory')
+  expect(second.snapshot()?.progress?.revision).toBe(1)
+  await expect(second.refresh()).resolves.toMatchObject({ progress: { revision: 2 } })
+})
