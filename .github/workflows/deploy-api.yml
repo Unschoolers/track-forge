@@ -11,6 +11,10 @@ on:
         description: 'Activate production cloud features only after all Cosmos tests pass'
         type: boolean
         default: false
+      sync_users:
+        description: 'Optional comma-separated Google subject IDs for private production sync (keep existing if blank)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -231,11 +235,22 @@ jobs:
           echo "Synthetic create/read/replace/delete succeeded in players, tracks, records and ghosts; no actual player records accessed."
       - name: Activate production cloud features after connectivity verification
         if: inputs.activate_production
+        env:
+          SYNC_USERS: ${{ inputs.sync_users }}
         run: |
+          users="$SYNC_USERS"
+          if [[ -z "$users" ]]; then
+            users=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_TRACK_PREVIEW_USERS'].value | [0]" -o tsv --only-show-errors)
+          fi
+          if [[ ! "$users" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo '::error::Configure at least one authorized Google subject for private sync.'
+            exit 1
+          fi
           az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
             TRACKFORGE_AUTH_PREVIEW_ENABLED=true \
             TRACKFORGE_ENABLED=true \
             TRACKFORGE_TRACKS_ENABLED=true \
+            "TRACKFORGE_TRACK_PREVIEW_USERS=$users" \
             TRACKFORGE_RECORDS_ENABLED=true \
             TRACKFORGE_LEGACY_IMPORT_ENABLED=false \
             TRACKFORGE_EVENTS_ENABLED=false --output none
