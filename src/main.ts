@@ -143,7 +143,7 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
-  ...(cloudProgress ? { cloudProgress, syncDevice: () => controller.syncPersonalData() } : {}),
+  ...(cloudProgress ? { cloudProgress, syncDevice: () => controller.syncPersonalData(), disableDeviceSync: () => personalSync?.disable() } : {}),
   playVictoryFireworks,
   ...(Capacitor.getPlatform() === 'android' ? { exitApp: () => nativeExit.exit() } : {}),
   nearby,
