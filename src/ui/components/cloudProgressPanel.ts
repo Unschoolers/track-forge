@@ -58,9 +58,16 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       return
     }
     if (!account.progress) {
+      const accountId = element('input', 'name-input')
+      accountId.readOnly = true
+      accountId.value = account.userId
+      accountId.setAttribute('aria-label', 'Verified Google account ID')
+      accountId.addEventListener('focus', () => accountId.select())
+      root.append(element('p', 'quest-reset', 'Verified Google account ID (for migration authorization)'), accountId)
       root.append(element('p', 'quest-reset', 'Import your current cans and acquired paints once. Existing local data will not be deleted. Unverified quest progress is not imported.'))
-      if (local) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })
-      else root.append(element('p', 'quest-reset', 'Local inventory unavailable. Resolve the local save error before initializing.'))
+      if (!local) root.append(element('p', 'quest-reset', 'Local inventory unavailable. Resolve the local save error before initializing.'))
+      else if (account.legacyImportAllowed) action('Import local paints once', 'cloud-import', async () => { account = await client.initialize(local) })
+      else root.append(element('p', 'quest-reset', 'Legacy import is not yet authorized for this account. Your local collection is unchanged. Sync cloud inventory after authorization.'))
       if (local && local.balance === 0 && CAR_IDS.every(car => getCarPaint(local.paintGarage, car).owned.length === 0)) {
         root.append(element('p', 'quest-reset', 'Creating an empty inventory permanently closes legacy import for this account.'))
         action('Create empty cloud inventory', 'cloud-create-empty', async () => { account = await client.initialize() })
