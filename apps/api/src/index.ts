@@ -10,6 +10,11 @@ import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, 
 
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
+function legacyImportAllowed(userId: string): boolean {
+  return process.env.TRACKFORGE_LEGACY_IMPORT_ENABLED === 'true' &&
+    (process.env.TRACKFORGE_LEGACY_IMPORT_USERS ?? '').split(',').map(id => id.trim()).includes(userId)
+}
+
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
@@ -30,9 +35,7 @@ export function handler(action: Action) {
       else {
         const body = await readBody(request)
         if (action === 'initialize') {
-          if (body.legacy !== undefined &&
-              (process.env.TRACKFORGE_LEGACY_IMPORT_ENABLED !== 'true' ||
-               !(process.env.TRACKFORGE_LEGACY_IMPORT_USERS ?? '').split(',').map(id => id.trim()).includes(userId))) {
+          if (body.legacy !== undefined && !legacyImportAllowed(userId)) {
             throw new HttpError(403, 'Legacy import is not authorized for this account.')
           }
           progress = await initializeProgress(config, userId, now, body.legacy)
@@ -43,7 +46,8 @@ export function handler(action: Action) {
           return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
         })
       }
-      return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null }, origin)
+      return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
+        ...(!progress && legacyImportAllowed(userId) ? { legacyImportAllowed: true } : {}) }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')

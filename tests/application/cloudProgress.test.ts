@@ -157,3 +157,22 @@ it('two clients read updated inventory from the same account without overwriting
   expect(second.snapshot()?.progress?.revision).toBe(1)
   await expect(second.refresh()).resolves.toMatchObject({ progress: { revision: 2 } })
 })
+
+it('keeps migration eligibility tied to the current account response', async () => {
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ userId: 'first', progress: null, legacyImportAllowed: true })))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await expect(client.signIn()).resolves.toMatchObject({ legacyImportAllowed: true })
+  transport.mockResolvedValueOnce(reply('first'))
+  expect((await client.refresh()).legacyImportAllowed).toBeUndefined()
+  transport.mockResolvedValueOnce(reply('second'))
+  expect((await client.signIn()).legacyImportAllowed).toBeUndefined()
+})
+
+it('reports a migration authorization failure without treating it as a network failure', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Legacy import is not authorized for this account.' }), { status: 403 }))
+  await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('Legacy import is not authorized')
+  expect(client.snapshot()?.progress).toBeNull()
+})

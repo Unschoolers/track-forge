@@ -128,3 +128,20 @@ it('advertises inventory availability only when explicitly enabled without readi
   expect(readProgress).not.toHaveBeenCalled()
   expect(initializeProgress).not.toHaveBeenCalled()
 })
+
+it('advertises legacy import only to the verified allowlisted account', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'false')
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_USERS', '123')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(readProgress).mockResolvedValue(null)
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '123', progress: null })
+  vi.stubEnv('TRACKFORGE_LEGACY_IMPORT_ENABLED', 'true')
+  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '123', progress: null, legacyImportAllowed: true })
+  vi.mocked(gameUser).mockResolvedValue('456')
+  expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId: '456', progress: null })
+  expect(initializeProgress).not.toHaveBeenCalled()
+})
