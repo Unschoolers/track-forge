@@ -72,7 +72,9 @@ export class CloudProgressClient implements CloudProgressPort {
   async refresh(): Promise<CloudAccount> {
     if (this.mode === true) return this.request('session')
     if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory')
+    const generation = this.generation
     const session = await this.request('session')
+    if (generation !== this.generation) throw new Error('Account changed.')
     if (!session.inventoryEnabled) return session
     return this.request('inventory')
   }
@@ -124,6 +126,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
     if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+    if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
     const progress = decodeProgress(value.progress)
     if (progress === undefined) throw new Error('Invalid cloud inventory response.')
     const previous = this.account?.progress
