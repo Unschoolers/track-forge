@@ -54,6 +54,7 @@ export interface CloudProgressPort {
   restoreTrackBackup?(trackId: string, revision: string): Promise<string>
   restore?(): Promise<CloudAccount | undefined>
   canRestore?(): boolean
+  rememberedUserId?(): string | null
   signIn(): Promise<CloudAccount>
   refresh(): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
@@ -88,6 +89,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.identity.requestCredential())
   }
+
+  rememberedUserId(): string | null { return this.remembered?.read() ?? null }
 
   canRestore(): boolean {
     return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
