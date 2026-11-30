@@ -92,6 +92,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabs.append(tab)
     tabButtons.set(period, tab)
   }
+  if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · only verified server activities earn cloud rewards. Local progress is separate.'))
   questView.append(toolbar, tabs)
   frame.body.append(questView, collectionView)
   if (error) {
@@ -146,5 +147,8 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   }
   setPeriod(active)
   questView.append(periods, element('p', 'quest-reset quest-expiry', 'Unclaimed rewards expire at reset.'))
+  if (snapshot.readOnly) {
+    for (const control of frame.overlay.querySelectorAll<HTMLButtonElement>('[data-reward-state="ready"], [data-action="claim-all-quests"]')) control.disabled = true
+  }
   return frame.overlay
 }
