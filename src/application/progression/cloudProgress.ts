@@ -1,7 +1,7 @@
 import type { CarId } from '@/domain/model'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
-import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger } from '@/domain/progression/quests'
+import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
   readonly ledger: QuestLedger
@@ -41,7 +41,14 @@ export interface CloudTrackPage {
   readonly cursor?: string
 }
 
+export interface CasualActivity {
+  readonly id: string
+  readonly occurredAt: number
+  readonly event: QuestEvent
+}
+
 export interface CloudProgressPort {
+  recordActivity?(activity: CasualActivity): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
   restoreTrackBackup?(trackId: string, revision: string): Promise<string>
@@ -160,6 +167,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   snapshot() { return this.account }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
+  recordActivity(activity: CasualActivity) { return this.request('activity', activity) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
