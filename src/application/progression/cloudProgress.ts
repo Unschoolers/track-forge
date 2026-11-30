@@ -19,9 +19,18 @@ export interface CloudAccount {
 }
 export interface GoogleIdentityPort {
   requestCredential(): Promise<string>
+  requestAutomaticCredential?(): Promise<string>
   clearCredentialState(): Promise<void>
 }
+export interface RememberedCloudAccount {
+  read(): string | null
+  write(userId: string): boolean
+  clear(): boolean
+}
+
 export interface CloudProgressPort {
+  restore?(): Promise<CloudAccount | undefined>
+  canRestore?(): boolean
   signIn(): Promise<CloudAccount>
   refresh(): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
@@ -32,6 +41,8 @@ export interface CloudProgressPort {
   signOut(): Promise<void>
 }
 
+class ExpiredCredential extends Error {}
+
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
   private token: string | undefined
@@ -40,37 +51,89 @@ export class CloudProgressClient implements CloudProgressPort {
   private account: CloudAccount | undefined
   private sequence = 0
   private acceptedSequence = 0
+  private restoring: Promise<CloudAccount | undefined> | undefined
   constructor(private readonly baseUrl: string, private readonly identity: GoogleIdentityPort,
-    private readonly fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false) {
+    private readonly fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
+    private readonly remembered?: RememberedCloudAccount) {
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
       throw new Error('Cloud progression requires HTTPS.')
     }
   }
   async signIn(): Promise<CloudAccount> {
+    // An explicit switch replaces the remembered account, even if cancelled.
+    if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
+    return this.connect(() => this.identity.requestCredential())
+  }
+
+  canRestore(): boolean {
+    return Boolean(this.remembered?.read() && this.identity.requestAutomaticCredential)
+  }
+
+  restore(): Promise<CloudAccount | undefined> {
+    if (this.restoring) return this.restoring
+    if (this.account && this.token) return Promise.resolve(this.account)
+    const expected = this.remembered?.read()
+    if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
+    const pending = this.connect(() => this.identity.requestAutomaticCredential!(), expected)
+    this.restoring = pending
+    void pending.then(() => {
+      if (this.restoring === pending) this.restoring = undefined
+    }, () => {
+      if (this.restoring === pending) this.restoring = undefined
+    })
+    return pending
+  }
+
+  private async connect(credentialProvider: () => Promise<string>, expected?: string): Promise<CloudAccount> {
     const generation = ++this.generation
+    this.restoring = undefined
     this.token = undefined
-    this.userId = undefined
+    this.userId = expected
     this.account = undefined
-    const credential = await this.identity.requestCredential()
-    if (generation !== this.generation) throw new Error('Sign-in changed.')
-    if (!credential) throw new Error('Google did not return a credential.')
-    this.token = credential
     try {
-      return await this.refresh()
+      const credential = await credentialProvider()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      if (!credential) throw new Error('Google did not return a credential.')
+      this.token = credential
+      const account = await this.readAccount()
+      if (generation !== this.generation) throw new Error('Sign-in changed.')
+      if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
+      return account
     } catch (error) {
       if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined }
       throw error
     }
   }
+
   async signOut(): Promise<void> {
     ++this.generation
+    this.restoring = undefined
     this.token = undefined
     this.userId = undefined
     this.account = undefined
+    const cleared = !this.remembered || this.remembered.clear()
     await this.identity.clearCredentialState()
+    if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
+
   async refresh(): Promise<CloudAccount> {
+    if (this.restoring || !this.token) {
+      const restored = await this.restore()
+      if (restored) return restored
+      throw new Error('Sign in to access cloud progression.')
+    }
+    try {
+      return await this.readAccount()
+    } catch (error) {
+      if (!(error instanceof ExpiredCredential)) throw error
+      const restored = await this.restore()
+      if (restored) return restored
+      throw error
+    }
+  }
+
+  private async readAccount(): Promise<CloudAccount> {
     if (this.mode === true) return this.request('session')
     if (this.mode !== 'discover' || (this.account && !this.account.authOnly)) return this.request('inventory')
     const generation = this.generation
@@ -115,7 +178,7 @@ export class CloudProgressClient implements CloudProgressPort {
       this.userId = undefined
       this.account = undefined
       ++this.generation
-      throw new Error('Google sign-in expired. Sign in again.')
+      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
     }
     if (response.status === 409) throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
     if (response.status === 403 && action === 'initialize') {
