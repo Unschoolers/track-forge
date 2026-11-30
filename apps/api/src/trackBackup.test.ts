@@ -5,29 +5,27 @@ import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
 const track = (name = 'City Harbor') => JSON.stringify({ format: 'trackforge-track', formatVersion: 6,
   track: { id: 'local-1', name, points: [{ x: 0, y: 0 }, { x: 100, y: 50 }] }, signature: { value: 'preserve' } })
 function fixture() {
-  const metadata = new Map<string, TrackBackupRevision>()
-  const blobs = new Map<string, string>()
-  const readBlob = vi.fn(async (key: string) => blobs.get(key) ?? null)
-  const create = vi.fn(async (value: TrackBackupRevision) => {
-    const key = value.trackId + ':' + value.revision
-    if (!metadata.has(key)) metadata.set(key, value)
+  const rows = new Map<string, { metadata: TrackBackupRevision; content: string }>()
+  const readContent = vi.fn((key: string) => rows.get(key)!.content)
+  const create = vi.fn(async (metadata: TrackBackupRevision, content: string) => {
+    const key = metadata.trackId + ':' + metadata.revision
+    if (!rows.has(key)) rows.set(key, { metadata, content })
   })
   const store = new TrackBackups({
-    read: async (id, revision) => metadata.get(id + ':' + revision) ?? null,
-    create,
-    list: async userId => ({ items: [...metadata.values()].filter(item => item.userId === userId) }),
-  }, {
-    createOnly: async (key, content) => {
-      if (blobs.has(key) && blobs.get(key) !== content) throw Error('Immutable blob conflict')
-      blobs.set(key, content)
+    read: async (id, revision) => rows.get(id + ':' + revision)?.metadata ?? null,
+    readRevision: async (id, revision) => {
+      const key = id + ':' + revision
+      const row = rows.get(key)
+      return row ? { metadata: row.metadata, readContent: () => readContent(key) } : null
     },
-    read: readBlob,
+    create,
+    list: async userId => ({ items: [...rows.values()].map(row => row.metadata).filter(item => item.userId === userId) }),
   })
-  return { store, metadata, blobs, create, readBlob }
+  return { store, rows, create, readContent }
 }
 
 it('preserves exact bytes, separates users and creates immutable revisions', async () => {
-  const { store, metadata, blobs } = fixture()
+  const { store, rows } = fixture()
   const content = track()
   const [first, retry] = await Promise.all([store.save('111', content, 1), store.save('111', content, 2)])
   expect(first).toEqual(retry)
@@ -38,25 +36,26 @@ it('preserves exact bytes, separates users and creates immutable revisions', asy
   expect(await store.restore('111', first.trackId, first.revision)).toBe(content)
   const other = await store.save('222', content, 4)
   expect(other.trackId).not.toBe(first.trackId)
-  expect(metadata.size).toBe(3)
-  expect(blobs.size).toBe(3)
+  expect(rows.size).toBe(3)
 })
 
-it('does not read blobs for another account or invalid identifiers', async () => {
-  const { store, readBlob } = fixture()
+it('does not decompress payloads for another account or invalid identifiers', async () => {
+  const { store, readContent } = fixture()
   const saved = await store.save('111', track(), 1)
+  readContent.mockClear()
   await expect(store.restore('222', saved.trackId, saved.revision)).rejects.toMatchObject({ status: 404 })
   await expect(store.restore('111', '../escape', saved.revision)).rejects.toMatchObject({ status: 404 })
-  expect(readBlob).not.toHaveBeenCalled()
+  expect(readContent).not.toHaveBeenCalled()
 })
 
-it('recovers from a failed metadata commit and detects corrupted payloads', async () => {
-  const { store, create, blobs } = fixture()
+it('retries an atomic create after failure and detects corrupted payloads', async () => {
+  const { store, create, rows } = fixture()
   create.mockRejectedValueOnce(Error('temporary database outage'))
   await expect(store.save('111', track(), 1)).rejects.toThrow('outage')
+  expect(rows.size).toBe(0)
   const saved = await store.save('111', track(), 2)
-  expect(blobs.size).toBe(1)
-  blobs.set(saved.trackId + '/' + saved.revision + '.json', 'corrupt')
+  expect(rows.size).toBe(1)
+  rows.get(saved.trackId + ':' + saved.revision)!.content = 'corrupt'
   await expect(store.restore('111', saved.trackId, saved.revision)).rejects.toThrow('corrupted')
 })
 
