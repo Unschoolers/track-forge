@@ -1,4 +1,5 @@
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -60,6 +61,7 @@ export interface AppControllerDependencies {
   readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
+  readonly personalSync?: PersonalSync
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -1109,6 +1111,7 @@ export class AppController {
       this.cloudError = null
       this.update({
         ...this.state,
+        ...(this.state.mode === 'home' && this.dependencies.personalSync ? this.librarySnapshot() : {}),
         overlay:
           overlay.returnTo === 'race-setup'
             ? { type: 'race-setup' }
@@ -1223,12 +1226,23 @@ export class AppController {
     }
   }
 
+  async syncPersonalData(): Promise<string> {
+    const sync = this.dependencies.personalSync
+    if (!sync || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
+    return sync.sync(true)
+  }
+
   private refreshCloudGameplay(): void {
     if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
     this.runCloudMutation(async cloud => {
       await cloud.refresh()
       const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now())
       if (expired) this.cloudError = 'Some pending activities expired at the daily reset.'
+      const sync = this.dependencies.personalSync
+      if (sync?.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none') {
+        const result = await sync.sync()
+        if (result.includes('conflict(s)')) this.cloudError = result
+      }
     }, true)
   }
 
@@ -1256,7 +1270,7 @@ export class AppController {
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
       this.cloudBusy = false
-      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, notice: this.cloudError })
+      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError })
     })
   }
 
