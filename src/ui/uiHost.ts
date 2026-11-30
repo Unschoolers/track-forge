@@ -46,7 +46,7 @@ import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
-import { createToast } from '@/ui/toast'
+import { createQuestToast, createToast } from '@/ui/toast'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
@@ -101,6 +101,10 @@ export class DomUiHost implements UiHost {
   private nearbyLobbyViewState: NearbyLobbyViewState | undefined
   private readonly noticeTimers = new Set<ReturnType<typeof setTimeout>>()
   private noticeGeneration = 0
+  private readonly toastStack = element('div', 'toast-stack')
+  private stateToast: HTMLElement | undefined
+  private questToast: HTMLElement | undefined
+  private questToastTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly root: HTMLElement,
@@ -151,6 +155,11 @@ export class DomUiHost implements UiHost {
     this.noticeGeneration++
     for (const timer of this.noticeTimers) clearTimeout(timer)
     this.noticeTimers.clear()
+    if (this.questToastTimer !== undefined) clearTimeout(this.questToastTimer)
+    this.questToastTimer = undefined
+    this.questToast = undefined
+    this.stateToast = undefined
+    this.toastStack.replaceChildren()
     this.root.replaceChildren()
     if (this.mounted) {
       this.root.removeEventListener('pointerdown', this.onIntent)
@@ -217,7 +226,7 @@ export class DomUiHost implements UiHost {
     // A previous mount's pending export must not post into a new session.
     if (!this.mounted || generation !== this.noticeGeneration) return
     const toast = createToast(message)
-    this.root.append(toast)
+    this.toastStack.append(toast)
     const timer = setTimeout(() => {
       this.noticeTimers.delete(timer)
       toast.remove()
@@ -329,10 +338,34 @@ export class DomUiHost implements UiHost {
     this.racePreparation = undefined
   }
 
+  private syncNotices(state: AppSnapshot, previous: AppSnapshot | undefined): void {
+    const message = state.overlay.type === 'track-name' || state.overlay.type === 'editor-exit'
+      ? null : state.notice
+    if (message !== (this.stateToast?.textContent ?? null)) {
+      this.stateToast?.remove()
+      this.stateToast = message ? createToast(message) : undefined
+      if (this.stateToast) this.toastStack.prepend(this.stateToast)
+    }
+
+    if (state.questCompletion && state.questCompletion !== previous?.questCompletion) {
+      if (this.questToastTimer !== undefined) clearTimeout(this.questToastTimer)
+      this.questToast?.remove()
+      const toast = createQuestToast(state.questCompletion.count)
+      this.questToast = toast
+      this.toastStack.append(toast)
+      this.questToastTimer = setTimeout(() => {
+        toast.remove()
+        this.questToast = undefined
+        this.questToastTimer = undefined
+      }, 5000)
+    }
+  }
+
   private render(state: AppSnapshot): void {
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
+    this.syncNotices(state, previous)
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
     // Paint commits refresh the wallet without rebuilding local performance edits.
     if (previous?.overlay.type === 'garage' && state.overlay.type === 'garage' &&
@@ -519,9 +552,7 @@ export class DomUiHost implements UiHost {
     this.flyover.end()
     const nodes: Node[] = [screen]
     if (overlay) nodes.push(overlay)
-    if (state.notice && state.overlay.type !== 'track-name' && state.overlay.type !== 'editor-exit') {
-      nodes.push(createToast(state.notice))
-    }
+    nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
     if (overlay && state.overlay.type === 'results' && this.runtime.playVictoryFireworks) {
       this.victoryCleanup = this.victoryCelebration.attach(

@@ -1286,11 +1286,11 @@ export class AppController {
       const quests = this.dependencies.quests.snapshot(this.now())
       const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
       const newlyReady = pendingQuestRewards(quests.ledger) - previousPending
-      const message = this.questActivityPending
-        ? quests.error ?? (newlyReady > 0 ? 'Quest complete! Redeem your spray paint in Quests.' : null)
-        : null
+      const message = this.questActivityPending ? quests.error : null
+      const completed = this.questActivityPending && !quests.error && newlyReady > 0
       this.questActivityPending = false
       normalized = { ...normalized, quests,
+        ...(completed ? { questCompletion: { count: newlyReady } } : {}),
         ...(message ? { notice: [normalized.notice, message].filter(Boolean).join(' · ') } : {}) }
     }
     this.state = normalized

@@ -85,6 +85,39 @@ function setup(
 }
 
 describe('DomUiHost', () => {
+  it('shows a top quest toast for five seconds without restarting it on snapshot updates', () => {
+    vi.useFakeTimers()
+    const { root, update, host } = setup()
+    const state: AppSnapshot = {
+      ...snapshot('home'), notice: 'Track saved.', questCompletion: { count: 1 },
+    }
+    try {
+      update(state)
+      const stack = root.querySelector('.toast-stack')
+      const quest = stack?.querySelector('.toast--quest')
+      expect(quest?.textContent).toContain('Quest complete')
+      expect(quest?.getAttribute('role')).toBe('status')
+      expect(stack?.querySelector('.toast:not(.toast--quest)')?.textContent).toBe('Track saved.')
+      vi.advanceTimersByTime(4000)
+      update({ ...state })
+      expect(stack?.querySelector('.toast--quest')).toBe(quest)
+      vi.advanceTimersByTime(999)
+      expect(stack?.querySelector('.toast--quest')).toBe(quest)
+      vi.advanceTimersByTime(1)
+      expect(stack?.querySelector('.toast--quest')).toBeNull()
+      update({ ...state })
+      expect(stack?.querySelector('.toast--quest')).toBeNull()
+      expect(stack?.querySelector('.toast:not(.toast--quest)')?.textContent).toBe('Track saved.')
+      update({ ...state, questCompletion: { count: 2 } })
+      expect(stack?.querySelector('.toast--quest')?.textContent).toContain('2 quests completed')
+    } finally {
+      host.destroy()
+      vi.useRealTimers()
+    }
+    expect(root.querySelector('.toast')).toBeNull()
+  })
+
+
   it('keeps both the garage and quest entry points and dialogs available', () => {
     const { root, port, update, host } = setup()
     const state: AppSnapshot = { ...snapshot('home'), quests: { ledger: newQuestLedger(500), error: null } }
