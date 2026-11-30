@@ -116,3 +116,15 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
   expect(gameUser).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
+
+it('advertises inventory availability only when explicitly enabled without reading player data', async () => {
+  vi.stubEnv('TRACKFORGE_AUTH_PREVIEW_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true })
+  expect(readProgress).not.toHaveBeenCalled()
+  expect(initializeProgress).not.toHaveBeenCalled()
+})
