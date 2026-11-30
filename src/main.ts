@@ -111,10 +111,12 @@ const raceSession = new RaceSession({
   geometry,
 })
 const raceControls = new RaceInputController()
+const cloudProgress = createNativeCloudProgress(storage)
 const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   quests: new QuestService(new BrowserQuestRepository(storage)),
+  ...(cloudProgress ? { cloudProgress } : {}),
   trackStore,
   scoreStore,
   lastRaceStore,
@@ -130,7 +132,6 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 }) : undefined
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
-const cloudProgress = createNativeCloudProgress(storage)
 const uiHost = new DomUiHost(uiRoot, controller, {
   ...(cloudProgress ? { cloudProgress } : {}),
   playVictoryFireworks,
@@ -228,7 +229,12 @@ if (showAccountWelcome) {
     if (!storage.set(STORAGE_KEYS.accountWelcome, '1')) console.error('Could not save account welcome preference.')
     ensurePlayerName()
   })
-} else ensurePlayerName()
+} else {
+  ensurePlayerName()
+  if (cloudProgress?.canRestore?.() && controller.snapshot().overlay.type === 'none') {
+    controller.dispatch({ type: 'refresh-cloud-gameplay' })
+  }
+}
 
 if (Capacitor.getPlatform() === 'android') {
   let incomingTrackImports: Promise<void> = Promise.resolve()

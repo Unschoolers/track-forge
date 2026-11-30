@@ -290,3 +290,67 @@ it('keeps the remembered subject when automatic credentials are unavailable and 
   expect(transport).not.toHaveBeenCalled()
   await expect(client.signIn()).resolves.toMatchObject({ userId: 'player' })
 })
+
+
+const revision = 'a'.repeat(64)
+const trackId = 'b'.repeat(64)
+const trackRevision = (userId = 'player') => ({
+  id: revision, trackId, revision, name: 'Test circuit', userId, kind: 'private-track-revision', createdAt: 1, bytes: 10,
+})
+const backupAccount = (allowed = true) => new Response(JSON.stringify({ userId: 'player', progress: null,
+  ...(allowed ? { trackBackupsAllowed: true } : {}) }))
+
+it('uses the verified account to authorize explicit private backup and paginated listing', async () => {
+  const transport = vi.fn<typeof fetch>(async () => backupAccount())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(JSON.stringify(trackRevision())))
+  await expect(client.backupTrack('track file')).resolves.toMatchObject({ trackId, revision })
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/backup', expect.objectContaining({
+    method: 'POST', body: 'track file', credentials: 'omit', headers: { Authorization: 'Bearer google-id-token', 'Content-Type': 'text/plain; charset=utf-8' },
+  }))
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [trackRevision()], cursor: 'next + page' })))
+  await expect(client.listTrackBackups()).resolves.toMatchObject({ items: [{ trackId, revision }], cursor: 'next + page' })
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [] })))
+  await client.listTrackBackups('next + page')
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/library?cursor=next+%2B+page', expect.anything())
+})
+
+it('rejects unauthorized or cross-account track backup responses', async () => {
+  const transport = vi.fn<typeof fetch>(async () => backupAccount(false))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  await expect(client.listTrackBackups()).rejects.toThrow('unavailable')
+  expect(transport).toHaveBeenCalledTimes(1)
+  transport.mockResolvedValueOnce(backupAccount())
+  await client.refresh()
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ items: [trackRevision('other')] })))
+  await expect(client.listTrackBackups()).rejects.toThrow('Invalid cloud track revision')
+  expect(client.snapshot()?.userId).toBe('player')
+})
+
+it('rejects a late track list after switching accounts', async () => {
+  const transport = vi.fn<typeof fetch>(async () => backupAccount())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  let finish!: (response: Response) => void
+  transport.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const pending = client.listTrackBackups()
+  await client.signOut()
+  finish(new Response(JSON.stringify({ items: [trackRevision()] })))
+  await expect(pending).rejects.toThrow('Account changed')
+})
+
+
+it('verifies downloaded track content against its immutable revision hash', async () => {
+  const content = '{"format":"trackforge-track"}'
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  const transport = vi.fn<typeof fetch>(async () => backupAccount())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(content))
+  await expect(client.restoreTrackBackup(trackId, digest)).resolves.toBe(content)
+  transport.mockResolvedValueOnce(new Response(content + ' '))
+  await expect(client.restoreTrackBackup(trackId, digest)).rejects.toThrow('checksum')
+})

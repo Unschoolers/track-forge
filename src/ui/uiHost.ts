@@ -306,6 +306,10 @@ export class DomUiHost implements UiHost {
   }
 
   private redeemQuests(claims: readonly QuestClaim[], action: string, restorePeriod?: QuestClaim['period']): void {
+    if (this.previousSnapshot?.quests?.source === 'cloud') {
+      this.controller.dispatch({ type: 'claim-cloud-quests', claims, period: restorePeriod })
+      return
+    }
     const before = this.previousSnapshot?.quests?.ledger
     const button = this.root.querySelector(`[data-action="${action}"]`)
     const origin = button ? centerOf(button) : undefined
@@ -588,6 +592,7 @@ export class DomUiHost implements UiHost {
         return createGarageModal(state.overlay.draft ?? state.preferences.playerBuilds, state.overlay.car ?? state.preferences.car, {
           close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
           paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+          outfit: (car, outfitId) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId }),
         }, state.notice, state.quests)
       case 'quests':
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
@@ -736,7 +741,7 @@ export class DomUiHost implements UiHost {
           share: (track) => this.openTrackShare(track),
           importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
           delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
-        }, this.runtime.geometry, this.trackLibraryViewState)
+        }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
           this.controller.dispatch({ type: 'set-player-name', name }))

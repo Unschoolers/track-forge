@@ -60,3 +60,16 @@ it('opens the collection separately and claims all current daily and weekly rewa
     { period: 'weekly', periodId: ledger.weekly.id, reward: 'build' },
   ], 'daily')
 })
+
+
+it('shows cloud reward availability without enabling claims while inventory is syncing', () => {
+  const now = Date.UTC(2026, 10, 23)
+  const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'verified' })
+  const claim = vi.fn()
+  const modal = createQuestsModal({ ledger, error: null, source: 'cloud', readOnly: true }, vi.fn(), claim)
+  expect(modal.textContent).toContain('Cloud quests')
+  const control = modal.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')!
+  expect(control.disabled).toBe(true)
+  control.click()
+  expect(claim).not.toHaveBeenCalled()
+})

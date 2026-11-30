@@ -11,6 +11,11 @@ export interface QuestStore {
 export interface QuestSnapshot {
   readonly ledger: QuestLedger
   readonly error: string | null
+  readonly source?: 'cloud'
+  readonly readOnly?: boolean
+  readonly unavailable?: boolean
+  readonly ownedOutfits?: readonly string[]
+  readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
 }
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */

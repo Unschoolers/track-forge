@@ -13,10 +13,14 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
     return content
   }
   const { ledger, error } = snapshot
+  if (snapshot.unavailable) {
+    content.append(element('p', 'garage-error', error ?? 'Cloud inventory is unavailable.'))
+    return content
+  }
   const current = getCarPaint(ledger.paintGarage, car)
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'),
-    element('span', 'garage-paint-wallet', 'Cosmetic only'))
+    element('span', 'garage-paint-wallet', snapshot.source === 'cloud' ? 'Cloud inventory' : 'Device-local inventory'))
   content.append(heading, element('p', 'modal-subtitle', 'Collect 100 matching cans to unlock a color. Owned paints equip for free.'))
   if (error) {
     const message = element('p', 'garage-error', error)
@@ -28,7 +32,7 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
     `paint-${car}-factory`, () => select(car, 'factory'))
   factory.classList.add('garage-paint-factory')
   factory.setAttribute('aria-pressed', String(current.equipped === 'factory'))
-  factory.disabled = current.equipped === 'factory'
+  factory.disabled = Boolean(snapshot.readOnly) || current.equipped === 'factory'
   grid.append(factory)
   for (const paint of new Set<PaintColor>([...CAR_PALETTE[car], ...current.owned])) {
     const entry = PAINT_COLORS[paint]
@@ -43,7 +47,7 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
       element('span', 'garage-paint-state', equipped ? 'Equipped' : owned ? 'Equip' : affordable ? 'Unlock & equip' : 'Locked'))
     action.setAttribute('aria-label', `${entry.label}, ${equipped ? 'equipped' : owned ? 'equip' : `${ledger.inventory[paint]} of ${entry.cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
     action.setAttribute('aria-pressed', String(equipped))
-    action.disabled = equipped || (!owned && !affordable)
+    action.disabled = Boolean(snapshot.readOnly) || equipped || (!owned && !affordable)
     grid.append(action)
   }
   content.append(grid)

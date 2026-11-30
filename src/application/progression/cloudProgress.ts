@@ -15,6 +15,7 @@ export interface CloudAccount {
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
+  readonly trackBackupsAllowed?: boolean
   readonly progress: CloudProgress | null
 }
 export interface GoogleIdentityPort {
@@ -28,7 +29,22 @@ export interface RememberedCloudAccount {
   clear(): boolean
 }
 
+export interface CloudTrackRevision {
+  readonly trackId: string
+  readonly revision: string
+  readonly name: string
+  readonly createdAt: number
+  readonly bytes: number
+}
+export interface CloudTrackPage {
+  readonly items: readonly CloudTrackRevision[]
+  readonly cursor?: string
+}
+
 export interface CloudProgressPort {
+  backupTrack?(content: string): Promise<CloudTrackRevision>
+  listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
+  restoreTrackBackup?(trackId: string, revision: string): Promise<string>
   restore?(): Promise<CloudAccount | undefined>
   canRestore?(): boolean
   signIn(): Promise<CloudAccount>
@@ -151,6 +167,64 @@ export class CloudProgressClient implements CloudProgressPort {
   async equipOutfit(car: CarId, outfitId: string) {
     return this.request('outfit', { car, outfitId, expectedRevision: this.revision() })
   }
+  async backupTrack(content: string): Promise<CloudTrackRevision> {
+    if (content.length > 2_000_000) throw new Error('Track backup is too large.')
+    return this.trackRequest('backup', { method: 'POST', body: content,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
+      async (response, userId) => decodeTrackRevision(await response.json(), userId))
+  }
+
+  async listTrackBackups(cursor?: string): Promise<CloudTrackPage> {
+    if (cursor && cursor.length > 8192) throw new Error('Invalid track backup cursor.')
+    return this.trackRequest('library' + (cursor ? '?' + new URLSearchParams({ cursor }) : ''), { method: 'GET' },
+      async (response, userId) => {
+        const value: unknown = await response.json()
+        if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 ||
+            (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) {
+          throw new Error('Invalid cloud track library.')
+        }
+        return { items: value.items.map(item => decodeTrackRevision(item, userId)),
+          ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+      })
+  }
+
+  async restoreTrackBackup(trackId: string, revision: string): Promise<string> {
+    if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid cloud track revision.')
+    return this.trackRequest('backup?' + new URLSearchParams({ trackId, revision }), { method: 'GET' },
+      async response => {
+        const content = await response.text()
+        if (content.length > 2_000_000) throw new Error('Track backup is too large.')
+        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+        const actual = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+        if (actual !== revision) throw new Error('Cloud track checksum does not match.')
+        return content
+      })
+  }
+
+  private async trackRequest<T>(path: string, init: RequestInit,
+    decode: (response: Response, userId: string) => Promise<T>): Promise<T> {
+    const account = this.account
+    const token = this.token
+    const generation = this.generation
+    if (!account?.trackBackupsAllowed || !token || this.restoring) throw new Error('Cloud track backup is unavailable. Refresh your account.')
+    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/tracks/' + path, {
+      ...init, credentials: 'omit', cache: 'no-store',
+      headers: { ...init.headers, Authorization: 'Bearer ' + token },
+    })
+    if (generation !== this.generation) throw new Error('Account changed.')
+    if (response.status === 401) {
+      this.token = undefined
+      this.userId = undefined
+      this.account = undefined
+      ++this.generation
+      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
+    }
+    if (!response.ok) throw new Error('Cloud track request failed (' + response.status + ').')
+    const result = await decode(response, account.userId)
+    if (generation !== this.generation || !this.account?.trackBackupsAllowed) throw new Error('Account changed.')
+    return result
+  }
+
   private revision(): number {
     if (this.mode === true || this.account?.authOnly) throw new Error('Cloud inventory is disabled in the authentication preview.')
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
@@ -206,6 +280,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.acceptedSequence = sequence
     this.userId = value.userId
     this.account = { userId: value.userId, progress,
+      ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
     return this.account
@@ -214,6 +289,19 @@ export class CloudProgressClient implements CloudProgressPort {
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
+
+function decodeTrackRevision(value: unknown, userId: string): CloudTrackRevision {
+  if (!object(value) || value.userId !== userId || value.kind !== 'private-track-revision' ||
+      !isDigest(value.trackId) || !isDigest(value.revision) || value.id !== value.revision ||
+      typeof value.name !== 'string' || !value.name.trim() || value.name.length > 128 ||
+      typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt) || value.createdAt < 0 ||
+      typeof value.bytes !== 'number' || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > 6_000_000) {
+    throw new Error('Invalid cloud track revision.')
+  }
+  return { trackId: value.trackId, revision: value.revision, name: value.name, createdAt: value.createdAt, bytes: value.bytes }
 }
 
 function validPeriod(value: unknown, period: QuestPeriod): boolean {

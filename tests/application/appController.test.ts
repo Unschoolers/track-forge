@@ -1,5 +1,7 @@
 import { QuestService } from '@/application/progression/questService'
-import type { QuestLedger } from '@/domain/progression/quests'
+import { advanceQuests, claimQuestReward, newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
+import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
@@ -44,7 +46,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService, cloudProgress?: CloudProgressPort) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -81,6 +83,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   const controller = new AppController({
     ...(cupStore ? { cupStore } : {}),
     ...(quests ? { quests } : {}),
+    ...(cloudProgress ? { cloudProgress } : {}),
     ...(nearby ? { nearby } : {}),
     trackStore,
     preferencesStore,
@@ -1548,4 +1551,96 @@ it('discards an editor draft whose persisted record disappeared without trapping
   expect(controller.snapshot().currentTrack).toBeNull()
   expect(controller.snapshot().notice).toBeNull()
   controller.destroy()
+})
+
+
+describe('cloud gameplay inventory', () => {
+  function cloudFixture() {
+    let ledger = advanceQuests({ ...newQuestLedger(500), balance: 100,
+      inventory: { ...createPaintInventory(), violet: 100 } }, 500, { kind: 'build', trackId: 'verified' })
+    let revision = 1
+    const transport = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith('/paint')) {
+        const body = JSON.parse(String(init?.body))
+        const selection = selectCarPaint(ledger.paintGarage, ledger.inventory, body.car, body.choice)
+        if (!selection || body.expectedRevision !== revision) return new Response('', { status: 409 })
+        ledger = { ...ledger, paintGarage: selection.garage, inventory: selection.inventory, balance: paintTotal(selection.inventory) }
+        revision++
+      }
+      if (String(url).endsWith('/claim')) {
+        ledger = claimQuestReward(ledger, 500, JSON.parse(String(init?.body)), () => 0)
+        revision++
+      }
+      return new Response(JSON.stringify({ userId: 'cloud-player',
+        progress: { ledger, revision, ownedOutfits: [], legacyImported: true } }))
+    })
+    const cloud = new CloudProgressClient('https://game.example/api', {
+      requestCredential: async () => 'token', clearCredentialState: async () => undefined,
+    }, transport)
+    const save = vi.fn(() => true)
+    const localLedger = newQuestLedger(500)
+    const quests = new QuestService({ load: () => localLedger, save })
+    return { cloud, transport, quests, save, localLedger }
+  }
+
+  it('uses the cloud wallet in Garage and Quests, then restores local inventory on explicit sign-out', async () => {
+    const { cloud, transport, quests, save, localLedger } = cloudFixture()
+    await cloud.signIn()
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    try {
+      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      expect(controller.snapshot().quests?.source).toBe('cloud')
+      expect(controller.snapshot().quests?.ledger.balance).toBe(100)
+      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
+      expect(controller.snapshot().quests?.ledger.balance).toBe(0)
+      expect(save).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      const periodId = controller.snapshot().quests!.ledger.daily.id
+      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
+      expect(save).not.toHaveBeenCalled()
+      await cloud.signOut()
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().quests?.source).toBeUndefined()
+      expect(controller.snapshot().quests?.ledger).toEqual(localLedger)
+    } finally { controller.destroy() }
+  })
+
+  it('does not debit local cans or fabricate a successful cloud paint after a rejected write', async () => {
+    const { cloud, transport, quests, save } = cloudFixture()
+    await cloud.signIn()
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    try {
+      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.error).toContain('409'))
+      expect(controller.snapshot().quests?.ledger.balance).toBe(100)
+      expect(controller.snapshot().quests?.readOnly).toBe(true)
+      expect(save).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
+  })
+
+  it('keeps unverified race activity device-local without a cloud grant request', async () => {
+    const { cloud, transport, quests, save } = cloudFixture()
+    await cloud.signIn()
+    const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests, cloud)
+    try {
+      controller.dispatch({ type: 'start-race' })
+      const input = { steering: 0, throttle: 1, braking: false }
+      raceSession.advance(3.7, input)
+      raceSession.advance(0.02, input)
+      expect(controller.snapshot().overlay.type).toBe('results')
+      expect(controller.snapshot().quests?.ledger.daily.counts.finish).toBe(0)
+      expect(controller.snapshot().localQuests?.ledger.daily.counts.finish).toBe(1)
+      expect(save).toHaveBeenCalled()
+      expect(transport).toHaveBeenCalledTimes(1)
+    } finally { controller.destroy() }
+  })
 })

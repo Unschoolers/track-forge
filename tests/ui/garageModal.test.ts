@@ -107,3 +107,24 @@ describe('garage modal', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 })
+
+
+it('keeps cloud paint mutations disabled while syncing and exposes owned racer outfits in Garage', () => {
+  const outfit = vi.fn()
+  const paint = vi.fn()
+  const ledger = { ...newQuestLedger(500), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
+  const snapshot = { ledger, error: null, source: 'cloud' as const, ownedOutfits: ['blue:night'], equippedOutfits: { blue: 'blue:default' } }
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, outfit }, null,
+    { ...snapshot, readOnly: true })
+  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  control('garage-paint-tab').click()
+  expect(control('paint-blue-violet').disabled).toBe(true)
+  control('paint-blue-violet').click()
+  expect(paint).not.toHaveBeenCalled()
+  refreshGarageModal(modal, snapshot, null)
+  expect(control('paint-blue-violet').disabled).toBe(false)
+  control('garage-outfit-tab').click()
+  expect(control('garage-outfit-blue:default').disabled).toBe(true)
+  control('garage-outfit-blue:night').click()
+  expect(outfit).toHaveBeenCalledWith('blue', 'blue:night')
+})

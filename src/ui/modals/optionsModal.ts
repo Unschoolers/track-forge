@@ -490,7 +490,7 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, state.quests?.error ? undefined : state.quests?.ledger))
+      tabSections.get('profile')?.append(createCloudProgressPanel(navigation.cloudProgress, (state.localQuests ?? state.quests)?.error ? undefined : (state.localQuests ?? state.quests)?.ledger))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab
