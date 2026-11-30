@@ -2,6 +2,7 @@ import { isCarId, type CarId } from '../../../src/domain/carId.js'
 
 export const MAX_REPLAY_TICKS = 18_000
 export const MAX_REPLAY_BYTES = 1_000_000
+export const REPLAY_VERSION = 1
 export type ReplayControl = readonly [ticks: number, steering: number, throttle: number, braking: 0 | 1, recover: 0 | 1]
 export interface ReplaySetup {
   readonly car: CarId
@@ -43,7 +44,13 @@ export function decodeControls(value: unknown): { controls: ReplayControl[]; tic
         (recover === 1 && count !== 1)) throw new Error('Invalid replay control value.')
     ticks += count
     if (ticks > MAX_REPLAY_TICKS) throw new Error('Replay tick budget exceeded.')
-    controls.push([count, steering, throttle, braking, recover])
+    // Normalize segmentation, not the tick values. The same physical inputs
+    // produce the same proof digest regardless of run-length representation.
+    const previous = controls.at(-1)
+    if (previous && previous[4] === 0 && recover === 0 &&
+        previous[1] === steering && previous[2] === throttle && previous[3] === braking) {
+      controls[controls.length - 1] = [previous[0] + count, steering, throttle, braking, 0]
+    } else controls.push([count, steering, throttle, braking, recover])
   }
   return { controls, ticks }
 }
@@ -51,6 +58,7 @@ export function decodeControls(value: unknown): { controls: ReplayControl[]; tic
 /** Versioned Mulberry32 integer arithmetic, identical in JS hosts.
  * Not a cryptographic random generator; server issues the seed with crypto. */
 export function replayRandom(seed: number) {
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('Invalid replay seed.')
   let state = seed >>> 0
   return { next(): number {
     state = (state + 0x6d2b79f5) >>> 0

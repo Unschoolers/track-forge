@@ -34,21 +34,26 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
   for (const [count, steering, throttle, braking, recover] of controls) {
     for (let i = 0; i < count; i++) {
       const before = state.vehicles[0]
-      const next = stepRaceTick(state, { tick: state.tick + 1, controls: { player: { steering, throttle, braking: braking === 1 } },
+      const tick = state.tick + 1
+      const next = stepRaceTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } },
         recoverPlayer: recover === 1 }, random)
       state = next.state
       const player = state.vehicles[0]
       if (!player || !before) throw new Error('Missing replay player.')
+      if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
+        throw new Error('Non-finite replay state.')
+      }
       if (recover || next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
         ghost.recover(before, player, state.elapsed)
       }
       if (state.phase === 'finished') {
-        if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps) {
+        if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
+            !next.events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
           return { finished: false, reason: 'Race did not finish legally.' }
         }
         const timeMicros = Math.round(player.finishedAt * 1_000_000)
-        const frames = ghost.finish(player, player.finishedAt)
-        if (!frames || frames.length < 2) throw new Error('Missing generated ghost.')
+        const frames = ghost.finish(player, timeMicros / 1_000_000)
+        if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
         return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
       }
       ghost.sample(player, state.elapsed)
