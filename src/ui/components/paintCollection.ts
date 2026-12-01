@@ -13,7 +13,7 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
   const groups: HTMLElement[] = []
   for (const car of CAR_IDS) {
     const group = element('section', 'paint-collection-car')
-    const label = car[0]?.toUpperCase() + car.slice(1)
+    const label = car.charAt(0).toUpperCase() + car.slice(1)
     group.dataset.paintCar = car
     group.append(element('h4', 'paint-collection-heading', car === featured ? `${label} · ★ Featured` : label))
     const grid = element('div', 'paint-collection-grid')
@@ -24,7 +24,7 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
       if (owned) unlocked++
       const item = element('div', 'paint-collection-item')
       item.dataset.paintColor = color
-      item.dataset.paintRarity = paintRarity(car, color)
+      item.dataset.paintRarity = paintRarity(car, color) ?? 'Legacy'
       item.style.setProperty('--paint-swatch', entry.swatch)
       const meter = element('progress', 'paint-collection-progress')
       meter.max = entry.cost
