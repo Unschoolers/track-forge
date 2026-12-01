@@ -7,6 +7,10 @@ import { encodeContent } from './compressedContent.js'
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 afterEach(() => vi.resetAllMocks())
+// Vitest executes this module from src; production executes it from dist.
+// Use the actual built policy, not a mock or a missing source-relative bundle.
+const compiledPolicyUrl = new URL('../dist/apps/api/src/personal-sync-policy.mjs', import.meta.url)
+const loadPackagedPolicy: NonNullable<Parameters<typeof compactPersonalKey>[5]> = () => import(compiledPolicyUrl.href)
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const owner = '111'
 const partition = digest(JSON.stringify(['personal-sync', owner]))
@@ -35,11 +39,11 @@ function fixture() {
 }
 it('reports a dry run without any write, then commits the retained ghost and deletion in one batch', async () => {
   const f = fixture()
-  const report = await compactPersonalKey(config, 'ghost', partition, key, false)
+  const report = await compactPersonalKey(config, 'ghost', partition, key, false, loadPackagedPolicy)
   expect(report).toMatchObject({ examined: 2, removable: 1, removed: 0, createsSnapshot: false })
   expect(f.batch).not.toHaveBeenCalled()
   expect(f.query).toHaveBeenCalledWith(expect.objectContaining({ parameters: expect.arrayContaining([{ name: '@key', value: key }]) }), expect.objectContaining({ partitionKey: partition }))
-  expect(await compactPersonalKey(config, 'ghost', partition, key, true)).toMatchObject({ removed: 1 })
+  expect(await compactPersonalKey(config, 'ghost', partition, key, true, loadPackagedPolicy)).toMatchObject({ removed: 1 })
   expect(f.batch).toHaveBeenCalledExactlyOnceWith([
     expect.objectContaining({ operationType: 'Replace', id: f.best.id, ifMatch: f.best._etag }),
     { operationType: 'Delete', id: f.slow.id, ifMatch: f.slow._etag },
@@ -48,11 +52,11 @@ it('reports a dry run without any write, then commits the retained ghost and del
 it('reports a concurrent conflict without treating any deletion as committed', async () => {
   const f = fixture()
   f.batch.mockResolvedValueOnce({ result: [{ statusCode: 424 }, { statusCode: 412 }] })
-  expect(await compactPersonalKey(config, 'ghost', partition, key, true)).toMatchObject({ removable: 1, removed: 0, skipped: true })
+  expect(await compactPersonalKey(config, 'ghost', partition, key, true, loadPackagedPolicy)).toMatchObject({ removable: 1, removed: 0, skipped: true })
 })
 it('rejects data from an unrelated account or corrupted content without a write', async () => {
   const f = fixture()
   f.rows[0]!.userId = '222'
-  await expect(compactPersonalKey(config, 'ghost', partition, key, true)).rejects.toThrow('Invalid compaction source')
+  await expect(compactPersonalKey(config, 'ghost', partition, key, true, loadPackagedPolicy)).rejects.toThrow('Invalid compaction source')
   expect(f.batch).not.toHaveBeenCalled()
 })
