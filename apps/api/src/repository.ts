@@ -1,5 +1,6 @@
+import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
-import { createPaintInventory, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
+import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
 import { CAR_IDS } from '../../../src/domain/carId.js';
 import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
@@ -68,7 +69,10 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, type:
 export async function listPaintTransactions(config: ApiConfig, userId: string, now: number, before?: number): Promise<PaintHistoryPage> {
   const progress = await ensurePaintLedger(config, userId, now);
   if (!progress) return { items: [] };
-  const upper = before ?? (progress.paintSequence ?? 0) + 1;
+  return readPaintHistoryPage(config, userId, before ?? (progress.paintSequence ?? 0) + 1);
+}
+
+async function readPaintHistoryPage(config: ApiConfig, userId: string, upper: number): Promise<PaintHistoryPage> {
   const result = await withCosmosRetry(() => container(config).items.query<StoredPaintTransaction>({
     query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before ORDER BY c.sequence DESC',
     parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@user', value: userId }, { name: '@before', value: upper }],
@@ -84,6 +88,39 @@ export async function listPaintTransactions(config: ApiConfig, userId: string, n
   const page = items.slice(0, 25);
   const last = page.at(-1);
   return { items: page, ...(items.length > 25 && last ? { nextBefore: last.sequence } : {}) };
+}
+
+/** Read-only audit against one captured snapshot. Never migrate or modify a wallet here. */
+export async function inspectPaintWallet(config: ApiConfig, userId: string): Promise<PaintWalletAudit | null> {
+  const progress = await readProgress(config, userId);
+  if (!progress?.paintSequence) return null;
+  const inventory = decodePaintInventory(progress.ledger.inventory);
+  if (!inventory || progress.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid materialized paint balance.');
+  const items: PaintTransaction[] = [];
+  let before: number | undefined = progress.paintSequence + 1;
+  // A bounded operational audit. Large accounts are explicitly incomplete, never marked reconciled.
+  while (before !== undefined && items.length < 1000) {
+    const page = await readPaintHistoryPage(config, userId, before);
+    items.push(...page.items);
+    before = page.nextBefore;
+  }
+  return auditPaintWallet(inventory, progress.paintSequence, items);
+}
+
+/** One explicitly requested, bounded cross-partition analytics page. No identities or raw records returned. */
+export async function paintEconomyPage(config: ApiConfig, from: number, to: number, cursor?: string): Promise<{ totals: PaintEconomyTotals; cursor?: string; requestCharge: number }> {
+  const page = await withCosmosRetry(() => container(config).items.query<StoredPaintTransaction>({
+    query: 'SELECT * FROM c WHERE c.kind = @kind AND c.timestamp >= @from AND c.timestamp < @to',
+    parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@from', value: from }, { name: '@to', value: to }],
+  }, { maxItemCount: 100, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext());
+  const transactions = page.resources.map(raw => {
+    const tx = decodePaintTransaction(raw);
+    if (!tx || tx.timestamp < from || tx.timestamp >= to) throw new Error('Invalid analytics transaction.');
+    return tx;
+  });
+  if (transactions.length > 100) throw new Error('Unexpected analytics page size.');
+  return { totals: summarizePaintEconomy(transactions), requestCharge: page.requestCharge,
+    ...(page.continuationToken ? { cursor: page.continuationToken } : {}) };
 }
 
 async function readPaintTransaction(config: ApiConfig, userId: string, id: string): Promise<PaintTransaction | null> {
@@ -119,6 +156,8 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
     if (!current || current.paintSequence !== undefined) return current;
+    const inventory = decodePaintInventory(current.ledger.inventory);
+    if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
     const opening = entry(current, current, now, 'opening-balance', 'opening');
     const document = { ...nextDocument(current, current), revision: current.revision, paintSequence: 1 };
     if (await commitReceipt(config, current, opening, document)) {

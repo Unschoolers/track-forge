@@ -1,6 +1,7 @@
 import './recordRoutes.js'
 import './personalSync.js'
 import './trackRoutes.js'
+import { registerPaintEconomyRoutes } from './paintEconomyRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
@@ -131,3 +132,5 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
 app.http('trackForgeItemConnectivity', {
   methods: ['POST'], authLevel: 'function', route: 'trackforge/diagnostics/cosmos-item', handler: itemConnectivityHandler,
 })
+
+registerPaintEconomyRoutes()

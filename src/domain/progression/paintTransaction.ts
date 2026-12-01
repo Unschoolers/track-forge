@@ -27,7 +27,7 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
   if (v.kind !== 'paint-transaction' || v.schemaVersion !== 1 || v.economyVersion !== 1 ||
       typeof v.id !== 'string' || !v.id.startsWith('paint:') ||
       typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence < 1 ||
-      typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 ||
+      typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 || v.timestamp > 8_640_000_000_000_000 ||
       typeof v.sourceId !== 'string' || !v.sourceId ||
       (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase') ||
       !v.delta || typeof v.delta !== 'object' || Array.isArray(v.delta)) return null
