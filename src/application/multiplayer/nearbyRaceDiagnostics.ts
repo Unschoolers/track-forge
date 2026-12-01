@@ -147,7 +147,7 @@ export class NearbyRaceDiagnostics {
     if (context.role === 'guest' && context.hostId) slots.add(0)
     for (const slot of context.racers.keys()) slots.add(slot)
     const streams = this.networkTelemetry.snapshot(now, this.diagnosticStart)
-    const readyBySlot = new Map<number, { car: CarId; identity: PlayerIdentity; name?: string }>()
+    const readyBySlot = new Map<number, NonNullable<ReturnType<NearbyLobby['peer']>>>()
     for (const [endpoint, slot] of context.guests) {
       const ready = context.lobby.peer(endpoint)
       if (ready) readyBySlot.set(slot, ready)
