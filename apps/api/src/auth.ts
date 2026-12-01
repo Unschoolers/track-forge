@@ -1,6 +1,8 @@
 import type { HttpRequest } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from './http.js'
+import { getConfig } from './config.js'
+import { sessionStore, sessionUser } from './deviceSessions.js'
 
 const google = new OAuth2Client()
 const issuers = ['accounts.google.com', 'https://accounts.google.com']
@@ -8,7 +10,16 @@ const issuers = ['accounts.google.com', 'https://accounts.google.com']
 /** Google public certificates are cached by the SDK. Never send the bearer to tokeninfo or log it. */
 export async function gameUser(request: HttpRequest, clientId: string): Promise<string> {
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
-  if (!token || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
+  if (token?.startsWith('tf1a.')) {
+    if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(503, 'Device sessions temporarily unavailable.')
+    return sessionUser(sessionStore(getConfig()), token)
+  }
+  return verifyGoogleUser(request, clientId)
+}
+
+export async function verifyGoogleUser(request: HttpRequest, clientId: string): Promise<string> {
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  if (!token || token.startsWith('tf1a.') || token.startsWith('tf1r.') || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
     throw new HttpError(401, 'Google sign-in required.')
   }
   let certificates: Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>

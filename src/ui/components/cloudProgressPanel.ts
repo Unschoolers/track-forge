@@ -76,7 +76,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const reconnect = client.requiresReconnect?.() ?? false
     const syncing = busy || Boolean(info?.busy)
     const accountFailure = client.connectionDiagnostics?.()?.lastAccountFailure
-    const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 ||
+    const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 || accountFailure?.status === 429 ||
       (accountFailure?.status ?? 0) >= 500)
     const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
@@ -115,7 +115,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
         result = ''
         await client.signOut()
       })
-      if (reconnect && client.reconnect) action(menu, 'Reconnect', 'cloud-reconnect', async () => {
+      if (reconnect && client.reconnect) action(menu, serverUnavailable ? 'Retry connection' : 'Reconnect', 'cloud-reconnect', async () => {
         await client.reconnect?.()
         if (syncInfo?.().enabled && syncDevice) result = await syncDevice()
       })
