@@ -47,13 +47,18 @@ export function refreshProgress(current: PlayerProgress, now: number): PlayerPro
   return { ...current, ledger, ...(ledger.weekly.id !== current.activityWeek ? { activityWeek: ledger.weekly.id, activityIds: [] } : {}) };
 }
 
-export function claimReward(current: PlayerProgress, now: number, body: unknown): PlayerProgress {
+export function decodeQuestClaim(body: unknown): QuestClaim {
   if (!object(body) || (body.period !== "daily" && body.period !== "weekly") ||
     typeof body.periodId !== "number" || !Number.isSafeInteger(body.periodId) ||
     !QUEST_REWARDS.some(reward => reward === body.reward)) throw new HttpError(400, "Invalid quest claim.");
+  return body as unknown as QuestClaim;
+}
+
+export function claimReward(current: PlayerProgress, now: number, body: unknown): PlayerProgress {
+  const claim = decodeQuestClaim(body);
   const refreshed = refreshProgress(current, now);
-  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(body.period as QuestClaim['period'], body.reward as QuestClaim['reward'])) throw new HttpError(409, "Inventory limit reached.");
-  const ledger = claimQuestReward(refreshed.ledger, now, body as unknown as QuestClaim,
+  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(claim.period, claim.reward)) throw new HttpError(409, "Inventory limit reached.");
+  const ledger = claimQuestReward(refreshed.ledger, now, claim,
     () => randomInt(2 ** 32) / 2 ** 32);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
 }
