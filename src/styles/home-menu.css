@@ -287,3 +287,14 @@
 .paint-reward-car { color: #b8c7d9; font-size: .72rem; }
 @keyframes paint-reveal-enter { from { opacity: 0; transform: translateY(10px) scale(.94); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .paint-reward-card { animation: none; } }
+
+
+.paint-history { display: grid; gap: .65rem; min-width: 0; }
+.paint-history-list { display: grid; gap: .5rem; }
+.paint-history-row { display: grid; gap: .35rem; padding: .65rem .8rem; border-radius: .8rem; border: 1px solid rgba(150,180,230,.22); background: rgba(85,105,145,.10); }
+.paint-history-row-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }
+.paint-history-credit { color: #69dba0; font-variant-numeric: tabular-nums; }
+.paint-history-debit { color: #ffab9d; font-variant-numeric: tabular-nums; }
+.paint-history-colors { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
+.paint-history-color { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; }
+.paint-history-color img, .paint-history-color svg { width: 1.45rem; height: 1.45rem; object-fit: contain; }
