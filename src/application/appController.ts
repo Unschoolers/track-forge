@@ -1265,7 +1265,7 @@ export class AppController {
   }
 
   private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress, accountOnly = false, reuseFresh = false): Promise<string> {
-    const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.()
+    const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.() ?? undefined
     const history = owner ? {
       owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
       lastError: this.syncHistory?.owner === owner ? this.syncHistory.lastError : null,
