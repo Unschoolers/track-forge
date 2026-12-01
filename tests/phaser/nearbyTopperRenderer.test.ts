@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { renderBoostFlames, renderGhostVehicle, renderNearbyVehicle, renderPlayerTopper } from '@/phaser/rendering/vehicleRenderer'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
@@ -125,4 +125,16 @@ describe('drift boost exhaust rendering', () => {
     renderBoostFlames(graphics, { ...vehicle, player: false }, TOPPER_COLORS.violet)
     expect(calls).toEqual([])
   })
+})
+
+it('renders the remote equipped paint instead of using local or factory paint', () => {
+  const { graphics } = recordingGraphics()
+  const draw = vi.fn(() => true)
+  const drawPaint = vi.fn(() => true)
+  renderNearbyVehicle(graphics, { ...pose, paint: 'gold' }, { draw, drawPaint })
+  expect(drawPaint).toHaveBeenCalledExactlyOnceWith('red', 'gold', pose.x, pose.y, pose.angle,
+    VEHICLE_VISUAL_SCALE, VEHICLE_VISUAL_SCALE, graphics.depth)
+  expect(draw).not.toHaveBeenCalled()
+  renderNearbyVehicle(graphics, pose, { draw, drawPaint })
+  expect(draw).toHaveBeenCalledOnce()
 })

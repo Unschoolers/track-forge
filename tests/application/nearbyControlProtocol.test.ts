@@ -94,3 +94,14 @@ describe('nearby eight-player control protocol', () => {
     expect(decodeControl(new Uint8Array(2049))).toBeNull()
   })
 })
+
+it('validates optional equipped paint on ready and per occupied lineup slot without changing protocol 6', () => {
+  const ready: Control = { type: 'ready', car: 'blue', identity, paint: 'silver' }
+  expect(decodeControl(encodeControl(ready))).toEqual(ready)
+  expect(decodeControl(packet({ ...ready, paint: 'untrusted-texture' }))).toBeNull()
+  const painted: Control = { ...lineup, paints: ['cyan', 'gold', 'lime', 'black', 'silver', 'rose', 'teal', 'factory'] }
+  expect(decodeControl(encodeControl(painted))).toEqual(painted)
+  expect(decodeControl(packet({ ...painted, paints: ['cyan'] }))).toBeNull()
+  expect(decodeControl(packet({ ...painted, paints: ['cyan', 'gold', 'lime', 'black', 'silver', 'rose', 'teal', null] }))).toBeNull()
+  expect(decodeControl(encodeControl(lineup))).toEqual(lineup)
+})
