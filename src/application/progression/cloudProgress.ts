@@ -1,4 +1,5 @@
 import type { CarId } from '@/domain/model'
+import { SessionUnavailable } from './deviceSession'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
@@ -184,7 +185,7 @@ export class CloudProgressClient implements CloudProgressPort {
       if (retry) return retry
       try { return await this.requestCredentialOnce() }
       catch (error) {
-        if (this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
+        if (!(error instanceof SessionUnavailable) && this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
         throw error
       }
     }, expected)
@@ -203,7 +204,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }, (error: unknown) => {
       if (this.credentialRequest !== pending) return
       this.credentialRequest = undefined
-      if (pending.owner && this.remembered?.read() === pending.owner) {
+      if (!(error instanceof SessionUnavailable) && pending.owner && this.remembered?.read() === pending.owner) {
         this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic Google sign-in failed.'
       }
     })
@@ -279,6 +280,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return account
     } catch (error) {
       if (generation === this.generation) {
+        if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
         const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
