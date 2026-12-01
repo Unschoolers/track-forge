@@ -440,7 +440,7 @@ window.addEventListener('pagehide', () => {
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
-const onConnectivityChanged = () => { controller.connectivityChanged() }
+const onConnectivityChanged = () => { controller.connectivityChanged(gameEntered) }
 window.addEventListener('online', onConnectivityChanged)
 window.addEventListener('offline', onConnectivityChanged)
 window.addEventListener('trackforge:pause', () => {

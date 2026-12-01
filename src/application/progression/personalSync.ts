@@ -113,7 +113,7 @@ export class PersonalSync {
         if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
         if (cursor) cursors.add(cursor)
       } while (cursor)
-      // Only the most recently stored track version is considered for automatic restore.
+      // Only the authoritative latest version per key participates in sync.
       const latest = new Map<string, PersonalSyncItem>()
       for (const item of remote) {
         const previous = latest.get(item.key)
