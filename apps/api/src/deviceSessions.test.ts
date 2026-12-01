@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto'
-import { expect, it } from 'vitest'
-import { issueSession, rotateSession, revokeSession, sessionUser, type SessionStore, type DeviceSession } from './deviceSessions.js'
+import { expect, it, vi } from 'vitest'
+import { issueSession, rotateSession, revokeSession, sessionUser, sessionStore, type SessionStore, type DeviceSession } from './deviceSessions.js'
+
+import { cosmosContainer } from './cloudCosmos.js'
+
+vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 
 function memoryStore() {
   let current: (DeviceSession & { _etag: string }) | null = null
@@ -66,4 +70,17 @@ it('rejects a cross-family rotation and allows only one competing rotation', asy
   const results = await Promise.allSettled([rotateSession(store, first, 1), rotateSession(store, second, 1)])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
   expect(results.filter(result => result.status === 'rejected')).toHaveLength(1)
+})
+
+it('distinguishes absent device session from missing session storage', async () => {
+  const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+  const readContainer = vi.fn(async () => ({ resource: { id: 'sessions' } }))
+  const readItem = vi.fn(async () => { throw { statusCode: 404 } })
+  vi.mocked(cosmosContainer).mockReturnValue({
+    item: () => ({ read: readItem }), read: readContainer,
+  } as unknown as ReturnType<typeof cosmosContainer>)
+  const store = sessionStore(config)
+  await expect(store.read('a'.repeat(32))).resolves.toBeNull()
+  readContainer.mockRejectedValueOnce({ statusCode: 404 })
+  await expect(store.read('a'.repeat(32))).rejects.toMatchObject({ statusCode: 404 })
 })
