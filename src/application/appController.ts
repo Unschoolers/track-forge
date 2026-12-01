@@ -62,7 +62,7 @@ export interface AppControllerDependencies {
   readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
-  readonly personalSync?: PersonalSync
+  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -94,9 +94,10 @@ export class AppController {
   private nearbyQuestWinRecorded = false
   private questActivityPending = false
   private cloudBusy = false
+  private startupFollowupPending = false
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
-  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null } | undefined
+  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; phaseDurationsMs: Record<string, number> } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -1256,23 +1257,42 @@ export class AppController {
       lastError: queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
       lastResult: history?.lastResult ?? null,
       pendingActivities,
+      startupFollowupPending: this.startupFollowupPending,
+      phase: history?.phase ?? null,
+      phaseDurationsMs: history?.phaseDurationsMs ?? {},
     }
   }
 
-  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
+  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress, accountOnly = false, reuseFresh = false): Promise<string> {
     const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.()
     const history = owner ? {
       owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
       lastError: this.syncHistory?.owner === owner ? this.syncHistory.lastError : null,
       lastResult: this.syncHistory?.owner === owner ? this.syncHistory.lastResult : null,
+      phase: null as string | null, phaseDurationsMs: {} as Record<string, number>,
     } : undefined
     if (history) this.syncHistory = history
+    let phaseStarted = this.now()
+    const phase = (name: string | null) => {
+      if (!history || history.phase === name) return
+      const now = this.now()
+      if (history.phase) history.phaseDurationsMs[history.phase] = (history.phaseDurationsMs[history.phase] ?? 0) + Math.max(0, now - phaseStarted)
+      history.phase = name
+      phaseStarted = now
+    }
     try {
       signal?.throwIfAborted()
+      phase('account')
       report?.(0, 'Connecting Google account')
-      const account = await (signal ? cloud.refresh(signal) : cloud.refresh())
+      const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
+      const account = cached ?? await (signal ? cloud.refresh(signal) : cloud.refresh())
       signal?.throwIfAborted()
       if (owner && account.userId !== owner) throw new Error('Account changed.')
+      if (accountOnly) {
+        report?.(1, 'Account connected')
+        return 'Cloud account initialized.'
+      }
+      phase('quests')
       report?.(.2, 'Synchronizing quests')
       const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now(), signal, (done, total) => {
         report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
@@ -1283,7 +1303,10 @@ export class AppController {
       const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
       if (account.trackBackupsAllowed && sync && fullSync) {
         try {
-          result = await sync.sync(explicit, false, signal, (fraction, phase) => report?.(.35 + .65 * fraction, phase))
+          result = await sync.sync(explicit, false, signal, (fraction, label) => {
+            phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
+            report?.(.35 + .65 * fraction, label)
+          })
           signal?.throwIfAborted()
           if (history) history.lastError = result.includes('conflict(s)') ? result : null
           if (result.includes('conflict(s)')) this.personalSyncNotice = result
@@ -1305,7 +1328,7 @@ export class AppController {
     } catch (error) {
       if (history) history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
       throw error
-    }
+    } finally { phase(null) }
   }
 
   async syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
@@ -1313,7 +1336,7 @@ export class AppController {
     if (!cloud?.canRestore?.() || this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.cloudBusy) return
     this.setCloudBusy(true)
     try {
-      await this.synchronizeAccount(cloud, false, signal, report)
+      await this.synchronizeAccount(cloud, false, signal, report, true)
       this.cloudError = null
     } catch (error) {
       this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
@@ -1323,7 +1346,23 @@ export class AppController {
       if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type === 'none') {
         this.update({ ...this.state, ...this.librarySnapshot() })
       }
+      this.drainStartupFollowup()
     }
+  }
+
+  /** Called after the player enters the game; never blocks the title screen. */
+  requestStartupFollowup(): void {
+    const cloud = this.dependencies.cloudProgress
+    if (this.destroyed || (!cloud?.snapshot() && !cloud?.canRestore?.())) return
+    this.startupFollowupPending = true
+    this.cloudSyncEvents.publish()
+    this.drainStartupFollowup()
+  }
+
+  private drainStartupFollowup(): void {
+    if (!this.startupFollowupPending || this.destroyed || this.cloudBusy || this.state.mode !== 'home' || this.state.overlay.type !== 'none') return
+    this.startupFollowupPending = false
+    this.refreshCloudGameplay(true)
   }
 
   async syncPersonalData(recoverMissing = false): Promise<string> {
@@ -1339,13 +1378,13 @@ export class AppController {
       const result = await this.synchronizeAccount(cloud, true)
       this.cloudError = null
       return result
-    } finally { this.setCloudBusy(false) }
+    } finally { this.setCloudBusy(false); this.drainStartupFollowup() }
   }
 
-  private refreshCloudGameplay(): void {
+  private refreshCloudGameplay(reuseFresh = false): void {
     if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
     this.runCloudMutation(async cloud => {
-      await this.synchronizeAccount(cloud, false)
+      await this.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
     }, true)
   }
 
@@ -1409,6 +1448,7 @@ export class AppController {
     }).finally(() => {
       this.setCloudBusy(false)
       if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
+      this.drainStartupFollowup()
     })
   }
 
@@ -1551,7 +1591,9 @@ export class AppController {
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: normalized })
-    if (enteringHome && this.dependencies.cloudActivityQueue && this.usesCloudProgress()) {
+    if (this.startupFollowupPending && normalized.mode === 'home' && normalized.overlay.type === 'none') {
+      queueMicrotask(() => this.drainStartupFollowup())
+    } else if (enteringHome && this.dependencies.cloudActivityQueue && this.usesCloudProgress()) {
       queueMicrotask(() => { if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.refreshCloudGameplay() })
     }
   }

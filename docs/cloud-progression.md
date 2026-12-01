@@ -119,3 +119,21 @@ removing the subscription when Options closes. Diagnostics include credential
 expiry and last credential/inventory read timings, without token contents.
 Native background/resume does not itself start a full synchronization; existing
 home-transition and explicit backup policies remain unchanged.
+
+
+### Startup account and deferred library sync
+
+The five-second title-screen deadline covers only account restoration and the
+authoritative inventory read, not quest queue flush or tracks/records/ghosts.
+When the player taps Start, a one-time automatic follow-up flushes queued
+activities and performs the existing consent-gated library sync at home.
+The follow-up waits for an outstanding startup attempt to settle and for an
+unobstructed home screen; if the app starts offline it is requested when online
+and foregrounded. A recent verified account snapshot avoids repeating the
+inventory request immediately after startup. A failed account startup attempt
+is retried once through the normal sync path. Normal home transitions and
+explicit recovery remain available for later failures; no tight retry loop or
+OS background worker is introduced. Existing immutable item acknowledgements,
+per-item checkpoints, account isolation and conflict preservation remain intact.
+Diagnostics report the pending follow-up and elapsed account, quest, track,
+record and ghost phases for the latest attempt. The title remains usable offline.

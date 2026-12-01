@@ -400,11 +400,21 @@ const unlockAudio = (): void => {
   music.unlock()
 }
 
+let gameEntered = false
+let startupFollowupRequested = false
+function requestStartupFollowupWhenOnline(): void {
+  if (!gameEntered || startupFollowupRequested || document.hidden || nativePaused || !navigator.onLine || !cloudProgress?.canRestore?.()) return
+  startupFollowupRequested = true
+  controller.requestStartupFollowup()
+}
+
 export function enterGame(): void {
+  gameEntered = true
   unlockAudio()
   feedback.handle({ type: 'ui', emphasis: 'confirm' })
   document.addEventListener('pointerup', unlockAudio)
   document.addEventListener('keydown', unlockAudio)
+  requestStartupFollowupWhenOnline()
 }
 
 function background(): void {
@@ -419,6 +429,7 @@ function syncForeground(): void {
   sceneHost.setRacePreparationForeground(active)
   if (active) toneSink.resume()
   music.setForeground(active)
+  if (active) requestStartupFollowupWhenOnline()
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -431,6 +442,7 @@ window.addEventListener('pagehide', () => {
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
+window.addEventListener('online', requestStartupFollowupWhenOnline)
 window.addEventListener('trackforge:pause', () => {
   nativePaused = true
   syncForeground()
@@ -445,6 +457,7 @@ window.addEventListener(
   'beforeunload',
   () => {
     window.removeEventListener('trackforge:android-back', onAndroidBack)
+    window.removeEventListener('online', requestStartupFollowupWhenOnline)
     stopSceneSync()
     controller.destroy()
     application.destroy()

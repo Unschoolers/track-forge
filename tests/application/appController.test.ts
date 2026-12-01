@@ -1,5 +1,6 @@
 import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
+import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -46,7 +47,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService, cloudProgress?: CloudProgressPort) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -84,6 +85,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     ...(cupStore ? { cupStore } : {}),
     ...(quests ? { quests } : {}),
     ...(cloudProgress ? { cloudProgress } : {}),
+    ...(personalSync ? { personalSync } : {}),
     ...(nearby ? { nearby } : {}),
     trackStore,
     preferencesStore,
@@ -1642,6 +1644,85 @@ describe('cloud gameplay inventory', () => {
       expect(controller.snapshot().localQuests?.ledger.daily.counts.finish).toBe(1)
       expect(save).toHaveBeenCalled()
       expect(transport).toHaveBeenCalledTimes(1)
+    } finally { controller.destroy() }
+  })
+})
+
+
+describe('startup cloud lifecycle', () => {
+  function startupFixture(consent = true) {
+    let remembered = 'player'
+    const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
+      userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true,
+      progress: { ledger: newQuestLedger(500), revision: 1, ownedOutfits: [], legacyImported: false },
+    })))
+    const cloud = new CloudProgressClient('https://game.example/api', {
+      requestCredential: async () => 'token', requestAutomaticCredential: async () => 'token',
+      clearCredentialState: async () => undefined,
+    }, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } })
+    const sync = vi.fn<PersonalSync['sync']>(async (_explicit, _recover, _signal, report) => {
+      report?.(0, 'Checking tracks')
+      report?.(.5, 'Checking records')
+      report?.(.8, 'Checking ghosts')
+      return 'Cloud sync: 0 uploaded, 0 restored.'
+    })
+    const personalSync = { enabled: () => consent, sync }
+    const quests = new QuestService({ load: () => newQuestLedger(500), save: () => true })
+    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync), transport, cloud, sync }
+  }
+
+  it('makes the inventory available at boot without listing personal files and syncs once after entry', async () => {
+    const { controller, cloud, transport, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      expect(cloud.snapshot()?.progress?.revision).toBe(1)
+      expect(controller.snapshot().quests?.readOnly).toBe(false)
+      expect(sync).not.toHaveBeenCalled()
+      expect(transport).toHaveBeenCalledTimes(1)
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
+      expect(sync).toHaveBeenCalledOnce()
+      expect(transport).toHaveBeenCalledTimes(1)
+      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, tracks: 0, records: 0, ghosts: 0 })
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
+    } finally { controller.destroy() }
+  })
+
+  it('keeps deferred sync pending until the player leaves Options', async () => {
+    const { controller, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      controller.dispatch({ type: 'open-options', returnTo: 'home' })
+      controller.requestStartupFollowup()
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+      expect(sync).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'close-overlay' })
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
+    } finally { controller.destroy() }
+  })
+
+  it('does not automatically back up personal files without consent', async () => {
+    const { controller, sync } = startupFixture(false)
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(sync).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
+  })
+
+  it('retries a failed startup account connection automatically on entry', async () => {
+    const { controller, transport, sync } = startupFixture()
+    try {
+      transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+      await expect(controller.syncStartupCloud(new AbortController().signal, vi.fn())).rejects.toThrow('503')
+      expect(sync).not.toHaveBeenCalled()
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
+      expect(transport).toHaveBeenCalledTimes(2)
+      expect(sync).toHaveBeenCalledOnce()
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
     } finally { controller.destroy() }
   })
 })
