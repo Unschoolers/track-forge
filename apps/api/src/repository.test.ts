@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PlayerProgress } from './progress.js'
-import { equipPaint, requireRevision } from './progress.js'
-import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity } from './repository.js'
+import { claimReward, equipPaint, requireRevision } from './progress.js'
+import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt } from './repository.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -135,4 +135,46 @@ it('disables activity globally and uses the seasonal catalog when enabled', asyn
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
   expect((await readProgress(config, '111'))?.ledger.daily.counts.win).toBe(1)
   expect(fake.receipts.size).toBe(1)
+})
+
+
+it('creates one opening balance and preserves balances, revision and paint ownership during migration', async () => {
+  const first = await initializeProgress(config, '111', now, legacy)
+  const results = await Promise.all([ensurePaintLedger(config, '111', now), ensurePaintLedger(config, '111', now)])
+  expect(results.map(result => result?.paintSequence)).toEqual([1, 1])
+  expect(results[0]?.ledger).toEqual(first.ledger)
+  expect(results[0]?.revision).toBe(first.revision)
+  expect(fake.receipts.get('111:paint:opening')).toMatchObject({ type: 'opening-balance', delta: legacy.inventory, legacyImported: true })
+  expect(fake.receipts.size).toBe(1)
+})
+
+it('commits one exact reward receipt across concurrent claims and retry after rollover', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
+  await initializeProgress(config, '111', now)
+  await commitVerifiedActivity(config, '111', now, verifiedWin('race-ledger'))
+  const before = await readProgress(config, '111')
+  if (!before) throw new Error('Missing progress')
+  const claim = { period: 'daily', periodId: before.ledger.daily.id, reward: 'finish' } as const
+  const command = { type: 'quest-reward', sourceId: 'quest:daily:' + claim.periodId + ':finish' } as const
+  const redeem = (time: number) => changeProgressWithReceipt(config, '111', current => claimReward(current, time, claim), command, time)
+  const [a, b] = await Promise.all([redeem(now), redeem(now)])
+  expect(a.transaction).toEqual(b.transaction)
+  expect(a.transaction?.sequence).toBe(2)
+  expect(Object.values(a.transaction?.delta ?? {}).reduce((sum, value) => sum + value, 0)).toBe(5)
+  expect((await redeem(now + 86400000)).transaction).toEqual(a.transaction)
+  const saved = await readProgress(config, '111')
+  expect(saved?.ledger.balance).toBe(5)
+  expect(saved?.paintSequence).toBe(2)
+})
+
+it('records only a paid unlock and keeps free cosmetic changes outside the currency ledger', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  const bought = await changeProgressWithReceipt(config, '111', current => equipPaint(current, { car: 'blue', choice: 'violet' }))
+  expect(bought.transaction).toMatchObject({ type: 'paint-purchase', delta: { violet: -30 }, sequence: 2 })
+  await changeProgress(config, '111', current => equipPaint(current, { car: 'blue', choice: 'factory' }))
+  await changeProgress(config, '111', current => equipPaint(current, { car: 'blue', choice: 'violet' }))
+  expect((await readProgress(config, '111'))?.paintSequence).toBe(2)
+  expect((await readProgress(config, '111'))?.ledger.balance).toBe(1570)
+  expect(fake.receipts.size).toBe(2)
 })
