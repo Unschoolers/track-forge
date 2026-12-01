@@ -1,6 +1,7 @@
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
-import { receivedPaint } from '@/domain/progression/carPaint'
+import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { paintRewardSummary, receivedPaint, type PaintReward } from '@/domain/progression/carPaint'
 import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -90,6 +91,7 @@ export class DomUiHost implements UiHost {
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
   private particles: MenuParticles | undefined
+  private paintReceipt: readonly PaintReward[] | undefined
   private racePreparation: { track: Track; lighting: LightingMode; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
   private mounted = false
@@ -144,6 +146,7 @@ export class DomUiHost implements UiHost {
     this.touchCleanup = undefined
     this.particles?.destroy()
     this.particles = undefined
+    this.paintReceipt = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
     this.dialogs.destroy()
@@ -336,8 +339,10 @@ export class DomUiHost implements UiHost {
     }
     const after = this.previousSnapshot?.quests?.ledger
     const target = this.root.querySelector('.quest-collection-action')
-    if (before && after && origin && target && earned > 0) {
-      this.particles?.redeem(origin, centerOf(target), earned, receivedPaint(before.inventory, after.inventory))
+    if (before && after && earned > 0) {
+      if (origin && target) this.particles?.redeem(origin, centerOf(target), earned, receivedPaint(before.inventory, after.inventory))
+      this.paintReceipt = paintRewardSummary(before.inventory, after.inventory)
+      if (this.previousSnapshot) this.render(this.previousSnapshot)
     }
   }
 
@@ -373,6 +378,10 @@ export class DomUiHost implements UiHost {
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
+    if (state.overlay.type !== 'quests' || previous?.quests?.source !== state.quests?.source) this.paintReceipt = undefined
+    if (state.overlay.type === 'quests' && state.questRedemption && state.questRedemption !== previous?.questRedemption) {
+      this.paintReceipt = state.questRedemption
+    }
     this.syncNotices(state, previous)
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
     // Paint commits refresh the wallet without rebuilding local performance edits.
@@ -598,6 +607,14 @@ export class DomUiHost implements UiHost {
           outfit: (car, outfitId) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId }),
         }, state.notice, state.quests)
       case 'quests':
+        if (this.paintReceipt?.length) {
+          const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
+          frame.body.append(createPaintRewardReveal(this.paintReceipt, () => {
+            this.paintReceipt = undefined
+            if (this.previousSnapshot) this.render(this.previousSnapshot)
+          }))
+          return frame.overlay
+        }
         return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
           (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period)) : undefined
