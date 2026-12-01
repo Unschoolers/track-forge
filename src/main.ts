@@ -399,10 +399,8 @@ const unlockAudio = (): void => {
 }
 
 let gameEntered = false
-let startupFollowupRequested = false
 function requestStartupFollowupWhenOnline(): void {
-  if (!gameEntered || startupFollowupRequested || document.hidden || nativePaused || !navigator.onLine || !cloudProgress?.canRestore?.()) return
-  startupFollowupRequested = true
+  if (!gameEntered || document.hidden || nativePaused || !navigator.onLine || (!cloudProgress?.snapshot() && !cloudProgress?.canRestore?.())) return
   controller.requestStartupFollowup()
 }
 
@@ -425,6 +423,7 @@ let nativePaused = false
 function syncForeground(): void {
   const active = !document.hidden && !nativePaused
   sceneHost.setRacePreparationForeground(active)
+  controller.setCloudForeground(active)
   if (active) toneSink.resume()
   music.setForeground(active)
   if (active) requestStartupFollowupWhenOnline()
@@ -437,10 +436,11 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('pagehide', () => {
   sceneHost.setRacePreparationForeground(false)
+  controller.setCloudForeground(false)
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
-const onConnectivityChanged = () => { controller.connectivityChanged(); requestStartupFollowupWhenOnline() }
+const onConnectivityChanged = () => { controller.connectivityChanged() }
 window.addEventListener('online', onConnectivityChanged)
 window.addEventListener('offline', onConnectivityChanged)
 window.addEventListener('trackforge:pause', () => {
