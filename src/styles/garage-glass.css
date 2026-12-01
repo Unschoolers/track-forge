@@ -91,8 +91,9 @@
 .garage-paint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
 #app .garage-modal .garage-paint-factory { grid-column: 1 / -1; min-height: 44px; }
 #app .garage-modal .garage-paint-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: .15rem .4rem; min-height: 70px; min-width: 0; padding: .45rem; text-align: left; font-size: .7rem; border-left: 3px solid var(--paint-swatch); white-space: normal; overflow-wrap: anywhere; }
-.garage-paint-choice .quest-can-icon { grid-row: 1 / 4; width: 1.6rem; height: 2rem; }
+.garage-paint-choice .quest-can-icon { grid-row: 1 / 5; width: 1.6rem; height: 2rem; }
 .garage-paint-name { font-size: .83rem; }
+.garage-paint-rarity { font-size: .7rem; color: #d3e3f1; }
 .garage-paint-count { color: #d9e6f3; font-size: .7rem; font-variant-numeric: tabular-nums; }
 #app .garage-modal .garage-paint-choice:disabled { opacity: .72; cursor: default; }
 #app .garage-modal .garage-paint-choice[aria-pressed='true'] { opacity: 1; }
