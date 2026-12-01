@@ -153,13 +153,21 @@ describe('DomUiHost', () => {
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
       expect(document.querySelector('[data-particle-kind="redeem"]')).toBeNull()
+      expect(root.querySelector('.paint-reward-reveal')).toBeNull()
       vi.mocked(port.dispatch).mockImplementation(command => {
-        if (command.type === 'claim-quest') update({ ...state, quests: { ledger: claimQuestReward(ledger, now, command.claim), error: null } })
+        if (command.type === 'claim-quest') update({ ...state, quests: { ledger: claimQuestReward(ledger, now, command.claim, () => .999), error: null } })
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
       expect(document.querySelectorAll('[data-particle-kind="redeem"]')).toHaveLength(1)
       expect(document.querySelectorAll('.menu-particle-can')).toHaveLength(5)
       expect(root.querySelector('[data-action="claim-daily-build"]')).toBeNull()
+      expect(root.querySelector('.paint-reward-total')?.textContent).toContain('+10')
+      const reward = root.querySelector('.paint-reward-card[data-paint-rarity="Super rare"]')
+      expect(reward?.textContent).toContain('×10')
+      expect(reward?.textContent).toContain('Blue')
+      root.querySelector<HTMLButtonElement>('[data-action="dismiss-paint-reward"]')?.click()
+      expect(root.querySelector('.paint-reward-reveal')).toBeNull()
+      expect(root.querySelector('.quest-periods')).not.toBeNull()
     } finally {
       host.destroy()
     }
