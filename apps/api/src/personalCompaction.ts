@@ -70,7 +70,7 @@ export async function compactPersonalKey(config: ApiConfig, kind: Kind, partitio
       (keep && keep.userId !== owner)) throw new Error('Invalid compaction plan.')
   if (Buffer.byteLength(plan.content) > maximum) return { ...summary, skipped: true }
   const replacement = { id, [partitionField]: partition, key, hash, userId: owner, kind: 'personal-sync',
-    createdAt: keep?.createdAt ?? Date.now(), payload: keep?.payload ?? encodeContent(plan.content, maximum) }
+    createdAt: keep?.createdAt ?? Date.now(), payload: { ...(keep?.payload ?? encodeContent(plan.content, maximum)) } }
   ensureDocumentFits(replacement)
   const rawBytesReclaimed = deleted.reduce((sum, row) => sum + row.payload.bytes, 0) - (keep ? 0 : replacement.payload.bytes)
   const report = { ...summary, removable: deleted.length, rawBytesReclaimed, createsSnapshot: !keep }
