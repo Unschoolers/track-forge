@@ -187,6 +187,7 @@ export class NearbyRaceDiagnostics {
           name: racer?.name ?? prepared?.name ?? (local ? context.localDisplayName : undefined) ?? null,
           car: racer?.ghost.car ?? prepared?.car ?? (local ? (context.role === 'host' ? context.course?.car ?? context.localCar : context.localCar) : null),
           icon: identity?.icon ?? null, color: identity?.color ?? null,
+          paint: racer?.paint ?? prepared?.paint ?? null,
           finishedSeconds: racer?.time ?? null,
           finished: typeof racer?.time === 'number',
           left: racer?.left ?? false,

@@ -256,7 +256,9 @@ export function renderNearbyVehicle(
   shadows?: Phaser.GameObjects.Graphics,
 ): void {
   const scale = elevationVisualScale(pose.z)
-  const painted = painter?.draw(pose.car, pose.x, pose.y, pose.angle, scale, scale, graphics.depth)
+  const painted = pose.paint && painter?.drawPaint
+    ? painter.drawPaint(pose.car, pose.paint, pose.x, pose.y, pose.angle, scale, scale, graphics.depth)
+    : painter?.draw(pose.car, pose.x, pose.y, pose.angle, scale, scale, graphics.depth)
   const shadow = painted && shadows ? shadows : graphics
   shadow.save()
   shadow.translateCanvas(pose.x, pose.y)

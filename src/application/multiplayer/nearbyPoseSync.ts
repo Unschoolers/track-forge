@@ -1,3 +1,4 @@
+import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import type { RaceVehicle } from '@/domain/race/raceState'
@@ -28,6 +29,7 @@ export function activePosePackets(
 export interface PoseRacer {
   ghost: RemoteGhost
   identity: PlayerIdentity
+  paint?: PaintChoice
   name?: string
   time?: number | null
   left?: boolean
@@ -162,7 +164,7 @@ export class NearbyPoseSync {
     const time = this.now()
     return [...racers].flatMap(([slot, racer]) => {
       const pose = slot !== localSlot && !racer.left && racer.time === undefined ? racer.ghost.pose(time) : null
-      return pose ? [{ ...pose, identity: racer.identity }] : []
+      return pose ? [{ ...pose, identity: racer.identity, ...(racer.paint && racer.paint !== 'factory' ? { paint: racer.paint } : {}) }] : []
     })
   }
 
