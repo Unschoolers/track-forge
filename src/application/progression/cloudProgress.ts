@@ -517,7 +517,7 @@ export class CloudProgressClient implements CloudProgressPort {
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
     const started = Date.now()
-    const { value, progress, transaction } = await this.authenticatedRequest(action, {
+    const { value, userId, progress, transaction } = await this.authenticatedRequest(action, {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, generation, async response => {
@@ -534,7 +534,7 @@ export class CloudProgressClient implements CloudProgressPort {
       const rawTransaction = 'transaction' in value ? value.transaction : undefined
       const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
       if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
-      return { value, progress, transaction }
+      return { value, userId: value.userId, progress, transaction }
     }, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
@@ -543,8 +543,8 @@ export class CloudProgressClient implements CloudProgressPort {
       throw new Error('Stale cloud inventory response. Refresh before retrying.')
     }
     this.acceptedSequence = sequence
-    this.userId = value.userId
-    this.account = { userId: value.userId, progress,
+    this.userId = userId
+    this.account = { userId, progress,
       ...(transaction ? { transaction } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
