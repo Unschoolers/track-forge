@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
 import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
-import { decodePaintGarage, decodePaintInventory, isPaintColor, PAINT_IDS, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
+import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
 import type { SeasonalProgress } from './seasonal.js';
@@ -53,7 +53,7 @@ export function claimReward(current: PlayerProgress, now: number, body: unknown)
   const refreshed = refreshProgress(current, now);
   if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - 5) throw new HttpError(409, "Inventory limit reached.");
   const ledger = claimQuestReward(refreshed.ledger, now, body as unknown as QuestClaim,
-    () => randomInt(PAINT_IDS.length) / PAINT_IDS.length);
+    () => randomInt(2 ** 32) / 2 ** 32);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
 }
 
