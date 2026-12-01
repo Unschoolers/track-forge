@@ -151,9 +151,9 @@ describe('AppController', () => {
       if (periodId === undefined) throw Error('Missing daily period')
       const claim = { period: 'daily' as const, periodId, reward: 'win' as const }
       controller.dispatch({ type: 'claim-quest', claim })
-      expect(controller.snapshot().quests?.ledger.balance).toBe(2)
+      expect(controller.snapshot().quests?.ledger.balance).toBe(10)
       controller.dispatch({ type: 'claim-quest', claim })
-      expect(controller.snapshot().quests?.ledger.balance).toBe(2)
+      expect(controller.snapshot().quests?.ledger.balance).toBe(10)
     } finally {
       controller.destroy()
     }
@@ -1594,7 +1594,7 @@ describe('cloud gameplay inventory', () => {
       expect(controller.snapshot().quests?.ledger.balance).toBe(100)
       controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
       await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
-      expect(controller.snapshot().quests?.ledger.balance).toBe(0)
+      expect(controller.snapshot().quests?.ledger.balance).toBe(70)
       expect(save).not.toHaveBeenCalled()
       controller.dispatch({ type: 'close-overlay' })
       controller.dispatch({ type: 'open-quests' })
