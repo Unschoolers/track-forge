@@ -16,7 +16,7 @@ const baseResult: RaceResult = {
 describe('daily and weekly quests', () => {
   it('reveals one matching color per random draw and never rerolls a redeemed claim', () => {
     const ledger = advanceQuests(newQuestLedger(monday), monday, { kind: 'build', trackId: 'new' })
-    const draws = [0, .99]
+    const draws = [0, .999]
     const claim = { period: 'daily' as const, periodId: ledger.daily.id, reward: 'build' as const }
     const next = claimQuestReward(ledger, monday, claim, () => draws.shift() ?? 0)
     expect(next.inventory.cyan).toBe(1)
