@@ -89,14 +89,15 @@ export function decodePaintInventory(value: unknown): PaintInventory | null {
   return Number.isSafeInteger(paintTotal(inventory)) ? inventory : null
 }
 
-export function addRandomCans(inventory: PaintInventory, count: number, random: () => number, featured: CarId): PaintInventory {
+export function addRandomCans(inventory: PaintInventory, count: number, random: () => number, featured: CarId, featuredOnly = false): PaintInventory {
   const next = { ...inventory }
+  const cars: readonly CarId[] = featuredOnly ? [featured] : CAR_IDS
   for (let i = 0; i < count; i++) {
     const value = random()
     if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error('Invalid paint reward random value')
     // One uniform draw: 100 equally likely tickets per car, then the car's rarity weights.
-    const bucket = Math.floor(value * CAR_IDS.length * 100)
-    const car = CAR_IDS[Math.floor(bucket / 100)]
+    const bucket = Math.floor(value * cars.length * 100)
+    const car = cars[Math.floor(bucket / 100)]
     if (!car) throw new Error('Invalid paint reward car')
     let ticket = bucket % 100
     for (const [index, rate] of paintDropRates(car, featured).entries()) {
