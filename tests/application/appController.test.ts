@@ -1,6 +1,7 @@
 import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import type { PersonalSync } from '@/application/progression/personalSync'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -1782,4 +1783,81 @@ describe('startup cloud lifecycle', () => {
       expect(controller.cloudSyncInfo().lastError).toBeNull()
     } finally { controller.destroy() }
   })
+  it('coalesces overlapping automatic sync requests into one follow-up pass', async () => {
+    const { controller, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      let release: (() => void) | undefined
+      sync.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve('Cloud sync: 0 uploaded, 0 restored.') }))
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+      controller.requestStartupFollowup()
+      controller.requestStartupFollowup()
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+      expect(sync).toHaveBeenCalledOnce()
+      release?.()
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
+    } finally { controller.destroy() }
+  })
+
+  it('honors a long Retry-After and defers library retries while backgrounded', async () => {
+    const { controller, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      vi.useFakeTimers()
+      const retryAt = Date.now() + 60_000
+      sync.mockRejectedValueOnce(new CloudHttpError('throttled', 429, retryAt))
+      controller.requestStartupFollowup()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sync).toHaveBeenCalledOnce()
+      expect(controller.cloudSyncInfo()).toMatchObject({ startupFollowupPending: true, nextRetryAt: retryAt, busy: false })
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(sync).toHaveBeenCalledOnce()
+      controller.setCloudForeground(false)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(sync).toHaveBeenCalledOnce()
+      controller.setCloudForeground(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sync).toHaveBeenCalledTimes(2)
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
+
+  it('cancels a background library pass when navigation takes ownership and resumes on home', async () => {
+    const { controller, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      sync.mockImplementationOnce((_explicit, _recover, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }))
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+      const signal = sync.mock.calls[0]?.[2]
+      controller.dispatch({ type: 'open-options', returnTo: 'home' })
+      expect(signal?.aborted).toBe(true)
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+      controller.dispatch({ type: 'close-overlay' })
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
+    } finally { controller.destroy() }
+  })
+
+  it('discards deferred work after logout instead of starting a sync for another account', async () => {
+    const { controller, cloud, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      controller.setCloudForeground(false)
+      controller.requestStartupFollowup()
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+      await cloud.signOut()
+      controller.setCloudForeground(true)
+      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
+      expect(sync).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
+  })
+
 })

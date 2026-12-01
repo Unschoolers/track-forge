@@ -26,3 +26,30 @@ it('retains activity IDs through failure and restart, without replaying another 
   await reopened.flush(cloud, now)
   expect(recordActivity).toHaveBeenCalledTimes(2)
 })
+
+it('serializes overlapping flushes and retains newer queued activities after a lost receipt response', async () => {
+  const values = new Map<string, string>()
+  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true }, remove: (key: string) => { values.delete(key); return true } }
+  const snapshot = () => ({ userId: 'player', progress: { ledger: newQuestLedger(now), revision: 1, legacyImported: false, ownedOutfits: [], equippedOutfits: {} } })
+  let next = 0
+  const queue = new CloudActivityQueue(storage, () => 'event-' + ++next)
+  const committed = new Set<string>()
+  const recordActivity = vi.fn(async (activity: CasualActivity) => { committed.add(activity.id); return snapshot() })
+  const cloud = { snapshot, recordActivity } as unknown as CloudProgressPort
+  queue.enqueue('player', now, { kind: 'race', activities: ['finish'] })
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  recordActivity.mockImplementationOnce(async activity => { committed.add(activity.id); await gate; throw new Error('Lost receipt response') })
+  const first = queue.flush(cloud, now)
+  expect(queue.flush(cloud, now)).toBe(first)
+  await vi.waitFor(() => expect(recordActivity).toHaveBeenCalledOnce())
+  queue.enqueue('player', now, { kind: 'race', activities: ['finish'] })
+  const failure = expect(first).rejects.toThrow('Lost receipt response')
+  release?.()
+  await failure
+  expect(queue.pendingCount('player')).toBe(2)
+  await new CloudActivityQueue(storage).flush(cloud, now)
+  expect(recordActivity.mock.calls.map(([activity]) => activity.id)).toEqual(['event-1', 'event-1', 'event-2'])
+  expect(committed.size).toBe(2)
+  expect(queue.pendingCount('player')).toBe(0)
+})
