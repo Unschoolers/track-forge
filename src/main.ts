@@ -121,6 +121,7 @@ const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   quests: new QuestService(new BrowserQuestRepository(storage)),
+  isOnline: () => navigator.onLine,
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
@@ -442,7 +443,9 @@ window.addEventListener('pagehide', () => {
   music.setForeground(false)
 })
 window.addEventListener('pageshow', syncForeground)
-window.addEventListener('online', requestStartupFollowupWhenOnline)
+const onConnectivityChanged = () => { controller.connectivityChanged(); requestStartupFollowupWhenOnline() }
+window.addEventListener('online', onConnectivityChanged)
+window.addEventListener('offline', onConnectivityChanged)
 window.addEventListener('trackforge:pause', () => {
   nativePaused = true
   syncForeground()
@@ -457,7 +460,8 @@ window.addEventListener(
   'beforeunload',
   () => {
     window.removeEventListener('trackforge:android-back', onAndroidBack)
-    window.removeEventListener('online', requestStartupFollowupWhenOnline)
+    window.removeEventListener('online', onConnectivityChanged)
+    window.removeEventListener('offline', onConnectivityChanged)
     stopSceneSync()
     controller.destroy()
     application.destroy()
