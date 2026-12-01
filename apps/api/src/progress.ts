@@ -19,6 +19,7 @@ export interface PlayerProgress {
   activityWeek: number;
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
+  paintSequence?: number;
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
