@@ -1,0 +1,43 @@
+import { PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
+
+export type PaintTransactionType = 'opening-balance' | 'quest-reward' | 'paint-purchase'
+export interface PaintTransaction {
+  readonly id: string
+  readonly kind: 'paint-transaction'
+  readonly schemaVersion: 1
+  readonly sequence: number
+  readonly timestamp: number
+  readonly type: PaintTransactionType
+  readonly sourceId: string
+  readonly economyVersion: 1
+  readonly delta: Readonly<Partial<Record<PaintColor, number>>>
+  readonly legacyImported?: boolean
+}
+
+export function paintDelta(before: PaintInventory, after: PaintInventory): PaintTransaction['delta'] {
+  return Object.fromEntries(PAINT_IDS.flatMap(color => {
+    const amount = after[color] - before[color]
+    return amount ? [[color, amount]] : []
+  }))
+}
+
+export function decodePaintTransaction(value: unknown): PaintTransaction | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  if (v.kind !== 'paint-transaction' || v.schemaVersion !== 1 || v.economyVersion !== 1 ||
+      typeof v.id !== 'string' || !v.id.startsWith('paint:') ||
+      typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence < 1 ||
+      typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 ||
+      typeof v.sourceId !== 'string' || !v.sourceId ||
+      (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase') ||
+      !v.delta || typeof v.delta !== 'object' || Array.isArray(v.delta)) return null
+  const delta: Partial<Record<PaintColor, number>> = {}
+  for (const [color, amount] of Object.entries(v.delta)) {
+    if (!isPaintColor(color) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || !amount ||
+        (v.type === 'paint-purchase' ? amount > 0 : amount < 0)) return null
+    delta[color] = amount
+  }
+  if (v.type !== 'opening-balance' && !Object.keys(delta).length) return null
+  return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
+    timestamp: v.timestamp, type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
+}
