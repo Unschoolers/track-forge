@@ -1,3 +1,4 @@
+import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { normalizeRouteKind, type CarId, type Track } from '@/domain/model'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -35,6 +36,8 @@ export interface GhostPose extends GhostFrame {
   readonly car: CarId
   /** Present only for nearby human players, never saved replay ghosts. */
   readonly identity?: PlayerIdentity
+  /** Nearby lineup cosmetic, not a recorded replay or physics property. */
+  readonly paint?: PaintChoice
 }
 export interface GhostStore {
   availableSetups?(track: Track): readonly GhostSetup[]

@@ -124,3 +124,7 @@ After selecting a normal race track or a Nearby Cup, the host can choose **DAY**
 ### Durable local saves
 
 Incoming track copies are acknowledged only after the IndexedDB transaction commits. On failure, the share remains available for retry and the diagnostic report records `save_shared_track` with the bounded storage error code. The exported report also includes browser storage usage and quota estimates when available. See [Track library storage](track-library-storage.md).
+
+## Equipped car paint
+
+Ready messages optionally include the equipped body paint for the selected car, separate from the rooftop icon/color. The host sends a validated optional paint array aligned with occupied lineup slots. Protocol 6 remains compatible: legacy messages omit these fields and remote cars use factory paint. Updated guests preserve their own local paint even with a legacy host. Each round resolves the selected car's current equipped paint; unknown paint names and invalid slot arrays are rejected. Scene boot registers one texture per distinct required model/paint, including two peers using the same model with different paints; frames only select prebuilt textures. Cosmetic data is not included in pose packets, physics, or stored ghost records. Nearby diagnostics expose the body paint separately from topper color. Both host and guest require the updated build for full end-to-end paint visibility.

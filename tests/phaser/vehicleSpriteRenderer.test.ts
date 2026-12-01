@@ -6,6 +6,9 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
+import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+
+vi.mock('@/presentation/vehiclePaintArt', () => ({ createPaintedVehicleBitmap: vi.fn(() => document.createElement('canvas')) }))
 
 function fakeScene() {
   const keys = new Set<string>()
@@ -29,6 +32,7 @@ function fakeScene() {
       exists: (key: string) => keys.has(key),
       addImage: vi.fn((key: string, _image: HTMLImageElement) => { keys.add(key); return {} }),
       addCanvas: vi.fn((key: string, _canvas: HTMLCanvasElement) => { keys.add(key); return {} }),
+      remove: vi.fn((key: string) => keys.delete(key)),
     },
     add: {
       image: vi.fn((_x: number, _y: number, key: string) => {
@@ -105,4 +109,28 @@ describe('generated vehicle sprite renderer', () => {
     expect(scene.textures.addImage).not.toHaveBeenCalled()
     expect(scene.textures.addCanvas).not.toHaveBeenCalled()
   })
+})
+
+it('prepares unique per-racer paint textures at boot, including two different paints for the same model', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  vi.mocked(createPaintedVehicleBitmap).mockClear()
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
+    { blue: { equipped: 'cyan', owned: ['cyan'] } },
+    [{ car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'silver' }, { car: 'blue', paint: 'cyan' }])
+  expect(createPaintedVehicleBitmap).toHaveBeenCalledTimes(2)
+  for (let frame = 0; frame < 2; frame++) {
+    renderer.beginFrame()
+    renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5)
+    renderer.drawPaint('blue', 'silver', 1, 0, 0, 1, 1, 5)
+    renderer.draw('blue', 2, 0, 0, 1, 1, 5)
+    renderer.endFrame()
+    expect(images.map(sprite => sprite.texture.key)).toEqual([
+      'trackforge-player-paint-blue-cyan', 'trackforge-player-paint-blue-silver', 'trackforge-vehicle-blue',
+    ])
+  }
+  expect(createPaintedVehicleBitmap).toHaveBeenCalledTimes(2)
+  renderer.destroy()
+  expect(scene.textures.remove).toHaveBeenCalledTimes(2)
+  expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver')
 })

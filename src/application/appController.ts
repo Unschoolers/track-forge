@@ -3,7 +3,7 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import { getCarPaint, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
@@ -182,6 +182,7 @@ export class AppController {
       persist: (result, complete) => this.completePersistence(result, complete),
     })
     dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
+    dependencies.nearby?.setPaintProvider?.(car => getCarPaint(this.state.quests?.ledger.paintGarage, car).equipped)
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, gridSlot, startsAt }) => {
       if (this.state.overlay.type !== 'nearby' &&

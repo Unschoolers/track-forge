@@ -1,3 +1,4 @@
+import { isPaintColor, type PaintChoice } from '@/domain/progression/carPaint'
 import { CAR_IDS, type CarId, type LightingMode } from '@/domain/model'
 import { NEARBY_START_GRID_SIZE } from '@/domain/race/startGrid'
 import { isPlayerIdentity, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -23,9 +24,9 @@ export interface LobbyPlayer {
 
 export type Control =
   | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
-  | { type: 'ready'; car: CarId; identity: PlayerIdentity; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
+  | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
-  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[] }
+  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[] }
   | { type: 'clock-probe'; round: number; probe: number }
   | { type: 'clock-reply'; round: number; probe: number; receivedAt: number; sentAt: number }
   | { type: 'ranking'; round: number; sequence: number; order: number[] }
@@ -67,6 +68,15 @@ export function validLineupPositions(
   return occupied.length === active && new Set(occupied).size === active &&
     positions.every((position, playerSlot) => cars[playerSlot] === null
       ? position === null : position !== null && Number.isInteger(position) && position >= 0 && position < active)
+}
+
+function validPaint(value: unknown): value is PaintChoice {
+  return value === 'factory' || isPaintColor(value)
+}
+
+function validLineupPaints(paints: unknown, cars: readonly (CarId | null)[]): boolean {
+  return paints === undefined || Array.isArray(paints) && paints.length === MAX_PLAYERS &&
+    paints.every((paint, index) => cars[index] === null ? paint === null : validPaint(paint))
 }
 
 function validLineupNames(names: unknown, cars: readonly (CarId | null)[]): boolean {
@@ -139,6 +149,7 @@ function isControl(value: unknown): value is Control {
         validProtocolVersion(message.protocolVersion)
     case 'ready':
       return isCar(message.car) && isPlayerIdentity(message.identity) &&
+        (message.paint === undefined || validPaint(message.paint)) &&
         validProtocolVersion(message.protocolVersion) &&
         (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&
         ((message.accepted === undefined && message.choice === undefined) ||
@@ -153,7 +164,7 @@ function isControl(value: unknown): value is Control {
         identities.length !== MAX_PLAYERS || !Array.isArray(positions)) return false
       return identities.every((identity, index) => cars[index] === null
         ? identity === null : isPlayerIdentity(identity)) &&
-        validLineupPositions(cars, positions) && validLineupNames(message.names, cars)
+        validLineupPositions(cars, positions) && validLineupNames(message.names, cars) && validLineupPaints(message.paints, cars)
     }
     case 'clock-probe': return message.round !== undefined && validProbe(message.probe)
     case 'clock-reply': return message.round !== undefined && validProbe(message.probe) &&

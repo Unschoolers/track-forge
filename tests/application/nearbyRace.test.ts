@@ -500,11 +500,13 @@ describe('Nearby Arcade', () => {
       { name: 'guest-2', car: 'green', clockOffset: 700, identity: { icon: 'bolt', color: 'violet' } },
       { name: 'guest-3', car: 'yellow', clockOffset: 3, identity: { icon: 'diamond', color: 'lime' } },
     ] as const
+    const paints = { blue: 'silver', red: 'gold', green: 'teal', yellow: 'black' } as const
     let time = 300
     const setups = players.map(({ name, car, clockOffset, identity }) => {
       const device = new NearbyRace(network.endpoint(name), (course) => course.points.length === track.points.length,
         () => time + clockOffset)
       device.setIdentity(identity)
+      device.setPaintProvider(car => paints[car])
       device.setDisplayName(name === 'host' ? 'JulienQC' : `Racer ${name.slice(-1)}`)
       return { name, car, clockOffset, device }
     })
@@ -541,6 +543,7 @@ describe('Nearby Arcade', () => {
         expect(start.track.points).toEqual(track.points)
         expect(start.startsAt).toBeUndefined()
         expect(device.standings()).toHaveLength(4)
+        expect(device.paintChoices()).toEqual(players.map(({ car }) => ({ car, paint: paints[car] })))
         expect(device.standings().map(({ identity }) => identity)).toEqual(players.map(({ identity }) => identity))
         expect(device.standings().map(({ name }) => name)).toEqual(['JulienQC', 'Racer 1', 'Racer 2', 'Racer 3'])
         expect(device.snapshot().phase).toBe('staging')
@@ -591,7 +594,7 @@ describe('Nearby Arcade', () => {
       await vi.waitFor(() => {
         expect(devices.map((device) => device.remotePoses().length)).toEqual([3, 3, 3, 3])
       }, { interval: 5 })
-      expect(yellow.remotePoses()).toContainEqual(expect.objectContaining({ car: 'red', x: 10, z: 5, structureRunId: 'elevated', identity: players[1].identity }))
+      expect(yellow.remotePoses()).toContainEqual(expect.objectContaining({ car: 'red', x: 10, z: 5, structureRunId: 'elevated', identity: players[1].identity, paint: 'gold' }))
       const posePackets = network.packets.filter(({ bytes }) => bytes[0] === Packet.Pose)
       const hostBatches = network.packets.filter(({ bytes }) => bytes[0] === Packet.PoseBatch)
       expect(posePackets).toHaveLength(3)

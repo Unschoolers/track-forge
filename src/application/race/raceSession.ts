@@ -1,3 +1,4 @@
+import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createPlayerTuning, resolvePlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_IDS, normalizeRouteKind, type LightingMode, type RouteKind } from '@/domain/model'
@@ -151,12 +152,13 @@ export interface RaceSessionPort {
   /** Optional render-only interpolation for display refresh rates above or below 60 Hz. */
   presentationState?(): RaceState | null
   nearbyGhosts?(): readonly GhostPose[]
+  nearbyPaints?(): readonly { car: CarId; paint: PaintChoice }[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
   destroy(): void
 }
 
 export interface RaceSessionDependencies {
-  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed'>>) | undefined
+  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices'>>) | undefined
   readonly scoreStore: ScoreStore
   readonly random: RandomSource
   readonly feedback: FeedbackPort
@@ -629,6 +631,10 @@ export class RaceSession implements RaceSessionPort {
     this.publish(rivalsFinishing === result.rivalsFinishing && !standingsChanged
       ? snapshot
       : { ...snapshot, result: { ...result, standings: snapshot.standings, rivalsFinishing } })
+  }
+
+  nearbyPaints(): readonly { car: CarId; paint: PaintChoice }[] {
+    return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.paintChoices?.() ?? [] : []
   }
 
   nearbyGhosts(): readonly GhostPose[] {
