@@ -1,4 +1,4 @@
-import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType } from '../../../src/domain/progression/paintTransaction.js';
+import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
 import { CAR_IDS } from '../../../src/domain/carId.js';
 import { cosmosContainer } from "./cloudCosmos.js";
@@ -63,6 +63,27 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, type:
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
     delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
+}
+
+export async function listPaintTransactions(config: ApiConfig, userId: string, now: number, before?: number): Promise<PaintHistoryPage> {
+  const progress = await ensurePaintLedger(config, userId, now);
+  if (!progress) return { items: [] };
+  const upper = before ?? (progress.paintSequence ?? 0) + 1;
+  const result = await withCosmosRetry(() => container(config).items.query<StoredPaintTransaction>({
+    query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user AND c.sequence < @before ORDER BY c.sequence DESC',
+    parameters: [{ name: '@kind', value: 'paint-transaction' }, { name: '@user', value: userId }, { name: '@before', value: upper }],
+  }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
+  const items = result.resources.map(raw => {
+    const tx = decodePaintTransaction(raw);
+    if (!tx || raw.userId !== userId || tx.sequence >= upper) throw new Error('Invalid paint ledger history.');
+    return tx;
+  });
+  if (items.length > 26 || items.some((tx, index) => index > 0 && tx.sequence >= (items[index - 1]?.sequence ?? 0))) {
+    throw new Error('Invalid paint ledger order.');
+  }
+  const page = items.slice(0, 25);
+  const last = page.at(-1);
+  return { items: page, ...(items.length > 25 && last ? { nextBefore: last.sequence } : {}) };
 }
 
 async function readPaintTransaction(config: ApiConfig, userId: string, id: string): Promise<PaintTransaction | null> {
