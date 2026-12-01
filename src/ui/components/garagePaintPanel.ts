@@ -1,4 +1,4 @@
-import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, paintDropRate, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, paintDropRate, paintRarity, paintUnlockCost, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
@@ -22,7 +22,7 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'),
     element('span', 'garage-paint-wallet', snapshot.source === 'cloud' ? 'Cloud inventory' : 'Device-local inventory'))
-  content.append(heading, element('p', 'modal-subtitle', 'Collect 100 matching cans to unlock a color. Owned paints equip for free.'))
+  content.append(heading, element('p', 'modal-subtitle', 'Collect matching cans to unlock a color. Costs vary by rarity. Owned paints equip for free.'))
   if (car === featured) content.append(element('p', 'modal-subtitle', '★ Featured this week · Super rare 3% per car'))
   if (error) {
     const message = element('p', 'garage-error', error)
@@ -40,18 +40,19 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
     const entry = PAINT_COLORS[paint]
     const rarity = paintRarity(car, paint)
     const rate = paintDropRate(car, paint, featured)
+    const cost = paintUnlockCost(car, paint)
     const owned = current.owned.includes(paint)
     const equipped = current.equipped === paint
-    const affordable = ledger.inventory[paint] >= entry.cost
+    const affordable = cost !== undefined && ledger.inventory[paint] >= cost
     const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, paint))
     action.classList.add('garage-paint-choice')
     action.dataset.paintRarity = rarity ?? 'Legacy'
     action.style.setProperty('--paint-swatch', entry.swatch)
     action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
       element('span', 'garage-paint-rarity', rarity ? `${rarity} · ${rate}%` : 'Legacy'),
-      element('span', 'garage-paint-count', owned ? 'Owned' : `${ledger.inventory[paint]}/${entry.cost} cans`),
+      element('span', 'garage-paint-count', owned ? 'Owned' : `${ledger.inventory[paint]}/${cost} cans`),
       element('span', 'garage-paint-state', equipped ? 'Equipped' : owned ? 'Equip' : affordable ? 'Unlock & equip' : 'Locked'))
-    action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped' : owned ? 'equip' : `${ledger.inventory[paint]} of ${entry.cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+    action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
     action.setAttribute('aria-pressed', String(equipped))
     action.disabled = Boolean(snapshot.readOnly) || equipped || (!owned && !affordable)
     grid.append(action)
