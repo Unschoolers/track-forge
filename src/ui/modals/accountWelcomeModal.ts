@@ -6,14 +6,15 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 export function createAccountWelcomeModal(client: CloudProgressPort, close: () => void): HTMLElement {
   const frame = createModalFrame('Welcome to Track Forge', 'Your race. Your garage.', undefined, 'account-welcome-modal')
   frame.body.classList.add('menu-buttons')
-  frame.body.append(element('p', 'modal-subtitle', 'Connect your Google account to access cloud features across devices. An account is optional.'))
+  frame.body.append(element('p', 'modal-subtitle', 'Connect your Google account to earn paint cans and complete missions. Racing and the track editor remain available offline.'))
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
   const signIn = button('Continue with Google', 'welcome-google-sign-in', () => {
     signIn.disabled = true
     offline.disabled = true
     status.textContent = 'Connecting…'
-    void client.signIn().then(() => {
+    void client.signIn().then(async account => {
+      if (!account.authOnly && !account.progress) await client.initialize()
       if (frame.overlay.isConnected) close()
     }).catch((error: unknown) => {
       status.textContent = error instanceof Error ? error.message : 'Google sign-in unavailable.'

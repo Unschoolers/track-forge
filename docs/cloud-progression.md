@@ -153,3 +153,33 @@ Disconnect/Forget remain explicit account-switch mechanisms. Inventory writes
 are not replayed after failure. Successful account and quest phases clear only
 the corresponding earlier error, retaining unresolved personal-library errors.
 Diagnostics include the failed phase. No new token persistence or API changes.
+
+
+## Online-only paint economy (ledger phase 1)
+
+Racing, tracks, editor and performance builds remain available offline. Reward
+missions, paint balances, collection, outfit selections and paint purchases
+require an online account with initialized cloud progress. The game no longer
+uses the local QuestService to earn or spend. Existing local saves are not
+deleted, but new unsigned offline wallet imports are rejected by the API.
+Existing cloud balances and ownership are preserved. An existing account's
+first economy access creates a single opening-balance receipt and ledger
+sequence atomically with its progress document, without changing its revision.
+New initialized accounts receive the same zero opening balance. Imported
+balances retain their legacy provenance. Historical individual transactions
+cannot be reconstructed.
+
+Every subsequent currency change appends one per-color receipt and updates
+the materialized balance with an ETag-protected Cosmos transactional batch in
+the existing players /userId partition. A quest receipt is keyed by period,
+period ID and reward, so retrying an acknowledged claim never rerolls it.
+Paid unlocks use permanent car/color identities; free equip changes have no
+currency transaction. No receipt TTL. Unknown commit outcomes must be retried
+by stable identity, not guessed. No new Azure resource is required. Existing
+casual activity inputs are still client-reported, not independent proof of
+racing; ledger integrity is not anti-cheat. Previously released offline APKs
+can still display their device-local economy but cannot import that wallet.
+
+Rollout: deploy this API before the compatible game release. Old backend
+binaries must not be reintroduced after the ledger becomes authoritative;
+rollback requires disabling currency writes and reconciling the projection.

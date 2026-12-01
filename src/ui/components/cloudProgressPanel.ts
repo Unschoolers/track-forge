@@ -1,7 +1,5 @@
 import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import type { QuestLedger } from '@/domain/progression/quests'
-import { CAR_IDS } from '@/domain/carId'
-import { getCarPaint } from '@/domain/progression/carPaint'
 import { saveJsonFile } from '@/infrastructure/export/trackExport'
 import { button, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -20,7 +18,7 @@ function accountIcon(): SVGSVGElement {
   return svg
 }
 
-export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined,
+export function createCloudProgressPanel(client: CloudProgressPort, _local: QuestLedger | undefined,
   syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
   syncInfo?: () => CloudSyncInfo, subscribeSync?: (listener: () => void) => () => void,
   registerCleanup?: (cleanup: () => void) => void): HTMLElement {
@@ -166,11 +164,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         accountId.setAttribute('aria-label', 'Verified Google account ID')
         accountId.addEventListener('focus', () => accountId.select())
         panel.append(accountId)
-        if (local && account.legacyImportAllowed) action(panel, 'Import local paints once', 'cloud-import', async () => { await client.initialize(local) })
-        else panel.append(element('p', 'modal-subtitle', 'Legacy import is not authorized or local inventory is unavailable.'))
-        if (local && local.balance === 0 && CAR_IDS.every(car => getCarPaint(local.paintGarage, car).owned.length === 0)) {
-          action(panel, 'Create empty cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
-        }
+        panel.append(element('p', 'modal-subtitle', 'Rewards require an online Google account. Local wallets are no longer imported.'))
+        action(panel, 'Create cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
       }
       if (error) panel.append(element('p', 'modal-subtitle', data.lastError ?? 'Cloud operation failed.'))
       panel.append(createMenuAction('Close diagnostics', 'cloud-close-diagnostics', () => { diagnosticsOpen = false; render() }))

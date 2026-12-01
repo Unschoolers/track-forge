@@ -1,5 +1,5 @@
 import { QuestService } from '@/application/progression/questService'
-import { advanceQuests, claimQuestReward, newQuestLedger, type QuestLedger } from '@/domain/progression/quests'
+import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
@@ -47,7 +47,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -83,7 +83,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   }) : raceSession
   const controller = new AppController({
     ...(cupStore ? { cupStore } : {}),
-    ...(quests ? { quests } : {}),
+    ...(isOnline ? { isOnline } : {}),
     ...(cloudProgress ? { cloudProgress } : {}),
     ...(personalSync ? { personalSync } : {}),
     ...(nearby ? { nearby } : {}),
@@ -105,60 +105,41 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
-  it('preserves both garage saves and quest redemption in the same session', () => {
-    let ledger: QuestLedger | null = null
-    const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })
-    quests.record(500, { kind: 'build', trackId: 'coexistence' })
+  it('keeps performance customization available without exposing the offline wallet', () => {
+    const save = vi.fn(() => true)
+    const quests = new QuestService({ load: () => newQuestLedger(500), save })
     const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, quests)
     try {
       controller.dispatch({ type: 'open-garage', returnTo: 'home' })
       expect(controller.snapshot().overlay.type).toBe('garage')
+      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
       controller.dispatch({ type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'red' })
       expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ playerBuilds: DEFAULT_PLAYER_BUILDS }))
-      expect(controller.snapshot().overlay.type).toBe('none')
-
       controller.dispatch({ type: 'open-quests' })
-      controller.dispatch({ type: 'select-quest-period', period: 'weekly' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'quests', period: 'weekly' })
-      const periodId = controller.snapshot().quests?.ledger.daily.id
-      if (periodId === undefined) throw new Error('Missing daily quest period')
-      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
-      expect(controller.snapshot().quests?.ledger.balance).toBeGreaterThan(0)
-      expect(controller.snapshot().overlay).toEqual({ type: 'quests', period: 'daily' })
-    } finally {
-      controller.destroy()
-    }
+      expect(controller.snapshot().overlay.type).toBe('none')
+      expect(controller.snapshot().quests).toBeUndefined()
+      expect(save).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
   })
 
-  it('unlocks a race reward without crediting the wallet until the player redeems', () => {
-    let ledger: QuestLedger | null = null
-    const quests = new QuestService({ load: () => ledger, save: next => { ledger = next; return true } })
+  it('does not record missions or redeem rewards during offline races', () => {
+    const save = vi.fn(() => true)
+    const quests = new QuestService({ load: () => newQuestLedger(500), save })
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests)
     try {
       controller.dispatch({ type: 'start-race' })
       const input = { steering: 0, throttle: 1, braking: false }
       raceSession.advance(3.7, input)
       raceSession.advance(0.02, input)
-      const result = controller.snapshot()
-      expect(result.overlay.type).toBe('results')
-      expect(result.quests?.ledger.daily.counts.finish).toBe(1)
-      expect(result.quests?.ledger.balance).toBe(0)
-      expect(result.questCompletion?.count).toBeGreaterThan(0)
-      expect(result.notice ?? '').not.toContain('Redeem your spray paint')
+      expect(controller.snapshot().overlay.type).toBe('results')
+      expect(controller.snapshot().quests).toBeUndefined()
+      expect(controller.snapshot().questCompletion).toBeUndefined()
       controller.dispatch({ type: 'go-home' })
       controller.dispatch({ type: 'open-quests' })
-      expect(controller.snapshot().quests?.ledger.balance).toBe(result.quests?.ledger.balance)
-      expect(controller.snapshot().notice).toBeNull()
-      const periodId = result.quests?.ledger.daily.id
-      if (periodId === undefined) throw Error('Missing daily period')
-      const claim = { period: 'daily' as const, periodId, reward: 'win' as const }
-      controller.dispatch({ type: 'claim-quest', claim })
-      expect(controller.snapshot().quests?.ledger.balance).toBe(10)
-      controller.dispatch({ type: 'claim-quest', claim })
-      expect(controller.snapshot().quests?.ledger.balance).toBe(10)
-    } finally {
-      controller.destroy()
-    }
+      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'finish' } })
+      expect(controller.snapshot().overlay.type).toBe('none')
+      expect(save).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
   })
 
   it('keeps scenery rotation previews out of the draft and history until a single commit', () => {
@@ -1585,8 +1566,8 @@ describe('cloud gameplay inventory', () => {
     return { cloud, transport, quests, save, localLedger }
   }
 
-  it('uses the cloud wallet in Garage and Quests, then restores local inventory on explicit sign-out', async () => {
-    const { cloud, transport, quests, save, localLedger } = cloudFixture()
+  it('uses the cloud wallet in Garage and Quests, then disables rewards on explicit sign-out', async () => {
+    const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
     try {
@@ -1609,8 +1590,29 @@ describe('cloud gameplay inventory', () => {
       expect(save).not.toHaveBeenCalled()
       await cloud.signOut()
       controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().quests?.source).toBeUndefined()
-      expect(controller.snapshot().quests?.ledger).toEqual(localLedger)
+      expect(controller.snapshot().quests).toBeUndefined()
+    } finally { controller.destroy() }
+  })
+
+  it('hides missions on network loss and rejects direct offline reward commands', async () => {
+    const { cloud, transport, quests, save } = cloudFixture()
+    await cloud.signIn()
+    let online = true
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud, undefined, () => online)
+    try {
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      online = false
+      controller.connectivityChanged()
+      expect(controller.snapshot().quests).toBeUndefined()
+      expect(controller.snapshot().overlay.type).toBe('none')
+      const calls = transport.mock.calls.length
+      controller.dispatch({ type: 'open-quests' })
+      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'build' } })
+      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+      expect(transport).toHaveBeenCalledTimes(calls)
+      expect(save).not.toHaveBeenCalled()
     } finally { controller.destroy() }
   })
 
@@ -1630,7 +1632,7 @@ describe('cloud gameplay inventory', () => {
     } finally { controller.destroy() }
   })
 
-  it('keeps unverified race activity device-local without a cloud grant request', async () => {
+  it('does not fall back to local earnings when the cloud activity queue is unavailable', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests, cloud)
@@ -1641,8 +1643,7 @@ describe('cloud gameplay inventory', () => {
       raceSession.advance(0.02, input)
       expect(controller.snapshot().overlay.type).toBe('results')
       expect(controller.snapshot().quests?.ledger.daily.counts.finish).toBe(0)
-      expect(controller.snapshot().localQuests?.ledger.daily.counts.finish).toBe(1)
-      expect(save).toHaveBeenCalled()
+      expect(save).not.toHaveBeenCalled()
       expect(transport).toHaveBeenCalledTimes(1)
     } finally { controller.destroy() }
   })
@@ -1722,7 +1723,7 @@ describe('startup cloud lifecycle', () => {
       controller.dispatch({ type: 'open-garage', returnTo: 'home' })
       await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
       expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-      expect(controller.snapshot().quests?.readOnly).toBe(true)
+      expect(controller.snapshot().quests).toBeUndefined()
       await cloud.reconnect()
       controller.dispatch({ type: 'close-overlay' })
       controller.dispatch({ type: 'open-quests' })

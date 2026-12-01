@@ -75,7 +75,6 @@ export type AppOverlay =
 
 export interface AppSnapshot {
   readonly quests?: QuestSnapshot | undefined
-  readonly localQuests?: QuestSnapshot | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode

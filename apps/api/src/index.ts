@@ -6,8 +6,8 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { checkItemConnectivity } from './itemConnectivity.js'
-import { changeProgress, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
-import { claimReward, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
+import { changeProgress, changeProgressWithReceipt, ensurePaintLedger, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
+import { claimReward, decodeQuestClaim, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
@@ -27,22 +27,27 @@ export function handler(action: Action) {
         return response(200, { events: seasonalStatus(await readProgress(config, userId), readSeasonalCatalog(), now) }, origin)
       }
       let progress: Awaited<ReturnType<typeof readProgress>>
-      if (action === 'inventory') progress = await readProgress(config, userId)
+      if (action === 'inventory') progress = await ensurePaintLedger(config, userId, now)
       else {
         const body = await readBody(request)
         if (action === 'initialize') {
-          progress = await initializeProgress(config, userId, now, body.legacy)
+          // Existing cloud balances survive; unsigned device wallets cannot enter the new economy.
+          if (body.legacy !== undefined && !await readProgress(config, userId)) throw new HttpError(400, 'Offline inventory imports are closed.')
+          await initializeProgress(config, userId, now)
+          progress = await ensurePaintLedger(config, userId, now)
         } else if (action === 'activity') {
           progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
+        } else if (action === 'claim') {
+          const claim = decodeQuestClaim(body)
+          progress = (await changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
+            { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)).progress
         } else progress = await changeProgress(config, userId, current => {
-          if (action === 'claim') return claimReward(current, now, body)
           requireRevision(current, body)
           const refreshed = refreshProgress(current, now)
           return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
         })
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
-        ...(!progress ? { legacyImportAllowed: true } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

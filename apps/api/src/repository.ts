@@ -1,3 +1,6 @@
+import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType } from '../../../src/domain/progression/paintTransaction.js';
+import { createPaintInventory, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
+import { CAR_IDS } from '../../../src/domain/carId.js';
 import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
 import { HttpError } from "./http.js";
@@ -25,6 +28,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
     if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag || !Number.isSafeInteger(resource.revision) || resource.revision < 1) {
       throw new Error("Invalid Track Forge progress document.");
     }
+    if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -50,19 +54,98 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
   }
 }
 
-export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress): Promise<PlayerProgress> {
+type StoredPaintTransaction = PaintTransaction & { userId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string };
+
+function entry(current: PlayerProgress, next: PlayerProgress, now: number, type: PaintTransactionType, sourceId: string): StoredPaintTransaction {
+  const sequence = (current.paintSequence ?? 0) + 1;
+  return { id: 'paint:' + sourceId, userId: current.userId, kind: 'paint-transaction', schemaVersion: 1,
+    economyVersion: 1, sequence, timestamp: now, type, sourceId,
+    delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
+    ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
+}
+
+async function readPaintTransaction(config: ApiConfig, userId: string, id: string): Promise<PaintTransaction | null> {
+  try {
+    const { resource } = await container(config).item(id, userId).read<StoredPaintTransaction>();
+    if (!resource) return null;
+    const decoded = decodePaintTransaction(resource);
+    if (!decoded || resource.userId !== userId || decoded.id !== id) throw new Error('Invalid paint transaction.');
+    return decoded;
+  } catch (error) { if (isNotFoundError(error)) return null; throw error; }
+}
+
+/** Shared atomic receipt + ETag-protected projection commit. Unknown outcomes must be retried by stable ID. */
+async function commitReceipt(config: ApiConfig, current: StoredProgress, receipt: { id: string; userId: string }, document: PlayerProgress): Promise<boolean> {
+  try {
+    const result = await container(config).items.batch([
+      { operationType: 'Create', resourceBody: { ...receipt } },
+      { operationType: 'Replace', id: 'progress', ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
+    ], current.userId);
+    const statuses = result.result?.map(operation => operation.statusCode) ?? [];
+    if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true;
+    if (statuses.includes(409) || statuses.includes(412)) return false;
+    throw new Error('Receipt transaction failed: ' + statuses.join(','));
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (isConflictError(error) || isPreconditionFailedError(error) || isConflictError(cause) || isPreconditionFailedError(cause)) return false;
+    throw error;
+  }
+}
+
+/** Lazy, idempotent opening balance; preserves existing revision and ownership. */
+export async function ensurePaintLedger(config: ApiConfig, userId: string, now: number): Promise<StoredProgress | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await readProgress(config, userId);
+    if (!current || current.paintSequence !== undefined) return current;
+    const opening = entry(current, current, now, 'opening-balance', 'opening');
+    const document = { ...nextDocument(current, current), revision: current.revision, paintSequence: 1 };
+    if (await commitReceipt(config, current, opening, document)) {
+      const stored = await readProgress(config, userId);
+      if (!stored?.paintSequence) throw new Error('Opening balance not available after commit.');
+      return stored;
+    }
+  }
+  throw new HttpError(409, 'Ledger initialization changed; retry.');
+}
+
+export async function changeProgress(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<PlayerProgress> {
+  return (await changeProgressWithReceipt(config, userId, change, economy, now)).progress;
+}
+
+export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const duplicate = economy?.type === 'quest-reward' ? await readPaintTransaction(config, userId, 'paint:' + economy.sourceId) : null;
+    const current = await ensurePaintLedger(config, userId, now);
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
+    if (duplicate) return { progress: current, transaction: duplicate };
     const next = change(current);
     if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
-    if (next === current) return current;
+    if (next === current) return { progress: current };
     const document = nextDocument(current, next);
+    const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
+    if (Object.keys(delta).length) {
+      // Only explicit quest rewards and permanent paint unlocks may change balances.
+      let command = economy;
+      if (!command) {
+        const unlocks = CAR_IDS.flatMap(car => getCarPaint(document.ledger.paintGarage, car).owned
+          .filter(color => !getCarPaint(current.ledger.paintGarage, car).owned.includes(color))
+          .map(color => car + ':' + color));
+        if (unlocks.length === 1 && PAINT_IDS.every(color => (delta[color] ?? 0) <= 0)) command = { type: 'paint-purchase', sourceId: 'unlock:' + unlocks[0] };
+      }
+      if (!command || (command.type === 'quest-reward' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
+      const transaction = entry(current, document, now, command.type, command.sourceId);
+      document.paintSequence = transaction.sequence;
+      const publicTransaction = decodePaintTransaction(transaction);
+      if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
+      if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction: publicTransaction };
+      continue;
+    }
     try {
       await container(config).item("progress", userId).replace(document, {
         accessCondition: { type: "IfMatch", condition: current._etag ?? "" }
       });
-      return document;
+      return { progress: document };
     } catch (error) {
       if (!isPreconditionFailedError(error)) throw error;
     }
@@ -74,7 +157,8 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
-    activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress };
+    activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
 }
 
 async function readReceipt(config: ApiConfig, receipt: ActivityReceipt): Promise<ActivityReceipt | null> {
@@ -107,22 +191,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
     const next = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
     const document = nextDocument(current, next);
-    try {
-      const result = await container(config).items.batch([
-        { operationType: "Create", resourceBody: { ...receipt } },
-        { operationType: "Replace", id: "progress", ifMatch: current._etag, resourceBody: JSON.parse(JSON.stringify(document)) },
-      ], userId);
-      const statuses = result.result?.map(operation => operation.statusCode) ?? [];
-      if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return document;
-      if (statuses.includes(409) || statuses.includes(412)) continue;
-      throw new Error("Activity transaction failed: " + statuses.join(","));
-    } catch (error) {
-      // Some SDK batch failures wrap the underlying Cosmos status in cause.
-      const cause = error instanceof Error ? error.cause : undefined;
-      if (isConflictError(error) || isPreconditionFailedError(error) || isConflictError(cause) || isPreconditionFailedError(cause)) continue;
-      // Never guess whether an unknown failure committed. Caller may retry the same ID.
-      throw error;
-    }
+    if (await commitReceipt(config, current, receipt, document)) return document;
   }
   throw new HttpError(409, "Activity transaction changed; retry the same activity ID.");
 }

@@ -4,8 +4,8 @@ import type { CloudActivityQueue } from '@/application/progression/cloudActivity
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { paintRewardSummary, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { newQuestLedger, pendingQuestRewards, rewardCans, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
-import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
+import { pendingQuestRewards, rewardCans, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
@@ -59,7 +59,6 @@ export interface AppControllerDependencies {
   readonly nearby?: NearbyRace | undefined
   readonly lastRaceStore?: LastRaceStore
   readonly cupStore?: CupStore
-  readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
@@ -68,6 +67,7 @@ export interface AppControllerDependencies {
   readonly preferencesStore: PreferencesStore
   readonly raceSession: RaceSessionPort
   readonly geometry: TrackGeometryService
+  readonly isOnline?: () => boolean
   readonly now?: () => number
   readonly createTrackId?: () => TrackId
   readonly createCreatorId?: () => string
@@ -92,7 +92,6 @@ export class AppController {
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
-  private questActivityPending = false
   private cloudBusy = false
   private startupFollowupPending = false
   private cloudError: string | null = null
@@ -101,7 +100,7 @@ export class AppController {
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
-    this.editorSession = new EditorSession(dependencies.trackStore, this.now, dependencies.quests
+    this.editorSession = new EditorSession(dependencies.trackStore, this.now, dependencies.cloudProgress
       ? (track, previous) => {
         if (isSeededTrack(track) || isSharedTrack(track)) return
         const ready = (candidate: Track): boolean => {
@@ -129,7 +128,6 @@ export class AppController {
     this.state = {
       mode: 'home',
       quests: this.gameplayQuests(),
-      localQuests: dependencies.quests?.snapshot(this.now()),
       raceAgainTrackName: this.resolveLastRace()?.track.name,
       cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
       paused: false,
@@ -330,18 +328,12 @@ export class AppController {
         break
       }
       case 'select-car-paint':
-        if (this.state.overlay.type === 'garage' && this.dependencies.quests) {
-          if (this.usesCloudProgress()) {
-            this.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
-            break
-          }
-          const now = this.now()
-          this.dependencies.quests.paint(now, command.car, command.paint)
-          this.update({ ...this.state, quests: this.dependencies.quests.snapshot(now), notice: null })
+        if (this.state.overlay.type === 'garage' && this.economyAvailable()) {
+          this.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
         }
         break
       case 'select-cloud-outfit':
-        if (this.state.overlay.type === 'garage' && this.usesCloudProgress()) {
+        if (this.state.overlay.type === 'garage' && this.economyAvailable()) {
           this.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId) })
         }
         break
@@ -354,17 +346,10 @@ export class AppController {
         if (this.state.mode === 'home') this.refreshCloudGameplay()
         break
       case 'claim-cloud-quests':
-        if (this.state.overlay.type === 'quests' && this.usesCloudProgress()) this.claimCloudQuests(command.claims, command.period)
+        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests(command.claims, command.period)
         break
       case 'claim-quest':
-        if (this.state.overlay.type === 'quests' && this.dependencies.quests) {
-          if (this.usesCloudProgress()) {
-            this.claimCloudQuests([command.claim], command.claim.period)
-            break
-          }
-          const cans = this.dependencies.quests.claim(this.now(), command.claim)
-          this.update({ ...this.state, overlay: { type: 'quests', period: command.claim.period }, notice: cans > 0 ? `+${cans} paint ${cans === 1 ? 'can' : 'cans'} redeemed!` : null })
-        }
+        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests([command.claim], command.claim.period)
         break
       case 'open-account-welcome':
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
@@ -372,7 +357,7 @@ export class AppController {
         }
         break
       case 'open-quests':
-        if (this.state.mode === 'home' && this.dependencies.quests) {
+        if (this.state.mode === 'home' && this.economyAvailable()) {
           this.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
           this.refreshCloudGameplay()
         }
@@ -1197,39 +1182,41 @@ export class AppController {
     this.update({ ...this.state, preferences })
   }
 
-  private recordQuestActivity(event: QuestEvent): void {
+  private economyAvailable(): boolean {
     const cloud = this.dependencies.cloudProgress
-    const queue = this.dependencies.cloudActivityQueue
-    const account = cloud?.snapshot()
-    const owner = account?.progress ? account.userId : !account ? cloud?.rememberedUserId?.() : undefined
-    if (owner && queue && cloud?.recordActivity) {
-      try { queue.enqueue(owner, this.now(), event) }
+    return (this.dependencies.isOnline?.() ?? true) && Boolean(cloud?.snapshot()?.progress) && !cloud?.requiresReconnect?.()
+  }
+
+  /** Offline gameplay remains available; only the reward economy is disabled. */
+  connectivityChanged(): void {
+    if (this.destroyed) return
+    this.update({ ...this.state,
+      ...(!this.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
+    if (this.state.mode === 'home' && this.state.overlay.type === 'none' && (this.dependencies.isOnline?.() ?? true)) this.refreshCloudGameplay()
+  }
+
+  private recordQuestActivity(event: QuestEvent): void {
+    if (!this.economyAvailable()) return
+    const cloud = this.dependencies.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    if (owner && this.dependencies.cloudActivityQueue && cloud?.recordActivity) {
+      try { this.dependencies.cloudActivityQueue.enqueue(owner, this.now(), event) }
       catch (error) { this.cloudError = error instanceof Error ? error.message : 'Could not save cloud activity.' }
-      return
     }
-    const quests = this.dependencies.quests
-    if (!quests) return
-    quests.record(this.now(), event)
-    this.questActivityPending = true
   }
 
   private usesCloudProgress(): boolean {
     const cloud = this.dependencies.cloudProgress
-    const account = cloud?.snapshot()
-    return Boolean(account?.progress || (!account && cloud?.canRestore?.()))
+    return (this.dependencies.isOnline?.() ?? true) && Boolean(cloud?.snapshot()?.progress || cloud?.canRestore?.())
   }
 
-  private gameplayQuests(local = this.dependencies.quests?.snapshot(this.now())): QuestSnapshot | undefined {
-    if (!this.usesCloudProgress()) return local
+  private gameplayQuests(): QuestSnapshot | undefined {
+    if (!this.economyAvailable()) return undefined
     const progress = this.dependencies.cloudProgress?.snapshot()?.progress
-    return {
-      source: 'cloud',
-      ledger: progress?.ledger ?? newQuestLedger(this.now()),
-      readOnly: this.cloudBusy || !progress || Boolean(this.cloudError),
-      unavailable: !progress,
-      ...(progress ? { ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits } : {}),
-      error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : !progress ? 'Cloud inventory unavailable. Connect or initialize it in Options → Profile.' : null),
-    }
+    if (!progress) return undefined
+    return { source: 'cloud', ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
+      ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
+      error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
   }
 
   subscribeCloudSync(listener: () => void): Unsubscribe {
@@ -1397,7 +1384,7 @@ export class AppController {
   }
 
   private refreshCloudGameplay(reuseFresh = false): void {
-    if (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.()) return
+    if (!(this.dependencies.isOnline?.() ?? true) || (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.())) return
     this.runCloudMutation(async cloud => {
       await this.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
     }, true)
@@ -1411,7 +1398,7 @@ export class AppController {
       const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
       try {
         for (const claim of claims) {
-          if (this.destroyed || this.state.overlay.type !== 'quests' || !sameAccount()) break
+          if (this.destroyed || !this.economyAvailable() || this.state.overlay.type !== 'quests' || !sameAccount()) break
           const before = cloud.snapshot()?.progress
           if (!before || before.ledger[claim.period].id !== claim.periodId ||
               before.ledger[claim.period].claimed.includes(claim.reward)) break
@@ -1442,7 +1429,7 @@ export class AppController {
 
   private runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
     const cloud = this.dependencies.cloudProgress
-    if (!cloud || this.cloudBusy || (!read && (!cloud.snapshot()?.progress || this.cloudError))) return
+    if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return
     const owner = cloud.snapshot()?.userId
     this.cloudError = null
     this.personalSyncNotice = null
@@ -1468,8 +1455,8 @@ export class AppController {
   }
 
   private recordNearbyQuestWin(): boolean {
-    const { quests, nearby } = this.dependencies
-    if (!quests || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
+    const { nearby } = this.dependencies
+    if (!this.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
         this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
         !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
@@ -1590,18 +1577,13 @@ export class AppController {
       normalized = { ...normalized, currentTrack: this.beforeNearbyTrack }
       this.beforeNearbyTrack = undefined
     }
-    if ((normalized.mode === 'home' || this.questActivityPending) && this.dependencies.quests) {
-      const localQuests = this.dependencies.quests.snapshot(this.now())
-      const quests = this.gameplayQuests(localQuests) ?? localQuests
-      const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
-      const newlyReady = pendingQuestRewards(quests.ledger) - previousPending
-      const message = this.questActivityPending ? localQuests.error : null
-      const completed = this.questActivityPending && !quests.source && !quests.error && newlyReady > 0
-      this.questActivityPending = false
-      normalized = { ...normalized, quests, localQuests,
-        ...(completed ? { questCompletion: { count: newlyReady } } : {}),
-        ...(message ? { notice: [normalized.notice, message].filter(Boolean).join(' · ') } : {}) }
-    }
+    const quests = this.gameplayQuests()
+    const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
+    const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
+    const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
+    normalized = { ...normalized, quests,
+      ...(!quests && normalized.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
+      ...(completed ? { questCompletion: { count: newlyReady } } : {}) }
     this.state = normalized
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()

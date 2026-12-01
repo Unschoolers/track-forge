@@ -148,6 +148,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     return PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + draft[car][attribute], 0)
   }
   function update(): void {
+    paintTab.hidden = collectionTab.hidden = !paintSnapshot
+    if (!paintSnapshot && activeTab !== 'performance') activeTab = 'performance'
     const spec = CAR_SPECS[selected]
     const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
     const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
