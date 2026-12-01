@@ -44,6 +44,6 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
     groups.push(group)
   }
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
-    element('p', 'modal-subtitle', 'Collect matching cans to unlock a finish in the garage. Odds shown per car.'), ...groups)
+    element('p', 'modal-subtitle', 'Collect matching cans to unlock a finish in the garage. Daily rewards: all cars. Weekly rewards: featured car only. Odds shown per car.'), ...groups)
   return section
 }
