@@ -1,4 +1,4 @@
-import { addRandomCans, createPaintInventory, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
+import { addRandomCans, createPaintInventory, featuredPaintCar, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
@@ -93,7 +93,7 @@ export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestC
   if (claim.period !== 'daily' && claim.period !== 'weekly') return current
   const progress = current[claim.period]
   if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
-  const inventory = addRandomCans(current.inventory, rewardCans(claim.period, claim.reward), random)
+  const inventory = addRandomCans(current.inventory, rewardCans(claim.period, claim.reward), random, featuredPaintCar(ids.weekly))
   return { ...current, inventory, balance: paintTotal(inventory),
     [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
 }
