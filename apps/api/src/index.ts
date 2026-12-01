@@ -62,9 +62,7 @@ export function handler(action: Action) {
         }
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
-        ...(transaction ? { transaction: { id: transaction.id, kind: transaction.kind, schemaVersion: transaction.schemaVersion,
-          sequence: transaction.sequence, timestamp: transaction.timestamp, type: transaction.type, sourceId: transaction.sourceId,
-          economyVersion: transaction.economyVersion, delta: transaction.delta } } : {}),
+        ...(transaction ? { transaction } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
