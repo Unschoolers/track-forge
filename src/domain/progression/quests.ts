@@ -95,7 +95,7 @@ export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestC
   if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
   const count = rewardCans(claim.period, claim.reward)
   if (current.balance > Number.MAX_SAFE_INTEGER - count) throw new Error('Inventory limit reached')
-  const inventory = addRandomCans(current.inventory, count, random, featuredPaintCar(ids.weekly))
+  const inventory = addRandomCans(current.inventory, count, random, featuredPaintCar(ids.weekly), claim.period === 'weekly')
   return { ...current, inventory, balance: paintTotal(inventory),
     [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
 }
