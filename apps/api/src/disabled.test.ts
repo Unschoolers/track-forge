@@ -4,13 +4,13 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { handler, sessionHandler, connectivityHandler } from './index.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
-import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt } from './repository.js'
+import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./repository.js', () => ({
-  readProgress: vi.fn(), ensurePaintLedger: vi.fn(), changeProgressWithReceipt: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
+  readProgress: vi.fn(), ensurePaintLedger: vi.fn(), changeProgressWithReceipt: vi.fn(), listPaintTransactions: vi.fn(), initializeProgress: vi.fn(), changeProgress: vi.fn(), checkPlayersConnectivity: vi.fn(), commitVerifiedActivity: vi.fn(),
 }))
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
@@ -18,7 +18,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 describe('disabled cloud progression', () => {
   it.each([undefined, 'false', '0', 'TRUE'])('fails closed for flag %s', async flag => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
-    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity'] as const) {
+    for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
         const request = { method } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
@@ -26,7 +26,7 @@ describe('disabled cloud progression', () => {
         expect(result.jsonBody).toEqual({ error: 'Not found.' })
       }
     }
-    for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt]) {
+    for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions]) {
       expect(dependency).not.toHaveBeenCalled()
     }
   })
@@ -160,4 +160,18 @@ it('rejects unsigned offline wallet initialization', async () => {
   const request = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ legacy: { version: 3 } }) } as unknown as HttpRequest
   expect((await handler('initialize')(request, { error: vi.fn() } as unknown as InvocationContext)).status).toBe(400)
   expect(initializeProgress).not.toHaveBeenCalled()
+})
+
+
+it('scopes paint history to the verified account and rejects invalid cursors', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(listPaintTransactions).mockResolvedValue({ items: [] })
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  const request = (query: string) => ({ method: 'GET', headers: new Headers(), query: new URLSearchParams(query) }) as unknown as HttpRequest
+  expect((await handler('paint-history')(request('before=10&userId=victim'), context)).jsonBody).toEqual({ items: [] })
+  expect(listPaintTransactions).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), 10)
+  expect((await handler('paint-history')(request('before=NaN'), context)).status).toBe(400)
+  expect(listPaintTransactions).toHaveBeenCalledTimes(1)
 })
