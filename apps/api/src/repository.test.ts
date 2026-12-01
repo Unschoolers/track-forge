@@ -155,16 +155,16 @@ it('commits one exact reward receipt across concurrent claims and retry after ro
   await commitVerifiedActivity(config, '111', now, verifiedWin('race-ledger'))
   const before = await readProgress(config, '111')
   if (!before) throw new Error('Missing progress')
-  const claim = { period: 'daily', periodId: before.ledger.daily.id, reward: 'finish' } as const
-  const command = { type: 'quest-reward', sourceId: 'quest:daily:' + claim.periodId + ':finish' } as const
+  const claim = { period: 'daily', periodId: before.ledger.daily.id, reward: 'win' } as const
+  const command = { type: 'quest-reward', sourceId: 'quest:daily:' + claim.periodId + ':win' } as const
   const redeem = (time: number) => changeProgressWithReceipt(config, '111', current => claimReward(current, time, claim), command, time)
   const [a, b] = await Promise.all([redeem(now), redeem(now)])
   expect(a.transaction).toEqual(b.transaction)
   expect(a.transaction?.sequence).toBe(2)
-  expect(Object.values(a.transaction?.delta ?? {}).reduce((sum, value) => sum + value, 0)).toBe(5)
+  expect(Object.values(a.transaction?.delta ?? {}).reduce((sum, value) => sum + value, 0)).toBe(10)
   expect((await redeem(now + 86400000)).transaction).toEqual(a.transaction)
   const saved = await readProgress(config, '111')
-  expect(saved?.ledger.balance).toBe(5)
+  expect(saved?.ledger.balance).toBe(10)
   expect(saved?.paintSequence).toBe(2)
 })
 
