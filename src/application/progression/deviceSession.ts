@@ -74,7 +74,7 @@ export class DeviceSessionClient {
     const timeout = setTimeout(() => controller.abort(), 12_000)
     try {
       return await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/auth/' + route, {
-        method: 'POST', credentials: 'omit', cache: 'no-store', signal: controller.signal,
+        method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', ...(google ? { Authorization: 'Bearer ' + google } : {}) },
         body: JSON.stringify(body),
       })
@@ -116,6 +116,7 @@ export class DeviceSessionClient {
     const id = family(stored.refreshToken, REFRESH)
     if (!force && !stored.pending && this.access?.userId === stored.userId &&
         family(this.access.accessToken) === id && this.access.accessExpiresAt > this.now() + 60_000) return this.access
+    this.access = undefined
     for (let attempt = 0; attempt < 2; attempt++) {
       const pending = stored.pending ?? { nextRefreshToken: 'tf1r.' + id + '.' + randomSecret(),
         nextAccessToken: 'tf1a.' + id + '.' + randomSecret() }
@@ -136,6 +137,9 @@ export class DeviceSessionClient {
    * Renewal is serialized; no Google UI and no automatic mutation replay. */
   private tokenFor(presented: string, force = false): Promise<string> {
     return this.run(async () => {
+      const current = this.access
+      if (current && family(current.accessToken) === family(presented) &&
+          current.accessExpiresAt > this.now() + 60_000 && (!force || current.accessToken !== presented)) return current.accessToken
       const stored = await this.load()
       if (!stored || family(stored.refreshToken, REFRESH) !== family(presented)) throw new SessionRejected()
       const alreadyRenewed = this.access && this.access.accessToken !== presented
@@ -146,11 +150,12 @@ export class DeviceSessionClient {
     const headers = new Headers(init?.headers)
     const presented = /^Bearer (.+)$/.exec(headers.get('Authorization') ?? '')?.[1]
     if (!presented || !family(presented)) return this.fetcher.call(globalThis, input, init)
+    if (typeof input !== 'string' || !input.startsWith(this.baseUrl + '/trackforge/')) throw new Error('Invalid device session destination.')
     const send = (token: string) => {
       init?.signal?.throwIfAborted()
       const fresh = new Headers(headers)
       fresh.set('Authorization', 'Bearer ' + token)
-      return this.fetcher.call(globalThis, input, { ...init, headers: fresh })
+      return this.fetcher.call(globalThis, input, { ...init, headers: fresh, redirect: 'error' })
     }
     try {
       const token = await this.tokenFor(presented)
@@ -166,8 +171,13 @@ export class DeviceSessionClient {
   }
   signOut(): Promise<void> {
     return this.run(async () => {
-      const stored = await this.load()
       this.access = undefined
+      let stored: StoredSession | undefined
+      try { stored = await this.load() }
+      catch (error) {
+        await this.storage.clear()
+        throw new Error('Local device session cleared; remote revocation could not be verified.', { cause: error })
+      }
       // Local logout must succeed even without connectivity. Report failed
       // server revocation separately; expiry still bounds the remote session.
       await this.storage.clear()
