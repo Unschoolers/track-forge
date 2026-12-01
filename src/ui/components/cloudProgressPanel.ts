@@ -60,6 +60,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       personalRecordsAllowed: account?.personalRecordsAllowed ?? false,
       automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
       connection: client.connectionDiagnostics?.() ?? null,
+      startupFollowupPending: info?.startupFollowupPending ?? false,
+      phase: info?.phase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
       lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
       lastError: redact(error || info?.lastError), lastResult: redact(result || info?.lastResult),
     }
@@ -77,7 +79,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
           : setup ? 'Connected · Sync not enabled'
-            : info?.pendingActivities ? 'Connected · Pending sync'
+            : info?.pendingActivities || info?.startupFollowupPending ? 'Connected · Pending sync'
               : info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
     const row = element('div', 'cloud-account-row')
     const identity = element('div', 'cloud-account-identity')
