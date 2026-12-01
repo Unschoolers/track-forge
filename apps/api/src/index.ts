@@ -6,13 +6,14 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { checkItemConnectivity } from './itemConnectivity.js'
-import { changeProgress, changeProgressWithReceipt, ensurePaintLedger, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
+import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
+import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
 import { claimReward, decodeQuestClaim, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity' | 'paint-history'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
@@ -26,6 +27,13 @@ export function handler(action: Action) {
       if (action === 'events') {
         return response(200, { events: seasonalStatus(await readProgress(config, userId), readSeasonalCatalog(), now) }, origin)
       }
+      if (action === 'paint-history') {
+        const raw = request.query.get('before')
+        const before = raw === null ? undefined : Number(raw)
+        if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(400, 'Invalid paint history cursor.')
+        return response(200, await listPaintTransactions(config, userId, now, before), origin)
+      }
+      let transaction: PaintTransaction | undefined
       let progress: Awaited<ReturnType<typeof readProgress>>
       if (action === 'inventory') progress = await ensurePaintLedger(config, userId, now)
       else {
@@ -36,18 +44,26 @@ export function handler(action: Action) {
           await initializeProgress(config, userId, now)
           progress = await ensurePaintLedger(config, userId, now)
         } else if (action === 'activity') {
+          if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
           progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
         } else if (action === 'claim') {
           const claim = decodeQuestClaim(body)
-          progress = (await changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
-            { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)).progress
-        } else progress = await changeProgress(config, userId, current => {
-          requireRevision(current, body)
-          const refreshed = refreshProgress(current, now)
-          return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
-        })
+          const result = await changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
+            { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)
+          progress = result.progress
+          transaction = result.transaction
+        } else {
+          const result = await changeProgressWithReceipt(config, userId, current => {
+            requireRevision(current, body)
+            const refreshed = refreshProgress(current, now)
+            return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
+          }, undefined, now)
+          progress = result.progress
+          transaction = result.transaction
+        }
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
+        ...(transaction ? { transaction } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
@@ -57,9 +73,9 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history'] as const) {
   app.http('trackForge' + action, {
-    methods: [action === 'inventory' || action === 'events' ? 'GET' : 'POST', 'OPTIONS'],
+    methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),
   })
 }

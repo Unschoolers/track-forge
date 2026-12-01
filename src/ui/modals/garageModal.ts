@@ -7,6 +7,8 @@ import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { availableOutfits, defaultOutfit, equippedOutfit } from '@/domain/progression/outfits'
+import { createPaintHistory } from '@/ui/components/paintHistory'
+import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
 import { element, button } from '@/ui/dom'
@@ -17,7 +19,7 @@ const labels: Record<PlayerAttribute, string> = {
   speed: 'Top speed', acceleration: 'Acceleration', handling: 'Handling', braking: 'Braking', offroad: 'Off-road',
 }
 
-type GarageTab = 'performance' | 'paint' | 'collection' | 'outfits'
+type GarageTab = 'performance' | 'paint' | 'collection' | 'outfits' | 'history'
 const refreshers = new WeakMap<HTMLElement, (snapshot: QuestSnapshot | undefined, notice: string | null) => void>()
 
 export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot | undefined, notice: string | null): boolean {
@@ -28,11 +30,14 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string) => void },
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void },
   notice: string | null = null, initialPaint?: QuestSnapshot): HTMLElement {
   const frame = createModalFrame('Garage', 'Customize your car', actions.close, 'garage-modal')
   let paintSnapshot = initialPaint
   let activeTab: GarageTab = 'performance'
+  let history: ReturnType<typeof createPaintHistory> | undefined
+  function clearHistory(): void { history?.dispose(); history = undefined }
+  actions.registerCleanup?.(clearHistory)
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const draft = { ...saved }
   let selected = initialCar
@@ -131,6 +136,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     return PLAYER_ATTRIBUTES.some(attribute => draft[car][attribute] !== saved[car][attribute])
   }
   function setTab(tab: GarageTab): void {
+    if (tab !== 'history') clearHistory()
     activeTab = tab
     update()
   }
@@ -149,7 +155,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }
   function update(): void {
     paintTab.hidden = collectionTab.hidden = !paintSnapshot
-    if (!paintSnapshot && activeTab !== 'performance') activeTab = 'performance'
+    if (!paintSnapshot && activeTab !== 'performance') { clearHistory(); activeTab = 'performance' }
     const spec = CAR_SPECS[selected]
     const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
     const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
@@ -203,14 +209,18 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` : ''
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
     paintTab.setAttribute('aria-pressed', String(activeTab === 'paint'))
-    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection'))
+    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
     collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
-    tabs.hidden = layout.hidden = activeTab === 'collection'
-    collectionPanel.hidden = activeTab !== 'collection'
+    tabs.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history'
+    collectionPanel.hidden = activeTab !== 'collection' && activeTab !== 'history'
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
         : createPaintCollection(paintSnapshot.ledger))
+      if (actions.history && !paintSnapshot.unavailable) collectionPanel.prepend(createMenuAction('Transaction history', 'garage-paint-history', () => setTab('history')))
+    } else if (activeTab === 'history' && actions.history && paintSnapshot && !history) {
+      history = createPaintHistory(actions.history, () => setTab('collection'))
+      collectionPanel.replaceChildren(history.root)
     }
     outfitTab.hidden = !paintSnapshot?.ownedOutfits || !actions.outfit
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))

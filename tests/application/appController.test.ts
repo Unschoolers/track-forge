@@ -1543,6 +1543,7 @@ describe('cloud gameplay inventory', () => {
       inventory: { ...createPaintInventory(), violet: 100 } }, 500, { kind: 'build', trackId: 'verified' })
     let revision = 1
     const transport = vi.fn<typeof fetch>(async (url, init) => {
+      let transaction: unknown
       if (String(url).endsWith('/paint')) {
         const body = JSON.parse(String(init?.body))
         const selection = selectCarPaint(ledger.paintGarage, ledger.inventory, body.car, body.choice)
@@ -1551,11 +1552,15 @@ describe('cloud gameplay inventory', () => {
         revision++
       }
       if (String(url).endsWith('/claim')) {
-        ledger = claimQuestReward(ledger, 500, JSON.parse(String(init?.body)), () => 0)
+        const claim = JSON.parse(String(init?.body))
+        ledger = claimQuestReward(ledger, 500, claim, () => 0)
         revision++
+        const sourceId = 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward
+        transaction = { id: 'paint:' + sourceId, kind: 'paint-transaction', type: 'quest-reward', schemaVersion: 1,
+          economyVersion: 1, sequence: 3, sourceId, timestamp: 500, delta: { cyan: 10 } }
       }
       return new Response(JSON.stringify({ userId: 'cloud-player',
-        progress: { ledger, revision, ownedOutfits: [], legacyImported: true } }))
+        progress: { ledger, revision, ownedOutfits: [], legacyImported: true }, ...(transaction ? { transaction } : {}) }))
     })
     const cloud = new CloudProgressClient('https://game.example/api', {
       requestCredential: async () => 'token', clearCredentialState: async () => undefined,

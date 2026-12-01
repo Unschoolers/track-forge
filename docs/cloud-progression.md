@@ -183,3 +183,17 @@ can still display their device-local economy but cannot import that wallet.
 Rollout: deploy this API before the compatible game release. Old backend
 binaries must not be reintroduced after the ledger becomes authoritative;
 rollback requires disabling currency writes and reconciling the projection.
+
+
+### Paint history and committed reward receipts (phase 2)
+
+GET /trackforge/paint-history is authenticated, account-scoped and returns
+at most 25 transactions in descending sequence order; nextBefore is an exclusive
+keyset cursor. No player identifiers are returned. Claims return their committed
+receipt alongside the current materialized inventory, including retries of
+the same claim. The reveal uses exact per-color deltas, never a difference
+between potentially concurrent inventory snapshots. Missing receipts are
+reported rather than guessed. Garage > My paints > Transaction history loads
+only on demand, supports older pages and cancels on close/network loss.
+
+Online-only cutover: activity submissions require `economyProtocol: 1`. Previous builds must update to earn missions. The new pending activity namespace excludes pre-cutover events; old queue data is left untouched. This protocol gate is a compatibility boundary, not proof of online gameplay or anti-cheat.

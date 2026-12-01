@@ -572,6 +572,8 @@ export class DomUiHost implements UiHost {
           close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
           paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
           outfit: (car, outfitId) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId }),
+          ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
+          registerCleanup: cleanup => { this.overlayCleanup = cleanup },
         }, state.notice, state.quests)
       case 'quests':
         if (this.paintReceipt?.length) {
