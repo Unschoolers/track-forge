@@ -123,8 +123,8 @@ it('offers a direct setup action that opens diagnostics with inventory initializ
   root.querySelector<HTMLButtonElement>('[data-action="cloud-complete-setup"]')!.click()
 
   expect(root.querySelector('[data-action="cloud-diagnostics"]')).toBeNull()
-  expect(root.querySelector('[data-action="cloud-import"]')?.textContent).toBe('Import local paints once')
-  expect(root.querySelector('[data-action="cloud-create-empty"]')?.textContent).toBe('Create empty cloud inventory')
+  expect(root.querySelector('[data-action="cloud-import"]')).toBeNull()
+  expect(root.querySelector('[data-action="cloud-create-empty"]')?.textContent).toBe('Create cloud inventory')
 })
 
 
