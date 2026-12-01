@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PlayerProgress } from './progress.js'
 import { claimReward, equipPaint, requireRevision } from './progress.js'
-import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt } from './repository.js'
+import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -35,7 +35,17 @@ const fake = vi.hoisted(() => {
     documents.set(userId, { ...structuredClone(replace.resourceBody), _etag: String(++etag) })
     return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
   }
-  return { documents, receipts, item, batch, create: async (next: PlayerProgress) => {
+  const query = (spec: { parameters: { name: string; value: unknown }[] }, options: { partitionKey: string }) => ({
+    fetchAll: async () => {
+      const before = Number(spec.parameters.find(p => p.name === '@before')?.value)
+      const user = spec.parameters.find(p => p.name === '@user')?.value
+      if (options.partitionKey !== user) throw Error('Unscoped history query')
+      const resources = [...receipts.values()].filter(r => r.kind === 'paint-transaction' && r.userId === user && Number(r.sequence) < before)
+        .sort((a, b) => Number(b.sequence) - Number(a.sequence)).slice(0, 26)
+      return { resources }
+    },
+  })
+  return { documents, receipts, item, batch, query, create: async (next: PlayerProgress) => {
     if (documents.has(next.userId)) throw failure(409)
     const resource = { ...structuredClone(next), _etag: String(++etag) }
     documents.set(next.userId, resource)
@@ -44,7 +54,7 @@ const fake = vi.hoisted(() => {
 })
 vi.mock('@azure/cosmos', () => ({
   CosmosClient: class {
-    database() { return { container: () => ({ item: fake.item, items: { create: fake.create, batch: fake.batch } }) } }
+    database() { return { container: () => ({ item: fake.item, items: { create: fake.create, batch: fake.batch, query: fake.query } }) } }
   },
 }))
 vi.mock('@azure/identity', () => ({ ManagedIdentityCredential: class {} }))
@@ -177,4 +187,27 @@ it('records only a paid unlock and keeps free cosmetic changes outside the curre
   expect((await readProgress(config, '111'))?.paintSequence).toBe(2)
   expect((await readProgress(config, '111'))?.ledger.balance).toBe(1570)
   expect(fake.receipts.size).toBe(2)
+})
+
+
+it('returns descending history in bounded pages and never includes another player', async () => {
+  await initializeProgress(config, '111', now)
+  await ensurePaintLedger(config, '111', now)
+  await initializeProgress(config, '222', now)
+  await ensurePaintLedger(config, '222', now)
+  for (let sequence = 2; sequence <= 30; sequence++) {
+    const sourceId = 'quest:daily:' + sequence + ':win'
+    fake.receipts.set('111:paint:' + sourceId, { id: 'paint:' + sourceId, kind: 'paint-transaction', userId: '111',
+      schemaVersion: 1, economyVersion: 1, type: 'quest-reward', sourceId, sequence, timestamp: now, delta: { cyan: 10 } })
+  }
+  const doc = fake.documents.get('111')
+  if (!doc) throw new Error('Missing progress')
+  doc.paintSequence = 30
+  const first = await listPaintTransactions(config, '111', now)
+  expect(first.items.map(tx => tx.sequence)).toEqual(Array.from({ length: 25 }, (_, i) => 30 - i))
+  expect(first.nextBefore).toBe(6)
+  const next = await listPaintTransactions(config, '111', now, first.nextBefore)
+  expect(next.items.map(tx => tx.sequence)).toEqual([5, 4, 3, 2, 1])
+  expect(next.nextBefore).toBeUndefined()
+  expect(first.items.every(tx => !('userId' in tx))).toBe(true)
 })
