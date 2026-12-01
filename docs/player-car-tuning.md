@@ -64,7 +64,7 @@ budget retain incomplete-build feedback; the bottom explanatory copy is omitted.
 
 ## Unified garage
 
-Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (100 matching cans per new color; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.
+Performance and Paint use one car selector and shared preview. Paint unlock/equip is an immediate atomic wallet transaction (80/50/30/15 matching cans according to rarity; owned colors equip for free). Performance edits stay in a separate draft across wallet refreshes and tab switches. Home no longer has a separate Paint Shop. Both Home and Race Setup use the unified garage.
 
 ## Garage-v2 tuning envelope
 
