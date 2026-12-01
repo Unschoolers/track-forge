@@ -25,16 +25,16 @@ export function consolidationPlan(kind: 'track' | 'score' | 'ghost', key: string
   if (kind === 'track') {
     // Equivalent JSON objects only (property order differs); keep newest,
     // preserving all semantic changes, including timestamps and raceRevision.
-    const seen = new Set<string>()
-    const remove: string[] = []
-    for (const item of decoded) {
-      if (!item.value || typeof item.value !== 'object' || Array.isArray(item.value) ||
-          !('id' in item.value) || item.value.id !== key) continue
+    const valid = decoded.filter(item => item.value && typeof item.value === 'object' && !Array.isArray(item.value) &&
+      'id' in item.value && item.value.id === key)
+    // At most one equivalence group per transaction. Its survivor is guarded
+    // together with the deletions. Distinct authored revisions are untouched.
+    for (const item of valid) {
       const identity = canonical(item.value)
-      if (seen.has(identity)) remove.push(item.id)
-      else seen.add(identity)
+      const duplicates = valid.filter(other => other.id !== item.id && canonical(other.value) === identity)
+      if (duplicates.length) return { remove: duplicates.map(other => other.id), content: item.content }
     }
-    return { remove, content: undefined }
+    return { remove: [] as string[], content: undefined }
   }
   if (kind === 'ghost') {
     const valid = decoded.flatMap(item => validCloudRun(key, item.value) ? [{ ...item, time: item.value.time }] : [])
