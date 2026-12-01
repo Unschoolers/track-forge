@@ -81,6 +81,24 @@ export class DeviceSessionClient {
     } catch { throw new SessionUnavailable(null) }
     finally { clearTimeout(timeout) }
   }
+  private async legacyCapability(google: string, expected?: string): Promise<boolean> {
+    // During rolling deployment an old backend has no /auth/exchange route.
+    // Its authenticated discovery response is the version negotiation boundary.
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 12_000)
+    try {
+      const response = await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/session', {
+        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + google },
+      })
+      if (!response.ok) return false
+      const value: unknown = await response.json()
+      return object(value) && value.authOnly === true && value.progress === null &&
+        typeof value.userId === 'string' && /^[0-9]{1,128}$/.test(value.userId) &&
+        (expected === undefined || value.userId === expected) && value.deviceSessionsEnabled === undefined
+    } catch { return false }
+    finally { clearTimeout(timeout) }
+  }
   private assertResponse(response: Response): void {
     if (response.status === 401) throw new SessionRejected()
     if (!response.ok) throw new SessionUnavailable(response.status)
@@ -88,10 +106,11 @@ export class DeviceSessionClient {
   exchange(google: string, expected?: string): Promise<string> {
     return this.run(async () => {
       const response = await this.post('exchange', expected === undefined ? {} : { expectedUserId: expected }, google)
-      // Only the explicit server capability response permits legacy fallback.
+      // A legacy bearer requires explicit disabled capability or verified old API discovery.
       if (response.status === 404) {
         const body: unknown = await response.json().catch(() => undefined)
         if (object(body) && body.code === 'sessions_unsupported') return google
+        if (await this.legacyCapability(google, expected)) return google
       }
       if (response.status === 403) throw new Error('Cloud account changed.')
       this.assertResponse(response)
