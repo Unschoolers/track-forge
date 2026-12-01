@@ -95,7 +95,7 @@ export function addRandomCans(inventory: PaintInventory, count: number, random: 
   for (let i = 0; i < count; i++) {
     const value = random()
     if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error('Invalid paint reward random value')
-    // One uniform draw: 100 equally likely tickets per car, then the car's rarity weights.
+    // One uniform draw: 100 equally likely tickets per eligible car, then its rarity weights.
     const bucket = Math.floor(value * cars.length * 100)
     const car = cars[Math.floor(bucket / 100)]
     if (!car) throw new Error('Invalid paint reward car')
