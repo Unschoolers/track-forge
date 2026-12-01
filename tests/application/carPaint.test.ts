@@ -12,6 +12,15 @@ describe('paint shop', () => {
     expect(selectCarPaint(undefined, { ...createPaintInventory(100), violet: 29 }, 'blue', 'violet')).toBeNull()
   })
 
+  it.each([
+    ['cyan', 80], ['turquoise', 50], ['violet', 30], ['silver', 15],
+  ] as const)('requires exactly the matching price for %s', (paint, cost) => {
+    expect(selectCarPaint(undefined, { ...createPaintInventory(100), [paint]: cost - 1 }, 'blue', paint)).toBeNull()
+    const purchased = selectCarPaint(undefined, { ...createPaintInventory(), [paint]: cost }, 'blue', paint)
+    expect(purchased?.inventory[paint]).toBe(0)
+    expect(purchased?.garage.blue?.owned).toContain(paint)
+  })
+
   it('charges once per car and offers free re-equipping and factory reset', () => {
     const purchased = selectCarPaint(undefined, { ...createPaintInventory(), violet: 30 }, 'blue', 'violet')
     if (!purchased) throw Error('Purchase should succeed')
