@@ -28,6 +28,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
     if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag || !Number.isSafeInteger(resource.revision) || resource.revision < 1) {
       throw new Error("Invalid Track Forge progress document.");
     }
+    if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -98,8 +99,8 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
     const current = await readProgress(config, userId);
     if (!current || current.paintSequence !== undefined) return current;
     const opening = entry(current, current, now, 'opening-balance', 'opening');
-    const { _etag, ...document } = current;
-    if (await commitReceipt(config, current, opening, { ...document, paintSequence: 1 })) {
+    const document = { ...nextDocument(current, current), revision: current.revision, paintSequence: 1 };
+    if (await commitReceipt(config, current, opening, document)) {
       const stored = await readProgress(config, userId);
       if (!stored?.paintSequence) throw new Error('Opening balance not available after commit.');
       return stored;
