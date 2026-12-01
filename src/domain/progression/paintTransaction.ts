@@ -41,3 +41,24 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
     timestamp: v.timestamp, type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
+
+
+export interface PaintHistoryPage {
+  readonly items: readonly PaintTransaction[]
+  readonly nextBefore?: number
+}
+
+export function decodePaintHistory(value: unknown): PaintHistoryPage | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  if (!Array.isArray(v.items) || v.items.length > 25) return null
+  const items: PaintTransaction[] = []
+  for (const raw of v.items) {
+    const item = decodePaintTransaction(raw)
+    if (!item || (items.length && item.sequence >= (items.at(-1)?.sequence ?? 0))) return null
+    items.push(item)
+  }
+  if (v.nextBefore !== undefined && (typeof v.nextBefore !== 'number' || !Number.isSafeInteger(v.nextBefore) ||
+      v.nextBefore < 2 || v.nextBefore !== items.at(-1)?.sequence)) return null
+  return { items, ...(typeof v.nextBefore === 'number' ? { nextBefore: v.nextBefore } : {}) }
+}
