@@ -1664,7 +1664,7 @@ describe('startup cloud lifecycle', () => {
     })))
     const google = { requestCredential: vi.fn(async () => 'token'), requestAutomaticCredential: vi.fn(async () => 'token'),
       clearCredentialState: async () => undefined }
-    const cloud = new CloudProgressClient('https://game.example/api', google, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } })
+    const cloud = new CloudProgressClient('https://game.example/api', google, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } }, { sleep: async () => undefined })
     const sync = vi.fn<PersonalSync['sync']>(async (_explicit, _recover, _signal, report) => {
       report?.(0, 'Checking tracks')
       report?.(.5, 'Checking records')
@@ -1754,15 +1754,30 @@ describe('startup cloud lifecycle', () => {
     } finally { controller.destroy() }
   })
 
-  it('retries a failed startup account connection automatically on entry', async () => {
-    const { controller, transport, sync } = startupFixture()
+  it('recovers a transient startup account failure within the HTTP retry budget', async () => {
+    const { controller, transport, cloud, google, sync } = startupFixture()
     try {
       transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      expect(transport).toHaveBeenCalledTimes(2)
+      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+      expect(cloud.snapshot()?.progress?.revision).toBe(1)
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
+      expect(sync).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
+  })
+
+  it('retries a failed startup account connection automatically on entry after exhausting HTTP retries', async () => {
+    const { controller, transport, sync, google } = startupFixture()
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
       await expect(controller.syncStartupCloud(new AbortController().signal, vi.fn())).rejects.toThrow('503')
+      expect(transport).toHaveBeenCalledTimes(3)
       expect(sync).not.toHaveBeenCalled()
       controller.requestStartupFollowup()
       await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
-      expect(transport).toHaveBeenCalledTimes(2)
+      expect(transport).toHaveBeenCalledTimes(4)
+      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
       expect(sync).toHaveBeenCalledOnce()
       expect(controller.cloudSyncInfo().lastError).toBeNull()
     } finally { controller.destroy() }
