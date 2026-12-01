@@ -5,7 +5,7 @@ import { periodIds, type QuestEvent } from '@/domain/progression/quests'
 /** Stable IDs survive connection failures and restarts; never replay into another account. */
 export class CloudActivityQueue {
   constructor(private readonly storage: KeyValueStore, private readonly createId: () => string = () => crypto.randomUUID()) {}
-  private key(userId: string) { return 'trackforge-cloud-activity-v1:' + userId }
+  private key(userId: string) { return 'trackforge-cloud-activity-v2:' + userId }
   private read(userId: string): CasualActivity[] {
     const raw = this.storage.get(this.key(userId))
     if (!raw) return []

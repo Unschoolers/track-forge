@@ -44,6 +44,7 @@ export function handler(action: Action) {
           await initializeProgress(config, userId, now)
           progress = await ensurePaintLedger(config, userId, now)
         } else if (action === 'activity') {
+          if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
           progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
         } else if (action === 'claim') {
           const claim = decodeQuestClaim(body)
