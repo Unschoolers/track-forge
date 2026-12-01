@@ -74,7 +74,6 @@ export interface CloudConnectionDiagnostics {
 }
 
 const INVENTORY_FRESH_MS = 5 * 60_000
-const CREDENTIAL_RENEW_MARGIN_MS = 2 * 60_000
 
 // Unverified JWT metadata is only a scheduling hint; the API still verifies the token.
 function credentialExpiry(token: string): number | null {
@@ -94,6 +93,8 @@ function credentialExpiry(token: string): number | null {
 export interface CloudProgressPort {
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
+  requiresReconnect?(): boolean
+  reconnect?(): Promise<CloudAccount>
   connectionDiagnostics?(): CloudConnectionDiagnostics
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem>
@@ -107,7 +108,7 @@ export interface CloudProgressPort {
   rememberedUserId?(): string | null
   accountEpoch?(): number
   signIn(): Promise<CloudAccount>
-  refresh(signal?: AbortSignal): Promise<CloudAccount>
+  refresh(signal?: AbortSignal, allowCredentialRequest?: boolean): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
   equipOutfit(car: CarId, outfitId: string): Promise<CloudAccount>
   snapshot(): CloudAccount | undefined
@@ -131,6 +132,8 @@ export class CloudProgressClient implements CloudProgressPort {
   private sequence = 0
   private acceptedSequence = 0
   private restoring: Promise<CloudAccount | undefined> | undefined
+  private automaticRestoreBlocked: string | undefined
+  private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
   constructor(private readonly baseUrl: string, private readonly identity: GoogleIdentityPort,
     private readonly fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
     private readonly remembered?: RememberedCloudAccount) {
@@ -140,14 +143,49 @@ export class CloudProgressClient implements CloudProgressPort {
     }
   }
   async signIn(): Promise<CloudAccount> {
+    if (this.credentialRequest) throw new Error('A Google credential request is already in progress.')
+    this.automaticRestoreBlocked = undefined
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
-    return this.connect(() => this.identity.requestCredential())
+    return this.connect(() => this.requestCredentialOnce())
   }
 
   needsCredentialRenewal(): boolean {
     return Boolean(this.token && this.canRestore() && this.credentialExpiresAt !== null &&
-      this.credentialExpiresAt - Date.now() <= CREDENTIAL_RENEW_MARGIN_MS)
+      this.credentialExpiresAt <= Date.now())
+  }
+
+  requiresReconnect(): boolean {
+    return Boolean(this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal()))
+  }
+
+  /** Explicit user gesture; verify the same remembered subject and preserve backup consent. */
+  async reconnect(): Promise<CloudAccount> {
+    const expected = this.remembered?.read()
+    if (!expected) return this.signIn()
+    if (this.credentialRequest || this.restoring) throw new Error('A Google credential request is already in progress.')
+    this.automaticRestoreBlocked = undefined
+    return this.connect(() => this.requestCredentialOnce(), expected)
+  }
+
+  private requestCredentialOnce(owner?: string): Promise<string> {
+    if (this.credentialRequest) {
+      if (owner && this.credentialRequest.owner === owner) return this.credentialRequest.promise
+      return Promise.reject(new Error('A Google credential request is already in progress.'))
+    }
+    const promise = owner ? this.identity.requestAutomaticCredential!() : this.identity.requestCredential()
+    const pending = owner ? { owner, promise } : { promise }
+    this.credentialRequest = pending
+    void promise.then(() => {
+      if (this.credentialRequest === pending) this.credentialRequest = undefined
+    }, (error: unknown) => {
+      if (this.credentialRequest !== pending) return
+      this.credentialRequest = undefined
+      if (pending.owner && this.remembered?.read() === pending.owner) {
+        this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Automatic Google sign-in failed.'
+      }
+    })
+    return promise
   }
 
   needsRefresh(): boolean {
@@ -174,7 +212,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
-    const pending = this.connect(() => this.identity.requestAutomaticCredential!(), expected, signal)
+    if (this.automaticRestoreBlocked) return Promise.reject(new Error('Reconnect in Profile. Last automatic sign-in: ' + this.automaticRestoreBlocked))
+    const pending = this.connect(() => this.requestCredentialOnce(expected), expected, signal)
     this.restoring = pending
     void pending.then(() => {
       if (this.restoring === pending) this.restoring = undefined
@@ -208,6 +247,7 @@ export class CloudProgressClient implements CloudProgressPort {
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
+      this.automaticRestoreBlocked = undefined
       return account
     } catch (error) {
       if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined; this.credentialExpiresAt = null; this.lastInventoryReadAt = null }
@@ -225,13 +265,18 @@ export class CloudProgressClient implements CloudProgressPort {
     this.lastCredentialMs = null
     this.lastInventoryReadAt = null
     this.lastInventoryReadMs = null
+    this.automaticRestoreBlocked = undefined
+    if (this.credentialRequest) delete this.credentialRequest.owner
     const cleared = !this.remembered || this.remembered.clear()
     await this.identity.clearCredentialState()
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
   }
 
-  async refresh(signal?: AbortSignal): Promise<CloudAccount> {
+  async refresh(signal?: AbortSignal, allowCredentialRequest = true): Promise<CloudAccount> {
     signal?.throwIfAborted()
+    if (!allowCredentialRequest && (!this.token || this.needsCredentialRenewal() || this.restoring)) {
+      throw new Error('Google account needs reconnection. Open Profile to reconnect.')
+    }
     if (this.needsCredentialRenewal() && !this.restoring) {
       this.token = undefined
       this.account = undefined
@@ -245,7 +290,7 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       return await this.readAccount(signal)
     } catch (error) {
-      if (!(error instanceof ExpiredCredential)) throw error
+      if (!(error instanceof ExpiredCredential) || !allowCredentialRequest) throw error
       const restored = await this.restore(signal)
       if (restored) return restored
       throw error
