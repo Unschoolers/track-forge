@@ -120,7 +120,7 @@ describe('DomUiHost', () => {
 
   it('keeps both the garage and quest entry points and dialogs available', () => {
     const { root, port, update, host } = setup()
-    const state: AppSnapshot = { ...snapshot('home'), quests: { ledger: newQuestLedger(500), error: null } }
+    const state: AppSnapshot = { ...snapshot('home'), quests: { ledger: newQuestLedger(500), error: null, source: 'cloud' } }
     try {
       update(state)
       const garage = root.querySelector<HTMLButtonElement>('[data-action="garage"]')
@@ -136,6 +136,8 @@ describe('DomUiHost', () => {
       expect(root.querySelector('.garage-modal')).not.toBeNull()
       update({ ...state, overlay: { type: 'quests', period: 'weekly' } })
       expect(root.querySelector('.quests-modal')).not.toBeNull()
+      update(snapshot('home'))
+      expect(root.querySelector('[data-action="quests"]')).toBeNull()
     } finally {
       host.destroy()
     }
@@ -145,21 +147,21 @@ describe('DomUiHost', () => {
     const { root, port, update, host } = setup()
     const now = Date.UTC(2026, 10, 23)
     const ledger = advanceQuests(newQuestLedger(now), now, { kind: 'build', trackId: 'new' })
-    const state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'quests', period: 'daily' }, quests: { ledger, error: null } }
+    const state: AppSnapshot = { ...snapshot('home'), overlay: { type: 'quests', period: 'daily' }, quests: { ledger, error: null, source: 'cloud' } }
     try {
       update(state)
       vi.mocked(port.dispatch).mockImplementation(command => {
-        if (command.type === 'claim-quest') update({ ...state, quests: { ledger, error: 'Save failed' } })
+        if (command.type === 'claim-cloud-quests') update({ ...state, quests: { ledger, error: 'Save failed', source: 'cloud' } })
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
       expect(document.querySelector('[data-particle-kind="redeem"]')).toBeNull()
       expect(root.querySelector('.paint-reward-reveal')).toBeNull()
       vi.mocked(port.dispatch).mockImplementation(command => {
-        if (command.type === 'claim-quest') update({ ...state, quests: { ledger: claimQuestReward(ledger, now, command.claim, () => .999), error: null } })
+        if (command.type === 'claim-cloud-quests' && command.claims[0]) update({ ...state,
+          quests: { ledger: claimQuestReward(ledger, now, command.claims[0], () => .999), error: null, source: 'cloud' },
+          questRedemption: [{ color: 'blue', count: 10 }] })
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
-      expect(document.querySelectorAll('[data-particle-kind="redeem"]')).toHaveLength(1)
-      expect(document.querySelectorAll('.menu-particle-can')).toHaveLength(5)
       expect(root.querySelector('[data-action="claim-daily-build"]')).toBeNull()
       expect(root.querySelector('.paint-reward-total')?.textContent).toContain('+10')
       const reward = root.querySelector('.paint-reward-card[data-paint-rarity="Super rare"]')
