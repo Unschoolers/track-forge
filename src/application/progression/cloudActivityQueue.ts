@@ -31,7 +31,7 @@ export class CloudActivityQueue {
       if (this.active.owner === owner && this.active.epoch === epoch) return this.active.promise
       return Promise.reject(new Error('Another account activity synchronization is finishing.'))
     }
-    const promise = this.run(cloud, owner, epoch, now, signal, report)
+    const promise = Promise.resolve().then(() => this.run(cloud, owner, epoch, now, signal, report))
     this.active = { owner, epoch, promise }
     const clear = () => { if (this.active?.promise === promise) this.active = undefined }
     void promise.then(clear, clear)

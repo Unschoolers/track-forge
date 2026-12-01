@@ -130,7 +130,7 @@ const controller = new AppController({
 })
 canApplyPersonalSync = () => {
   const state = controller.snapshot()
-  return state.mode === 'home' && (state.overlay.type === 'none' || state.overlay.type === 'options')
+  return !document.hidden && !nativePaused && navigator.onLine && state.mode === 'home' && (state.overlay.type === 'none' || state.overlay.type === 'options')
 }
 const frameDiagnostics = new RaceFrameDiagnostics()
 const supportsLongTasks = typeof PerformanceObserver !== 'undefined' &&

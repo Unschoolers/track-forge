@@ -1369,7 +1369,6 @@ export class AppController {
       if (owner && at !== null && at > Date.now() + 1000) {
         this.followupOwner = owner
         this.followupRetryAt = at
-        this.startupFollowupPending = true
       }
       throw error
     } finally {
@@ -1442,7 +1441,7 @@ export class AppController {
     if (this.followupOwner !== owner) this.clearFollowup()
     if (!this.startupFollowupPending && !this.automaticSync) {
       this.followupAttempts = 0
-      this.followupRetryAt = null
+      if ((this.followupRetryAt ?? 0) <= Date.now()) this.followupRetryAt = null
       this.followupReuseFresh = reuseFresh
     } else this.followupReuseFresh &&= reuseFresh
     this.followupOwner = owner
