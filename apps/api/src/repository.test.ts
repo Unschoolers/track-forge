@@ -79,7 +79,10 @@ it('rejects one stale concurrent cosmetic command rather than double spending', 
   expect(results.filter(result => result.status === 'rejected')).toHaveLength(1)
   const stored = await readProgress(config, '111')
   expect(stored?.revision).toBe(2)
-  expect(stored?.ledger.balance).toBe(1500)
+  const winner = stored?.ledger.paintGarage?.blue?.owned
+  expect(winner).toHaveLength(1)
+  const cost = winner?.[0] === 'violet' ? 30 : 15
+  expect(stored?.ledger.balance).toBe(1600 - cost)
 })
 
 it('merges concurrent verified grants using ETag retries without losing ownership', async () => {
