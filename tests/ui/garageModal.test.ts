@@ -52,7 +52,7 @@ describe('garage modal', () => {
     expect(Array.from(modal.querySelectorAll('.garage-paint-choice')).map(item => item.getAttribute('data-paint-rarity')))
       .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
     expect(control('paint-blue-violet').textContent).toContain('Rare · 9%')
-    expect(control('paint-blue-violet').textContent).toContain('100/100 cans')
+    expect(control('paint-blue-violet').textContent).toContain('100/30 cans')
     control('garage-collection-tab').click()
     const collection = modal.querySelector<HTMLElement>('.garage-collection-panel')
     expect(collection?.hidden).toBe(false)
