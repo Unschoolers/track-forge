@@ -38,7 +38,8 @@ export function consolidationPlan(kind: 'track' | 'score' | 'ghost', key: string
   }
   if (kind === 'ghost') {
     const valid = decoded.flatMap(item => validCloudRun(key, item.value) ? [{ ...item, time: item.value.time }] : [])
-    valid.sort((a, b) => a.time - b.time || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
+    valid.sort((a, b) => a.time - b.time || (JSON.stringify(a.value) < JSON.stringify(b.value) ? -1 :
+      JSON.stringify(a.value) > JSON.stringify(b.value) ? 1 : 0) || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
     const best = valid[0]
     return { remove: valid.slice(1).map(item => item.id), content: best?.content }
   }
@@ -55,7 +56,7 @@ export function consolidationPlan(kind: 'track' | 'score' | 'ghost', key: string
   if (valid.length < 2) return { remove: [] as string[], content: undefined }
   const scores = bestScores([...all.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, score]) => score))
   if (scores.length > 1000) return { remove: [] as string[], content: undefined }
-  const identity = canonical(scores)
-  const existing = valid.find(item => canonical(item.value) === identity)
-  return { content: existing?.content ?? JSON.stringify(scores), remove: valid.filter(item => item.id !== existing?.id).map(item => item.id) }
+  const content = JSON.stringify(scores)
+  const existing = valid.find(item => item.content === content)
+  return { content, remove: valid.filter(item => item.id !== existing?.id).map(item => item.id) }
 }
