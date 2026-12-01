@@ -1,4 +1,4 @@
-import { addRandomCans, createPaintInventory, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
+import { addRandomCans, createPaintInventory, featuredPaintCar, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
 export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
 export type QuestKind = typeof QUEST_KINDS[number]
@@ -8,13 +8,13 @@ export const QUEST_REWARDS = [...QUEST_KINDS, 'bonus'] as const
 export type QuestCounts = Readonly<Record<QuestKind, number>>
 
 export const QUEST_RULES = {
-  build: { label: 'Build a track', daily: { target: 1, reward: 2 }, weekly: { target: 3, reward: 5 } },
-  finish: { label: 'Finish races', daily: { target: 3, reward: 1 }, weekly: { target: 15, reward: 5 } },
-  win: { label: 'Win races', daily: { target: 1, reward: 2 }, weekly: { target: 5, reward: 5 } },
-  multiplayer: { label: 'Finish multiplayer races', daily: { target: 1, reward: 2 }, weekly: { target: 3, reward: 5 } },
-  ghost: { label: 'Beat a ghost', daily: { target: 1, reward: 2 }, weekly: { target: 3, reward: 5 } },
+  build: { label: 'Build a track', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
+  finish: { label: 'Finish races', daily: { target: 3, reward: 5 }, weekly: { target: 15, reward: 25 } },
+  win: { label: 'Win races', daily: { target: 1, reward: 10 }, weekly: { target: 5, reward: 25 } },
+  multiplayer: { label: 'Finish multiplayer races', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
+  ghost: { label: 'Beat a ghost', daily: { target: 1, reward: 10 }, weekly: { target: 3, reward: 25 } },
 } as const satisfies Record<QuestKind, { label: string; daily: { target: number; reward: number }; weekly: { target: number; reward: number } }>
-export const QUEST_COMPLETION_BONUS = 2
+export const QUEST_COMPLETION_BONUS = 10
 const DAY_MS = 86_400_000
 
 export interface QuestProgress {
@@ -93,7 +93,9 @@ export function claimQuestReward(ledger: QuestLedger, now: number, claim: QuestC
   if (claim.period !== 'daily' && claim.period !== 'weekly') return current
   const progress = current[claim.period]
   if (claim.periodId !== progress.id || !claimableRewards(progress, claim.period).includes(claim.reward)) return current
-  const inventory = addRandomCans(current.inventory, rewardCans(claim.period, claim.reward), random)
+  const count = rewardCans(claim.period, claim.reward)
+  if (current.balance > Number.MAX_SAFE_INTEGER - count) throw new Error('Inventory limit reached')
+  const inventory = addRandomCans(current.inventory, count, random, featuredPaintCar(ids.weekly), claim.period === 'weekly')
   return { ...current, inventory, balance: paintTotal(inventory),
     [claim.period]: { ...progress, claimed: [...progress.claimed, claim.reward] } }
 }

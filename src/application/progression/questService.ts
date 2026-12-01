@@ -1,6 +1,6 @@
 import { paintTotal, selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
-import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
+import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
 import type { RaceResult } from '@/application/race/raceSession'
 
 export interface QuestStore {
@@ -93,6 +93,10 @@ export class QuestService {
   claim(now: number, request: QuestClaim): number {
     const current = this.load(now)
     if (!this.loaded) return 0
+    if (current.balance > Number.MAX_SAFE_INTEGER - rewardCans(request.period, request.reward)) {
+      this.error = 'Paint inventory limit reached.'
+      return 0
+    }
     const next = claimQuestReward(current, now, request, this.random)
     const earned = next.balance - current.balance
     if (earned <= 0) return 0

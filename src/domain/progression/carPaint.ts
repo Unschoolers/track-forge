@@ -1,24 +1,23 @@
-import { isCarId, type CarId } from '../carId.js'
+import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
-export const PAINT_COST = 100
 // Row-major order matches the 4×4 spray-can sprite atlas.
 export const PAINT_COLORS = {
-  green: { label: 'Green', hue: 120, swatch: '#32d65a', cost: PAINT_COST },
-  blue: { label: 'Blue', hue: 215, swatch: '#267cff', cost: PAINT_COST },
-  red: { label: 'Red', hue: 0, swatch: '#f23c42', cost: PAINT_COST },
-  yellow: { label: 'Yellow', hue: 54, swatch: '#f6da36', cost: PAINT_COST },
-  orange: { label: 'Orange', hue: 27, swatch: '#ee893d', cost: PAINT_COST },
-  violet: { label: 'Violet', hue: 275, swatch: '#a65bdf', cost: PAINT_COST },
-  teal: { label: 'Teal', hue: 165, swatch: '#22c5b3', cost: PAINT_COST },
-  rose: { label: 'Rose', hue: 330, swatch: '#e65c9e', cost: PAINT_COST },
-  lime: { label: 'Lime', hue: 82, swatch: '#a7e82d', cost: PAINT_COST },
-  cyan: { label: 'Cyan', hue: 192, swatch: '#25c8f7', cost: PAINT_COST },
-  magenta: { label: 'Magenta', hue: 302, swatch: '#ef38d9', cost: PAINT_COST },
-  white: { label: 'White', hue: 0, swatch: '#f7f8fa', cost: PAINT_COST },
-  black: { label: 'Black', hue: 0, swatch: '#222832', cost: PAINT_COST },
-  silver: { label: 'Silver', hue: 0, swatch: '#b9c3cf', cost: PAINT_COST },
-  gold: { label: 'Gold', hue: 42, swatch: '#dca741', cost: PAINT_COST },
-  turquoise: { label: 'Turquoise', hue: 180, swatch: '#37dfd4', cost: PAINT_COST },
+  green: { label: 'Green', hue: 120, swatch: '#32d65a' },
+  blue: { label: 'Blue', hue: 215, swatch: '#267cff' },
+  red: { label: 'Red', hue: 0, swatch: '#f23c42' },
+  yellow: { label: 'Yellow', hue: 54, swatch: '#f6da36' },
+  orange: { label: 'Orange', hue: 27, swatch: '#ee893d' },
+  violet: { label: 'Violet', hue: 275, swatch: '#a65bdf' },
+  teal: { label: 'Teal', hue: 165, swatch: '#22c5b3' },
+  rose: { label: 'Rose', hue: 330, swatch: '#e65c9e' },
+  lime: { label: 'Lime', hue: 82, swatch: '#a7e82d' },
+  cyan: { label: 'Cyan', hue: 192, swatch: '#25c8f7' },
+  magenta: { label: 'Magenta', hue: 302, swatch: '#ef38d9' },
+  white: { label: 'White', hue: 0, swatch: '#f7f8fa' },
+  black: { label: 'Black', hue: 0, swatch: '#222832' },
+  silver: { label: 'Silver', hue: 0, swatch: '#b9c3cf' },
+  gold: { label: 'Gold', hue: 42, swatch: '#dca741' },
+  turquoise: { label: 'Turquoise', hue: 180, swatch: '#37dfd4' },
 } as const
 
 export type PaintColor = keyof typeof PAINT_COLORS
@@ -30,6 +29,44 @@ export const CAR_PALETTE = {
   green: ['lime', 'teal', 'green', 'yellow'],
   yellow: ['white', 'black', 'red', 'blue'],
 } as const satisfies Record<CarId, readonly PaintColor[]>
+// Palette order defines the four rarity tiers. Keep PAINT_IDS in atlas order.
+export const PAINT_RARITIES = ['Common', 'Uncommon', 'Rare', 'Super rare'] as const
+const PAINT_UNLOCK_COSTS = [80, 50, 30, 15] as const
+
+/** A paint's rarity and unlock price follow its position in the exclusive palette. */
+export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefined {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  return PAINT_UNLOCK_COSTS[palette.indexOf(paint)]
+}
+
+const NORMAL_DROP_RATES = [70, 20, 9, 1] as const
+const FEATURED_DROP_RATES = [68, 20, 9, 3] as const
+const FEATURED_START_WEEK = Date.UTC(2026, 10, 30) / 86_400_000
+
+/** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
+export function featuredPaintCar(weeklyId: number): CarId {
+  const week = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
+  const index = ((week % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
+  const car = CAR_IDS[index]
+  if (!car) throw new Error('Invalid featured paint week')
+  return car
+}
+
+function paintDropRates(car: CarId, featured: CarId): readonly number[] {
+  return car === featured ? FEATURED_DROP_RATES : NORMAL_DROP_RATES
+}
+
+export function paintRarity(car: CarId, paint: PaintColor) {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  return PAINT_RARITIES[palette.indexOf(paint)]
+}
+
+/** Conditional rate after the uniformly selected car; legacy paints have no new unlock rate. */
+export function paintDropRate(car: CarId, paint: PaintColor, featured: CarId): number | undefined {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  return paintDropRates(car, featured)[palette.indexOf(paint)]
+}
+
 export type PaintInventory = Readonly<Record<PaintColor, number>>
 
 export function createPaintInventory(count = 0): PaintInventory {
@@ -52,14 +89,40 @@ export function decodePaintInventory(value: unknown): PaintInventory | null {
   return Number.isSafeInteger(paintTotal(inventory)) ? inventory : null
 }
 
-export function addRandomCans(inventory: PaintInventory, count: number, random: () => number): PaintInventory {
+export function addRandomCans(inventory: PaintInventory, count: number, random: () => number, featured: CarId, featuredOnly = false): PaintInventory {
   const next = { ...inventory }
+  const cars: readonly CarId[] = featuredOnly ? [featured] : CAR_IDS
   for (let i = 0; i < count; i++) {
-    const color = PAINT_IDS[Math.floor(random() * PAINT_IDS.length)]
-    if (!color) throw new Error('Invalid paint reward random value')
-    next[color]++
+    const value = random()
+    if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error('Invalid paint reward random value')
+    // One uniform draw: 100 equally likely tickets per eligible car, then its rarity weights.
+    const bucket = Math.floor(value * cars.length * 100)
+    const car = cars[Math.floor(bucket / 100)]
+    if (!car) throw new Error('Invalid paint reward car')
+    let ticket = bucket % 100
+    for (const [index, rate] of paintDropRates(car, featured).entries()) {
+      ticket -= rate
+      if (ticket >= 0) continue
+      const color = CAR_PALETTE[car][index]
+      if (!color) throw new Error('Invalid paint reward rarity')
+      next[color]++
+      break
+    }
   }
   return next
+}
+
+export interface PaintReward {
+  readonly color: PaintColor
+  readonly count: number
+}
+
+/** Exact, grouped receipt from a committed inventory transition; never the particle sample. */
+export function paintRewardSummary(before: PaintInventory, after: PaintInventory): PaintReward[] {
+  return PAINT_IDS.flatMap(color => {
+    const count = after[color] - before[color]
+    return count > 0 ? [{ color, count }] : []
+  })
 }
 
 export function receivedPaint(before: PaintInventory, after: PaintInventory): PaintColor[] {
@@ -89,10 +152,10 @@ export function selectCarPaint(garage: PaintGarage | undefined, inventory: Paint
   if (choice === 'factory' || current.owned.includes(choice)) {
     return { inventory, garage: { ...garage, [car]: { ...current, equipped: choice } } }
   }
-  const palette: readonly PaintColor[] = CAR_PALETTE[car]
-  if (!palette.includes(choice) || inventory[choice] < PAINT_COST) return null
+  const cost = paintUnlockCost(car, choice)
+  if (cost === undefined || inventory[choice] < cost) return null
   return {
-    inventory: { ...inventory, [choice]: inventory[choice] - PAINT_COST },
+    inventory: { ...inventory, [choice]: inventory[choice] - cost },
     garage: { ...garage, [car]: { owned: [...current.owned, choice], equipped: choice } },
   }
 }

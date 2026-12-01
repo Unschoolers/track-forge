@@ -3,7 +3,8 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { newQuestLedger, pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import { paintRewardSummary, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import { newQuestLedger, pendingQuestRewards, rewardCans, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -1340,11 +1341,37 @@ export class AppController {
   private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
     this.runCloudMutation(async cloud => {
       const userId = cloud.snapshot()?.userId
-      for (const claim of claims) {
-        if (this.destroyed || this.state.overlay.type !== 'quests' || cloud.snapshot()?.userId !== userId) break
-        await cloud.claim(claim)
+      const epoch = cloud.accountEpoch?.()
+      const rewards = new Map<PaintReward['color'], number>()
+      const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
+      try {
+        for (const claim of claims) {
+          if (this.destroyed || this.state.overlay.type !== 'quests' || !sameAccount()) break
+          const before = cloud.snapshot()?.progress
+          if (!before || before.ledger[claim.period].id !== claim.periodId ||
+              before.ledger[claim.period].claimed.includes(claim.reward)) break
+          const result = await cloud.claim(claim)
+          const after = result.progress
+          if (!sameAccount() || result.userId !== userId || !after ||
+              after.ledger[claim.period].id !== claim.periodId || !after.ledger[claim.period].claimed.includes(claim.reward)) break
+          const receipt = paintRewardSummary(before.ledger.inventory, after.ledger.inventory)
+          // A concurrent inventory mutation can make the delta ambiguous. Never invent a receipt.
+          if (after.revision === before.revision + 1 && receipt.reduce((sum, item) => sum + item.count, 0) === rewardCans(claim.period, claim.reward) &&
+              after.ledger.balance - before.ledger.balance === rewardCans(claim.period, claim.reward)) {
+            for (const { color, count } of receipt) rewards.set(color, (rewards.get(color) ?? 0) + count)
+          }
+        }
+      } finally {
+        if (!this.destroyed && this.state.overlay.type === 'quests' && sameAccount()) {
+          const receipt = PAINT_IDS.flatMap(color => {
+            const count = rewards.get(color)
+            return count ? [{ color, count }] : []
+          })
+          if (period || receipt.length) this.update({ ...this.state,
+            ...(period ? { overlay: { type: 'quests' as const, period } } : {}),
+            ...(receipt.length ? { questRedemption: receipt } : {}) })
+        }
       }
-      if (!this.destroyed && period && this.state.overlay.type === 'quests' && cloud.snapshot()?.userId === userId) this.update({ ...this.state, overlay: { type: 'quests', period } })
     })
   }
 

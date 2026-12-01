@@ -28,19 +28,19 @@ describe("Track Forge cloud progression", () => {
     const recorded = recordVerifiedActivity(initial, now, "race-1", win);
     expect(recordVerifiedActivity(recorded, now, "race-1", win)).toBe(recorded);
     const awarded = claimReward(recorded, now, claim);
-    expect(awarded.ledger.balance).toBe(2);
+    expect(awarded.ledger.balance).toBe(10);
     expect(claimReward(awarded, now, claim)).toBe(awarded);
     const next = refreshProgress(awarded, now + 86400000);
-    expect(next.ledger.balance).toBe(2);
+    expect(next.ledger.balance).toBe(10);
     expect(claimReward(next, now + 86400000, claim)).toBe(next);
   });
   it("charges matching cans once, and preserves permanent ownership", () => {
     const player = createProgress("player", now, { version: 3, inventory: createPaintInventory(100), balance: 1600 });
     const purchased = equipPaint(player, { car: "blue", choice: "violet" });
-    expect(purchased.ledger.inventory.violet).toBe(0);
+    expect(purchased.ledger.inventory.violet).toBe(70);
     const factory = equipPaint(purchased, { car: "blue", choice: "factory" });
     const reequipped = equipPaint(factory, { car: "blue", choice: "violet" });
-    expect(reequipped.ledger.balance).toBe(1500);
+    expect(reequipped.ledger.balance).toBe(1570);
     expect(reequipped.ledger.paintGarage?.blue?.owned).toEqual(["violet"]);
   });
 });

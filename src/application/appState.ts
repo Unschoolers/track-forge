@@ -1,6 +1,6 @@
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
-import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { PaintChoice, PaintReward } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
@@ -97,6 +97,8 @@ export interface AppSnapshot {
   readonly notice: string | null
   /** Identity changes only when a committed activity unlocks new rewards. */
   readonly questCompletion?: { readonly count: number }
+  /** Ephemeral receipt of confirmed cloud quest claims; identity changes per batch. */
+  readonly questRedemption?: readonly PaintReward[]
 }
 
 export type EditorSceneryChoice = 'tree' | SceneryPropKind | 'erase-scenery'

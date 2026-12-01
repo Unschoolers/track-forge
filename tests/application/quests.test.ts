@@ -16,16 +16,16 @@ const baseResult: RaceResult = {
 describe('daily and weekly quests', () => {
   it('reveals one matching color per random draw and never rerolls a redeemed claim', () => {
     const ledger = advanceQuests(newQuestLedger(monday), monday, { kind: 'build', trackId: 'new' })
-    const draws = [0, .99]
+    const draws = Array.from({ length: 10 }, (_, index) => index % 2 === 0 ? 0 : .999)
     const claim = { period: 'daily' as const, periodId: ledger.daily.id, reward: 'build' as const }
     const next = claimQuestReward(ledger, monday, claim, () => draws.shift() ?? 0)
-    expect(next.inventory.green).toBe(1)
-    expect(next.inventory.turquoise).toBe(1)
-    expect(next.balance).toBe(2)
+    expect(next.inventory.cyan).toBe(5)
+    expect(next.inventory.blue).toBe(5)
+    expect(next.balance).toBe(10)
     expect(claimQuestReward(next, monday, claim, () => { throw Error('Duplicate draw') })).toBe(next)
   })
 
-  it('awards every reward and both bonuses exactly once (104 cans per perfect week)', () => {
+  it('awards every reward and both bonuses exactly once (520 cans per perfect week)', () => {
     let ledger = newQuestLedger(monday)
     for (let d = 0; d < 7; d++) {
       const now = monday + d * day
@@ -40,7 +40,7 @@ describe('daily and weekly quests', () => {
         ledger = claimQuestReward(ledger, now, claim)
         expect(claimQuestReward(ledger, now, claim)).toBe(ledger)
       }
-      expect(ledger.balance - beforeClaims).toBe(11)
+      expect(ledger.balance - beforeClaims).toBe(55)
       for (const reward of claimableRewards(ledger.weekly, 'weekly')) {
         ledger = claimQuestReward(ledger, now, { period: 'weekly', periodId: ledger.weekly.id, reward })
       }
@@ -51,11 +51,11 @@ describe('daily and weekly quests', () => {
         expect(extra.balance).toBe(ledger.balance)
       }
     }
-    expect(ledger.balance).toBe(104)
+    expect(ledger.balance).toBe(520)
     expect(advanceQuests(ledger, monday + 6 * day, { kind: 'race', activities: ['finish', 'win'] })).toBe(ledger)
     expect(completedQuests(ledger.weekly, 'weekly')).toBe(5)
     const next = refreshQuestLedger(ledger, monday + 7 * day)
-    expect(next.balance).toBe(104)
+    expect(next.balance).toBe(520)
     expect(completedQuests(next.daily, 'daily')).toBe(0)
     expect(completedQuests(next.weekly, 'weekly')).toBe(0)
   })
@@ -126,9 +126,9 @@ describe('daily and weekly quests', () => {
     expect(reloaded.claim(monday, claim)).toBe(0)
     expect(reloaded.snapshot(monday).ledger.daily.claimed).toEqual([])
     writable = true
-    expect(reloaded.claim(monday, claim)).toBe(2)
+    expect(reloaded.claim(monday, claim)).toBe(10)
     expect(reloaded.claim(monday, claim)).toBe(0)
-    expect(new QuestService(store).snapshot(monday).ledger.balance).toBe(2)
+    expect(new QuestService(store).snapshot(monday).ledger.balance).toBe(10)
     expect(service.snapshot(monday).error).toBeNull()
   })
 })

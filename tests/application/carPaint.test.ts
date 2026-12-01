@@ -8,12 +8,21 @@ describe('paint shop', () => {
   it('has four exclusive colors per car and rejects mixed currency', () => {
     expect(Object.values(CAR_PALETTE).every(colors => colors.length === 4)).toBe(true)
     expect(new Set(Object.values(CAR_PALETTE).flat()).size).toBe(PAINT_IDS.length)
-    expect(selectCarPaint(undefined, createPaintInventory(99), 'blue', 'violet')).toBeNull()
-    expect(selectCarPaint(undefined, { ...createPaintInventory(100), violet: 99 }, 'blue', 'violet')).toBeNull()
+    expect(selectCarPaint(undefined, createPaintInventory(29), 'blue', 'violet')).toBeNull()
+    expect(selectCarPaint(undefined, { ...createPaintInventory(100), violet: 29 }, 'blue', 'violet')).toBeNull()
+  })
+
+  it.each([
+    ['cyan', 80], ['turquoise', 50], ['violet', 30], ['silver', 15],
+  ] as const)('requires exactly the matching price for %s', (paint, cost) => {
+    expect(selectCarPaint(undefined, { ...createPaintInventory(100), [paint]: cost - 1 }, 'blue', paint)).toBeNull()
+    const purchased = selectCarPaint(undefined, { ...createPaintInventory(), [paint]: cost }, 'blue', paint)
+    expect(purchased?.inventory[paint]).toBe(0)
+    expect(purchased?.garage.blue?.owned).toContain(paint)
   })
 
   it('charges once per car and offers free re-equipping and factory reset', () => {
-    const purchased = selectCarPaint(undefined, { ...createPaintInventory(), violet: 100 }, 'blue', 'violet')
+    const purchased = selectCarPaint(undefined, { ...createPaintInventory(), violet: 30 }, 'blue', 'violet')
     if (!purchased) throw Error('Purchase should succeed')
     expect(purchased.inventory.violet).toBe(0)
     expect(getCarPaint(purchased.garage, 'blue')).toEqual({ owned: ['violet'], equipped: 'violet' })
@@ -27,7 +36,7 @@ describe('paint shop', () => {
 
   it('does not spend cans or equip paint when persistence fails', () => {
     const now = Date.UTC(2026, 10, 23)
-    let stored: QuestLedger = { ...newQuestLedger(now), balance: 100, inventory: { ...createPaintInventory(), violet: 100 } }
+    let stored: QuestLedger = { ...newQuestLedger(now), balance: 30, inventory: { ...createPaintInventory(), violet: 30 } }
     let writable = false
     const service = new QuestService({ load: () => stored, save: next => {
       if (!writable) return false
@@ -35,7 +44,7 @@ describe('paint shop', () => {
       return true
     } })
     service.paint(now, 'blue', 'violet')
-    expect(service.snapshot(now).ledger.balance).toBe(100)
+    expect(service.snapshot(now).ledger.balance).toBe(30)
     expect(getCarPaint(service.snapshot(now).ledger.paintGarage, 'blue').equipped).toBe('factory')
     expect(service.snapshot(now).error).not.toBeNull()
     writable = true
