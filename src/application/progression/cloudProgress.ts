@@ -63,7 +63,35 @@ export interface CloudSyncInfo {
   readonly pendingActivities: number | null
 }
 
+export interface CloudConnectionDiagnostics {
+  readonly credentialExpiresAt: number | null
+  readonly lastCredentialMs: number | null
+  readonly lastInventoryReadMs: number | null
+  readonly lastInventoryReadAt: number | null
+}
+
+const INVENTORY_FRESH_MS = 5 * 60_000
+const CREDENTIAL_RENEW_MARGIN_MS = 2 * 60_000
+
+// Unverified JWT metadata is only a scheduling hint; the API still verifies the token.
+function credentialExpiry(token: string): number | null {
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
+    const value: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
+    if (!object(value) || typeof value.exp !== 'number' || !Number.isSafeInteger(value.exp) || value.exp <= 0 ||
+        !Number.isSafeInteger(value.exp * 1000)) return null
+    return value.exp * 1000
+  } catch {
+    // Opaque or malformed credential metadata cannot be used to predict expiry.
+    return null
+  }
+}
+
 export interface CloudProgressPort {
+  needsRefresh?(): boolean
+  needsCredentialRenewal?(): boolean
+  connectionDiagnostics?(): CloudConnectionDiagnostics
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
@@ -90,6 +118,10 @@ class ExpiredCredential extends Error {}
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
   private token: string | undefined
+  private credentialExpiresAt: number | null = null
+  private lastCredentialMs: number | null = null
+  private lastInventoryReadMs: number | null = null
+  private lastInventoryReadAt: number | null = null
   private generation = 0
   private userId: string | undefined
   private account: CloudAccount | undefined
@@ -108,6 +140,21 @@ export class CloudProgressClient implements CloudProgressPort {
     // An explicit switch replaces the remembered account, even if cancelled.
     if (this.remembered && !this.remembered.clear()) throw new Error('Could not clear the remembered account.')
     return this.connect(() => this.identity.requestCredential())
+  }
+
+  needsCredentialRenewal(): boolean {
+    return Boolean(this.token && this.canRestore() && this.credentialExpiresAt !== null &&
+      this.credentialExpiresAt - Date.now() <= CREDENTIAL_RENEW_MARGIN_MS)
+  }
+
+  needsRefresh(): boolean {
+    const age = this.lastInventoryReadAt === null ? Infinity : Date.now() - this.lastInventoryReadAt
+    return !this.account || !this.token || this.needsCredentialRenewal() || age < 0 || age >= INVENTORY_FRESH_MS
+  }
+
+  connectionDiagnostics(): CloudConnectionDiagnostics {
+    return { credentialExpiresAt: this.credentialExpiresAt, lastCredentialMs: this.lastCredentialMs,
+      lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt }
   }
 
   accountEpoch(): number { return this.generation }
@@ -140,20 +187,27 @@ export class CloudProgressClient implements CloudProgressPort {
     this.token = undefined
     this.userId = expected
     this.account = undefined
+    this.credentialExpiresAt = null
+    this.lastInventoryReadAt = null
+    this.lastInventoryReadMs = null
+    this.lastCredentialMs = null
     try {
       signal?.throwIfAborted()
+      const credentialStarted = Date.now()
       const credential = await abortableCredential(credentialProvider(), signal)
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       if (!credential) throw new Error('Google did not return a credential.')
       this.token = credential
+      this.credentialExpiresAt = credentialExpiry(credential)
+      this.lastCredentialMs = Math.max(0, Date.now() - credentialStarted)
       const account = await this.readAccount(signal)
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Sign-in changed.')
       if (this.remembered && !this.remembered.write(account.userId)) throw new Error('Could not remember this account on the device.')
       return account
     } catch (error) {
-      if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined }
+      if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined; this.credentialExpiresAt = null; this.lastInventoryReadAt = null }
       throw error
     }
   }
@@ -164,6 +218,10 @@ export class CloudProgressClient implements CloudProgressPort {
     this.token = undefined
     this.userId = undefined
     this.account = undefined
+    this.credentialExpiresAt = null
+    this.lastCredentialMs = null
+    this.lastInventoryReadAt = null
+    this.lastInventoryReadMs = null
     const cleared = !this.remembered || this.remembered.clear()
     await this.identity.clearCredentialState()
     if (!cleared) throw new Error('Could not remove the remembered account from this device.')
@@ -171,6 +229,11 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async refresh(signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
+    if (this.needsCredentialRenewal() && !this.restoring) {
+      this.token = undefined
+      this.account = undefined
+      this.lastInventoryReadAt = null
+    }
     if (this.restoring || !this.token) {
       const restored = await this.restore(signal)
       if (restored) return restored
@@ -279,6 +342,8 @@ export class CloudProgressClient implements CloudProgressPort {
       this.token = undefined
       this.userId = undefined
       this.account = undefined
+      this.credentialExpiresAt = null
+      this.lastInventoryReadAt = null
       ++this.generation
       throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
     }
@@ -304,6 +369,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!token) throw new Error('Sign in to access cloud progression.')
     // Native Window.fetch must not be invoked with CloudProgressClient as its receiver.
     const fetcher = this.fetcher
+    const started = Date.now()
     const response = await fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'omit',
@@ -318,10 +384,15 @@ export class CloudProgressClient implements CloudProgressPort {
       this.token = undefined
       this.userId = undefined
       this.account = undefined
+      this.credentialExpiresAt = null
+      this.lastInventoryReadAt = null
       ++this.generation
       throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
     }
-    if (response.status === 409) throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
+    if (response.status === 409) {
+      this.lastInventoryReadAt = null
+      throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
+    }
     if (response.status === 403 && action === 'initialize') {
       const failure: unknown = await response.json().catch(() => undefined)
       if (object(failure) && failure.error === 'Legacy import is not authorized for this account.') {
@@ -352,6 +423,9 @@ export class CloudProgressClient implements CloudProgressPort {
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+    // An accepted mutation also contains a complete authoritative inventory.
+    this.lastInventoryReadAt = Date.now()
+    if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
     return this.account
   }
 }
