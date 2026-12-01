@@ -1,5 +1,5 @@
 import { CAR_IDS } from '@/domain/model'
-import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity } from '@/domain/progression/carPaint'
+import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { element } from '@/ui/dom'
@@ -19,6 +19,8 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
     const grid = element('div', 'paint-collection-grid')
     for (const color of CAR_PALETTE[car]) {
       const entry = PAINT_COLORS[color]
+      const cost = paintUnlockCost(car, color)
+      if (cost === undefined) throw new Error('Missing paint unlock cost')
       const count = ledger.inventory[color]
       const owned = getCarPaint(ledger.paintGarage, car).owned.includes(color)
       if (owned) unlocked++
@@ -27,15 +29,15 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
       item.dataset.paintRarity = paintRarity(car, color) ?? 'Legacy'
       item.style.setProperty('--paint-swatch', entry.swatch)
       const meter = element('progress', 'paint-collection-progress')
-      meter.max = entry.cost
-      meter.value = Math.min(count, entry.cost)
+      meter.max = cost
+      meter.value = Math.min(count, cost)
       meter.setAttribute('aria-label', `${entry.label} matching cans`)
-      const status = owned ? 'Unlocked' : count >= entry.cost ? 'Ready to unlock' : `${count}/${entry.cost}`
+      const status = owned ? 'Unlocked' : count >= cost ? 'Ready to unlock' : `${count}/${cost}`
       item.append(createSprayCanIcon(color), element('strong', undefined, entry.label),
         element('span', 'paint-collection-rarity', `${paintRarity(car, color)} · ${paintDropRate(car, color, featured)}%`),
         element('span', 'paint-collection-count', owned ? `${count} cans` : status), meter)
       if (owned) item.append(element('span', 'paint-collection-owned', status))
-      if (!owned && count >= entry.cost) item.append(element('span', 'paint-collection-owned', `${count} cans`))
+      if (!owned && count >= cost) item.append(element('span', 'paint-collection-owned', `${count} cans`))
       grid.append(item)
     }
     group.append(grid)
