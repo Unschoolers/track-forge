@@ -20,6 +20,8 @@ export interface DeviceSession {
   accessHash: string
   refreshHash: string
   previousRefreshHash?: string
+  previousAccessHash?: string
+  previousAccessExpiresAt?: number
   accessExpiresAt: number
   expiresAt: number
   ttl: number
@@ -73,7 +75,11 @@ export async function issueSession(store: SessionStore, userId: string, now = Da
 export async function sessionUser(store: SessionStore, token: string, now = Date.now()) {
   const credential = parse(token, 'a')
   const row = valid(await store.read(credential.id), credential.id, now)
-  if (row.accessExpiresAt <= now || !equal(row.accessHash, hash(credential.secret))) return unauthorized()
+  const digest = hash(credential.secret)
+  const current = row.accessExpiresAt > now && equal(row.accessHash, digest)
+  const previous = row.previousAccessExpiresAt !== undefined && row.previousAccessExpiresAt > now &&
+    row.previousAccessHash !== undefined && equal(row.previousAccessHash, digest)
+  if (!current && !previous) return unauthorized()
   return row.userId
 }
 /** Client persists the proposed secrets BEFORE sending. Identical retry after a lost response
@@ -91,7 +97,8 @@ export async function rotateSession(store: SessionStore, body: Record<string, un
         equal(row.refreshHash, nextHash) && equal(row.accessHash, accessHash)) return reply(row)
     if (!equal(row.refreshHash, oldHash)) return unauthorized()
     const updated: DeviceSession = { id: row.id, kind: row.kind, userId: row.userId, refreshHash: nextHash,
-      previousRefreshHash: oldHash, accessHash, accessExpiresAt: Math.min(now + ACCESS_MS, row.expiresAt),
+      previousRefreshHash: oldHash, previousAccessHash: row.accessHash, previousAccessExpiresAt: row.accessExpiresAt,
+      accessHash, accessExpiresAt: Math.min(now + ACCESS_MS, row.expiresAt),
       expiresAt: row.expiresAt, ttl: Math.max(1, Math.ceil((row.expiresAt - now) / 1000)) }
     try { await store.replace(updated, row._etag); return reply(updated) }
     catch (error) { if (!isPreconditionFailedError(error)) throw error }
