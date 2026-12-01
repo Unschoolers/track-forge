@@ -1,5 +1,6 @@
 import type { CarId } from '@/domain/model'
 import { SessionUnavailable } from './deviceSession'
+import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
@@ -75,6 +76,7 @@ export interface CloudConnectionDiagnostics {
   readonly lastCredentialMs: number | null
   readonly lastInventoryReadMs: number | null
   readonly lastInventoryReadAt: number | null
+  readonly transport?: CloudHttpDiagnostics
   readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
 }
 
@@ -135,6 +137,8 @@ export class CloudProgressClient implements CloudProgressPort {
   private lastInventoryReadAt: number | null = null
   private lastAccountFailure: CloudConnectionDiagnostics['lastAccountFailure']
   private generation = 0
+  private accountAbort = new AbortController()
+  private readonly transport: CloudHttpTransport
   private userId: string | undefined
   private account: CloudAccount | undefined
   private sequence = 0
@@ -142,13 +146,20 @@ export class CloudProgressClient implements CloudProgressPort {
   private restoring: Promise<CloudAccount | undefined> | undefined
   private automaticRestoreBlocked: string | undefined
   private credentialRequest: { owner?: string; promise: Promise<string> } | undefined
-  constructor(private readonly baseUrl: string, private readonly identity: GoogleIdentityPort,
-    private readonly fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
-    private readonly remembered?: RememberedCloudAccount) {
+  constructor(baseUrl: string, private readonly identity: GoogleIdentityPort,
+    fetcher: typeof fetch = fetch, private readonly mode: boolean | 'discover' = false,
+    private readonly remembered?: RememberedCloudAccount, httpOptions?: CloudHttpOptions) {
+    this.transport = new CloudHttpTransport(baseUrl, fetcher, httpOptions)
     const url = new URL(baseUrl)
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
       throw new Error('Cloud progression requires HTTPS.')
     }
+  }
+  private advanceGeneration(resetDiagnostics = false): number {
+    this.accountAbort.abort(new Error('Account changed.'))
+    this.accountAbort = new AbortController()
+    if (resetDiagnostics) this.transport.reset()
+    return ++this.generation
   }
   async signIn(): Promise<CloudAccount> {
     if (this.credentialRequest) throw new Error('A Google credential request is already in progress.')
@@ -218,7 +229,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   connectionDiagnostics(): CloudConnectionDiagnostics {
     return { credentialExpiresAt: this.credentialExpiresAt, lastCredentialMs: this.lastCredentialMs,
-      lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt,
+      lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt, transport: this.transport.diagnostics(),
       ...(this.lastAccountFailure ? { lastAccountFailure: this.lastAccountFailure } : {}) }
   }
 
@@ -252,7 +263,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   private async connect(credentialProvider: () => Promise<string>, expected?: string, signal?: AbortSignal): Promise<CloudAccount> {
-    const generation = ++this.generation
+    const generation = this.advanceGeneration(expected === undefined)
     this.restoring = undefined
     this.token = undefined
     this.userId = expected
@@ -298,7 +309,7 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   async signOut(): Promise<void> {
-    ++this.generation
+    this.advanceGeneration(true)
     this.lastAccountFailure = undefined
     this.restoring = undefined
     this.token = undefined
@@ -330,10 +341,11 @@ export class CloudProgressClient implements CloudProgressPort {
       if (restored) return restored
       throw new Error('Sign in to access cloud progression.')
     }
+    const durable = this.token.startsWith('tf1a.')
     try {
       return await this.readAccount(signal)
     } catch (error) {
-      if (!(error instanceof ExpiredCredential) || !allowCredentialRequest) throw error
+      if (!(error instanceof ExpiredCredential) || !allowCredentialRequest || durable) throw error
       const restored = await this.restore(signal)
       if (restored) return restored
       throw error
@@ -439,26 +451,56 @@ export class CloudProgressClient implements CloudProgressPort {
     const token = this.token
     const generation = this.generation
     if (!account || !token || this.restoring || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
-    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + path, {
-      ...init, credentials: 'omit', cache: 'no-store', ...(signal ? { signal } : {}),
-      headers: { ...init.headers, Authorization: 'Bearer ' + token },
-    })
-    signal?.throwIfAborted()
-    if (generation !== this.generation) throw new Error('Account changed.')
-    if (response.status === 401) {
-      this.token = undefined
-      this.userId = undefined
-      this.account = undefined
-      this.credentialExpiresAt = null
-      this.lastInventoryReadAt = null
-      ++this.generation
-      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
-    }
-    if (!response.ok) throw new Error('Cloud account request failed (' + response.status + ').')
-    const result = await decode(response, account.userId)
+    const result = await this.authenticatedRequest(path, init, token, generation, response => decode(response, account.userId), signal)
     signal?.throwIfAborted()
     if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
+  }
+
+  private async authenticatedRequest<T>(path: string, init: RequestInit, token: string, generation: number,
+    decode: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const accountRoute = path === 'session' || path === 'inventory' ? path : undefined
+    try {
+      const headers = { ...init.headers, Authorization: 'Bearer ' + token }
+      const result = await this.transport.send(path, { ...init, headers },
+        decode, [signal, this.accountAbort.signal], path === 'initialize' ? async response => {
+          // Only this documented authorization error has a specialized message.
+          const failure: unknown = await response.json().catch(() => undefined)
+          return object(failure) && failure.error === 'Legacy import is not authorized for this account.'
+            ? new Error('Legacy import is not authorized for this account. Refresh after authorization.') : undefined
+        } : undefined)
+      signal?.throwIfAborted()
+      if (generation !== this.generation) throw new Error('Account changed.')
+      return result
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (generation !== this.generation) throw new Error('Account changed.')
+      if (!(error instanceof CloudHttpError)) throw error
+      if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
+      if (error.category === 'authentication') {
+        this.token = undefined
+        this.userId = undefined
+        this.account = undefined
+        this.credentialExpiresAt = null
+        this.lastInventoryReadAt = null
+        if (token.startsWith('tf1a.')) this.automaticRestoreBlocked = 'Device session expired or revoked.'
+        this.advanceGeneration()
+        throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
+      }
+      if (error.category === 'conflict') {
+        this.lastInventoryReadAt = null
+        throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
+      }
+      if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
+        const detail = error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+        throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
+      }
+      // Preserve the validated domain error for callers; diagnostics contain only
+      // the safe error category, not the exception message or response body.
+      if ((error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) &&
+          error.cause instanceof Error) throw error.cause
+      throw error
+    }
   }
 
   private revision(): number {
@@ -474,72 +516,35 @@ export class CloudProgressClient implements CloudProgressPort {
     const generation = this.generation
     const sequence = ++this.sequence
     if (!token) throw new Error('Sign in to access cloud progression.')
-    // Native Window.fetch must not be invoked with CloudProgressClient as its receiver.
-    const fetcher = this.fetcher
     const started = Date.now()
-    const accountRoute = action === 'session' || action === 'inventory' ? action : undefined
-    const response = await fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
+    const { value, userId, progress, transaction } = await this.authenticatedRequest(action, {
       method: body === undefined ? 'GET' : 'POST',
-      credentials: 'omit',
-      cache: 'no-store',
-      ...(signal ? { signal } : {}),
-      headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }).catch((error: unknown) => {
-      if (accountRoute && generation === this.generation && !signal?.aborted) {
-        this.lastAccountFailure = { route: accountRoute, status: null }
-        throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; network error).', { cause: error })
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    }, token, generation, async response => {
+      const value: unknown = await response.json()
+      if (typeof value !== 'object' || value === null || !('userId' in value) ||
+          typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
+        throw new Error('Invalid cloud account response.')
       }
-      throw error
-    })
+      if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
+      if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+      if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+      const progress = decodeProgress(value.progress)
+      if (progress === undefined) throw new Error('Invalid cloud inventory response.')
+      const rawTransaction = 'transaction' in value ? value.transaction : undefined
+      const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
+      if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
+      return { value, userId: value.userId, progress, transaction }
+    }, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
-    if (accountRoute && !response.ok) this.lastAccountFailure = { route: accountRoute, status: response.status }
-    if (response.status === 401) {
-      this.token = undefined
-      this.userId = undefined
-      this.account = undefined
-      this.credentialExpiresAt = null
-      this.lastInventoryReadAt = null
-      ++this.generation
-      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
-    }
-    if (response.status === 409) {
-      this.lastInventoryReadAt = null
-      throw new Error('Cloud inventory changed or action unavailable (409). Refresh before retrying.')
-    }
-    if (response.status === 403 && action === 'initialize') {
-      const failure: unknown = await response.json().catch(() => undefined)
-      if (object(failure) && failure.error === 'Legacy import is not authorized for this account.') {
-        throw new Error('Legacy import is not authorized for this account. Refresh after authorization.')
-      }
-    }
-    if (accountRoute && (response.status === 404 || response.status === 429 || response.status >= 500)) {
-      throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; HTTP ' + response.status + ').')
-    }
-    if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
-    const value: unknown = await response.json()
-    signal?.throwIfAborted()
-    if (generation !== this.generation) throw new Error('Account changed.')
-    if (typeof value !== 'object' || value === null || !('userId' in value) ||
-        typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
-      throw new Error('Invalid cloud account response.')
-    }
-    if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
-    if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
-    if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
-    const progress = decodeProgress(value.progress)
-    if (progress === undefined) throw new Error('Invalid cloud inventory response.')
-    const rawTransaction = 'transaction' in value ? value.transaction : undefined
-    const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
-    if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
     const previous = this.account?.progress
     if (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision))) {
       throw new Error('Stale cloud inventory response. Refresh before retrying.')
     }
     this.acceptedSequence = sequence
-    this.userId = value.userId
-    this.account = { userId: value.userId, progress,
+    this.userId = userId
+    this.account = { userId, progress,
       ...(transaction ? { transaction } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),

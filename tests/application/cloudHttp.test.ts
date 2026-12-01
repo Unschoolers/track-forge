@@ -1,0 +1,89 @@
+import { expect, it, vi } from 'vitest'
+import { CloudHttpError, CloudHttpTransport } from '@/application/progression/cloudHttp'
+
+const base = 'https://game.example/api'
+const json = async (response: Response): Promise<unknown> => response.json()
+const immediate = async () => undefined
+
+it('retries transient reads with backoff and honors Retry-After without leaking query or bearer', async () => {
+  let now = 1000
+  const sleep = vi.fn(async (ms: number) => { now += ms })
+  const fetcher = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError('Bearer secret-private-token'))
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '2' } }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  const transport = new CloudHttpTransport(base, fetcher, { now: () => now, random: () => .5, sleep })
+  await expect(transport.send('personal-sync?key=private-track', { headers: { Authorization: 'Bearer secret-private-token' } }, json)).resolves.toEqual({ ok: true })
+  expect(sleep.mock.calls).toEqual([[250, expect.any(AbortSignal)], [2000, expect.any(AbortSignal)]])
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  const diagnostics = transport.diagnostics()
+  expect(diagnostics.recent.map(event => [event.route, event.category, event.attempts])).toEqual([
+    ['personal-sync', 'network', 1], ['personal-sync', 'throttled', 2], ['personal-sync', 'success', 3],
+  ])
+  expect(diagnostics.lastSuccessAt).toBe(3250)
+  expect(JSON.stringify(diagnostics)).not.toMatch(/private-track|secret-private-token|Authorization/)
+})
+
+it('never retries ambiguous writes, conflicts, auth denials, missing items or invalid JSON', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+  const transport = new CloudHttpTransport(base, fetcher, { sleep: immediate })
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }))
+  await expect(transport.send('paint', { method: 'POST' }, json)).rejects.toMatchObject({ category: 'server', status: 503 })
+  fetcher.mockRejectedValueOnce(new TypeError('lost acknowledgement'))
+  await expect(transport.send('activity', { method: 'POST' }, json)).rejects.toMatchObject({ category: 'network' })
+  for (const [status, category] of [[401, 'authentication'], [403, 'denied'], [409, 'conflict'], [404, 'not-found']] as const) {
+    fetcher.mockResolvedValueOnce(new Response(null, { status }))
+    await expect(transport.send('inventory', {}, json)).rejects.toMatchObject({ status, category })
+  }
+  fetcher.mockResolvedValueOnce(new Response('not json'))
+  await expect(transport.send('inventory', {}, json)).rejects.toMatchObject({ category: 'invalid-payload' })
+  expect(fetcher).toHaveBeenCalledTimes(7)
+})
+
+it('does not retry before a long server Retry-After, and reports when retry is allowed', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }))
+  const transport = new CloudHttpTransport(base, fetcher, { now: () => 1000, sleep: immediate })
+  await expect(transport.send('inventory', {}, json)).rejects.toMatchObject({ category: 'throttled', retryAt: 61_000 })
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(transport.diagnostics().recent.at(-1)?.nextRetryAt).toBe(61_000)
+})
+
+it('bounds both hung fetch and hung response decoding even when fetch ignores abort', async () => {
+  vi.useFakeTimers()
+  try {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+    const transport = new CloudHttpTransport(base, fetcher, { timeoutMs: 100, maxAttempts: 1 })
+    const hung = expect(transport.send('inventory', {}, json)).rejects.toMatchObject({ category: 'timeout' })
+    await vi.advanceTimersByTimeAsync(100)
+    await hung
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    const body = expect(transport.send('inventory', {}, () => new Promise(() => undefined))).rejects.toBeInstanceOf(CloudHttpError)
+    await vi.advanceTimersByTimeAsync(100)
+    await body
+    expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+  } finally { vi.useRealTimers() }
+})
+
+it('cancels queued retries on account change and ignores late responses', async () => {
+  const controller = new AbortController()
+  let entered = false
+  const sleep = vi.fn(async () => { entered = true; return new Promise<void>(() => undefined) })
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }))
+  const transport = new CloudHttpTransport(base, fetcher, { sleep })
+  const pending = expect(transport.send('inventory', {}, json, [controller.signal])).rejects.toThrow('Account changed')
+  await vi.waitFor(() => expect(entered).toBe(true))
+  controller.abort(new Error('Account changed.'))
+  await pending
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(transport.diagnostics().recent.at(-1)?.category).toBe('cancelled')
+})
+
+it('retries at most three read attempts and preserves the final failure', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }))
+  const transport = new CloudHttpTransport(base, fetcher, { sleep: immediate })
+  await expect(transport.send('inventory', {}, json)).rejects.toMatchObject({ category: 'server', status: 503 })
+  expect(fetcher).toHaveBeenCalledTimes(3)
+  expect(transport.diagnostics().recent.at(-1)?.attempts).toBe(3)
+})

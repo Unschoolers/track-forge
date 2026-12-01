@@ -20,7 +20,7 @@ function mount(rememberedId: string | null) {
     read: () => remembered,
     write: userId => { remembered = userId; return true },
     clear: () => { remembered = null; return true },
-  })
+  }, { sleep: async () => undefined })
   const root = createCloudProgressPanel(client, undefined)
   document.body.append(root)
   return { root, client, google, transport }
@@ -162,7 +162,7 @@ it('updates a mounted Profile on background sync completion without remounting o
 
 it('distinguishes a server outage and retries without opening Google again', async () => {
   const { root, client, transport, google } = mount('player')
-  transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  for (let i = 0; i < 3; i++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
   root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
   root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Cloud server temporarily unavailable'))

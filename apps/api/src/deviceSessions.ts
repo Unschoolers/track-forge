@@ -39,8 +39,13 @@ export function sessionStore(config: ApiConfig): SessionStore {
     async read(id) {
       try {
         const { resource } = await withCosmosRetry(() => container.item(id, id).read<DeviceSession & { _etag: string }>())
-        return resource ?? null
-      } catch (error) { if (isNotFoundError(error)) return null; throw error }
+        if (resource) return resource
+      } catch (error) { if (!isNotFoundError(error)) throw error }
+      // Cosmos also returns 404 for a missing database/container. Only a
+      // confirmed existing container can prove the session itself is absent.
+      const { resource } = await withCosmosRetry(() => container.read())
+      if (!resource) throw new Error('Device session container unavailable.')
+      return null
     },
     async replace(row, etag) {
       await container.item(row.id, row.id).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } })

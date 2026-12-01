@@ -1,3 +1,5 @@
+import { withCloudDeadline } from './cloudHttp'
+
 /** Native durable credentials; the application receives only a memory-only access token.
  * A pending rotation is persisted before transmission so a lost response is replayable. */
 export interface DeviceSessionStorage {
@@ -6,8 +8,8 @@ export interface DeviceSessionStorage {
   clear(): Promise<void>
 }
 export class SessionUnavailable extends Error {
-  constructor(readonly status: number | null) {
-    super('Device session temporarily unavailable (' + (status === null ? 'network error' : 'HTTP ' + status) + ').')
+  constructor(readonly status: number | null, readonly retryAfter: string | null = null, options?: ErrorOptions) {
+    super('Device session temporarily unavailable (' + (status === null ? 'network error' : 'HTTP ' + status) + ').', options)
   }
 }
 export class SessionRejected extends Error {
@@ -69,39 +71,40 @@ export class DeviceSessionClient {
     const raw = await this.storage.read()
     return raw === undefined ? undefined : decodeStored(raw)
   }
-  private async post(route: string, body: object, google?: string): Promise<Response> {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 12_000)
+  private async authRequest(route: string, init: RequestInit): Promise<Response> {
     try {
-      return await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/auth/' + route, {
-        method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', ...(google ? { Authorization: 'Bearer ' + google } : {}) },
-        body: JSON.stringify(body),
+      return await withCloudDeadline([], 12_000, async signal => {
+        const response = await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/' + route, {
+          ...init, credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+        })
+        // Keep the deadline active until the response body is consumed.
+        // Auth responses are deliberately small and never written to diagnostics.
+        const text = await response.text()
+        signal.throwIfAborted()
+        if (text.length > 32_768) throw new Error('Invalid device session response size.')
+        return new Response(response.status === 204 || response.status === 205 || response.status === 304 ? null : text,
+          { status: response.status, statusText: response.statusText, headers: response.headers })
       })
-    } catch { throw new SessionUnavailable(null) }
-    finally { clearTimeout(timeout) }
+    } catch (error) { throw new SessionUnavailable(null, null, { cause: error }) }
+  }
+  private post(route: string, body: object, google?: string): Promise<Response> {
+    return this.authRequest('auth/' + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(google ? { Authorization: 'Bearer ' + google } : {}) },
+      body: JSON.stringify(body),
+    })
   }
   private async legacyCapability(google: string, expected?: string): Promise<boolean> {
-    // During rolling deployment an old backend has no /auth/exchange route.
-    // Its authenticated discovery response is the version negotiation boundary.
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 12_000)
-    try {
-      const response = await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/session', {
-        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
-        headers: { Authorization: 'Bearer ' + google },
-      })
-      if (!response.ok) return false
-      const value: unknown = await response.json()
-      return object(value) && value.authOnly === true && value.progress === null &&
-        typeof value.userId === 'string' && /^[0-9]{1,128}$/.test(value.userId) &&
-        (expected === undefined || value.userId === expected) && value.deviceSessionsEnabled === undefined
-    } catch { return false }
-    finally { clearTimeout(timeout) }
+    // An old backend can be used only after authenticated discovery.
+    const response = await this.authRequest('session', { method: 'GET', headers: { Authorization: 'Bearer ' + google } })
+    if (!response.ok) return false
+    const value: unknown = await response.json().catch(() => undefined)
+    return object(value) && value.authOnly === true && value.progress === null &&
+      typeof value.userId === 'string' && /^[0-9]{1,128}$/.test(value.userId) &&
+      (expected === undefined || value.userId === expected) && value.deviceSessionsEnabled === undefined
   }
   private assertResponse(response: Response): void {
     if (response.status === 401) throw new SessionRejected()
-    if (!response.ok) throw new SessionUnavailable(response.status)
+    if (!response.ok) throw new SessionUnavailable(response.status, response.headers.get('Retry-After'))
   }
   exchange(google: string, expected?: string): Promise<string> {
     return this.run(async () => {
@@ -153,7 +156,7 @@ export class DeviceSessionClient {
     throw new SessionRejected()
   }
   /** Replace a stale access token only with a token from the same family.
-   * Renewal is serialized; no Google UI and no automatic mutation replay. */
+   * Renewal is serialized; no Google UI. */
   private tokenFor(presented: string, force = false): Promise<string> {
     return this.run(async () => {
       const current = this.access
@@ -179,12 +182,21 @@ export class DeviceSessionClient {
     try {
       const token = await this.tokenFor(presented)
       const response = await send(token)
-      if (response.status !== 401 || (init?.method ?? 'GET').toUpperCase() !== 'GET') return response
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const route = input.slice((this.baseUrl + '/trackforge/').length).split('?')[0]
+      // These deployed handlers all authenticate before any side effect.
+      // A received 401 is definitive denial, unlike a timeout or lost reply.
+      const safeDeniedWrite = method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync'].includes(route ?? '')
+      if (response.status !== 401 || (method !== 'GET' && !safeDeniedWrite)) return response
+      init?.signal?.throwIfAborted()
       const renewed = await this.tokenFor(token, true)
       return send(renewed)
     } catch (error) {
       if (error instanceof SessionRejected) return new Response(null, { status: 401 })
-      if (error instanceof SessionUnavailable) return new Response(null, { status: error.status === 429 ? 429 : 503 })
+      if (error instanceof SessionUnavailable) return new Response(null, {
+        status: error.status === 429 ? 429 : error.status === 403 ? 403 : 503,
+        ...(error.retryAfter ? { headers: { 'Retry-After': error.retryAfter } } : {}),
+      })
       throw error
     }
   }

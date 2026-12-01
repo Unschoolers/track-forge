@@ -37,16 +37,18 @@ Offline gameplay, local track/ghost/record libraries and pending activities surv
 
 **Release gate:** normal expiry and restart do not open Google UI; server outage does not clear remembered identity; revoked credentials cannot authorize writes; no data/consent loss. Backend rollout and session storage provisioning are explicit operational dependencies, not automatic setting changes.
 
-## Phase 2 — resilient HTTP boundary
+## Phase 2 — resilient HTTP boundary (implementation; verification pending)
 
 **Player value:** temporary network and API errors recover without disrupting the game.
-- [ ] Route account, progression, private track, ghost, record and personal sync calls through a shared authenticated transport.
-- [ ] Bounded timeout, cancellation, retry with exponential backoff/jitter, Retry-After handling, explicit error taxonomy. Distinguish 401 (refresh once), 403 (denied), 409 (reconcile), 429/5xx/network (transient), invalid payload and cancellation.
-- [ ] Replay a definitively denied request only after same-account renewal when the API guarantees authentication precedes side effects; retry ambiguous mutations only with a stable operation ID/idempotency contract or explicit read-back reconciliation.
-- [ ] Redacted diagnostics: route, status, category, attempt count, duration, next retry, last success. Preserve useful failure cause; never log credentials or raw user payloads.
-- [ ] Component/transport tests with injected fetch/clock; account switch during backoff, abort, refresh failures, repeated 401, Retry-After, timeout and safe/unsafe mutation behavior.
+- [x] Route account, progression, private track, ghost, record and personal sync calls through a shared authenticated transport.
+- [x] Bounded timeout, cancellation, retry with exponential backoff/jitter, Retry-After handling, explicit error taxonomy. Distinguish 401 (refresh once), 403 (denied), 409 (reconcile), 429/5xx/network (transient), invalid payload and cancellation.
+- [x] Replay a definitively denied request only after same-account renewal when the API guarantees authentication precedes side effects; retry ambiguous mutations only with a stable operation ID/idempotency contract or explicit read-back reconciliation.
+- [x] Redacted diagnostics: route, status, category, attempt count, duration, next retry, last success. Preserve useful failure cause; never log credentials or raw user payloads.
+- [x] Component/transport tests with injected fetch/clock; account switch during backoff, abort, refresh failures, repeated 401, Retry-After, timeout and safe/unsafe mutation behavior.
 
 **Release gate:** fault-injected reads recover within a bounded budget; mutations cannot double grant rewards or charge paint; game remains playable offline.
+
+Implementation: CloudHttpTransport is the shared authenticated application boundary. Default GET/HEAD budget is three attempts, 12 seconds each, exponential jittered 250/500 ms delays, respecting Retry-After up to three seconds per in-call wait (larger Retry-After returns a classified failure and suggested retry time). One attempt for ambiguous POST failures; no automatic replay after timeouts, 429/5xx or network errors. Caller and account-epoch abort signals cancel both requests and backoff, including stalled body reads. DeviceSessionClient bounds authentication response bodies and may replay one audited write only after a definitive HTTP 401, renewing the same opaque token family. The audited handlers authenticate before any effects; unknown writes and legacy Google mutations are not replayed. A repeated denial is final; no Google UI is opened by the transport. The session storage adapter confirms container existence on a missing item so missing infrastructure is not interpreted as revocation. Diagnostics include a rolling 16-event metadata-only history and last success, exposed in the existing Profile diagnostic export. No credentials, account identifiers, query values, or response payloads are recorded. Long Retry-After scheduling and durable mutation read-back belong to Phase 3. CI and real signed APK/API fault validation remain release gates.
 
 ## Phase 3 — resumable synchronization
 

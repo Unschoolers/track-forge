@@ -377,8 +377,9 @@ it('ignores a late cloud inventory response after startup cancellation', async (
   const controller = new AbortController()
   const pending = client.refresh(controller.signal)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/inventory',
-    expect.objectContaining({ signal: controller.signal }))
+    expect.objectContaining({ signal: expect.any(AbortSignal) }))
   controller.abort(new Error('Boot deadline'))
+  expect(transport.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
   complete(progressReply(2))
   await expect(pending).rejects.toThrow('Boot deadline')
   expect(client.snapshot()?.progress?.revision).toBe(1)
@@ -492,7 +493,7 @@ it.each([404, 503])('retains the failed account route and HTTP %s until a succes
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(new Response('', { status }))
     .mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: null, authOnly: true })))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover')
+  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover', undefined, { maxAttempts: 1 })
   await expect(client.signIn()).rejects.toThrow('Cloud server temporarily unavailable (session; HTTP ' + status + ')')
   expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'session', status })
   expect(client.snapshot()).toBeUndefined()
@@ -506,7 +507,7 @@ it.each([404, 429, 503])('retries a returning account after HTTP %s without requ
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>(async () => progressReply(2))
     .mockResolvedValueOnce(new Response('', { status }))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered, { maxAttempts: 1 })
   await expect(client.restore()).rejects.toThrow('temporarily unavailable')
   expect(client.snapshot()).toBeUndefined()
   expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'inventory', status })
@@ -525,7 +526,7 @@ it('retries a network failure without opening Google and still rejects an accoun
   const transport = vi.fn<typeof fetch>()
     .mockRejectedValueOnce(new TypeError('Network unavailable'))
     .mockResolvedValueOnce(sessionReply('other', true))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover', remembered)
+  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover', remembered, { maxAttempts: 1 })
   await expect(client.restore()).rejects.toThrow('network error')
   await expect(client.reconnect()).rejects.toThrow('Cloud account changed')
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
@@ -539,10 +540,46 @@ it('discards the temporarily retained credential on sign-out', async () => {
   const remembered = rememberedAccount('player')
   const google = returningIdentity()
   const transport = vi.fn<typeof fetch>(async () => new Response('', { status: 503 }))
-  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered, { maxAttempts: 1 })
   await expect(client.restore()).rejects.toThrow('503')
   await client.signOut()
   await expect(client.restore()).resolves.toBeUndefined()
   expect(transport).toHaveBeenCalledOnce()
   expect(remembered.read()).toBeNull()
+})
+
+it('recovers an account read and a personal-storage read after transient failures without another credential prompt', async () => {
+  const google = returningIdentity()
+  const account = () => new Response(JSON.stringify({ userId: 'player', progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true }))
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(account())
+    .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(account())
+    .mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(Response.json({ items: [] }))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, rememberedAccount(), { sleep: async () => undefined })
+  await client.signIn()
+  await expect(client.refresh()).resolves.toMatchObject({ userId: 'player' })
+  await expect(client.listPersonal('ghost')).resolves.toEqual({ items: [] })
+  expect(transport).toHaveBeenCalledTimes(5)
+  expect(google.requestCredential).toHaveBeenCalledOnce()
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  expect(client.connectionDiagnostics().transport?.recent.map(item => [item.route, item.category])).toEqual([
+    ['inventory', 'success'], ['inventory', 'server'], ['inventory', 'success'],
+    ['personal-sync', 'network'], ['personal-sync', 'success'],
+  ])
+})
+
+it('does not retry a failed read with the previous account bearer after switching during backoff', async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply('first'))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(reply('second'))
+  let inBackoff = false
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport, false, undefined, {
+    sleep: async () => { inBackoff = true; return new Promise<void>(() => undefined) },
+  })
+  await client.signIn()
+  const pending = expect(client.refresh()).rejects.toThrow('Account changed')
+  await vi.waitFor(() => expect(inBackoff).toBe(true))
+  await client.signIn()
+  await pending
+  expect(client.snapshot()?.userId).toBe('second')
+  expect(transport).toHaveBeenCalledTimes(3)
 })
