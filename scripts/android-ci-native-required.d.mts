@@ -12,3 +12,8 @@ export function buildPolicy(
   baseSha: string,
   diff?: (command: string, args: string[], options: { encoding: 'utf8'; maxBuffer: number }) => string,
 ): { native: boolean; release: boolean }
+export function qaScope(
+  eventName: string,
+  baseSha: string,
+  diff?: (command: string, args: string[], options: { encoding: 'utf8'; maxBuffer: number }) => string,
+): { lanes: boolean; mobile: boolean; physics: boolean }
