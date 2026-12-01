@@ -158,3 +158,17 @@ it('updates a mounted Profile on background sync completion without remounting o
   notify?.()
   expect(root.textContent).not.toContain('Syncing')
 })
+
+
+it('distinguishes a server outage from Google credential failure and keeps reconnect available', async () => {
+  const { root, client, transport } = mount('player')
+  transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Cloud server temporarily unavailable'))
+  expect(client.canRestore()).toBe(true)
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  expect(root.querySelector('[data-action="cloud-reconnect"]')).not.toBeNull()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-diagnostics"]')!.click()
+  expect(JSON.parse(root.querySelector('pre')!.textContent!).connection.lastAccountFailure).toEqual({ route: 'session', status: 503 })
+})

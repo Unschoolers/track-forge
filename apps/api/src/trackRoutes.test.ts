@@ -13,8 +13,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 it.each([undefined, 'false', 'TRUE'])('fails closed before auth or storage for %s', async flag => {
   vi.stubEnv('TRACKFORGE_ENABLED', flag)
   for (const method of ['GET', 'POST', 'OPTIONS']) {
-    const result = await trackBackupHandler({ method } as HttpRequest, {} as InvocationContext)
-    expect(result).toMatchObject({ status: 404, jsonBody: { error: 'Not found.' } })
+    const result = await trackBackupHandler({ method, headers: new Headers() } as HttpRequest, {} as InvocationContext)
+    expect(result.status).toBe(method === 'OPTIONS' ? 204 : 503)
+    if (method !== 'OPTIONS') expect(result.jsonBody).toEqual({ error: 'Cloud service temporarily unavailable.' })
   }
   expect(getConfig).not.toHaveBeenCalled()
   expect(gameUser).not.toHaveBeenCalled()

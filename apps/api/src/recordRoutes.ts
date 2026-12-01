@@ -6,11 +6,11 @@ import { rankedRecords, recordsEnabled } from './raceRecordStorage.js'
 
 export function recordHandler(action: 'leaderboard' | 'ghost') {
   return async (request: HttpRequest, context: InvocationContext) => {
-    if (!recordsEnabled()) return response(404, { error: 'Not found.' })
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
       if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (!recordsEnabled()) return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
       if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)

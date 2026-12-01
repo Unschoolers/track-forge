@@ -20,10 +20,10 @@ describe('disabled cloud progression', () => {
     vi.stubEnv('TRACKFORGE_ENABLED', flag)
     for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity'] as const) {
       for (const method of ['GET', 'POST', 'OPTIONS']) {
-        const request = { method } as HttpRequest
+        const request = { method, headers: new Headers() } as HttpRequest
         const result = await handler(action)(request, {} as InvocationContext)
-        expect(result.status).toBe(404)
-        expect(result.jsonBody).toEqual({ error: 'Not found.' })
+        expect(result.status).toBe(method === 'OPTIONS' ? 204 : 503)
+        if (method !== 'OPTIONS') expect(result.jsonBody).toEqual({ error: 'Cloud service temporarily unavailable.' })
       }
     }
     for (const dependency of [getConfig, gameUser, readProgress, initializeProgress, changeProgress, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt]) {
@@ -36,7 +36,7 @@ it('uses the same operational switch for sign-in and inventory', async () => {
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
-  expect((await sessionHandler(request, context)).status).toBe(404)
+  expect((await sessionHandler(request, context)).status).toBe(503)
   expect(gameUser).not.toHaveBeenCalled()
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
@@ -89,7 +89,7 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
   const origin = `${capacitor.server.androidScheme}://${capacitor.server.hostname}`
   const deployment = readFileSync(new URL('.github/workflows/deploy-api.yml', root), 'utf8')
   const local = JSON.parse(readFileSync(new URL('apps/api/local.settings.json.example', root), 'utf8'))
-  expect(deployment).toContain(`TRACKFORGE_ALLOWED_ORIGINS=${origin} --output none`)
+  expect(deployment).toContain(`.TRACKFORGE_ALLOWED_ORIGINS == "${origin}"`)
   expect(local.Values.TRACKFORGE_ALLOWED_ORIGINS).toBe(origin)
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
@@ -111,6 +111,13 @@ it('keeps deployment CORS aligned with the Android WebView and permits only its 
   expect((await handler('inventory')(preflight(origin), context)).status).toBe(204)
   expect(gameUser).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
+  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  expect((await sessionHandler(preflight(origin), context)).status).toBe(204)
+  const maintenance = await sessionHandler({ method: 'GET', headers: new Headers({ origin }) } as HttpRequest, context)
+  expect(maintenance).toMatchObject({ status: 503, jsonBody: { error: 'Cloud service temporarily unavailable.' },
+    headers: { 'Access-Control-Allow-Origin': origin } })
+  expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
+  expect(gameUser).not.toHaveBeenCalled()
 })
 
 it('advertises inventory availability only when explicitly enabled without reading player data', async () => {

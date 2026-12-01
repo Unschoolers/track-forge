@@ -15,11 +15,11 @@ import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
-    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
       if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
@@ -66,11 +66,11 @@ for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'ev
 
 /** Backward-compatible session discovery; never reads or mutates inventory. */
 export async function sessionHandler(request: HttpRequest, context: InvocationContext) {
-  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     return response(200, { userId, progress: null, authOnly: true,

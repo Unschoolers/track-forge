@@ -19,7 +19,7 @@ const context = { error: vi.fn() } as unknown as InvocationContext
 it.each([undefined, 'false', 'TRUE'])('requires the operational switch before auth or storage: %s', async flag => {
   vi.stubEnv('TRACKFORGE_ENABLED', flag)
   for (const action of ['leaderboard', 'ghost'] as const) {
-    expect(await recordHandler(action)({ method: 'GET' } as HttpRequest, context)).toMatchObject({ status: 404 })
+    expect(await recordHandler(action)({ method: 'GET', headers: new Headers() } as HttpRequest, context)).toMatchObject({ status: 503 })
   }
   await expect(commitVerifiedRaceRecord(config, {} as VerifiedRace, 0)).rejects.toMatchObject({ status: 404 })
   expect(getConfig).not.toHaveBeenCalled()
