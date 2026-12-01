@@ -80,12 +80,16 @@ export class PersonalSync {
       emit(0, 'Checking ' + label)
       const remote: PersonalSyncItem[] = []
       let cursor: string | undefined
+      let compactionEnabled = false
+      const versions = new Map<string, number>()
       const cursors = new Set<string>()
       do {
         check()
         const page = await cloud.listPersonal(kind, cursor, signal)
         check()
         remote.push(...page.items)
+        compactionEnabled ||= page.compactionEnabled === true
+        for (const item of page.items) versions.set(item.key, (versions.get(item.key) ?? 0) + 1)
         cursor = page.cursor
         if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
         if (cursor) cursors.add(cursor)
@@ -177,7 +181,20 @@ export class PersonalSync {
         seen.add(item.id)
         if (kind === 'track') { baseline.set(itemKey, hash); pendingTracks.delete(itemKey) }
         uploaded++
+        versions.set(itemKey, (versions.get(itemKey) ?? 0) + 1)
         checkpoint()
+      }
+      // Only compact after a completed pull/push; explicit recovery remains
+      // read-only. Bound maintenance work so a large library cannot monopolize sync.
+      if (kind !== 'track' && compactionEnabled && cloud.compactPersonal) {
+        const targets = [...versions].filter(([, count]) => count > 1)
+          .sort((a, b) => b[1] - a[1]).slice(0, 5)
+        for (const [itemKey] of targets) {
+          check()
+          emit(.99, 'Consolidating ' + label)
+          await cloud.compactPersonal(kind, itemKey, signal)
+          check()
+        }
       }
       check()
       emit(1, 'Synchronized ' + label)
