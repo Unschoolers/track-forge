@@ -123,6 +123,7 @@ export interface CloudProgressPort {
 }
 
 class ExpiredCredential extends Error {}
+class TemporaryAccountFailure extends Error {}
 
 /** The token is memory-only. A sign-out/account switch invalidates all in-flight responses. */
 export class CloudProgressClient implements CloudProgressPort {
@@ -165,13 +166,22 @@ export class CloudProgressClient implements CloudProgressPort {
     return Boolean(this.remembered?.read() && (!this.account || !this.token || this.needsCredentialRenewal()))
   }
 
+  /** Reuse an in-memory credential only for retrying a failed read of the same remembered account. */
+  private retryCredential(expected: string): string | undefined {
+    if (this.userId !== expected || !this.lastAccountFailure || this.account ||
+      (this.credentialExpiresAt !== null && this.credentialExpiresAt <= Date.now())) return undefined
+    return this.token
+  }
+
   /** Explicit user gesture; verify the same remembered subject and preserve backup consent. */
   async reconnect(): Promise<CloudAccount> {
     const expected = this.remembered?.read()
     if (!expected) return this.signIn()
     if (this.credentialRequest || this.restoring) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
+    const retry = this.retryCredential(expected)
     return this.connect(async () => {
+      if (retry) return retry
       try { return await this.requestCredentialOnce() }
       catch (error) {
         if (this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
@@ -226,7 +236,8 @@ export class CloudProgressClient implements CloudProgressPort {
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
     if (this.automaticRestoreBlocked) return Promise.reject(new Error('Reconnect in Profile. Last automatic sign-in: ' + this.automaticRestoreBlocked))
-    const pending = this.connect(() => this.requestCredentialOnce(expected), expected, signal).catch((error: unknown) => {
+    const retry = this.retryCredential(expected)
+    const pending = this.connect(() => retry ? Promise.resolve(retry) : this.requestCredentialOnce(expected), expected, signal).catch((error: unknown) => {
       if (error instanceof ExpiredCredential && this.remembered?.read() === expected) this.automaticRestoreBlocked = error.message
       throw error
     })
@@ -249,6 +260,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.lastInventoryReadAt = null
     this.lastInventoryReadMs = null
     this.lastCredentialMs = null
+    this.lastAccountFailure = undefined
     try {
       signal?.throwIfAborted()
       const credentialStarted = Date.now()
@@ -266,7 +278,19 @@ export class CloudProgressClient implements CloudProgressPort {
       this.automaticRestoreBlocked = undefined
       return account
     } catch (error) {
-      if (generation === this.generation) { this.token = undefined; this.userId = undefined; this.account = undefined; this.credentialExpiresAt = null; this.lastInventoryReadAt = null }
+      if (generation === this.generation) {
+        // A temporary API failure is not a Google credential failure. Keep only the
+        // same-account credential in memory; never expose a partially loaded account.
+        const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
+          error instanceof TemporaryAccountFailure && !signal?.aborted
+        this.account = undefined
+        this.lastInventoryReadAt = null
+        if (!keepCredential) {
+          this.token = undefined
+          this.userId = undefined
+          this.credentialExpiresAt = null
+        }
+      }
       throw error
     }
   }
@@ -462,7 +486,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }).catch((error: unknown) => {
       if (accountRoute && generation === this.generation && !signal?.aborted) {
         this.lastAccountFailure = { route: accountRoute, status: null }
-        throw new Error('Cloud server temporarily unavailable (' + accountRoute + '; network error).', { cause: error })
+        throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; network error).', { cause: error })
       }
       throw error
     })
@@ -488,8 +512,8 @@ export class CloudProgressClient implements CloudProgressPort {
         throw new Error('Legacy import is not authorized for this account. Refresh after authorization.')
       }
     }
-    if (accountRoute && (response.status === 404 || response.status >= 500)) {
-      throw new Error('Cloud server temporarily unavailable (' + accountRoute + '; HTTP ' + response.status + ').')
+    if (accountRoute && (response.status === 404 || response.status === 429 || response.status >= 500)) {
+      throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; HTTP ' + response.status + ').')
     }
     if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
     const value: unknown = await response.json()
