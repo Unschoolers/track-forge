@@ -137,3 +137,19 @@ OS background worker is introduced. Existing immutable item acknowledgements,
 per-item checkpoints, account isolation and conflict preservation remain intact.
 Diagnostics report the pending follow-up and elapsed account, quest, track,
 record and ghost phases for the latest attempt. The title remains usable offline.
+
+
+### Prompt-free navigation and account error recovery
+
+Credential Manager's automatic mode can show native UI; it is not a silent
+OAuth refresh-token flow. Keep valid ID tokens until their actual expiry.
+Gameplay and Profile navigation never requests credentials, even after 401.
+An automatic restore is allowed at startup or an unobstructed home sync;
+if Google cancels or rejects it, require the explicit Profile Reconnect action
+instead of repeatedly opening the picker. A startup abort does not open a
+second native credential picker while the original request is pending.
+Reconnect verifies the remembered subject and preserves backup consent.
+Disconnect/Forget remain explicit account-switch mechanisms. Inventory writes
+are not replayed after failure. Successful account and quest phases clear only
+the corresponding earlier error, retaining unresolved personal-library errors.
+Diagnostics include the failed phase. No new token persistence or API changes.
