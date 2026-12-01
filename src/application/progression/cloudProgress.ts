@@ -166,7 +166,13 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!expected) return this.signIn()
     if (this.credentialRequest || this.restoring) throw new Error('A Google credential request is already in progress.')
     this.automaticRestoreBlocked = undefined
-    return this.connect(() => this.requestCredentialOnce(), expected)
+    return this.connect(async () => {
+      try { return await this.requestCredentialOnce() }
+      catch (error) {
+        if (this.remembered?.read() === expected) this.automaticRestoreBlocked = error instanceof Error ? error.message : 'Google sign-in failed.'
+        throw error
+      }
+    }, expected)
   }
 
   private requestCredentialOnce(owner?: string): Promise<string> {
