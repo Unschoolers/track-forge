@@ -23,10 +23,8 @@ import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
-import { BrowserQuestRepository } from '@/infrastructure/storage/questRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import { QuestService } from '@/application/progression/questService'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
 import { PhaserSceneHost } from '@/phaser/sceneHost'
@@ -120,7 +118,6 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
 const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
-  quests: new QuestService(new BrowserQuestRepository(storage)),
   isOnline: () => navigator.onLine,
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
