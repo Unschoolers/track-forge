@@ -103,7 +103,9 @@ export class BrowserGhostRepository implements GhostStore {
   mergeCloudRun(key: string, value: unknown): boolean {
     if (!validCloudRun(key, value)) throw new Error('Invalid cloud ghost.')
     const { runs } = this.all()
-    if (runs[key] && runs[key].time <= value.time) return true
+    const current = runs[key]
+    if (current && (current.time < value.time ||
+      (current.time === value.time && JSON.stringify(current) <= JSON.stringify(value)))) return true
     return this.write({ ...runs, [key]: value })
   }
 
