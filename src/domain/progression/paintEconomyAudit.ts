@@ -83,6 +83,7 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
       for (const color of CAR_PALETTE[car]) expected400[color] += count * (paintDropRate(car, color, featured) ?? 0) * (source.period === 'weekly' ? 4 : 1)
     }
   }
+  if (PAINT_IDS.some(color => !Number.isSafeInteger(earned[color]) || !Number.isSafeInteger(spent[color]) || !Number.isSafeInteger(expected400[color]))) throw new Error('Paint analytics count overflow.')
   return { transactions: transactions.length, openings, legacyOpenings, claims, dailyClaims, weeklyClaims, unlocks, earned, spent, expected400, issues }
 }
 
@@ -125,8 +126,9 @@ export function auditPaintWallet(inventory: PaintInventory, sequence: number, tr
     ? Object.fromEntries(PAINT_IDS.map((color, index) => [color, Number(values[index])])) as PaintInventory : null
   const totals = summarizePaintEconomy(transactions)
   const matches = complete && !sequenceErrors && !negativeHistoricalBalances && !mismatchedColors.length && !Object.keys(totals.issues).length && totals.openings === 1
-  const meanUnlockAgeMs = complete && openingAt !== undefined && purchaseTimes.length
-    ? purchaseTimes.reduce((sum, time) => sum + (time - openingAt!), 0) / purchaseTimes.length : null
+  const opened = openingAt
+  const meanUnlockAgeMs = matches && opened !== undefined && purchaseTimes.length
+    ? purchaseTimes.reduce((sum, time) => sum + (time - opened), 0) / purchaseTimes.length : null
   return { complete, matches, scanned: transactions.length, snapshotSequence: sequence,
     remainingBefore: next > 0 ? next + 1 : null, sequenceErrors, negativeHistoricalBalances,
     mismatchedColors, reconstructed, totals, meanUnlockAgeMs }
