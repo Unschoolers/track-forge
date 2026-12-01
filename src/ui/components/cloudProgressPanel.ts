@@ -22,7 +22,8 @@ function accountIcon(): SVGSVGElement {
 
 export function createCloudProgressPanel(client: CloudProgressPort, local: QuestLedger | undefined,
   syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
-  syncInfo?: () => CloudSyncInfo): HTMLElement {
+  syncInfo?: () => CloudSyncInfo, subscribeSync?: (listener: () => void) => () => void,
+  registerCleanup?: (cleanup: () => void) => void): HTMLElement {
   const root = element('section', 'cloud-account')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
@@ -30,6 +31,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
   let result = ''
   let menuOpen = false
   let diagnosticsOpen = false
+  let disposed = false
   function run(operation: () => Promise<void>): void {
     if (busy) return
     menuOpen = false
@@ -57,18 +59,20 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       trackBackupsAllowed: account?.trackBackupsAllowed ?? false,
       personalRecordsAllowed: account?.personalRecordsAllowed ?? false,
       automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
+      connection: client.connectionDiagnostics?.() ?? null,
       lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
       lastError: redact(error || info?.lastError), lastResult: redact(result || info?.lastResult),
     }
   }
   function render(): void {
+    if (disposed) return
     account = client.snapshot()
     const info = syncInfo?.()
     const failed = Boolean(error || info?.lastError)
     const setup = Boolean(account?.trackBackupsAllowed && account.progress && syncDevice && !info?.enabled)
     const connected = Boolean(account)
     const syncing = busy || Boolean(info?.busy)
-    const status = syncing ? 'Synchronizing…' : !connected
+    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
@@ -167,9 +171,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     }
   }
   render()
+  const unsubscribe = subscribeSync?.(render)
+  registerCleanup?.(() => { disposed = true; unsubscribe?.() })
   if (!syncInfo?.().busy) {
-    if (account) run(async () => { await client.refresh() })
-    else if (client.canRestore?.() && client.restore) run(async () => { await client.restore?.() })
+    if (account && (client.needsRefresh?.() ?? true)) run(async () => { await client.refresh() })
+    else if (!account && client.canRestore?.() && client.restore) run(async () => { await client.restore?.() })
   }
   return root
 }

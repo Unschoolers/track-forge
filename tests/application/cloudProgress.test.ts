@@ -383,3 +383,52 @@ it('ignores a late cloud inventory response after startup cancellation', async (
   await expect(pending).rejects.toThrow('Boot deadline')
   expect(client.snapshot()?.progress?.revision).toBe(1)
 })
+
+
+it('caches the last verified inventory for five minutes, but explicit refresh still reads the server', async () => {
+  let now = 1_800_000_000_000
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    const transport = vi.fn<typeof fetch>(async () => progressReply(2))
+    const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+    expect(client.needsRefresh()).toBe(true)
+    await client.signIn()
+    expect(client.needsRefresh()).toBe(false)
+    now += 299_999
+    expect(client.needsRefresh()).toBe(false)
+    now += 1
+    expect(client.needsRefresh()).toBe(true)
+    await client.refresh()
+    expect(client.needsRefresh()).toBe(false)
+    expect(transport).toHaveBeenCalledTimes(2)
+    transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+    await expect(client.paint('blue', 'factory')).rejects.toThrow('409')
+    expect(client.needsRefresh()).toBe(true)
+    await client.signOut()
+    expect(client.needsRefresh()).toBe(true)
+    expect(client.connectionDiagnostics().credentialExpiresAt).toBeNull()
+  } finally { clock.mockRestore() }
+})
+
+it('renews an expiring Google ID token before a read without making an expired-token API call', async () => {
+  let now = 1_800_000_000_000
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    const token = (expires: number) => 'header.' + btoa(JSON.stringify({ exp: expires / 1000 })) + '.signature'
+    const google = returningIdentity()
+    google.requestCredential.mockResolvedValueOnce(token(now + 3600_000))
+    google.requestAutomaticCredential.mockImplementationOnce(async () => token(now + 3600_000))
+    const transport = vi.fn<typeof fetch>(async () => progressReply(2))
+    const client = new CloudProgressClient('https://game.example/api', google, transport, false, rememberedAccount())
+    await client.signIn()
+    const originalExpiry = client.connectionDiagnostics().credentialExpiresAt
+    now += 3480_000
+    expect(client.needsCredentialRenewal()).toBe(true)
+    await client.refresh()
+    expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledTimes(2)
+    expect(client.needsCredentialRenewal()).toBe(false)
+    expect(client.connectionDiagnostics().credentialExpiresAt).toBeGreaterThan(originalExpiry!)
+    expect(client.snapshot()?.userId).toBe('player')
+  } finally { clock.mockRestore() }
+})

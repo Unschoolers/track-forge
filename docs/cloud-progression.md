@@ -101,3 +101,21 @@ Deploy Track Forge API runs automatically on main when API verification dependen
 ### Consolidated Backend workflow
 
 The Backend workflow (deploy-api.yml) replaces the separate Verify Track Forge API and Deploy Track Forge API entries. PRs verify and package without Azure access; eligible main changes automatically deploy, check all four Cosmos containers and activate production. Manual dispatch is for retries only. No activation inputs are required.
+
+
+### Profile lifecycle and credential renewal
+
+Profile reuses an accepted inventory snapshot for up to five minutes, unless the
+credential is near expiry, the account is missing, or an inventory conflict
+invalidated freshness. Explicit refreshes and gameplay synchronization still
+contact the API; stale revisions must never be accepted. The client reads the
+Google ID token's unverified expiry only as a renewal scheduling hint (two-minute
+margin); the server still verifies every credential. Credential Manager renews
+the remembered account before a read or controller-initiated write when needed.
+Mutations rejected by the server are not replayed automatically. No refresh token
+or credential is persisted. The Profile listens to controller synchronization
+state independently of modal rendering, preserving unsaved name edits and
+removing the subscription when Options closes. Diagnostics include credential
+expiry and last credential/inventory read timings, without token contents.
+Native background/resume does not itself start a full synchronization; existing
+home-transition and explicit backup policies remain unchanged.

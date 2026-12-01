@@ -75,6 +75,7 @@ export interface AppControllerDependencies {
 
 export class AppController {
   private readonly events = new EventBus<AppEvent>()
+  private readonly cloudSyncEvents = new EventBus<void>()
   private readonly now: () => number
   private readonly library: TrackLibraryService
   private state: AppSnapshot
@@ -744,6 +745,7 @@ export class AppController {
     this.destroyed = true
     this.editorSession.discardPendingSave()
     this.events.clear()
+    this.cloudSyncEvents.clear()
     this.unsubscribeRace?.()
     this.unsubscribeRace = undefined
     this.unsubscribeNearby?.()
@@ -1229,6 +1231,15 @@ export class AppController {
     }
   }
 
+  subscribeCloudSync(listener: () => void): Unsubscribe {
+    return this.cloudSyncEvents.subscribe(listener)
+  }
+
+  private setCloudBusy(busy: boolean): void {
+    this.cloudBusy = busy
+    this.cloudSyncEvents.publish()
+  }
+
   cloudSyncInfo(): CloudSyncInfo {
     const cloud = this.dependencies.cloudProgress
     const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.()
@@ -1300,7 +1311,7 @@ export class AppController {
   async syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
     const cloud = this.dependencies.cloudProgress
     if (!cloud?.canRestore?.() || this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.cloudBusy) return
-    this.cloudBusy = true
+    this.setCloudBusy(true)
     try {
       await this.synchronizeAccount(cloud, false, signal, report)
       this.cloudError = null
@@ -1308,7 +1319,7 @@ export class AppController {
       this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
       throw error
     } finally {
-      this.cloudBusy = false
+      this.setCloudBusy(false)
       if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type === 'none') {
         this.update({ ...this.state, ...this.librarySnapshot() })
       }
@@ -1319,7 +1330,7 @@ export class AppController {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
     if (this.cloudBusy) throw new Error('Synchronization already in progress.')
-    this.cloudBusy = true
+    this.setCloudBusy(true)
     try {
       if (recoverMissing) {
         if (!this.dependencies.personalSync) throw new Error('Cloud recovery unavailable.')
@@ -1328,7 +1339,7 @@ export class AppController {
       const result = await this.synchronizeAccount(cloud, true)
       this.cloudError = null
       return result
-    } finally { this.cloudBusy = false }
+    } finally { this.setCloudBusy(false) }
   }
 
   private refreshCloudGameplay(): void {
@@ -1379,16 +1390,24 @@ export class AppController {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || this.cloudBusy || (!read && (!cloud.snapshot()?.progress || this.cloudError))) return
     const owner = cloud.snapshot()?.userId
-    this.cloudBusy = true
     this.cloudError = null
     this.personalSyncNotice = null
+    this.setCloudBusy(true)
     this.update({ ...this.state, notice: null })
-    void operation(cloud).catch((error: unknown) => {
+    // Renew before starting a write, never retry a write after an ambiguous response.
+    const perform = async () => {
+      if (!read && cloud.needsCredentialRenewal?.()) {
+        const account = await cloud.refresh()
+        if (this.destroyed || account.userId !== owner) throw new Error('Account changed.')
+      }
+      if (!this.destroyed) await operation(cloud)
+    }
+    void perform().catch((error: unknown) => {
       const currentOwner = cloud.snapshot()?.userId
       if (owner && currentOwner && owner !== currentOwner) return
       this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
     }).finally(() => {
-      this.cloudBusy = false
+      this.setCloudBusy(false)
       if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
     })
   }
