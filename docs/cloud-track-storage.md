@@ -70,3 +70,23 @@ The /api/trackforge/personal-sync route uses authenticated, private items of kin
 ## Current production access (supersedes preview gates above)
 
 Private track backup, personal score and ghost synchronization, and owner-only record reads are available to every authenticated Google account while TRACKFORGE_ENABLED is true. No subject allowlist or per-feature switch remains. Authentication, ownership checks, immutable snapshots, size limits and hash validation are unchanged. No public publishing or ranked submission route is introduced. Total account storage quotas and retention are not implemented; monitor storage and request costs.
+
+## Personal sync consolidation (Phase 3 early slice)
+
+Immutable content hashes still protect normal POST/GET and old APK compatibility. A separate bounded maintenance endpoint consolidates personal-sync rows per authenticated account partition and exact local key, never verified records/ghosts or private-track-revision backups.
+
+- Ghosts: existing shared replay validation, fastest valid run; equal times use deterministic serialized-content tie-break to make devices converge.
+- Scores: use existing shared decoder and top-five-per-category rule; merge distinct entries from the selected snapshots, retain unsupported or lossy-decoded snapshots. Equal-time ordering is deterministic. The canonical merged result is created if absent.
+- Tracks: operator review only, compact JSON-equivalent snapshots (object property order differences). Different geometry, race revision, name, timestamp, signatures, and other metadata are preserved. Do not infer that a newer track edit supersedes an older one or discard historical dependencies.
+- Each transaction examines at most 24 rows and 16 MB raw input for one key. Validated survivor creation or conditional replacement and conditional deletion of superseded rows commit in one Cosmos transactional batch within the same partition. Conflict/missing source aborts the transaction; a later pass can replan. Exact original hashes still identify normal uploads. A different device listing an item just before compaction may need to retry normal sync on 404; no replacement content is returned under an old hash.
+- New clients automatically compact up to five repeated keys per score/ghost kind after normal pull/push when the backend advertises capability. Explicit recovery remains read-only. Legacy clients remain compatible; they do not trigger maintenance. No automatic track cleanup or container TTL.
+
+### Operational rollout and preview
+
+Deploy backend/client first with `TRACKFORGE_SYNC_COMPACTION_ENABLED` absent or false. Operator-only function-key protected POST `/api/trackforge/diagnostics/personal-sync-compaction` takes:
+
+```json
+{"kind":"ghost","partition":"<64-character partition hash>","key":"<exact local key>","apply":false}
+```
+
+Use the relevant partition field (/ghostId, /leaderboardId, /trackId) and c.key from the Cosmos query. No Google subject or raw payload is returned. Report fields: examined, removable, removed, rawBytesReclaimed (uncompressed, not billed storage), createsSnapshot, skipped, dryRun. Check representative account/key groups for all three kinds; confirm a recoverable Cosmos backup exists before enabling deletion. Dry run never writes. After review and approval, explicitly set `TRACKFORGE_SYNC_COMPACTION_ENABLED=true` in the Function App. New clients will incrementally consolidate scores and ghosts at the end of normal sync; operator can submit apply:true per reviewed key, with the same safety rules re-evaluated against current data. Track compaction requires review of pending track acknowledgements / device baselines and should be done while the affected devices are idle. Repeat dry run after apply. Do not add TTL. No production settings or stored data are changed by this PR itself; turning flag off stops maintenance but does not restore previously removed versions. A safe retention policy for distinct track revisions and tombstones requires separate conflict/dependency design.
