@@ -1656,10 +1656,9 @@ describe('startup cloud lifecycle', () => {
       userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true,
       progress: { ledger: newQuestLedger(500), revision: 1, ownedOutfits: [], legacyImported: false },
     })))
-    const cloud = new CloudProgressClient('https://game.example/api', {
-      requestCredential: async () => 'token', requestAutomaticCredential: async () => 'token',
-      clearCredentialState: async () => undefined,
-    }, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } })
+    const google = { requestCredential: vi.fn(async () => 'token'), requestAutomaticCredential: vi.fn(async () => 'token'),
+      clearCredentialState: async () => undefined }
+    const cloud = new CloudProgressClient('https://game.example/api', google, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } })
     const sync = vi.fn<PersonalSync['sync']>(async (_explicit, _recover, _signal, report) => {
       report?.(0, 'Checking tracks')
       report?.(.5, 'Checking records')
@@ -1668,7 +1667,7 @@ describe('startup cloud lifecycle', () => {
     })
     const personalSync = { enabled: () => consent, sync }
     const quests = new QuestService({ load: () => newQuestLedger(500), save: () => true })
-    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync), transport, cloud, sync }
+    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync), transport, cloud, sync, google }
   }
 
   it('makes the inventory available at boot without listing personal files and syncs once after entry', async () => {
@@ -1683,7 +1682,7 @@ describe('startup cloud lifecycle', () => {
       await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
       expect(sync).toHaveBeenCalledOnce()
       expect(transport).toHaveBeenCalledTimes(1)
-      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, tracks: 0, records: 0, ghosts: 0 })
+      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
       expect(controller.cloudSyncInfo().lastError).toBeNull()
     } finally { controller.destroy() }
   })
@@ -1709,6 +1708,43 @@ describe('startup cloud lifecycle', () => {
       controller.requestStartupFollowup()
       await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
       expect(sync).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
+  })
+
+  it('keeps navigation prompt-free after a rejected token and clears recovered account errors', async () => {
+    const { controller, transport, cloud, google } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().errorPhase).toBe('account'))
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+      expect(controller.snapshot().quests?.readOnly).toBe(true)
+      await cloud.reconnect()
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      expect(controller.cloudSyncInfo().lastError).toBeNull()
+      expect(controller.cloudSyncInfo().errorPhase).toBeNull()
+      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+    } finally { controller.destroy() }
+  })
+
+  it('keeps a real library failure visible after successful inventory-only navigation', async () => {
+    const { controller, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      sync.mockRejectedValueOnce(new Error('Backup upload failed'))
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed'))
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed')
+      expect(controller.cloudSyncInfo().errorPhase).toBe('library')
     } finally { controller.destroy() }
   })
 
