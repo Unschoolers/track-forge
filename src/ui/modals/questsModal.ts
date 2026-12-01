@@ -1,3 +1,4 @@
+import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -97,7 +98,9 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     tabButtons.set(period, tab)
   }
   if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · gameplay progress is saved to your Google account.'))
-  questView.append(toolbar, tabs)
+  const featured = featuredPaintCar(ledger.weekly.id)
+  const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
+  questView.append(toolbar, element('p', 'quest-reset', `★ Weekly boost: ${featuredLabel} · Super rare 1% → 3% per car (all quest rewards)`), tabs)
   frame.body.append(questView, collectionView)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
