@@ -62,7 +62,7 @@ export interface AppControllerDependencies {
   readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
-  readonly personalSync?: PersonalSync
+  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -1355,6 +1355,7 @@ export class AppController {
     const cloud = this.dependencies.cloudProgress
     if (this.destroyed || (!cloud?.snapshot() && !cloud?.canRestore?.())) return
     this.startupFollowupPending = true
+    this.cloudSyncEvents.publish()
     this.drainStartupFollowup()
   }
 
