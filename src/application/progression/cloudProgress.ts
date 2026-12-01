@@ -220,7 +220,10 @@ export class CloudProgressClient implements CloudProgressPort {
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
     if (this.automaticRestoreBlocked) return Promise.reject(new Error('Reconnect in Profile. Last automatic sign-in: ' + this.automaticRestoreBlocked))
-    const pending = this.connect(() => this.requestCredentialOnce(expected), expected, signal)
+    const pending = this.connect(() => this.requestCredentialOnce(expected), expected, signal).catch((error: unknown) => {
+      if (error instanceof ExpiredCredential && this.remembered?.read() === expected) this.automaticRestoreBlocked = error.message
+      throw error
+    })
     this.restoring = pending
     void pending.then(() => {
       if (this.restoring === pending) this.restoring = undefined
