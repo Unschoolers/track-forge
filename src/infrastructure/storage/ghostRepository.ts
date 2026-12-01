@@ -15,7 +15,7 @@ const STORAGE_KEY = 'trackforge-ghost-runs-v2'
 const LEGACY_STORAGE_KEY = 'trackforge-ghost-runs-v1'
 const MAX_RUNS = 20
 
-export function validRun(value: unknown): value is GhostRun {
+function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
   if (run.playerTuning !== undefined) {
@@ -39,11 +39,6 @@ export function validRun(value: unknown): value is GhostRun {
       (frame.cut === undefined || typeof frame.cut === 'boolean') &&
       (frame.structureRunId === null || typeof frame.structureRunId === 'string'))
   )
-}
-
-export function validCloudRun(key: string, value: unknown): value is GhostRun {
-  return validRun(value) && key.length <= 512 && /\|(forward|reverse)\|(blue|red|green|yellow)\|[1-3]$/.test(key) &&
-    key.endsWith('|' + value.car + '|' + key.split('|').at(-1))
 }
 
 /** Best ghost for each exact car, track revision, direction and laps. */
@@ -101,11 +96,9 @@ export class BrowserGhostRepository implements GhostStore {
   cloudRuns(): Readonly<Record<string, GhostRun>> { return this.all().runs }
 
   mergeCloudRun(key: string, value: unknown): boolean {
-    if (!validCloudRun(key, value)) throw new Error('Invalid cloud ghost.')
+    if (!validRun(value) || key.length > 512 || !key.match(/\|(forward|reverse)\|(blue|red|green|yellow)\|[1-3]$/) || !key.endsWith('|' + value.car + '|' + key.split('|').at(-1))) throw new Error('Invalid cloud ghost.')
     const { runs } = this.all()
-    const current = runs[key]
-    if (current && (current.time < value.time ||
-      (current.time === value.time && JSON.stringify(current) <= JSON.stringify(value)))) return true
+    if (runs[key] && runs[key].time <= value.time) return true
     return this.write({ ...runs, [key]: value })
   }
 

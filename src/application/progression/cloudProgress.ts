@@ -53,7 +53,7 @@ export interface CasualActivity {
 
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
-export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly compactionEnabled?: boolean }
+export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
 export interface CloudSyncInfo {
@@ -102,9 +102,8 @@ export interface CloudProgressPort {
   requiresReconnect?(): boolean
   reconnect?(): Promise<CloudAccount>
   connectionDiagnostics?(): CloudConnectionDiagnostics
-  compactPersonal?(kind: 'score' | 'ghost', key: string, signal?: AbortSignal): Promise<void>
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
-  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
@@ -399,19 +398,11 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
-      return { items: value.items.map(decodePersonalItem), ...(value.compactionEnabled === true ? { compactionEnabled: true } : {}), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+      return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
   }
-  async compactPersonal(kind: 'score' | 'ghost', key: string, signal?: AbortSignal): Promise<void> {
-    await this.trackRequest('personal-sync/compact', { method: 'POST', body: JSON.stringify({ kind, key }),
-      headers: { 'Content-Type': 'application/json' } }, async response => {
-      const value: unknown = await response.json()
-      if (!object(value) || typeof value.enabled !== 'boolean' ||
-          (value.enabled && (!Number.isSafeInteger(value.removed) || !Number.isSafeInteger(value.examined)))) throw new Error('Invalid compaction response.')
-    }, true, signal)
-  }
-  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem> {
-    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
+  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
+    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
   async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }> {
     return this.personalRequest(kind, { id }, { method: 'GET' }, async response => {

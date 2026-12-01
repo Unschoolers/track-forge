@@ -11,7 +11,7 @@ import {
 } from '@/domain/model'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
-export function decodeScore(value: unknown): ScoreEntry | undefined {
+function decodeScore(value: unknown): ScoreEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const item = value as Record<string, unknown>
   let playerTuning: PlayerTuning | undefined
@@ -61,11 +61,10 @@ function categoryKey(score: ScoreEntry): string {
 }
 
 /** Retain the five best scores per category with one accounting pass. */
-export function bestScores(scores: readonly ScoreEntry[]): ScoreEntry[] {
+function bestScores(scores: readonly ScoreEntry[]): ScoreEntry[] {
   const keptByCategory = new Map<string, number>()
   return [...scores]
-    .sort((left, right) => left.time - right.time ||
-      (JSON.stringify(left) < JSON.stringify(right) ? -1 : JSON.stringify(left) > JSON.stringify(right) ? 1 : 0))
+    .sort((left, right) => left.time - right.time)
     .filter((score) => {
       const category = categoryKey(score)
       const kept = keptByCategory.get(category) ?? 0

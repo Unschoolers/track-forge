@@ -1,7 +1,6 @@
 import './deviceSessionRoutes.js'
 import './recordRoutes.js'
 import './personalSync.js'
-import './personalCompaction.js'
 import './trackRoutes.js'
 import { registerPaintEconomyRoutes } from './paintEconomyRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'

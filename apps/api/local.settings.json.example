@@ -4,7 +4,6 @@
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
     "FUNCTIONS_WORKER_RUNTIME": "node",
     "TRACKFORGE_ENABLED": "false",
-    "TRACKFORGE_SYNC_COMPACTION_ENABLED": "false",
     "TRACKFORGE_SESSIONS_ENABLED": "false",
     "TRACKFORGE_EVENT_CATALOG": "[]",
     "TRACKFORGE_GOOGLE_CLIENT_ID": "",
