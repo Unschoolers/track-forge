@@ -7,7 +7,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { checkItemConnectivity } from './itemConnectivity.js'
+import { checkItemConnectivity, itemConnectivityContainers } from './itemConnectivity.js'
 import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
 import { claimReward, decodeQuestClaim, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
@@ -92,7 +92,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     return response(200, { userId, progress: null, authOnly: true,
-      inventoryEnabled: true }, origin)
+      inventoryEnabled: true, ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
@@ -124,7 +124,7 @@ export async function itemConnectivityHandler(request: HttpRequest, context: Inv
   if (request.method !== 'POST') return response(405, { error: 'Method not allowed.' })
   try {
     await checkItemConnectivity(getConfig())
-    return response(200, { cosmos: 'ok', itemLifecycle: 'ok', containers: ['players', 'tracks', 'records', 'ghosts'] })
+    return response(200, { cosmos: 'ok', itemLifecycle: 'ok', containers: itemConnectivityContainers() })
   } catch (error) {
     context.error('Track Forge synthetic item probe failed', error instanceof Error ? error.message : 'Unknown error')
     return response(503, { cosmos: 'unavailable', itemLifecycle: 'unavailable' })
