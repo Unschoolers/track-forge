@@ -12,7 +12,7 @@ export async function runStartupCloudSync(
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<'deferred'>(resolve => {
     timer = setTimeout(() => {
-      controller.abort(new Error('Startup cloud sync exceeded its time budget. Retry from Profile or on returning home.'))
+      controller.abort(new Error('Startup account connection exceeded its time budget. Synchronization will retry after entering the game.'))
       resolve('deferred')
     }, budget)
   })
