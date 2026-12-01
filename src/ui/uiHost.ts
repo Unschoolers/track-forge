@@ -67,6 +67,7 @@ export interface UiRuntime {
   readonly cloudProgress?: CloudProgressPort
   readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
   readonly cloudSyncInfo?: () => CloudSyncInfo
+  readonly subscribeCloudSync?: (listener: () => void) => () => void
   readonly disableDeviceSync?: () => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
@@ -845,6 +846,8 @@ export class DomUiHost implements UiHost {
           cloudProgress: this.runtime.cloudProgress,
           syncDevice: this.runtime.syncDevice,
           cloudSyncInfo: this.runtime.cloudSyncInfo,
+          subscribeCloudSync: this.runtime.subscribeCloudSync,
+          registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
           disableDeviceSync: this.runtime.disableDeviceSync,
         })
       case 'pause': {
