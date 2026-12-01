@@ -157,7 +157,9 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
       if (!command || (command.type === 'quest-reward' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
       const transaction = entry(current, document, now, command.type, command.sourceId);
       document.paintSequence = transaction.sequence;
-      if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction };
+      const publicTransaction = decodePaintTransaction(transaction);
+      if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
+      if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction: publicTransaction };
       continue;
     }
     try {
