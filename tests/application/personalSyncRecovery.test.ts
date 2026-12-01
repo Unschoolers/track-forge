@@ -88,3 +88,28 @@ it('discards results after an auth epoch change even when the same user signs ba
   await expect(f.reopen().sync(true, true)).rejects.toThrow('account or screen changed')
   expect(f.tracks.save).not.toHaveBeenCalled()
 })
+
+it('compacts records and ghosts only after a completed sync and only with advertised capability', async () => {
+  const values = new Map<string, string>()
+  const storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); return true },
+    remove: (key: string) => { values.delete(key); return true } }
+  const item = (id: string) => ({ id, key: 'test-key', hash: id, createdAt: 1, content: '[]' })
+  const listPersonal = vi.fn(async (kind: string) => ({ items: kind === 'track' ? [] : [item('one'), item('two')], compactionEnabled: true }))
+  const downloadPersonal = vi.fn(async (_kind: string, id: string) => item(id))
+  const compactPersonal = vi.fn(async () => undefined)
+  const cloud = { snapshot: () => ({ userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true, progress: null }),
+    listPersonal, downloadPersonal, compactPersonal, uploadPersonal: vi.fn() } as unknown as CloudProgressPort
+  const tracks = { list: () => [], find: () => undefined, save: () => true, remove: () => true }
+  const scores = { forTrack: () => [], mergeCloudScores: () => true }
+  const ghosts = { cloudRuns: () => ({}), mergeCloudRun: () => true }
+  const sync = new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true)
+  await sync.sync(true)
+  expect(compactPersonal.mock.calls).toEqual([['score', 'test-key', undefined], ['ghost', 'test-key', undefined]])
+  expect(downloadPersonal.mock.invocationCallOrder[1]).toBeLessThan(compactPersonal.mock.invocationCallOrder[0]!)
+  compactPersonal.mockClear()
+  await sync.sync(true, true)
+  expect(compactPersonal).not.toHaveBeenCalled()
+  listPersonal.mockImplementation(async (kind: string) => ({ items: kind === 'track' ? [] : [item('one'), item('two')], compactionEnabled: false }))
+  await sync.sync()
+  expect(compactPersonal).not.toHaveBeenCalled()
+})
