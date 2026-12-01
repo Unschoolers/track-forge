@@ -410,7 +410,7 @@ it('caches the last verified inventory for five minutes, but explicit refresh st
   } finally { clock.mockRestore() }
 })
 
-it('renews an expiring Google ID token before a read without making an expired-token API call', async () => {
+it('keeps a valid Google ID token and renews only once it expires', async () => {
   let now = 1_800_000_000_000
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
   try {
@@ -423,12 +423,65 @@ it('renews an expiring Google ID token before a read without making an expired-t
     await client.signIn()
     const originalExpiry = client.connectionDiagnostics().credentialExpiresAt
     now += 3480_000
+    expect(client.needsCredentialRenewal()).toBe(false)
+    await client.refresh()
+    expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+    now += 120_000
     expect(client.needsCredentialRenewal()).toBe(true)
     await client.refresh()
     expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-    expect(transport).toHaveBeenCalledTimes(2)
+    expect(transport).toHaveBeenCalledTimes(3)
     expect(client.needsCredentialRenewal()).toBe(false)
     expect(client.connectionDiagnostics().credentialExpiresAt).toBeGreaterThan(originalExpiry!)
     expect(client.snapshot()?.userId).toBe('player')
   } finally { clock.mockRestore() }
+})
+
+
+it('does not open Google UI on navigation and stops automatic retries after cancellation', async () => {
+  const remembered = rememberedAccount('player')
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => progressReply(2))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, remembered)
+  for (let i = 0; i < 3; i++) await expect(client.refresh(undefined, false)).rejects.toThrow('Profile')
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  google.requestAutomaticCredential.mockRejectedValueOnce(new Error('Google sign-in was cancelled.'))
+  await expect(client.refresh()).rejects.toThrow('cancelled')
+  for (let i = 0; i < 3; i++) await expect(client.refresh()).rejects.toThrow('Reconnect in Profile')
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  expect(remembered.read()).toBe('player')
+  expect(transport).not.toHaveBeenCalled()
+  expect(client.requiresReconnect()).toBe(true)
+  await expect(client.reconnect()).resolves.toMatchObject({ userId: 'player' })
+  expect(google.requestCredential).toHaveBeenCalledOnce()
+  expect(remembered.clear).not.toHaveBeenCalled()
+  expect(client.requiresReconnect()).toBe(false)
+})
+
+it('does not repeat a credential picker when a startup abort leaves the native request pending', async () => {
+  const google = returningIdentity()
+  let finish!: (token: string) => void
+  google.requestAutomaticCredential.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, rememberedAccount('player'))
+  const abort = new AbortController()
+  const startup = client.restore(abort.signal)
+  abort.abort(new Error('Startup deadline'))
+  await expect(startup).rejects.toThrow('Startup deadline')
+  const followup = client.restore()
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  finish('fresh-token')
+  await expect(followup).resolves.toMatchObject({ userId: 'player' })
+  expect(transport).toHaveBeenCalledTimes(1)
+})
+
+it('does not automatically open Google UI when a navigation read returns 401', async () => {
+  const google = returningIdentity()
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, rememberedAccount())
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+  await expect(client.refresh(undefined, false)).rejects.toThrow('Reconnect')
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  expect(client.requiresReconnect()).toBe(true)
 })

@@ -61,7 +61,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
       automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
       connection: client.connectionDiagnostics?.() ?? null,
       startupFollowupPending: info?.startupFollowupPending ?? false,
-      phase: info?.phase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
+      phase: info?.phase ?? null, errorPhase: info?.errorPhase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
       lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
       lastError: redact(error || info?.lastError), lastResult: redact(result || info?.lastResult),
     }
@@ -73,8 +73,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     const failed = Boolean(error || info?.lastError)
     const setup = Boolean(account?.trackBackupsAllowed && account.progress && syncDevice && !info?.enabled)
     const connected = Boolean(account)
+    const reconnect = client.requiresReconnect?.() ?? false
     const syncing = busy || Boolean(info?.busy)
-    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : !connected
+    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
@@ -85,7 +86,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
     const identity = element('div', 'cloud-account-identity')
     identity.append(element('h3', 'cloud-account-title', 'Google account'))
     const line = element('p', 'cloud-account-status', status)
-    line.dataset.status = syncing ? 'busy' : failed ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
+    line.dataset.status = syncing ? 'busy' : failed || reconnect ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
     line.setAttribute('role', 'status')
     identity.append(line)
     const more = button('⋯', 'cloud-account-menu', () => {
@@ -111,7 +112,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         result = ''
         await client.signOut()
       })
-      if (!connected) action(menu, 'Connect', 'cloud-google-sign-in', async () => {
+      if (reconnect && client.reconnect) action(menu, 'Reconnect', 'cloud-reconnect', async () => {
+        await client.reconnect?.()
+        if (syncInfo?.().enabled && syncDevice) result = await syncDevice()
+      })
+      if (!connected && !reconnect) action(menu, 'Connect', 'cloud-google-sign-in', async () => {
         // Reconnect a remembered account first; do not upload another account's data.
         if (client.canRestore?.()) {
           try { if (await client.restore?.()) return }
@@ -121,7 +126,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
         await client.signIn()
         error = ''
       })
-      if (connected && (failed || setup)) action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
+      if (connected && !reconnect && (failed || setup)) action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
         if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Google account?')) return
         if (syncDevice) result = await syncDevice()
         else await client.refresh()
@@ -176,8 +181,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, local: Quest
   const unsubscribe = subscribeSync?.(render)
   registerCleanup?.(() => { disposed = true; unsubscribe?.() })
   if (!syncInfo?.().busy) {
-    if (account && (client.needsRefresh?.() ?? true)) run(async () => { await client.refresh() })
-    else if (!account && client.canRestore?.() && client.restore) run(async () => { await client.restore?.() })
+    if (account && !client.requiresReconnect?.() && (client.needsRefresh?.() ?? true)) run(async () => { await client.refresh(undefined, false) })
   }
   return root
 }

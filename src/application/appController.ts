@@ -97,7 +97,7 @@ export class AppController {
   private startupFollowupPending = false
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
-  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; phaseDurationsMs: Record<string, number> } | undefined
+  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number> } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -1259,6 +1259,7 @@ export class AppController {
       pendingActivities,
       startupFollowupPending: this.startupFollowupPending,
       phase: history?.phase ?? null,
+      errorPhase: history?.errorPhase ?? null,
       phaseDurationsMs: history?.phaseDurationsMs ?? {},
     }
   }
@@ -1269,7 +1270,8 @@ export class AppController {
       owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
       lastError: this.syncHistory?.owner === owner ? this.syncHistory.lastError : null,
       lastResult: this.syncHistory?.owner === owner ? this.syncHistory.lastResult : null,
-      phase: null as string | null, phaseDurationsMs: {} as Record<string, number>,
+      phase: null as string | null, errorPhase: this.syncHistory?.owner === owner ? this.syncHistory.errorPhase : null,
+      phaseDurationsMs: {} as Record<string, number>,
     } : undefined
     if (history) this.syncHistory = history
     let phaseStarted = this.now()
@@ -1285,9 +1287,11 @@ export class AppController {
       phase('account')
       report?.(0, 'Connecting Google account')
       const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
-      const account = cached ?? await (signal ? cloud.refresh(signal) : cloud.refresh())
+      const allowCredentialRequest = explicit || accountOnly || (this.state.mode === 'home' && this.state.overlay.type === 'none')
+      const account = cached ?? await cloud.refresh(signal, allowCredentialRequest)
       signal?.throwIfAborted()
       if (owner && account.userId !== owner) throw new Error('Account changed.')
+      if (history?.errorPhase === 'account') { history.lastError = null; history.errorPhase = null }
       if (accountOnly) {
         report?.(1, 'Account connected')
         return 'Cloud account initialized.'
@@ -1298,26 +1302,34 @@ export class AppController {
         report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
       })
       signal?.throwIfAborted()
+      if (history?.errorPhase === 'quests') { history.lastError = null; history.errorPhase = null }
       const sync = this.dependencies.personalSync
       let result = 'Cloud inventory and activities synchronized.'
       const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
       if (account.trackBackupsAllowed && sync && fullSync) {
         try {
+          phase('library')
           result = await sync.sync(explicit, false, signal, (fraction, label) => {
             phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
             report?.(.35 + .65 * fraction, label)
           })
           signal?.throwIfAborted()
-          if (history) history.lastError = result.includes('conflict(s)') ? result : null
+          if (history) {
+            history.lastError = result.includes('conflict(s)') ? result : null
+            history.errorPhase = history.lastError ? 'library' : null
+          }
           if (result.includes('conflict(s)')) this.personalSyncNotice = result
         } catch (error) {
-          if (history) history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
+          if (history) {
+            history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
+            history.errorPhase = history.phase ?? 'library'
+          }
           if (explicit || signal) throw error
           // Track backup failures must not disable inventory spending or quest claims.
           this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
           return this.personalSyncNotice
         }
-      } else if (fullSync && history) history.lastError = null
+      } else if (fullSync && history) { history.lastError = null; history.errorPhase = null }
       if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
       if (history && fullSync) {
         history.lastResult = result
@@ -1326,7 +1338,10 @@ export class AppController {
       report?.(1, history?.lastError ? 'Cloud sync needs attention' : account.progress ? (fullSync ? 'Cloud synchronization complete' : 'Cloud inventory synchronized') : 'Account connected')
       return result
     } catch (error) {
-      if (history) history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
+      if (history) {
+        history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
+        history.errorPhase = history.phase
+      }
       throw error
     } finally { phase(null) }
   }
@@ -1433,10 +1448,10 @@ export class AppController {
     this.personalSyncNotice = null
     this.setCloudBusy(true)
     this.update({ ...this.state, notice: null })
-    // Renew before starting a write, never retry a write after an ambiguous response.
+    // Do not open Google UI from a gameplay write or retry an ambiguous mutation.
     const perform = async () => {
       if (!read && cloud.needsCredentialRenewal?.()) {
-        const account = await cloud.refresh()
+        const account = await cloud.refresh(undefined, false)
         if (this.destroyed || account.userId !== owner) throw new Error('Account changed.')
       }
       if (!this.destroyed) await operation(cloud)

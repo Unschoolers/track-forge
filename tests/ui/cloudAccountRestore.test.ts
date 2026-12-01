@@ -26,16 +26,20 @@ function mount(rememberedId: string | null) {
   return { root, client, google, transport }
 }
 
-it('automatically reconnects returning players and exposes sign-out', async () => {
+it('offers explicit same-account reconnect to returning players without opening Google on mount', async () => {
   const { root, client, google } = mount('player')
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Reconnect required')
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  expect(google.requestCredential).not.toHaveBeenCalled()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
   await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain('Connected'))
-  expect(root.querySelector('[data-action="cloud-sign-out"]')).toBeNull()
   root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
   expect(root.querySelector('[data-action="cloud-sign-out"]')).not.toBeNull()
   expect(root.querySelector('[data-action="cloud-google-sign-in"]')).toBeNull()
   expect(client.snapshot()?.userId).toBe('player')
-  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-  expect(google.requestCredential).not.toHaveBeenCalled()
+  expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
+  expect(google.requestCredential).toHaveBeenCalledOnce()
   root.querySelector<HTMLButtonElement>('[data-action="cloud-sign-out"]')!.click()
   await vi.waitFor(() => expect(client.canRestore()).toBe(false))
   expect(root.querySelector('[data-action="cloud-reconnect"]')).toBeNull()
@@ -126,7 +130,7 @@ it('offers a direct setup action that opens diagnostics with inventory initializ
 
 it('does not fetch fresh account data on repeated Profile mounts', async () => {
   const { client, transport } = mount('player')
-  await vi.waitFor(() => expect(client.snapshot()?.userId).toBe('player'))
+  await client.restore()
   const next = createCloudProgressPanel(client, undefined)
   expect(next.querySelector('[role="status"]')?.textContent).toContain('Connected')
   expect(transport).toHaveBeenCalledTimes(1)
