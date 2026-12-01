@@ -1,0 +1,49 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { getConfig } from './config.js'
+import { HttpError, response } from './http.js'
+import { inspectPaintWallet, paintEconomyPage } from './repository.js'
+
+const DAY_MS = 86_400_000
+
+/** Function-key-only operator diagnostics; never registered as player APIs. */
+export async function paintWalletAuditHandler(request: HttpRequest, context: InvocationContext) {
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  try {
+    const userId = request.query.get('userId')
+    if (!userId || !/^[A-Za-z0-9_-]{1,128}$/.test(userId)) throw new HttpError(400, 'Invalid player subject.')
+    const audit = await inspectPaintWallet(getConfig(), userId)
+    return audit ? response(200, audit) : response(404, { error: 'No migrated paint wallet.' })
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message })
+    context.error('Paint wallet audit failed', error instanceof Error ? error.name : 'Unknown error')
+    return response(500, { error: 'Paint wallet audit unavailable.' })
+  }
+}
+
+export async function paintEconomyHandler(request: HttpRequest, context: InvocationContext) {
+  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
+  try {
+    const fromRaw = request.query.get('from')
+    const toRaw = request.query.get('to')
+    const from = Number(fromRaw)
+    const to = Number(toRaw)
+    const cursor = request.query.get('cursor') ?? undefined
+    if (!fromRaw || !toRaw || !/^[0-9]+$/.test(fromRaw) || !/^[0-9]+$/.test(toRaw) ||
+        !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 ||
+        to <= from || to > Date.now() || to - from > 31 * DAY_MS || (cursor !== undefined && (!cursor || cursor.length > 16384))) {
+      throw new HttpError(400, 'Provide a valid UTC millisecond interval of at most 31 days.')
+    }
+    return response(200, { from, to, ...(await paintEconomyPage(getConfig(), from, to, cursor)) })
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message })
+    context.error('Paint economy analytics failed', error instanceof Error ? error.name : 'Unknown error')
+    return response(500, { error: 'Paint economy analytics unavailable.' })
+  }
+}
+
+app.http('trackForgePaintWalletAudit', {
+  methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-wallet', handler: paintWalletAuditHandler,
+})
+app.http('trackForgePaintEconomy', {
+  methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-economy', handler: paintEconomyHandler,
+})
