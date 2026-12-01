@@ -1,4 +1,4 @@
-import { isCarId, type CarId } from '../carId.js'
+import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 export const PAINT_COST = 100
 // Row-major order matches the 4×4 spray-can sprite atlas.
@@ -30,6 +30,36 @@ export const CAR_PALETTE = {
   green: ['lime', 'teal', 'green', 'yellow'],
   yellow: ['white', 'black', 'red', 'blue'],
 } as const satisfies Record<CarId, readonly PaintColor[]>
+// Palette order defines the four rarity tiers. Keep PAINT_IDS in atlas order.
+export const PAINT_RARITIES = ['Common', 'Uncommon', 'Rare', 'Super rare'] as const
+const NORMAL_DROP_RATES = [70, 20, 9, 1] as const
+const FEATURED_DROP_RATES = [68, 20, 9, 3] as const
+const FEATURED_START_WEEK = Date.UTC(2026, 10, 30) / 86_400_000
+
+/** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
+export function featuredPaintCar(weeklyId: number): CarId {
+  const week = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
+  const index = ((week % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
+  const car = CAR_IDS[index]
+  if (!car) throw new Error('Invalid featured paint week')
+  return car
+}
+
+function paintDropRates(car: CarId, featured: CarId): readonly number[] {
+  return car === featured ? FEATURED_DROP_RATES : NORMAL_DROP_RATES
+}
+
+export function paintRarity(car: CarId, paint: PaintColor) {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  return PAINT_RARITIES[palette.indexOf(paint)]
+}
+
+/** Conditional rate after the uniformly selected car; legacy paints have no new unlock rate. */
+export function paintDropRate(car: CarId, paint: PaintColor, featured: CarId): number | undefined {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  return paintDropRates(car, featured)[palette.indexOf(paint)]
+}
+
 export type PaintInventory = Readonly<Record<PaintColor, number>>
 
 export function createPaintInventory(count = 0): PaintInventory {
@@ -52,12 +82,24 @@ export function decodePaintInventory(value: unknown): PaintInventory | null {
   return Number.isSafeInteger(paintTotal(inventory)) ? inventory : null
 }
 
-export function addRandomCans(inventory: PaintInventory, count: number, random: () => number): PaintInventory {
+export function addRandomCans(inventory: PaintInventory, count: number, random: () => number, featured: CarId): PaintInventory {
   const next = { ...inventory }
   for (let i = 0; i < count; i++) {
-    const color = PAINT_IDS[Math.floor(random() * PAINT_IDS.length)]
-    if (!color) throw new Error('Invalid paint reward random value')
-    next[color]++
+    const value = random()
+    if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error('Invalid paint reward random value')
+    // One uniform draw: 100 equally likely tickets per car, then the car's rarity weights.
+    const bucket = Math.floor(value * CAR_IDS.length * 100)
+    const car = CAR_IDS[Math.floor(bucket / 100)]
+    if (!car) throw new Error('Invalid paint reward car')
+    let ticket = bucket % 100
+    for (const [index, rate] of paintDropRates(car, featured).entries()) {
+      ticket -= rate
+      if (ticket >= 0) continue
+      const color = CAR_PALETTE[car][index]
+      if (!color) throw new Error('Invalid paint reward rarity')
+      next[color]++
+      break
+    }
   }
   return next
 }
