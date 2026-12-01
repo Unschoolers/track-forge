@@ -258,6 +258,9 @@
 .paint-can-sprite { display: inline-block; flex: none; width: 32px; height: 32px; background-image: url('../assets/ui/spray-cans.webp'); background-repeat: no-repeat; background-size: 400% 400%; background-position: var(--can-x) var(--can-y); filter: drop-shadow(0 0 3px var(--can-color)); }
 .paint-collection { display: grid; gap: .6rem; min-width: 0; }
 .paint-collection-heading { margin: 0; font-size: 1.05rem; }
+.paint-collection-car { display: grid; gap: .4rem; min-width: 0; }
+.paint-collection-car .paint-collection-heading { font-size: .85rem; }
+.paint-collection-rarity { color: #d3e3f1; font-size: .7rem; }
 .paint-collection-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .paint-collection-item { display: grid; align-content: start; justify-items: center; gap: .25rem; min-width: 0; padding: .55rem .25rem; border-radius: 12px; background: #101b28c7; font-size: .72rem; text-align: center; overflow-wrap: anywhere; }
 .paint-collection-item .paint-can-sprite { width: 44px; height: 44px; }
