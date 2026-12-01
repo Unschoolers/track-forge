@@ -13,7 +13,7 @@ function canonical(value: unknown): string {
     return '{' + Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
       .map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}'
   }
-  return JSON.stringify(value)
+  return JSON.stringify(value) ?? 'null'
 }
 
 /** Only compact validated personal data. Distinct track geometry, revisions,
@@ -44,10 +44,11 @@ export function consolidationPlan(kind: 'track' | 'score' | 'ghost', key: string
   }
   const all = new Map<string, ScoreEntry>()
   const valid = decoded.filter(item => {
-    if (!Array.isArray(item.value) || item.value.length > 1000) return false
-    const scores = item.value.map(decodeScore)
+    const value = item.value
+    if (!Array.isArray(value) || value.length > 1000) return false
+    const scores = value.map(decodeScore)
     // Reject lossy normalization: future fields must not disappear during cleanup.
-    if (scores.some((score, index) => !score || canonical(score) !== canonical(item.value[index]))) return false
+    if (scores.some((score, index) => !score || canonical(score) !== canonical(value[index]))) return false
     for (const score of scores) if (score) all.set(canonical(score), score)
     return true
   })
