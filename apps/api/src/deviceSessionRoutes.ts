@@ -1,0 +1,39 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { verifyGoogleUser } from './auth.js'
+import { getConfig } from './config.js'
+import { issueSession, rotateSession, revokeSession, sessionStore } from './deviceSessions.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+
+export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') {
+  return async (request: HttpRequest, context: InvocationContext) => {
+    let origin: string | undefined
+    try {
+      origin = allowedOrigin(request)
+      if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') throw new HttpError(503, 'Cloud service temporarily unavailable.')
+      if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') return response(404, { code: 'sessions_unsupported' }, origin)
+      const config = getConfig()
+      const store = sessionStore(config)
+      if (action === 'exchange') {
+        const userId = await verifyGoogleUser(request, config.googleClientId)
+        const body = await readBody(request)
+        if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(403, 'Cloud account changed.')
+        return response(200, await issueSession(store, userId), origin)
+      }
+      const body = await readBody(request)
+      if (action === 'refresh') return response(200, await rotateSession(store, body), origin)
+      await revokeSession(store, body.refreshToken)
+      return response(204, undefined, origin)
+    } catch (error) {
+      if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+      context.error('Device session operation failed', action, error instanceof Error ? error.name : 'Unknown error')
+      return response(503, { error: 'Device session temporarily unavailable.' }, origin)
+    }
+  }
+}
+for (const action of ['exchange', 'refresh', 'logout'] as const) {
+  app.http('trackForgeDeviceSession' + action, {
+    methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+    route: 'trackforge/auth/' + action, handler: deviceSessionHandler(action),
+  })
+}
