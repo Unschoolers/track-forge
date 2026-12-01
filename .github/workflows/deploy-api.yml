@@ -164,11 +164,29 @@ jobs:
             exit 1
           fi
           status=$(curl --silent --show-error --max-time 60 -X POST -H "x-functions-key: $key" -o "$RUNNER_TEMP/item-probe.json" -w '%{http_code}' "$endpoint")
-          if [[ "$status" != 200 ]] || ! jq -e '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == ["players","tracks","records","ghosts"]' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
+          session_flag=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_SESSIONS_ENABLED'].value | [0]" -o tsv --only-show-errors)
+          expected='["players","tracks","records","ghosts"]'
+          if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions"]'; fi
+          if [[ "$status" != 200 ]] || ! jq -e --argjson expected "$expected" '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == $expected' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
           fi
           echo "Synthetic create/read/replace/delete succeeded in players, tracks, records and ghosts; no actual player records accessed."
+      - name: Verify device session rollout contract
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
+        run: |
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          session_flag=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_SESSIONS_ENABLED'].value | [0]" -o tsv --only-show-errors)
+          for route in exchange refresh logout; do
+            status=$(curl --silent --show-error --max-time 30 -X POST -H 'Content-Type: application/json' -H 'Origin: https://trackforge.local' --data '{}' -o "$RUNNER_TEMP/session-contract.json" -w '%{http_code}' "$base_url/api/trackforge/auth/$route")
+            if [[ "$session_flag" == true ]]; then
+              if [[ "$status" != 401 ]]; then echo "::error::Device session $route did not reject missing credentials"; exit 1; fi
+            elif [[ "$status" != 404 ]] || ! jq -e '.code == "sessions_unsupported"' "$RUNNER_TEMP/session-contract.json" >/dev/null; then
+              echo "::error::Device session $route did not return the explicit legacy capability response"; exit 1
+            fi
+          done
       - name: Verify deployed production routes and Android authentication
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
