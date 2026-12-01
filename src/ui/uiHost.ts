@@ -1,8 +1,7 @@
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
-import { paintRewardSummary, receivedPaint, type PaintReward } from '@/domain/progression/carPaint'
-import { MenuParticles, centerOf } from '@/ui/components/menuParticles'
+import type { PaintReward } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -91,7 +90,6 @@ export class DomUiHost implements UiHost {
   private victoryCleanup: (() => void) | undefined
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
-  private particles: MenuParticles | undefined
   private paintReceipt: readonly PaintReward[] | undefined
   private racePreparation: { track: Track; lighting: LightingMode; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
@@ -122,7 +120,6 @@ export class DomUiHost implements UiHost {
   mount(): void {
     if (this.unsubscribe) return
     this.touchCleanup = attachGlassTouch(this.root)
-    this.particles = new MenuParticles(this.root)
     this.root.addEventListener('pointerdown', this.onIntent)
     this.root.addEventListener('click', this.onClickFeedback)
     this.mounted = true
@@ -145,8 +142,6 @@ export class DomUiHost implements UiHost {
     this.materialCleanup = undefined
     this.touchCleanup?.()
     this.touchCleanup = undefined
-    this.particles?.destroy()
-    this.particles = undefined
     this.paintReceipt = undefined
     this.cancelRacePreparation()
     this.flyover.destroy()
@@ -312,38 +307,9 @@ export class DomUiHost implements UiHost {
     })
   }
 
-  private redeemQuests(claims: readonly QuestClaim[], action: string, restorePeriod?: QuestClaim['period']): void {
+  private redeemQuests(claims: readonly QuestClaim[], restorePeriod?: QuestClaim['period']): void {
     if (this.previousSnapshot?.quests?.source === 'cloud') {
       this.controller.dispatch({ type: 'claim-cloud-quests', claims, period: restorePeriod })
-      return
-    }
-    const before = this.previousSnapshot?.quests?.ledger
-    const button = this.root.querySelector(`[data-action="${action}"]`)
-    const origin = button ? centerOf(button) : undefined
-    let earned = 0
-    let completed = true
-    for (const claim of claims) {
-      const prior = this.previousSnapshot?.quests?.ledger
-      this.controller.dispatch({ type: 'claim-quest', claim })
-      const next = this.previousSnapshot?.quests?.ledger
-      // Only celebrate committed, current-period claims; stop a batch on failure.
-      if (!prior || !next || prior[claim.period].id !== claim.periodId ||
-          prior[claim.period].claimed.includes(claim.reward) || next[claim.period].id !== claim.periodId ||
-          !next[claim.period].claimed.includes(claim.reward)) {
-        completed = false
-        break
-      }
-      earned += next.balance - prior.balance
-    }
-    if (completed && restorePeriod && claims.at(-1)?.period !== restorePeriod) {
-      this.controller.dispatch({ type: 'select-quest-period', period: restorePeriod })
-    }
-    const after = this.previousSnapshot?.quests?.ledger
-    const target = this.root.querySelector('.quest-collection-action')
-    if (before && after && earned > 0) {
-      if (origin && target) this.particles?.redeem(origin, centerOf(target), earned, receivedPaint(before.inventory, after.inventory))
-      this.paintReceipt = paintRewardSummary(before.inventory, after.inventory)
-      if (this.previousSnapshot) this.render(this.previousSnapshot)
     }
   }
 
@@ -616,9 +582,9 @@ export class DomUiHost implements UiHost {
           }))
           return frame.overlay
         }
-        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim], `claim-${claim.period}-${claim.reward}`),
+        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
-          (claims, period) => this.redeemQuests(claims, 'claim-all-quests', period)) : undefined
+          (claims, period) => this.redeemQuests(claims, period)) : undefined
       case 'account-welcome':
         return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close) : undefined
       case 'app-exit':
