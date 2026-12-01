@@ -92,14 +92,32 @@ export class NearbyPoseSync {
     // render frame. Otherwise missed vsyncs permanently lower the send rate.
     // Do not burst after a stall; at most one fresh pose per update, separated
     // by at least half a period. Never queue while bridge admission is pending.
-    if (this.startAt === null || this.poseSending || !recipients.length || now + 2 < this.nextSendAt ||
-        now - this.lastSentAt < POSE_PERIOD_MS / 2) return
+    if (this.startAt === null || !this.canSend(now, recipients)) return
     const pose = encodePose(localSlot, this.sequence, this.recovery, vehicle, this.round,
       Math.round(now - this.startAt))
     this.sequence = (this.sequence + 1) & POSE_SEQUENCE_MASK
     if (!hostId) this.latestPoses.set(localSlot, { bytes: pose, receivedAt: now })
     const bytes = hostId ? pose : encodePoseBatch(
       activePosePackets(this.latestPoses, racers, now))
+    this.dispatch(recipients, bytes, now)
+  }
+
+  /** The host's local simulation stops at its finish, but the room remains
+   * authoritative for the remaining racers. Incoming guest poses drive this
+   * bounded relay without inventing another local position or running a timer. */
+  relayRemaining(recipients: string[], racers: ReadonlyMap<number, PoseRacer>): void {
+    const now = this.now()
+    if (this.startAt === null || !this.canSend(now, recipients)) return
+    const packets = activePosePackets(this.latestPoses, racers, now)
+    if (packets.length) this.dispatch(recipients, encodePoseBatch(packets), now)
+  }
+
+  private canSend(now: number, recipients: readonly string[]): boolean {
+    return !this.poseSending && recipients.length > 0 && now + 2 >= this.nextSendAt &&
+      now - this.lastSentAt >= POSE_PERIOD_MS / 2
+  }
+
+  private dispatch(recipients: string[], bytes: Uint8Array, now: number): void {
     const deadline = Number.isFinite(this.nextSendAt) ? this.nextSendAt : now
     const periods = Math.max(1, Math.floor((now + 2 - deadline) / POSE_PERIOD_MS) + 1)
     this.nextSendAt = deadline + periods * POSE_PERIOD_MS

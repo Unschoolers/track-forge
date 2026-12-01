@@ -192,3 +192,36 @@ describe('nearby pose synchronizer', () => {
 
 
 })
+
+it('relays active guests after the host finishes without generating a local pose or exceeding the cadence', async () => {
+  let now = 100
+  const packets: Uint8Array[] = []
+  const sync = new NearbyPoseSync(async (_ids, bytes) => { packets.push(bytes) }, () => now)
+  const localRacers = new Map<number, PoseRacer>([
+    [0, { ghost: new RemoteGhost(player.car), identity: DEFAULT_PLAYER_IDENTITY }],
+    [1, { ghost: new RemoteGhost(rival.car), identity: DEFAULT_PLAYER_IDENTITY }],
+  ])
+  sync.setStartAt(0)
+  sync.update(player, 0, null, ['guest'], localRacers)
+  await flush()
+  localRacers.get(0)!.time = 1
+  now = 140
+  sync.receive(encodePose(1, 1, 0, rival, 0, now), false, 1, 0, localRacers)
+  sync.relayRemaining(['guest'], localRacers)
+  await flush()
+  expect(decodePoseBatch(packets[1]!)?.map(p => p.slot)).toEqual([1])
+  sync.relayRemaining(['guest'], localRacers)
+  expect(packets).toHaveLength(2)
+  now = 180
+  sync.receive(encodePose(1, 2, 0, rival, 0, now), false, 1, 0, localRacers)
+  sync.relayRemaining(['guest'], localRacers)
+  await flush()
+  expect(decodePoseBatch(packets[2]!)?.map(p => [p.slot, p.sequence])).toEqual([[1, 2]])
+  localRacers.get(1)!.time = 2
+  now = 220
+  sync.relayRemaining(['guest'], localRacers)
+  expect(packets).toHaveLength(3)
+  sync.reset()
+  sync.relayRemaining(['guest'], localRacers)
+  expect(packets).toHaveLength(3)
+})
