@@ -849,7 +849,15 @@ export class NearbyRace {
       return
     }
     if (this.phase === 'racing' &&
-        this.poseSync.receive(bytes, fromHost, guestSlot, this.slot, this.racers)) return
+        this.poseSync.receive(bytes, fromHost, guestSlot, this.slot, this.racers)) {
+      // Once the host has finished, its RaceSession no longer calls update().
+      // Keep relaying active guest poses even while the results overlay is open.
+      if (this.role === 'host' && guestSlot !== undefined && bytes[0] === Packet.Pose &&
+          this.racers.get(this.slot)?.time !== undefined) {
+        this.poseSync.relayRemaining(this.endpoints(), this.racers)
+      }
+      return
+    }
     if (bytes[0] === Packet.Track && fromHost && this.phase === 'preparing' && this.receiver) {
       const active = this.generation
       const receiver = this.receiver

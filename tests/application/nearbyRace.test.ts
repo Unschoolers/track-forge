@@ -1051,3 +1051,46 @@ describe('Nearby diagnostics', () => {
     expect(JSON.stringify(report)).not.toMatch(/private-id|987654|Room \d{4}/)
   })
 })
+
+it('keeps broadcasting guest poses after the host finishes and stops when all racers finish', async () => {
+  const network = new NearbyNetwork()
+  let now = 10_000
+  const host = new NearbyRace(network.endpoint('host'), () => true, () => now)
+  const first = new NearbyRace(network.endpoint('first'), () => true, () => now)
+  const second = new NearbyRace(network.endpoint('second'), () => true, () => now)
+  try {
+    host.host({ track, laps: 1, lighting: 'day', car: 'blue' })
+    await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+    for (const [index, guest] of [first, second].entries()) {
+      guest.scan('red')
+      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+      guest.connect('host')
+      await vi.waitFor(() => expect(host.snapshot().players).toBe(index + 2), { interval: 5 })
+    }
+    await readyEveryone(host, [first, second])
+    await vi.waitFor(() => expect(second.snapshot().phase).toBe('staging'), { interval: 5 })
+    host.sceneReady(); first.sceneReady(); second.sceneReady()
+    await vi.waitFor(() => expect(second.snapshot().phase).toBe('racing'), { interval: 5 })
+    now += 5000
+    host.update(makeCar('blue', 0))
+    host.finish(1)
+    await vi.waitFor(() => expect(second.standings().find(p => p.slot === 0)?.time).toBe(1), { interval: 5 })
+    // No further host.update calls: this mirrors RaceSession stopping physics at finish.
+    now += 40
+    first.update(makeCar('red', 100))
+    await vi.waitFor(() => expect(second.remotePoses()).toContainEqual(expect.objectContaining({ car: 'red', x: 100 })), { interval: 5 })
+    const batch = network.packets.filter(p => p.from === 'host' && p.bytes[0] === Packet.PoseBatch).at(-1)
+    assert(batch)
+    expect(decodePoseBatch(batch.bytes)?.map(p => p.slot)).toEqual([1])
+    now += 40
+    second.update(makeCar('red', 200))
+    await vi.waitFor(() => expect(first.remotePoses()).toContainEqual(expect.objectContaining({ car: 'red', x: 200 })), { interval: 5 })
+    first.finish(2); second.finish(3)
+    await vi.waitFor(() => expect(host.standings().every(p => p.time !== undefined)).toBe(true), { interval: 5 })
+    const count = network.packets.filter(p => p.from === 'host' && p.bytes[0] === Packet.PoseBatch).length
+    now += 40
+    first.update(makeCar('red', 300))
+    await Promise.resolve()
+    expect(network.packets.filter(p => p.from === 'host' && p.bytes[0] === Packet.PoseBatch)).toHaveLength(count)
+  } finally { host.destroy(); first.destroy(); second.destroy() }
+})
