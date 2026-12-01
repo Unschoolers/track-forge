@@ -5,7 +5,7 @@ import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/appl
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { paintRewardSummary, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { pendingQuestRewards, rewardCans, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
-import { isNearbyQuestWin, questEventForRace, type QuestService } from '@/application/progression/questService'
+import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
@@ -59,7 +59,6 @@ export interface AppControllerDependencies {
   readonly nearby?: NearbyRace | undefined
   readonly lastRaceStore?: LastRaceStore
   readonly cupStore?: CupStore
-  readonly quests?: QuestService
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
@@ -129,7 +128,6 @@ export class AppController {
     this.state = {
       mode: 'home',
       quests: this.gameplayQuests(),
-      localQuests: dependencies.quests?.snapshot(this.now()),
       raceAgainTrackName: this.resolveLastRace()?.track.name,
       cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
       paused: false,
