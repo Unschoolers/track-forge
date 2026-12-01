@@ -1,4 +1,5 @@
 import type { CarId } from '@/domain/model'
+import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
@@ -18,6 +19,7 @@ export interface CloudAccount {
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
   readonly progress: CloudProgress | null
+  readonly transaction?: PaintTransaction
 }
 export interface GoogleIdentityPort {
   requestCredential(): Promise<string>
@@ -92,6 +94,7 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
   requiresReconnect?(): boolean
@@ -383,14 +386,30 @@ export class CloudProgressClient implements CloudProgressPort {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
     return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true, signal)
   }
+  async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
+    if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')
+    if (!this.account?.progress) throw new Error('Paint inventory unavailable.')
+    return this.accountRequest('paint-history' + (before === undefined ? '' : '?before=' + before), { method: 'GET' }, async response => {
+      const page = decodePaintHistory(await response.json())
+      if (!page || (before !== undefined && page.items.some(item => item.sequence >= before))) throw new Error('Invalid paint history.')
+      return page
+    }, signal)
+  }
+
   private async trackRequest<T>(path: string, init: RequestInit,
     decode: (response: Response, userId: string) => Promise<T>, personal = false, signal?: AbortSignal): Promise<T> {
+    if (!this.account?.trackBackupsAllowed) throw new Error('Cloud track backup is unavailable. Refresh your account.')
+    return this.accountRequest((personal ? '' : 'tracks/') + path, init, decode, signal)
+  }
+
+  private async accountRequest<T>(path: string, init: RequestInit,
+    decode: (response: Response, userId: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted()
     const account = this.account
     const token = this.token
     const generation = this.generation
-    if (!account?.trackBackupsAllowed || !token || this.restoring) throw new Error('Cloud track backup is unavailable. Refresh your account.')
-    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + (personal ? '/trackforge/' : '/trackforge/tracks/') + path, {
+    if (!account || !token || this.restoring || this.needsCredentialRenewal()) throw new Error('Cloud account unavailable. Reconnect in Profile.')
+    const response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + path, {
       ...init, credentials: 'omit', cache: 'no-store', ...(signal ? { signal } : {}),
       headers: { ...init.headers, Authorization: 'Bearer ' + token },
     })
@@ -405,10 +424,10 @@ export class CloudProgressClient implements CloudProgressPort {
       ++this.generation
       throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.')
     }
-    if (!response.ok) throw new Error('Cloud track request failed (' + response.status + ').')
+    if (!response.ok) throw new Error('Cloud account request failed (' + response.status + ').')
     const result = await decode(response, account.userId)
     signal?.throwIfAborted()
-    if (generation !== this.generation || !this.account?.trackBackupsAllowed) throw new Error('Account changed.')
+    if (generation !== this.generation || this.account?.userId !== account.userId) throw new Error('Account changed.')
     return result
   }
 
@@ -470,6 +489,8 @@ export class CloudProgressClient implements CloudProgressPort {
     if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
     const progress = decodeProgress(value.progress)
     if (progress === undefined) throw new Error('Invalid cloud inventory response.')
+    const transaction = value.transaction === undefined ? undefined : decodePaintTransaction(value.transaction)
+    if (value.transaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
     const previous = this.account?.progress
     if (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision))) {
       throw new Error('Stale cloud inventory response. Refresh before retrying.')
@@ -477,6 +498,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.acceptedSequence = sequence
     this.userId = value.userId
     this.account = { userId: value.userId, progress,
+      ...(transaction ? { transaction } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
