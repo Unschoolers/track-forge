@@ -363,7 +363,7 @@ it('submits a stable casual activity ID and never sends another account identity
   const activity = { id: 'race-1', occurredAt: 500, event: { kind: 'race', activities: ['finish'] } } as const
   await client.recordActivity(activity)
   expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/activity', expect.objectContaining({
-    method: 'POST', body: JSON.stringify(activity),
+    method: 'POST', body: JSON.stringify({ ...activity, economyProtocol: 1 }),
   }))
 })
 

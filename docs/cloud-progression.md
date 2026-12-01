@@ -224,3 +224,5 @@ average unlock age; aggregate per-account reconciled unlock-age samples weighted
 by purchase count if needed. No probabilistic drop variation is called cheating.
 Version 1 economic rules are historical: introduce a new economy version
 and retain the old rules when changing drop tables or unlock prices.
+
+Online-only cutover: activity submissions require `economyProtocol: 1`. Previous builds must update to earn missions. The new pending activity namespace excludes pre-cutover events; old queue data is left untouched. This protocol gate is a compatibility boundary, not proof of online gameplay or anti-cheat.

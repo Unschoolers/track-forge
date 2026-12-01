@@ -145,9 +145,11 @@ it('accepts casual activity only for the authenticated player and rejects invali
   const activity = { id: 'race-123', occurredAt: Date.now() - 1000, event: { kind: 'race', activities: ['finish', 'win'] } }
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
-  expect((await handler('activity')(request({ ...activity, userId: 'other' }), context)).status).toBe(200)
+  expect((await handler('activity')(request(activity), context)).status).toBe(426)
+  expect(commitVerifiedActivity).not.toHaveBeenCalled()
+  expect((await handler('activity')(request({ ...activity, economyProtocol: 1, userId: 'other' }), context)).status).toBe(200)
   expect(commitVerifiedActivity).toHaveBeenCalledWith(expect.anything(), '123', expect.any(Number), activity, true)
-  expect((await handler('activity')(request({ ...activity, event: { kind: 'race', activities: ['paint'] } }), context)).status).toBe(400)
+  expect((await handler('activity')(request({ ...activity, economyProtocol: 1, event: { kind: 'race', activities: ['paint'] } }), context)).status).toBe(400)
   expect(commitVerifiedActivity).toHaveBeenCalledTimes(1)
 })
 
