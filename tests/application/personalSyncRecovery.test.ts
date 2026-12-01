@@ -76,6 +76,8 @@ it('recovers a lost upload acknowledgement before pushing subsequent edits after
   await expect(f.reopen().sync()).resolves.toContain('1 uploaded')
   expect(f.current()?.name).toBe('New local edit')
   expect(f.uploadPersonal).toHaveBeenCalledTimes(2)
+  expect(f.uploadPersonal).toHaveBeenNthCalledWith(1, 'track', id, JSON.stringify(base), undefined, null)
+  expect(f.uploadPersonal).toHaveBeenNthCalledWith(2, 'track', id, JSON.stringify(f.current()), undefined, await personalHash(JSON.stringify(base)))
 })
 
 it('discards results after an auth epoch change even when the same user signs back in', async () => {

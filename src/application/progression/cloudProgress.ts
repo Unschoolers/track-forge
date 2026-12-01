@@ -103,7 +103,7 @@ export interface CloudProgressPort {
   reconnect?(): Promise<CloudAccount>
   connectionDiagnostics?(): CloudConnectionDiagnostics
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
-  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
@@ -401,8 +401,8 @@ export class CloudProgressClient implements CloudProgressPort {
       return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
   }
-  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal): Promise<PersonalSyncItem> {
-    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
+  async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
+    return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
   async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }> {
     return this.personalRequest(kind, { id }, { method: 'GET' }, async response => {

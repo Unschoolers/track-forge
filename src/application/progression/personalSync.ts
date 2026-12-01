@@ -19,7 +19,7 @@ interface SyncGhostStore {
 const consentKey = 'trackforge-personal-sync-owner-v1'
 interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string> }
 
-/** Private device sync. Immutable server versions preserve conflicting edits.
+/** Private device sync. Conditional saves preserve conflicting local edits.
  * Explicit initial consent avoids silently uploading this device's library to a new account. */
 export class PersonalSync {
   private pending: Promise<string> | undefined
@@ -171,7 +171,7 @@ export class PersonalSync {
         check()
         if (known.has(JSON.stringify([itemKey, hash]))) continue
         if (kind === 'track') { pendingTracks.set(itemKey, hash); checkpoint() }
-        const item = await cloud.uploadPersonal(kind, itemKey, content, signal)
+        const item = await cloud.uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
         check()
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
