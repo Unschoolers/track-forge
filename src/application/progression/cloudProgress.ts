@@ -489,8 +489,9 @@ export class CloudProgressClient implements CloudProgressPort {
     if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
     const progress = decodeProgress(value.progress)
     if (progress === undefined) throw new Error('Invalid cloud inventory response.')
-    const transaction = value.transaction === undefined ? undefined : decodePaintTransaction(value.transaction)
-    if (value.transaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
+    const rawTransaction = 'transaction' in value ? value.transaction : undefined
+    const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
+    if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
     const previous = this.account?.progress
     if (sequence < this.acceptedSequence || (previous && (!progress || progress.revision < previous.revision))) {
       throw new Error('Stale cloud inventory response. Refresh before retrying.')
