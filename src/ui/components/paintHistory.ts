@@ -1,0 +1,78 @@
+import { PAINT_COLORS, PAINT_IDS } from '@/domain/progression/carPaint'
+import type { PaintHistoryPage, PaintTransaction } from '@/domain/progression/paintTransaction'
+import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
+import { button, element } from '@/ui/dom'
+
+type LoadHistory = (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>
+
+function transactionLabel(tx: PaintTransaction): string {
+  if (tx.type === 'opening-balance') return tx.legacyImported ? 'Opening balance · legacy import' : 'Opening balance'
+  if (tx.type === 'paint-purchase') return 'Paint unlocked'
+  const parts = tx.sourceId.split(':')
+  return (parts[1] === 'weekly' ? 'Weekly' : 'Daily') + ' mission · ' + (parts[3] ?? 'reward')
+}
+
+function transactionRow(tx: PaintTransaction): HTMLElement {
+  const row = element('article', 'paint-history-row')
+  row.dataset.transactionId = tx.id
+  const total = PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0)
+  const heading = element('div', 'paint-history-row-heading')
+  heading.append(element('strong', undefined, transactionLabel(tx)),
+    element('strong', total < 0 ? 'paint-history-debit' : 'paint-history-credit', (total > 0 ? '+' : '') + total))
+  const date = element('time', 'modal-subtitle', new Date(tx.timestamp).toLocaleString())
+  date.dateTime = new Date(tx.timestamp).toISOString()
+  const colors = element('div', 'paint-history-colors')
+  for (const color of PAINT_IDS) {
+    const count = tx.delta[color]
+    if (!count) continue
+    const chip = element('span', 'paint-history-color')
+    chip.append(createSprayCanIcon(color), element('span', undefined, PAINT_COLORS[color].label + ' ' + (count > 0 ? '+' : '') + count))
+    colors.append(chip)
+  }
+  row.append(heading, date, colors)
+  return row
+}
+
+/** Fetch only when opened, with one request at a time and a bounded page. */
+export function createPaintHistory(load: LoadHistory, close: () => void): { root: HTMLElement; dispose: () => void } {
+  const root = element('section', 'paint-history')
+  root.setAttribute('aria-label', 'Paint transaction history')
+  const list = element('div', 'paint-history-list')
+  const status = element('p', 'modal-subtitle')
+  status.setAttribute('role', 'status')
+  let cursor: number | undefined
+  let loaded = false
+  let pending: AbortController | undefined
+  let disposed = false
+  const more = button('Load history', 'paint-history-more', () => { void next() }, 'button')
+  const back = button('Back to collection', 'paint-history-back', close, 'button')
+  async function next(): Promise<void> {
+    if (disposed || pending || (loaded && cursor === undefined)) return
+    const controller = new AbortController()
+    pending = controller
+    status.textContent = 'Loading transactions…'
+    more.disabled = true
+    try {
+      const page = await load(cursor, controller.signal)
+      if (disposed || controller.signal.aborted) return
+      for (const tx of page.items) list.append(transactionRow(tx))
+      cursor = page.nextBefore
+      loaded = true
+      status.textContent = list.childElementCount ? '' : 'No transactions yet.'
+      more.hidden = cursor === undefined
+      more.textContent = 'Load older'
+    } catch (error) {
+      if (!disposed && !controller.signal.aborted) {
+        status.textContent = error instanceof Error ? error.message : 'Could not load transactions.'
+        more.textContent = 'Retry'
+      }
+    } finally {
+      if (pending === controller) pending = undefined
+      if (!disposed) more.disabled = false
+    }
+  }
+  root.append(back, element('h3', 'setup-label', 'Transaction history'),
+    element('p', 'modal-subtitle', 'Every committed reward and paint purchase, newest first.'), list, status, more)
+  void next()
+  return { root, dispose: () => { disposed = true; pending?.abort() } }
+}
