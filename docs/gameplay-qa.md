@@ -13,7 +13,7 @@ npm run qa:mobile
 npm run qa:mobile:production
 ```
 
-The separate `Mobile gameplay QA` GitHub workflow runs these scenarios on
+The `Frontend` GitHub workflow's mobile gameplay and production smoke jobs runs these scenarios on
 gameplay-code and dependency PRs and uploads reports and failure screenshots
 for seven days. The development suite runs in four independent CI shards,
 and the production smoke runs separately. Tests are assigned round-robin after

@@ -2,12 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 // QA code, test fixtures, CI orchestration and documentation do not ship in the application.
-const nonProductPath = /^(?:tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/
+const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
 
 // Only paths known to contain web content, tests, or documentation may skip
 // native verification on PRs. Unknown paths intentionally require it.
 export function requiresNative(paths) {
-  return paths.length === 0 || paths.some((path) => !/^(?:src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/.test(path))
+  return paths.length === 0 || paths.some((path) => !/^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/.test(path))
 }
 
 export function requiresRelease(paths) {
@@ -64,11 +64,33 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   return { native: release || paths.some(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path)), release }
 }
 
+// These scopes replace separate PR workflows. Failed diff detection runs all
+// regression checks instead of treating an uncertain change as irrelevant.
+export function qaScope(eventName, baseSha, diff = execFileSync) {
+  if (eventName === 'workflow_dispatch') return { lanes: true, mobile: true, physics: false }
+  if (eventName !== 'pull_request') return { lanes: false, mobile: false, physics: false }
+  let paths
+  try { paths = changedPaths(baseSha, diff) }
+  catch (error) {
+    console.warn('Could not determine regression scope; running all checks.', error)
+    return { lanes: true, mobile: true, physics: true }
+  }
+  const workflow = /^(?:\.github\/workflows\/build\.yml|scripts\/android-ci-native-required\.mjs)$/
+  const common = /^(?:package(?:-lock)?\.json|vite\.config\.ts)$/
+  const cloudOnly = /^(?:src\/application\/progression\/(?:cloudProgress|cloudActivityQueue|personalSync|startupCloudSync)\.ts|src\/infrastructure\/auth\/[^/]+\.ts)$/
+  return {
+    lanes: paths.some(path => workflow.test(path) || common.test(path) || /^(?:src\/domain\/|qa\/lanes\/|tests\/domain\/ai[^/]*\.test\.ts$)/.test(path)),
+    mobile: paths.some(path => workflow.test(path) || common.test(path) || /^(?:src\/|qa\/|index\.html$|playwright\.(?:mobile|production)\.config\.mjs$)/.test(path)),
+    physics: paths.some(path => !cloudOnly.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/(?:domain|application|infrastructure|adapters)\/|qa\/(?:lanes|optimization|race-analysis)\/|tests\/(?:fixtures|domain)\/|tsconfig[^/]*\.json$)/.test(path))),
+  }
+}
+
 if (process.argv[1]?.endsWith('/android-ci-native-required.mjs')) {
   if (process.argv[2] === 'compare') {
     console.log(onlyNonProductChanges(JSON.parse(readFileSync(process.argv[3], 'utf8'))))
   } else {
     const policy = buildPolicy(process.env.EVENT_NAME, process.env.BASE_SHA)
     console.log(`native=${policy.native}\nrelease=${policy.release}`)
+    for (const [name, enabled] of Object.entries(qaScope(process.env.EVENT_NAME, process.env.BASE_SHA))) console.log(name + '=' + enabled)
   }
 }

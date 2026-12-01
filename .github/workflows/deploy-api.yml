@@ -1,4 +1,4 @@
-name: Deploy Track Forge API
+name: Backend
 
 on:
   push:
@@ -11,7 +11,16 @@ on:
       - 'src/application/race/ghostRecording.ts'
       - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
-      - '.github/workflows/api.yml'
+      - '.github/workflows/deploy-api.yml'
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'src/domain/**'
+      - 'src/application/library/trackImport.ts'
+      - 'src/application/library/trackSignature.ts'
+      - 'src/application/race/ghostRecording.ts'
+      - 'src/application/race/ghostReplay.ts'
+      - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
 
@@ -19,12 +28,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: trackforge-api-prod
+  group: ${{ github.event_name == 'pull_request' && format('trackforge-api-pr-{0}', github.event.pull_request.number) || 'trackforge-api-prod' }}
   cancel-in-progress: false
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/main'
+    name: verify-api
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,7 +68,7 @@ jobs:
           retention-days: 7
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: package
     runs-on: ubuntu-latest
     environment: azure-prod

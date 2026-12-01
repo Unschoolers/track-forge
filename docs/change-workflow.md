@@ -67,3 +67,12 @@ Open a PR to `main`. Fix blocking failures rather than hiding them. Rebase/refre
 ## Release boundary
 
 GitHub's `build.yml` separates web verification/build, conditional Android compilation, and protected main-only signing/release. Test-only and documentation-only pushes to main still run verification, but do not publish a new release. Native test-only and CI orchestration changes run native verification without publishing. Mixed product/test changes and packaging changes release normally; explicit manual release builds remain available. Determine the full main-push diff from the previous commit, fail visibly if it cannot be resolved, and never let a test-only push cancel an in-progress product release. Browser-only QA changes do not require native compilation on PRs. Changes to signing, native plugin APIs, Android permissions or installed-update behavior require explicit native validation. The PR workflow must not gain signing secrets.
+
+
+## Consolidated GitHub Actions workflows
+
+- **Frontend** (build.yml): existing web, unit/component, lint, native Android/Windows and protected release pipeline. PRs additionally run lane, mobile browser and matched physics jobs when their inputs change. Manual Frontend dispatch still supports release builds; matched physics comparisons require a PR base or the Lab's explicit base SHA. API-only changes do not publish a new game build. The existing build.yml filename and signing environment are retained to preserve build version numbering and update compatibility.
+- **Backend** (deploy-api.yml): verifies/packages API changes on PRs, then automatically deploys eligible main pushes with the same mandatory Cosmos lifecycle checks and activation. PR jobs have no Azure credentials or deployment access.
+- **AI & Physics Lab** (ai-optimization.yml): manual studies for optimization, balance, passing, jumps, lanes, matched physics, reliability, fast experiment and historic Hard AI diagnostics. Run the relevant AI tuning study before promoting changes intended to improve car times. No speculative optimization sweep runs on unrelated PRs. The all option runs the four standard tuning studies plus lanes; physics requires an explicit full base SHA.
+
+Existing check names under the consolidated workflows should be reviewed in GitHub branch protection/rulesets before enforcing required checks. Retired workflow histories are retained by GitHub; only the live definitions are removed. Never bypass a required regression because a workflow was renamed.

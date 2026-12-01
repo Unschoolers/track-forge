@@ -16,18 +16,28 @@ it('always checks all Cosmos containers before activating production, without wo
 })
 
 
-it('deploys automatically on main for every API verification dependency and workflow change', () => {
+it('verifies the same backend dependencies on PRs and main, but deploys only on main', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
-  const verification = readFileSync('.github/workflows/api.yml', 'utf8')
-  const push = (value: string) => value.match(/  push:\n    branches: \[main\]\n    paths:\n(?:      - .*\n)+/)?.[0] ?? ''
-  const trigger = push(workflow)
-  expect(trigger).not.toBe('')
-  for (const line of push(verification).split('\n').filter(line => line.startsWith('      - '))) {
-    expect(trigger).toContain(line)
+  const pathList = (event: string) => {
+    const section = workflow.split('  ' + event + ':\n')[1]?.split(/\n  [a-z_]+:/)[0] ?? ''
+    return section.split('\n').filter(line => line.startsWith('      - ')).sort()
   }
-  expect(trigger).toContain("'.github/workflows/deploy-api.yml'")
+  const push = pathList('push')
+  expect(push).toEqual(pathList('pull_request'))
+  for (const path of ['apps/api/**', 'src/domain/**', 'src/application/library/trackImport.ts',
+    'src/application/library/trackSignature.ts', 'src/application/race/ghostRecording.ts',
+    'src/application/race/ghostReplay.ts', 'tests/fixtures/desertSandAi.trackforge.json', '.github/workflows/deploy-api.yml']) {
+    expect(push).toContain("      - '" + path + "'")
+  }
+  expect(workflow).toContain('name: Backend')
   expect(workflow).toContain('workflow_dispatch:')
-  expect(workflow).not.toMatch(/\n  pull_request:/)
-  expect(workflow).toContain("if: github.ref == 'refs/heads/main'")
+  expect(workflow).toContain('branches: [main]')
+  const [verification, deployment] = workflow.split('\n  deploy:')
+  expect(verification).toContain('npm run verify')
+  expect(verification).not.toContain('azure/login')
+  expect(verification).not.toContain('id-token: write')
+  expect(deployment).toContain("if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'")
+  expect(deployment).toContain('needs: package')
+  expect(deployment).toContain('environment: azure-prod')
   expect(workflow).toContain('cancel-in-progress: false')
 })

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { buildPolicy, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease } from '../../scripts/android-ci-native-required.mjs'
+import { buildPolicy, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope } from '../../scripts/android-ci-native-required.mjs'
 
 const baseSha = 'a'.repeat(40)
 
@@ -42,7 +42,7 @@ describe('Android CI selection', () => {
 
 describe('Main release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
-    'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'README.md', 'playwright.mobile.config.mjs']
+    'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
   const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
 
   it('verifies test/docs-only and empty main pushes without releasing', () => {
@@ -101,7 +101,7 @@ describe('Main release eligibility', () => {
 
 it('keeps full web checks and gates publishing on Android, JavaScript, and Windows verification', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
-  expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {2}workflow_dispatch:/)
+  expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
   expect(workflow.match(/npm run build/g)).toHaveLength(1)
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
@@ -146,4 +146,41 @@ it('uses the AGP 9 supported default R8 rules without disabling optimization che
   const gradle = readFileSync('android/app/build.gradle', 'utf8')
   expect(gradle).toContain("getDefaultProguardFile('proguard-android-optimize.txt')")
   expect(gradle).not.toContain("getDefaultProguardFile('proguard-android.txt')")
+})
+
+
+describe('Consolidated frontend QA selection', () => {
+  const scope = (...paths: string[]) => qaScope('pull_request', baseSha, () => paths.join('\0'))
+  it('runs targeted regression suites without triggering AI tuning for UI and cloud transport changes', () => {
+    expect(scope('src/ui/account.ts')).toEqual({ lanes: false, mobile: true, physics: false })
+    expect(scope('src/application/progression/cloudActivityQueue.ts')).toEqual({ lanes: false, mobile: true, physics: false })
+    expect(scope('src/domain/race/vehiclePhysics.ts')).toEqual({ lanes: true, mobile: true, physics: true })
+    expect(scope('src/infrastructure/auth/nativeCloudProgress.ts', 'src/domain/race/ai/path.ts')).toEqual({ lanes: true, mobile: true, physics: true })
+    expect(scope('qa/lanes/scenarios.ts')).toEqual({ lanes: true, mobile: true, physics: true })
+    expect(scope('apps/api/src/index.ts')).toEqual({ lanes: false, mobile: false, physics: false })
+    expect(scope('.github/workflows/build.yml')).toEqual({ lanes: true, mobile: true, physics: true })
+  })
+
+  it('runs every regression when scope cannot be determined', () => {
+    expect(qaScope('pull_request', baseSha, () => { throw new Error('missing diff') }))
+      .toEqual({ lanes: true, mobile: true, physics: true })
+  })
+
+  it('does not publish or compile native clients for API-only changes', () => {
+    const diff = () => 'apps/api/src/index.ts\0'
+    expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, release: false })
+    expect(buildPolicy('pull_request', baseSha, diff)).toEqual({ native: false, release: false })
+    expect(buildPolicy('push', baseSha, () => 'apps/api/src/index.ts\0src/main.ts\0')).toEqual({ native: true, release: true })
+  })
+
+  it('preserves deterministic AI, lane, browser and matched physics jobs', () => {
+    const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+    expect(workflow).toContain('name: Frontend')
+    expect(workflow).toContain('npm run qa:optimize:test')
+    expect(workflow).toContain('npm run qa:lanes -- --scenario all --mode both --seeds 1 --fail-on-regressions')
+    expect(workflow).toContain('npm run qa:mobile:production')
+    expect(workflow).toContain('matrix.shard')
+    expect(workflow).toContain('node qa/optimization/comparePhysics.mjs')
+    expect(workflow).not.toContain('npm run qa:optimize -- --workers 2 --trials 14')
+  })
 })
