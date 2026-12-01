@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PlayerProgress } from './progress.js'
 import { claimReward, equipPaint, requireRevision } from './progress.js'
-import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
+import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet } from './repository.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -210,4 +210,21 @@ it('returns descending history in bounded pages and never includes another playe
   expect(next.items.map(tx => tx.sequence)).toEqual([5, 4, 3, 2, 1])
   expect(next.nextBefore).toBeUndefined()
   expect(first.items.every(tx => !('userId' in tx))).toBe(true)
+})
+
+
+it('audits a captured ledger read-only and identifies a corrupted projection', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  await changeProgressWithReceipt(config, '111', current => equipPaint(current, { car: 'blue', choice: 'violet' }), undefined, now + 1000)
+  const before = structuredClone(fake.documents.get('111'))
+  const valid = await inspectPaintWallet(config, '111')
+  expect(valid).toMatchObject({ complete: true, matches: true, meanUnlockAgeMs: 0 })
+  expect(fake.documents.get('111')).toEqual(before)
+  const doc = fake.documents.get('111')
+  if (!doc) throw new Error('Missing progress')
+  doc.ledger = { ...doc.ledger, balance: doc.ledger.balance + 1,
+    inventory: { ...doc.ledger.inventory, cyan: doc.ledger.inventory.cyan + 1 } }
+  const audit = await inspectPaintWallet(config, '111')
+  expect(audit).toMatchObject({ complete: true, matches: false, mismatchedColors: ['cyan'] })
+  expect(await inspectPaintWallet(config, '222')).toBeNull()
 })
