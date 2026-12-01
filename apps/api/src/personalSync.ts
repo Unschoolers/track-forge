@@ -6,6 +6,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { decodeContent, encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
+import { personalCompactionEnabled } from './personalCompaction.js'
 
 const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records', 'leaderboardId', 500_000],
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
@@ -54,6 +55,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
         parameters: [{ name: '@kind', value: 'personal-sync' }, { name: '@user', value: userId }],
       }, { partitionKey: partition, maxItemCount: 25, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext()
       return response(200, { items: page.resources.map(row => metadata(row, userId)),
+        ...(personalCompactionEnabled() ? { compactionEnabled: true } : {}),
         ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }, origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
