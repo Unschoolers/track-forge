@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { app } from '@azure/functions'
-import { paintWalletAuditHandler, paintEconomyHandler } from './paintEconomyRoutes.js'
+import { paintWalletAuditHandler, paintEconomyHandler, registerPaintEconomyRoutes } from './paintEconomyRoutes.js'
 import { inspectPaintWallet, paintEconomyPage } from './repository.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -13,6 +13,7 @@ const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (query: string) => ({ method: 'GET', query: new URLSearchParams(query) }) as unknown as HttpRequest
 
 it('registers operator routes with function-level authorization', () => {
+  registerPaintEconomyRoutes()
   expect(app.http).toHaveBeenCalledWith('trackForgePaintWalletAudit', expect.objectContaining({ authLevel: 'function', methods: ['GET'] }))
   expect(app.http).toHaveBeenCalledWith('trackForgePaintEconomy', expect.objectContaining({ authLevel: 'function', methods: ['GET'] }))
 })

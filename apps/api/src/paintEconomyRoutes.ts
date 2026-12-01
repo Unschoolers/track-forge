@@ -41,9 +41,11 @@ export async function paintEconomyHandler(request: HttpRequest, context: Invocat
   }
 }
 
-app.http('trackForgePaintWalletAudit', {
-  methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-wallet', handler: paintWalletAuditHandler,
-})
-app.http('trackForgePaintEconomy', {
-  methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-economy', handler: paintEconomyHandler,
-})
+export function registerPaintEconomyRoutes(): void {
+  app.http('trackForgePaintWalletAudit', {
+    methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-wallet', handler: paintWalletAuditHandler,
+  })
+  app.http('trackForgePaintEconomy', {
+    methods: ['GET'], authLevel: 'function', route: 'trackforge/diagnostics/paint-economy', handler: paintEconomyHandler,
+  })
+}
