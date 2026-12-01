@@ -42,7 +42,7 @@ describe('Android CI selection', () => {
 
 describe('Main release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
-    'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'README.md', 'playwright.mobile.config.mjs']
+    'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
   const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
 
   it('verifies test/docs-only and empty main pushes without releasing', () => {
