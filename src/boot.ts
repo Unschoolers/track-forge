@@ -92,7 +92,7 @@ try {
   if (syncCloud) {
     report(45, 'Connecting Google account')
     const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(45 + fraction * 30, phase))
-    if (outcome !== 'complete') report(75, 'Cloud sync deferred')
+    if (outcome !== 'complete') report(75, 'Account connection deferred')
   }
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
