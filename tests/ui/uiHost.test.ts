@@ -158,7 +158,7 @@ describe('DomUiHost', () => {
       })
       root.querySelector<HTMLButtonElement>('[data-action="claim-daily-build"]')?.click()
       expect(document.querySelectorAll('[data-particle-kind="redeem"]')).toHaveLength(1)
-      expect(document.querySelectorAll('.menu-particle-can')).toHaveLength(2)
+      expect(document.querySelectorAll('.menu-particle-can')).toHaveLength(5)
       expect(root.querySelector('[data-action="claim-daily-build"]')).toBeNull()
     } finally {
       host.destroy()
