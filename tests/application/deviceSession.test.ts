@@ -98,3 +98,17 @@ it('clears local credentials when offline logout cannot confirm revocation', asy
   expect(await storage.read()).toBeUndefined()
   expect(await client.restore('123')).toBeUndefined()
 })
+
+it('allows old backend discovery during rolling deployment but never downgrades an enabled backend', async () => {
+  const { create, transport, storage } = fixture()
+  transport.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ userId: '123', authOnly: true, progress: null }))
+  expect(await create().exchange('legacy-google', '123')).toBe('legacy-google')
+  expect(await storage.read()).toBeUndefined()
+  transport.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ userId: '123', authOnly: true, progress: null, deviceSessionsEnabled: true }))
+  await expect(create().exchange('google', '123')).rejects.toBeInstanceOf(SessionUnavailable)
+  transport.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ userId: '456', authOnly: true, progress: null }))
+  await expect(create().exchange('google', '123')).rejects.toBeInstanceOf(SessionUnavailable)
+})
