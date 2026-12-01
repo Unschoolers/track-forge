@@ -112,6 +112,19 @@ export function addRandomCans(inventory: PaintInventory, count: number, random: 
   return next
 }
 
+export interface PaintReward {
+  readonly color: PaintColor
+  readonly count: number
+}
+
+/** Exact, grouped receipt from a committed inventory transition; never the particle sample. */
+export function paintRewardSummary(before: PaintInventory, after: PaintInventory): PaintReward[] {
+  return PAINT_IDS.flatMap(color => {
+    const count = after[color] - before[color]
+    return count > 0 ? [{ color, count }] : []
+  })
+}
+
 export function receivedPaint(before: PaintInventory, after: PaintInventory): PaintColor[] {
   return PAINT_IDS.flatMap(color => Array.from({ length: Math.max(0, Math.min(5, after[color] - before[color])) }, () => color))
 }
