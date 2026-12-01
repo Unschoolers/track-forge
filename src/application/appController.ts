@@ -3,8 +3,8 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { paintRewardSummary, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { pendingQuestRewards, rewardCans, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -1403,14 +1403,20 @@ export class AppController {
           if (!before || before.ledger[claim.period].id !== claim.periodId ||
               before.ledger[claim.period].claimed.includes(claim.reward)) break
           const result = await cloud.claim(claim)
-          const after = result.progress
-          if (!sameAccount() || result.userId !== userId || !after ||
-              after.ledger[claim.period].id !== claim.periodId || !after.ledger[claim.period].claimed.includes(claim.reward)) break
-          const receipt = paintRewardSummary(before.ledger.inventory, after.ledger.inventory)
-          // A concurrent inventory mutation can make the delta ambiguous. Never invent a receipt.
-          if (after.revision === before.revision + 1 && receipt.reduce((sum, item) => sum + item.count, 0) === rewardCans(claim.period, claim.reward) &&
-              after.ledger.balance - before.ledger.balance === rewardCans(claim.period, claim.reward)) {
-            for (const { color, count } of receipt) rewards.set(color, (rewards.get(color) ?? 0) + count)
+          if (!sameAccount() || result.userId !== userId) break
+          const transaction = result.transaction
+          if (!transaction) {
+            if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
+              throw new Error('Claim committed without a ledger receipt. Check your paint history.')
+            }
+            break
+          }
+          if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
+            throw new Error('Claim returned an unexpected ledger receipt.')
+          }
+          for (const color of PAINT_IDS) {
+            const count = transaction.delta[color] ?? 0
+            if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
           }
         }
       } finally {
