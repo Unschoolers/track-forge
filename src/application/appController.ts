@@ -1308,6 +1308,7 @@ export class AppController {
       const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
       if (account.trackBackupsAllowed && sync && fullSync) {
         try {
+          phase('library')
           result = await sync.sync(explicit, false, signal, (fraction, label) => {
             phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
             report?.(.35 + .65 * fraction, label)
