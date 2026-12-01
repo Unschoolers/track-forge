@@ -25,9 +25,11 @@ interface Policy {
     { remove: string[]; content?: string }
 }
 const policyUrl = new URL('./personal-sync-policy.mjs', import.meta.url)
+const loadPackagedPolicy = (): Promise<Policy> => import(policyUrl.href) as Promise<Policy>
 export function personalCompactionEnabled() { return process.env.TRACKFORGE_SYNC_COMPACTION_ENABLED === 'true' }
 
-export async function compactPersonalKey(config: ApiConfig, kind: Kind, partition: string, key: string, apply: boolean) {
+export async function compactPersonalKey(config: ApiConfig, kind: Kind, partition: string, key: string, apply: boolean,
+  loadPolicy: () => Promise<Policy> = loadPackagedPolicy) {
   const [name, partitionField, maximum] = kinds[kind]
   const container = cosmosContainer(config, name)
   // Bound the amount of data considered per operation. Further passes can
@@ -58,7 +60,7 @@ export async function compactPersonalKey(config: ApiConfig, kind: Kind, partitio
     rows.push(row)
     snapshots.push({ id: row.id, content, createdAt: row.createdAt })
   }
-  const policy = await import(policyUrl.href) as Policy
+  const policy = await loadPolicy()
   const plan = policy.consolidationPlan(kind, key, snapshots)
   if (!plan.remove.length || !plan.content) return summary
   const owner = rows[0]!.userId
