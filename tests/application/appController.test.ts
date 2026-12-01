@@ -1602,6 +1602,7 @@ describe('cloud gameplay inventory', () => {
       const periodId = controller.snapshot().quests!.ledger.daily.id
       controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
       await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
+      expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])
       expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
       expect(save).not.toHaveBeenCalled()
       await cloud.signOut()
