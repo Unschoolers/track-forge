@@ -73,3 +73,15 @@ it('shows cloud reward availability without enabling claims while inventory is s
   control.click()
   expect(claim).not.toHaveBeenCalled()
 })
+
+it('shows the same featured car in quests and grouped paint inventory', () => {
+  const ledger = newQuestLedger(Date.UTC(2026, 10, 30))
+  const modal = createQuestsModal({ ledger, error: null }, vi.fn(), vi.fn())
+  expect(modal.textContent).toContain('Weekly boost: Blue')
+  const group = modal.querySelector('[data-paint-car="blue"]')
+  expect(group?.textContent).toContain('Featured')
+  expect(Array.from(group?.querySelectorAll('[data-paint-rarity]') ?? []).map(item => item.getAttribute('data-paint-rarity')))
+    .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
+  expect(group?.querySelector('[data-paint-rarity="Super rare"]')?.textContent).toContain('3%')
+  expect(modal.querySelector('[data-paint-car="red"] [data-paint-rarity="Super rare"]')?.textContent).toContain('1%')
+})
