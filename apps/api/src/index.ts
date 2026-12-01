@@ -1,6 +1,7 @@
 import './recordRoutes.js'
 import './personalSync.js'
 import './trackRoutes.js'
+import './paintEconomyRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
