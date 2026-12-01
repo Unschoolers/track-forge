@@ -73,20 +73,20 @@ it('supports legacy bearer only on an explicit unsupported response', async () =
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
   await expect(create().exchange('google')).rejects.toBeInstanceOf(SessionRejected)
 })
-it('does not replay rejected mutations and rejects stale credentials after logout', async () => {
+it('never replays unknown mutations and rejects stale credentials after logout', async () => {
   const { create, transport, calls, storage } = fixture()
   const client = create()
   await client.exchange('google', '123')
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
   const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
-  expect((await client.fetch(base + '/trackforge/paint', request)).status).toBe(401)
-  expect(calls('/paint')).toHaveLength(1)
+  expect((await client.fetch(base + '/trackforge/unknown', request)).status).toBe(401)
+  expect(calls('/unknown')).toHaveLength(1)
   expect(calls('/refresh')).toHaveLength(0)
   await client.signOut()
   expect(await storage.read()).toBeUndefined()
   expect(await client.restore('123')).toBeUndefined()
-  expect((await client.fetch(base + '/trackforge/paint', request)).status).toBe(401)
-  expect(calls('/paint')).toHaveLength(1)
+  expect((await client.fetch(base + '/trackforge/unknown', request)).status).toBe(401)
+  expect(calls('/unknown')).toHaveLength(1)
   expect(calls('/logout')).toHaveLength(1)
 })
 it('clears local credentials when offline logout cannot confirm revocation', async () => {
@@ -111,4 +111,37 @@ it('allows old backend discovery during rolling deployment but never downgrades 
   transport.mockResolvedValueOnce(new Response(null, { status: 404 }))
     .mockResolvedValueOnce(Response.json({ userId: '456', authOnly: true, progress: null }))
   await expect(create().exchange('google', '123')).rejects.toBeInstanceOf(SessionUnavailable)
+})
+
+it('renews once after definitive auth denial on an audited mutation, never after an ambiguous failure', async () => {
+  const { create, transport, calls } = fixture()
+  const client = create()
+  await client.exchange('google', '123')
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access }, body: '{"choice":"factory"}' }
+  expect((await client.fetch(base + '/trackforge/paint', request)).status).toBe(200)
+  expect(calls('/refresh')).toHaveLength(1)
+  expect(calls('/paint')).toHaveLength(2)
+  expect(calls('/paint')[1]?.[1]?.body).toBe(request.body)
+  expect(new Headers(calls('/paint')[1]?.[1]?.headers).get('Authorization')).not.toBe('Bearer ' + access)
+  transport.mockRejectedValueOnce(new TypeError('lost response'))
+  await expect(client.fetch(base + '/trackforge/paint', request)).rejects.toThrow('lost response')
+  expect(calls('/paint')).toHaveLength(3)
+  expect(calls('/refresh')).toHaveLength(1)
+})
+
+it('keeps a rejected refresh from replaying a denied mutation, and preserves Retry-After on transient renewal failure', async () => {
+  const { create, transport, calls } = fixture()
+  const client = create()
+  await client.exchange('google', '123')
+  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '7' } }))
+  const result = await client.fetch(base + '/trackforge/claim', request)
+  expect(result.status).toBe(429)
+  expect(result.headers.get('Retry-After')).toBe('7')
+  expect(calls('/claim')).toHaveLength(1)
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(401)
+  expect(calls('/claim')).toHaveLength(1)
 })
