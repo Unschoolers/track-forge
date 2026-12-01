@@ -22,8 +22,8 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'),
     element('span', 'garage-paint-wallet', snapshot.source === 'cloud' ? 'Cloud inventory' : 'Device-local inventory'))
-  content.append(heading, element('p', 'modal-subtitle', 'Collect matching cans to unlock a color. Costs vary by rarity. Owned paints equip for free.'))
-  if (car === featured) content.append(element('p', 'modal-subtitle', '★ Featured this week · Super rare 3% per car'))
+  content.append(heading, element('p', 'modal-subtitle', 'Collect matching cans to unlock a color. Costs vary by rarity. Owned paints equip for free. Odds per car.'))
+  if (car === featured) content.append(element('p', 'modal-subtitle', '★ Featured this week · All weekly rewards are for this car'))
   if (error) {
     const message = element('p', 'garage-error', error)
     message.setAttribute('role', 'alert')
