@@ -122,3 +122,35 @@ it('offers a direct setup action that opens diagnostics with inventory initializ
   expect(root.querySelector('[data-action="cloud-import"]')?.textContent).toBe('Import local paints once')
   expect(root.querySelector('[data-action="cloud-create-empty"]')?.textContent).toBe('Create empty cloud inventory')
 })
+
+
+it('does not fetch fresh account data on repeated Profile mounts', async () => {
+  const { client, transport } = mount('player')
+  await vi.waitFor(() => expect(client.snapshot()?.userId).toBe('player'))
+  const next = createCloudProgressPanel(client, undefined)
+  expect(next.querySelector('[role="status"]')?.textContent).toContain('Connected')
+  expect(transport).toHaveBeenCalledTimes(1)
+})
+
+it('updates a mounted Profile on background sync completion without remounting or refreshing', () => {
+  const account: CloudAccount = { userId: 'player', progress: null }
+  const client = { snapshot: () => account, needsRefresh: () => false, refresh: vi.fn() } as unknown as CloudProgressPort
+  let info: CloudSyncInfo = { enabled: true, busy: true, lastAttempt: 100, lastSuccess: null,
+    lastError: null, lastResult: null, pendingActivities: 0 }
+  let notify: (() => void) | undefined
+  let dispose: (() => void) | undefined
+  const unsubscribe = vi.fn()
+  const root = createCloudProgressPanel(client, undefined, undefined, undefined, () => info,
+    listener => { notify = listener; return unsubscribe }, cleanup => { dispose = cleanup })
+  expect(root.textContent).toContain('Syncing data')
+  info = { ...info, busy: false, lastSuccess: 200 }
+  notify?.()
+  expect(root.textContent).not.toContain('Syncing')
+  expect(root.textContent).toContain('Connected')
+  expect(client.refresh).not.toHaveBeenCalled()
+  dispose?.()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  info = { ...info, busy: true }
+  notify?.()
+  expect(root.textContent).not.toContain('Syncing')
+})
