@@ -100,7 +100,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
   if (snapshot.source === 'cloud') questView.append(element('p', 'quest-reset', 'Cloud quests · gameplay progress is saved to your Google account.'))
   const featured = featuredPaintCar(ledger.weekly.id)
   const featuredLabel = featured.charAt(0).toUpperCase() + featured.slice(1)
-  questView.append(toolbar, element('p', 'quest-reset', `★ Weekly boost: ${featuredLabel} · Super rare 1% → 3% per car (all quest rewards)`), tabs)
+  questView.append(toolbar, element('p', 'quest-reset', `★ Weekly boost: ${featuredLabel} · Weekly rewards: ${featuredLabel} paints only · Super rare 3% · Daily: all cars`), tabs)
   frame.body.append(questView, collectionView)
   if (error) {
     const message = element('p', 'modal-subtitle', error)
