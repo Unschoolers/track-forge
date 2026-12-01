@@ -6,6 +6,8 @@ on:
     paths:
       - 'apps/api/**'
       - 'src/domain/**'
+      - 'src/infrastructure/storage/ghostRepository.ts'
+      - 'src/infrastructure/storage/scoreRepository.ts'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
       - 'src/application/race/ghostRecording.ts'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'apps/api/**'
       - 'src/domain/**'
+      - 'src/infrastructure/storage/ghostRepository.ts'
+      - 'src/infrastructure/storage/scoreRepository.ts'
       - 'src/application/library/trackImport.ts'
       - 'src/application/library/trackSignature.ts'
       - 'src/application/race/ghostRecording.ts'
@@ -59,6 +63,7 @@ jobs:
           test -f dist/apps/api/src/index.js
           test -f dist/apps/api/src/track-validator.mjs
           test -f dist/apps/api/src/race-verifier.mjs
+          test -f dist/apps/api/src/personal-sync-policy.mjs
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .
       - uses: actions/upload-artifact@v7.0.2
         with:
