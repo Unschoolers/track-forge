@@ -35,7 +35,7 @@ describe('paint rarity', () => {
 
   it('rejects invalid randomness and retains inventory without changing ownership', () => {
     const initial = createPaintInventory(7)
-    const next = addRandomCans(initial, 1, () => .99, 'yellow')
+    const next = addRandomCans(initial, 1, () => .999, 'yellow')
     expect(next.blue).toBe(8)
     expect(initial.blue).toBe(7)
     for (const invalid of [-1, 1, NaN, Infinity]) {
