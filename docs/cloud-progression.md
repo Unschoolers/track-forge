@@ -195,3 +195,32 @@ the same claim. The reveal uses exact per-color deltas, never a difference
 between potentially concurrent inventory snapshots. Missing receipts are
 reported rather than guessed. Garage > My paints > Transaction history loads
 only on demand, supports older pages and cancels on close/network loss.
+
+
+### Economy analytics and reconciliation (phase 3)
+
+Operator-only Azure Function-key routes (keys never shipped to clients):
+- GET /trackforge/diagnostics/paint-economy?from=<UTC milliseconds>&to=<UTC milliseconds>&cursor=<optional continuation>
+  returns additive metrics for at most 100 transactions per page within a
+  maximum 31-day window, plus Cosmos request charge. Follow the cursor until
+  absent; sum raw earned/spent/expected400 and counts across pages, then divide
+  expected400 by 400. Actual drop rate = earned[color] / total earned.
+  Expectations account for each claim's featured car and daily/weekly policy.
+  Opening balances (including legacy imports) are not earnings. This deliberate
+  cross-partition analytics query is operator-triggered, never a startup task.
+- GET /trackforge/diagnostics/paint-wallet?userId=<verified subject> captures
+  one projection and replays immutable entries backwards, up to 1000 rows.
+  It detects missing sequences, historical overdrafts, wrong credit amounts,
+  weekly colors, incorrect purchase prices and balance mismatches. It returns
+  the reconstructed balance and mean elapsed time from ledger opening to paid
+  unlock only when the relevant audit is complete and reconciled. No player
+  identity or token is returned. An incomplete audit is not a successful audit.
+
+There is no automatic adjustment or repair: a mismatch requires investigation,
+preserving the original entries. The operator can use the reconstructed
+projection for reviewed repair. A large wallet requires an offline paginated
+full audit. Global analytics reports additive page statistics, not a global
+average unlock age; aggregate per-account reconciled unlock-age samples weighted
+by purchase count if needed. No probabilistic drop variation is called cheating.
+Version 1 economic rules are historical: introduce a new economy version
+and retain the old rules when changing drop tables or unlock prices.
