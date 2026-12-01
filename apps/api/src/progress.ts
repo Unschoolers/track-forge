@@ -3,7 +3,7 @@ import { isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
 import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
-import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
+import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
 import type { SeasonalProgress } from './seasonal.js';
 
@@ -51,7 +51,7 @@ export function claimReward(current: PlayerProgress, now: number, body: unknown)
     typeof body.periodId !== "number" || !Number.isSafeInteger(body.periodId) ||
     !QUEST_REWARDS.some(reward => reward === body.reward)) throw new HttpError(400, "Invalid quest claim.");
   const refreshed = refreshProgress(current, now);
-  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - 5) throw new HttpError(409, "Inventory limit reached.");
+  if (refreshed.ledger.balance > Number.MAX_SAFE_INTEGER - rewardCans(body.period as QuestClaim['period'], body.reward as QuestClaim['reward'])) throw new HttpError(409, "Inventory limit reached.");
   const ledger = claimQuestReward(refreshed.ledger, now, body as unknown as QuestClaim,
     () => randomInt(2 ** 32) / 2 ** 32);
   return ledger === refreshed.ledger ? refreshed : { ...refreshed, ledger };
