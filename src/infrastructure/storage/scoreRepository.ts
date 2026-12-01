@@ -64,7 +64,8 @@ function categoryKey(score: ScoreEntry): string {
 export function bestScores(scores: readonly ScoreEntry[]): ScoreEntry[] {
   const keptByCategory = new Map<string, number>()
   return [...scores]
-    .sort((left, right) => left.time - right.time)
+    .sort((left, right) => left.time - right.time ||
+      (JSON.stringify(left) < JSON.stringify(right) ? -1 : JSON.stringify(left) > JSON.stringify(right) ? 1 : 0))
     .filter((score) => {
       const category = categoryKey(score)
       const kept = keptByCategory.get(category) ?? 0
