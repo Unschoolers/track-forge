@@ -1,3 +1,4 @@
+import './deviceSessionRoutes.js'
 import './recordRoutes.js'
 import './personalSync.js'
 import './trackRoutes.js'
