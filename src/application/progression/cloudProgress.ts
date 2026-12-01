@@ -74,6 +74,7 @@ export interface CloudConnectionDiagnostics {
   readonly lastCredentialMs: number | null
   readonly lastInventoryReadMs: number | null
   readonly lastInventoryReadAt: number | null
+  readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
 }
 
 const INVENTORY_FRESH_MS = 5 * 60_000
@@ -130,6 +131,7 @@ export class CloudProgressClient implements CloudProgressPort {
   private lastCredentialMs: number | null = null
   private lastInventoryReadMs: number | null = null
   private lastInventoryReadAt: number | null = null
+  private lastAccountFailure: CloudConnectionDiagnostics['lastAccountFailure']
   private generation = 0
   private userId: string | undefined
   private account: CloudAccount | undefined
@@ -205,7 +207,8 @@ export class CloudProgressClient implements CloudProgressPort {
 
   connectionDiagnostics(): CloudConnectionDiagnostics {
     return { credentialExpiresAt: this.credentialExpiresAt, lastCredentialMs: this.lastCredentialMs,
-      lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt }
+      lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt,
+      ...(this.lastAccountFailure ? { lastAccountFailure: this.lastAccountFailure } : {}) }
   }
 
   accountEpoch(): number { return this.generation }
@@ -270,6 +273,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async signOut(): Promise<void> {
     ++this.generation
+    this.lastAccountFailure = undefined
     this.restoring = undefined
     this.token = undefined
     this.userId = undefined
@@ -447,6 +451,7 @@ export class CloudProgressClient implements CloudProgressPort {
     // Native Window.fetch must not be invoked with CloudProgressClient as its receiver.
     const fetcher = this.fetcher
     const started = Date.now()
+    const accountRoute = action === 'session' || action === 'inventory' ? action : undefined
     const response = await fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + action, {
       method: body === undefined ? 'GET' : 'POST',
       credentials: 'omit',
@@ -454,9 +459,16 @@ export class CloudProgressClient implements CloudProgressPort {
       ...(signal ? { signal } : {}),
       headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch((error: unknown) => {
+      if (accountRoute && generation === this.generation && !signal?.aborted) {
+        this.lastAccountFailure = { route: accountRoute, status: null }
+        throw new Error('Cloud server temporarily unavailable (' + accountRoute + '; network error).', { cause: error })
+      }
+      throw error
     })
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
+    if (accountRoute && !response.ok) this.lastAccountFailure = { route: accountRoute, status: response.status }
     if (response.status === 401) {
       this.token = undefined
       this.userId = undefined
@@ -475,6 +487,9 @@ export class CloudProgressClient implements CloudProgressPort {
       if (object(failure) && failure.error === 'Legacy import is not authorized for this account.') {
         throw new Error('Legacy import is not authorized for this account. Refresh after authorization.')
       }
+    }
+    if (accountRoute && (response.status === 404 || response.status >= 500)) {
+      throw new Error('Cloud server temporarily unavailable (' + accountRoute + '; HTTP ' + response.status + ').')
     }
     if (!response.ok) throw new Error('Cloud progression request failed (' + response.status + ').')
     const value: unknown = await response.json()
@@ -504,6 +519,7 @@ export class CloudProgressClient implements CloudProgressPort {
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
       ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+    if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)

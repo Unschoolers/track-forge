@@ -95,55 +95,21 @@ jobs:
             echo "::error::Azure platform CORS must explicitly allow https://trackforge.local without a wildcard. Configure API > CORS before deploying."
             exit 1
           fi
-      - name: Enforce disabled feature and scoped database configuration
+      - name: Verify production configuration without restarting the API
         run: |
-          az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings \
-            TRACKFORGE_ENABLED=false \
-            TRACKFORGE_COSMOS_DATABASE_ID=trackforge-prod \
-            COSMOSDB_ENDPOINT=https://calcul8te.documents.azure.com:443/ \
-            TRACKFORGE_ALLOWED_ORIGINS=https://trackforge.local --output none
-      - name: Remove obsolete preview settings
-        run: |
-          az functionapp config appsettings delete -g "$RESOURCE_GROUP" -n "$APP_NAME" --setting-names \
-            TRACKFORGE_TRACKS_ENABLED TRACKFORGE_RECORDS_ENABLED TRACKFORGE_TRACK_PREVIEW_USERS \
-            TRACKFORGE_AUTH_PREVIEW_ENABLED TRACKFORGE_LEGACY_IMPORT_ENABLED TRACKFORGE_LEGACY_IMPORT_USERS \
-            TRACKFORGE_EVENTS_ENABLED --output none
+          # These settings are provisioned outside routine deployments. Never toggle
+          # the operational switch or rewrite unchanged settings during a release.
+          settings=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_COSMOS_DATABASE_ID' || name=='COSMOSDB_ENDPOINT' || name=='TRACKFORGE_ALLOWED_ORIGINS'].{name:name,value:value}" -o json --only-show-errors)
+          if ! jq -e 'map({key:.name,value:.value}) | from_entries | .TRACKFORGE_COSMOS_DATABASE_ID == "trackforge-prod" and .COSMOSDB_ENDPOINT == "https://calcul8te.documents.azure.com:443/" and .TRACKFORGE_ALLOWED_ORIGINS == "https://trackforge.local"' <<< "$settings" > /dev/null; then
+            echo "::error::Production API settings do not match the required database and Android origin. Correct configuration separately before deployment."
+            exit 1
+          fi
       - uses: Azure/functions-action@v1
         id: publish
         with:
           app-name: ${{ env.APP_NAME }}
           package: package/trackforge-api.zip
           remote-build: false
-      - name: Verify deployed routes remain disabled
-        env:
-          APP_URL: ${{ steps.publish.outputs.app-url }}
-        run: |
-          base_url="${APP_URL%/}"
-          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then
-            echo "::error::Deployment did not provide a valid Azure Function App HTTPS URL."
-            exit 1
-          fi
-          echo "Verifying disabled routes at $base_url"
-          for route in inventory initialize claim paint outfit session events activity personal-sync; do
-            method=POST
-            if [[ "$route" == inventory || "$route" == session || "$route" == events ]]; then method=GET; fi
-            verified=false
-            for attempt in {1..12}; do
-              if status=$(curl --silent --show-error --max-time 30 -X "$method" -H 'Content-Type: application/json' -o "$RUNNER_TEMP/response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
-                echo "$method $route (attempt $attempt): HTTP $status"
-                if [[ "$status" == 404 ]] && jq -e '.error == "Not found."' "$RUNNER_TEMP/response.json" >/dev/null; then
-                  echo "Verified application-level disabled response: $route"
-                  verified=true
-                  break
-                fi
-              fi
-              sleep 5
-            done
-            if [[ "$verified" != true ]]; then
-              echo "::error::Disabled route $route did not return the expected application response."
-              exit 1
-            fi
-          done
       - name: Verify managed identity can read players container metadata
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
@@ -179,44 +145,6 @@ jobs:
           done
           echo "::error::Managed identity Cosmos connectivity has not been verified."
           exit 1
-      - name: Verify private track backup remains disabled
-        env:
-          APP_URL: ${{ steps.publish.outputs.app-url }}
-        run: |
-          base_url="${APP_URL%/}"
-          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
-          for method in GET POST OPTIONS; do
-            status=$(curl --silent --show-error --max-time 30 -X "$method" -o "$RUNNER_TEMP/track-disabled.json" -w '%{http_code}' "$base_url/api/trackforge/tracks/backup")
-            echo "$method tracks/backup: HTTP $status"
-            if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/track-disabled.json" >/dev/null; then
-              echo "::error::Track backup did not return the expected disabled response."
-              exit 1
-            fi
-          done
-      - name: Verify library and validation routes remain disabled
-        env:
-          APP_URL: ${{ steps.publish.outputs.app-url }}
-        run: |
-          base_url="${APP_URL%/}"
-          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
-          for route in library validate; do
-            status=$(curl --silent --show-error --max-time 30 -o "$RUNNER_TEMP/track-disabled.json" -w '%{http_code}' "$base_url/api/trackforge/tracks/$route")
-            echo "GET tracks/$route: HTTP $status"
-            if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/track-disabled.json" >/dev/null; then exit 1; fi
-          done
-      - name: Verify record and ghost preview remains disabled
-        env:
-          APP_URL: ${{ steps.publish.outputs.app-url }}
-        run: |
-          base_url="${APP_URL%/}"
-          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
-          for route in leaderboard ghost; do
-            for method in GET OPTIONS; do
-              status=$(curl --silent --show-error --max-time 30 -X "$method" -o "$RUNNER_TEMP/records-disabled.json" -w '%{http_code}' "$base_url/api/trackforge/records/$route")
-              echo "$method records/$route: HTTP $status"
-              if [[ "$status" != 404 ]] || ! jq -e '.error == "Not found."' "$RUNNER_TEMP/records-disabled.json" >/dev/null; then exit 1; fi
-            done
-          done
       - name: Verify synthetic Cosmos item lifecycle
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
@@ -241,7 +169,35 @@ jobs:
             exit 1
           fi
           echo "Synthetic create/read/replace/delete succeeded in players, tracks, records and ghosts; no actual player records accessed."
-      - name: Activate production cloud features after connectivity verification
+      - name: Verify deployed production routes and Android authentication
+        env:
+          APP_URL: ${{ steps.publish.outputs.app-url }}
         run: |
-          az functionapp config appsettings set -g "$RESOURCE_GROUP" -n "$APP_NAME" --settings TRACKFORGE_ENABLED=true --output none
-          echo "Production cloud features enabled for all authenticated users."
+          base_url="${APP_URL%/}"
+          if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
+          # A 401 with the application error proves that the real handler is
+          # reachable, the operational gate is open, and unauthenticated access is denied.
+          for entry in 'GET session' 'GET inventory' 'POST initialize' 'POST claim' 'POST paint' 'POST outfit' 'GET events' 'POST activity' 'GET personal-sync' 'GET tracks/backup' 'POST tracks/backup' 'GET tracks/library' 'GET tracks/validate' 'GET records/leaderboard' 'GET records/ghost'; do
+            read -r method route <<< "$entry"
+            verified=false
+            for attempt in {1..12}; do
+              if status=$(curl --silent --show-error --max-time 15 -X "$method" -H 'Content-Type: application/json' -H 'Origin: https://trackforge.local' -D "$RUNNER_TEMP/route-headers" -o "$RUNNER_TEMP/route-response.json" -w '%{http_code}' "$base_url/api/trackforge/$route"); then
+                echo "$method $route (attempt $attempt): HTTP $status"
+                if [[ "$status" == 401 ]] && jq -e '.error == "Google sign-in required."' "$RUNNER_TEMP/route-response.json" >/dev/null && grep -Eiq '^access-control-allow-origin: https://trackforge\.local[[:space:]]*$' "$RUNNER_TEMP/route-headers"; then
+                  verified=true
+                  break
+                fi
+              fi
+              sleep 5
+            done
+            if [[ "$verified" != true ]]; then
+              echo "::error::Production route $route did not pass authentication/CORS verification. Check the operational switch and deployment logs; CI does not change the emergency switch."
+              exit 1
+            fi
+          done
+          status=$(curl --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' -D "$RUNNER_TEMP/preflight-headers" -o /dev/null -w '%{http_code}' "$base_url/api/trackforge/session")
+          if [[ "$status" != 200 && "$status" != 204 ]] || ! grep -Eiq '^access-control-allow-origin: https://trackforge\.local[[:space:]]*$' "$RUNNER_TEMP/preflight-headers" || ! grep -Eiq '^access-control-allow-headers: .*authorization' "$RUNNER_TEMP/preflight-headers"; then
+            echo "::error::Android session preflight failed (HTTP $status)."
+            exit 1
+          fi
+          echo "Production authentication routes and Android CORS verified."

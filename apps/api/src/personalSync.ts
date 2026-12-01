@@ -20,11 +20,11 @@ function metadata(row: SyncDocument, userId: string): SyncMetadata {
 }
 
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {
-  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const kind = request.query.get('kind')

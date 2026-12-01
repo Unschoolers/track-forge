@@ -18,7 +18,7 @@ const request = (method: string, query: Record<string, string>, body?: unknown) 
 
 it('fails closed without touching identity or Cosmos', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
-  expect((await personalSyncHandler(request('GET', { kind: 'track' }), context)).status).toBe(404)
+  expect((await personalSyncHandler(request('GET', { kind: 'track' }), context)).status).toBe(503)
   expect(gameUser).not.toHaveBeenCalled()
   expect(cosmosContainer).not.toHaveBeenCalled()
 })

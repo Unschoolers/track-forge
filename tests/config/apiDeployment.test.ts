@@ -1,20 +1,28 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 
-it('always checks all Cosmos containers before activating production, without workflow inputs', () => {
+it('keeps production available during routine deployment and checks readiness after Cosmos', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
   expect(workflow).not.toMatch(/\b(?:verify_item_io|activate_production)\b/)
   expect(workflow).not.toMatch(/\binputs:/)
+  expect(workflow).not.toMatch(/az functionapp config appsettings (?:set|delete)\b/)
+  const publish = workflow.indexOf('uses: Azure/functions-action@v1')
   const probe = workflow.indexOf('- name: Verify synthetic Cosmos item lifecycle')
-  const activate = workflow.indexOf('- name: Activate production cloud features after connectivity verification')
-  expect(probe).toBeGreaterThan(0)
-  expect(activate).toBeGreaterThan(probe)
-  expect(workflow.slice(probe, activate)).toContain('["players","tracks","records","ghosts"]')
-  expect(workflow.slice(probe, activate)).toContain('exit 1')
+  const readiness = workflow.indexOf('- name: Verify deployed production routes and Android authentication')
+  expect(publish).toBeGreaterThan(0)
+  expect(probe).toBeGreaterThan(publish)
+  expect(readiness).toBeGreaterThan(probe)
+  expect(workflow.slice(probe, readiness)).toContain('["players","tracks","records","ghosts"]')
+  expect(workflow.slice(probe, readiness)).toContain('exit 1')
   expect(workflow.slice(probe)).not.toMatch(/^\s+if:|continue-on-error:/m)
-  expect(workflow.slice(activate)).toContain('TRACKFORGE_ENABLED=true')
+  const smoke = workflow.slice(readiness)
+  expect(smoke).toContain('GET session')
+  expect(smoke).toContain('GET inventory')
+  expect(smoke).toContain('Google sign-in required.')
+  expect(smoke).toContain('== 401')
+  expect(smoke).toContain('Access-Control-Request-Headers: authorization')
+  expect(smoke).toContain('exit 1')
 })
-
 
 it('verifies the same backend dependencies on PRs and main, but deploys only on main', () => {
   const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')

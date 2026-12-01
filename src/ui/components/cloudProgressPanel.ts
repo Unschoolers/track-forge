@@ -61,7 +61,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       startupFollowupPending: info?.startupFollowupPending ?? false,
       phase: info?.phase ?? null, errorPhase: info?.errorPhase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
       lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
-      lastError: redact(error || info?.lastError), lastResult: redact(result || info?.lastResult),
+      lastError: redact(error || info?.lastError || (client.connectionDiagnostics?.()?.lastAccountFailure
+        ? 'Account request failed: ' + client.connectionDiagnostics?.()?.lastAccountFailure?.route + ' (' +
+          (client.connectionDiagnostics?.()?.lastAccountFailure?.status ?? 'network error') + ')' : null)), lastResult: redact(result || info?.lastResult),
     }
   }
   function render(): void {
@@ -73,7 +75,10 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const connected = Boolean(account)
     const reconnect = client.requiresReconnect?.() ?? false
     const syncing = busy || Boolean(info?.busy)
-    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : reconnect ? 'Reconnect required' : !connected
+    const accountFailure = client.connectionDiagnostics?.()?.lastAccountFailure
+    const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 ||
+      (accountFailure?.status ?? 0) >= 500)
+    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
@@ -84,7 +89,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const identity = element('div', 'cloud-account-identity')
     identity.append(element('h3', 'cloud-account-title', 'Google account'))
     const line = element('p', 'cloud-account-status', status)
-    line.dataset.status = syncing ? 'busy' : failed || reconnect ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
+    line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
     line.setAttribute('role', 'status')
     identity.append(line)
     const more = button('⋯', 'cloud-account-menu', () => {

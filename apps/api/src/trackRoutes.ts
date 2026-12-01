@@ -8,11 +8,11 @@ import { validatePublication } from './publicationValidation.js'
 
 export function trackHandler(action: 'backup' | 'library' | 'validate') {
   return async (request: HttpRequest, context: InvocationContext) => {
-  if (process.env.TRACKFORGE_ENABLED !== 'true') return response(404, { error: 'Not found.' })
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     const metadata = cosmosTrackMetadata(config)

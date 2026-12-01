@@ -485,3 +485,18 @@ it('does not automatically open Google UI when a navigation read returns 401', a
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
   expect(client.requiresReconnect()).toBe(true)
 })
+
+
+it.each([404, 503])('retains the failed account route and HTTP %s until a successful reconnect', async status => {
+  const google = identity()
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('', { status }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ userId: 'player', progress: null, authOnly: true })))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, 'discover')
+  await expect(client.signIn()).rejects.toThrow('Cloud server temporarily unavailable (session; HTTP ' + status + ')')
+  expect(client.connectionDiagnostics().lastAccountFailure).toEqual({ route: 'session', status })
+  expect(client.snapshot()).toBeUndefined()
+  expect(google.requestCredential).toHaveBeenCalledOnce()
+  await client.signIn()
+  expect(client.connectionDiagnostics().lastAccountFailure).toBeUndefined()
+})
