@@ -34,7 +34,7 @@ import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createCupModal } from '@/ui/modals/cupModal'
-import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
+import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
@@ -750,7 +750,9 @@ export class DomUiHost implements UiHost {
           reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
           integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
         if (state.overlay.view === 'completed') this.appendPendingCupResults(modal, state)
-        return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal
+        if (state.overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
+        if (modal.dataset.cupView === 'hub') this.overlayCleanup = attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress)
+        return modal
       }
       case 'cup-final':
         return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state) : undefined

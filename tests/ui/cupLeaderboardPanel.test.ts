@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CUP_RANKING } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
+import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 
 it('loads automatically, shows own best, and never exposes a publication action', async () => {
   const row = { name: 'Test', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
@@ -114,4 +114,64 @@ it('shows worldwide rank even outside the top 25', async () => {
   expect(panel.element.textContent).toContain('1,575. Ahead')
   expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.hidden).toBe(true)
   panel.cleanup()
+})
+
+describe('Weekly Cup hero rank', () => {
+  const week = Date.UTC(2026, 10, 30) / 86400000
+  const row = { name: 'Me', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
+  function hero() {
+    const modal = document.createElement('div')
+    modal.innerHTML = `<button class="cup-featured" data-week="${week}"><strong class="cup-featured-rank">—</strong><small class="cup-featured-rank-label">World rank</small></button>`
+    return modal
+  }
+  it.each([
+    { personalBest: row, personalRank: 1576, entries: [], expected: '#1,576' },
+    { personalBest: row, entries: [{ ...row, mine: false, timeMs: 70000 }, { ...row, mine: false }, row], expected: '#2' },
+    { personalBest: null, entries: [], expected: 'Unranked' },
+  ])('shows active weekly hero rank $expected', async ({ expected, ...result }) => {
+    const modal = hero()
+    const load = vi.fn(async () => ({ ranking: CUP_RANKING, ...result }))
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      await vi.waitFor(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe(expected))
+      expect(load).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
+      expect(modal.querySelector('.cup-featured-rank-label')?.textContent).toBe('World rank')
+    } finally { cleanup() }
+  })
+
+  it('does not treat a failed leaderboard read as unranked', async () => {
+    const modal = hero()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn().mockRejectedValue(new Error('Offline')) } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      await vi.waitFor(() => expect(modal.textContent).toContain('Rank unavailable'))
+      expect(modal.textContent).not.toContain('Unranked')
+    } finally { cleanup() }
+  })
+
+  it('does not fetch rank for a disconnected account', () => {
+    const modal = hero()
+    const load = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '123' }), requiresReconnect: () => true, cupLeaderboard: load } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    expect(modal.textContent).toContain('Connect to rank')
+    expect(load).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('cancels the read when leaving the hub and ignores late results', async () => {
+    const modal = hero()
+    let finish: (value: unknown) => void = () => {}
+    const load = vi.fn((_board: string, _difficulty: string, _signal: AbortSignal, _week: number) => new Promise(resolve => { finish = resolve }))
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    cleanup()
+    const signal = load.mock.calls[0]?.[2]
+    if (!signal) throw new Error('Missing leaderboard cancellation signal')
+    expect(signal.aborted).toBe(true)
+    finish({ ranking: CUP_RANKING, entries: [row], personalBest: row })
+    await Promise.resolve()
+    expect(modal.textContent).not.toContain('#1')
+  })
 })

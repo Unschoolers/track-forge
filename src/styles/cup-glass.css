@@ -169,7 +169,11 @@
 }
 #app .cup-featured-prize { color: var(--cup-accent); font-size: .75rem; font-weight: 700; }
 #app .cup-featured-art { display: grid; place-items: center; color: var(--cup-accent); }
-#app .cup-featured-art .cup-icon { width: min(100%, 5.2rem); height: auto; }
+#app .cup-featured-art { min-width: 0; gap: .15rem; text-align: center; }
+#app .cup-featured-art .cup-icon { width: 1.6rem; height: 1.6rem; }
+#app .cup-featured-rank { font-size: clamp(.8rem, 3.5vw, 1.1rem); line-height: 1.1; overflow-wrap: anywhere; max-width: 100%; }
+#app .cup-featured-rank.is-ranked { font-size: clamp(1.4rem, 5.5vw, 2.25rem); font-variant-numeric: tabular-nums; }
+#app .cup-featured-rank-label { color: var(--cup-muted); font-size: .7rem; line-height: 1.2; }
 #app .cup-featured-enter {
   grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
   min-height: 44px; padding: .35rem .75rem; border-radius: .65rem;
