@@ -6,6 +6,7 @@ import { glassOptics } from '@/ui/menu/glassMaterial'
  * visible selectable tiles in. Explicit shared groups use one lens; live canvases stay excluded. */
 const standardActions = 'button.tf-menu-action, button.button, button.modal-close, button[data-menu-action-intent]:not(.setup-choice, .track-mini-button, .car-choice, .lighting-toggle)'
 const explicitGlassGroups = '[data-ui-surface="glass"]'
+const liveContent = '[data-ui-surface="live"], .race-flyover-panel'
 const menuSurfaces = [
   { screen: '.title-screen', backdrop: '#title-artwork', groups: '.title-screen__circuit' },
   { screen: '.home-screen', backdrop: '.home-artwork', groups: '' },
@@ -91,7 +92,7 @@ export function attachMenuGlass(
     if (lighting && !lightingCleanup) {
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
-    const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open])')
+    const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open])') && !surface.closest(liveContent)
     const hasContent = (surface: HTMLElement) => [...surface.childNodes].some(node =>
       node instanceof Element ? !node.matches('lg-panel') : Boolean(node.textContent?.trim()))
     const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface =>
