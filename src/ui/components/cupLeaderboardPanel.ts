@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_DIFFICULTIES, validCupName, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -12,12 +12,18 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     element('p', 'modal-subtitle', 'Casual online results · points first, total race time breaks ties.'))
   const board = element('select')
   board.setAttribute('aria-label', 'Cup championship')
-  for (const [value, label] of [['curated-v1', 'Curated Cup'], ['classic-v1', 'Classic Cup']] as const) {
+  for (const [value, label] of [['weekly-v1', 'Weekly World Cup'], ['curated-v1', 'Curated Cup'], ['classic-v1', 'Classic Cup']] as const) {
     const option = element('option', '', label)
     option.value = value
     board.append(option)
   }
   board.value = initialBoard
+  let week = run?.week ?? weeklyCupId(Date.now())
+  const weeklyLabel = element('p', 'modal-subtitle')
+  const weekNav = element('div', 'cup-track-actions')
+  const previousWeek = button('Previous week', 'cup-week-previous', () => { week -= 7; reset() }, 'button cup-secondary-action')
+  const nextWeek = button('Next week', 'cup-week-next', () => { week += 7; reset() }, 'button cup-secondary-action')
+  weekNav.append(previousWeek, nextWeek)
   const level = element('select')
   level.setAttribute('aria-label', 'Cup difficulty')
   for (const value of CUP_DIFFICULTIES) {
@@ -41,9 +47,18 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const withdraw = button('REMOVE MY RESULT', 'cup-board-withdraw', () => { void request('withdraw') }, 'button cup-secondary-action')
   function controls(busy: boolean) {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
-    publish.disabled = busy || !connected || !run || !cloud?.publishCupResult
+    publish.disabled = busy || !connected || !run || !cloud?.publishCupResult || (run.week !== undefined && run.week !== weeklyCupId(Date.now()))
     withdraw.disabled = busy || !connected || !current?.personalBest || !cloud?.withdrawCupResult
     board.disabled = level.disabled = busy || Boolean(run)
+    const weekly = board.value === 'weekly-v1'
+    weeklyLabel.hidden = !weekly
+    weekNav.hidden = !weekly || Boolean(run)
+    previousWeek.disabled = busy || week <= WEEKLY_CUP_START
+    nextWeek.disabled = busy || week >= weeklyCupId(Date.now())
+    if (weekly && isWeeklyCupId(week)) {
+      const info = weeklyCup(week)
+      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
+    }
   }
   function render(result: CupLeaderboard) {
     current = result
@@ -58,21 +73,23 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       rows.append(row)
     }
     status.textContent = result.entries.length ? 'Worldwide top 25' : 'No published results yet. Be the first!'
-    personal.textContent = result.personalBest ? 'Your best: ' + result.personalBest.points + ' pts · ' + formatRaceTime(result.personalBest.timeMs / 1000) : ''
+    personal.textContent = (result.personalBest ? 'Your best: ' + result.personalBest.points + ' pts · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '') +
+      (result.weeklyReward ? ' · World Cup racer collectible unlocked: ' + result.weeklyReward.split(':')[0] : '')
   }
   async function request(action: 'load' | 'publish' | 'withdraw') {
     if (active || !connected || !cloud) return
     if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board.value as CupBoard
     const selectedDifficulty = level.value as DifficultyId
+    const selectedWeek = selectedBoard === 'weekly-v1' ? week : undefined
     const controller = new AbortController()
     active = controller
     controls(true)
     status.textContent = action === 'publish' ? 'Publishing…' : 'Loading…'
     try {
       const result = action === 'publish' && run ? await cloud.publishCupResult?.(run, name, controller.signal)
-        : action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal)
-        : await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal)
+        : action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+        : await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
       if (!controller.signal.aborted && result) render(result)
     } catch (error) {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
@@ -83,10 +100,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
   board.addEventListener('change', reset)
   level.addEventListener('change', reset)
-  root.append(board, level, load, status, rows, personal)
+  root.append(board, level, weeklyLabel, weekNav, load, status, rows, personal)
   if (run) root.append(element('p', 'modal-subtitle', 'Publish your completed Cup as “' + name + '”. Your in-game name, car, points and time are visible to other players.'), publish)
   root.append(withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
+  else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'
   controls(false)
   return { element: root, cleanup: () => { active?.abort() } }
 }
