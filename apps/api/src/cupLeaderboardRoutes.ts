@@ -53,10 +53,19 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         return row
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
     }
+    const grantWeeklyReward = async () => {
+      if (week === undefined) throw new HttpError(400, 'Weekly Cup required.')
+      const reward = weeklyCup(week).reward
+      await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward), undefined, now)
+      weeklyReward = reward
+    }
     if (request.method === 'POST') {
       const body = await readBody(request)
       if (body.action === 'withdraw') {
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
+      } else if (body.action === 'claim-reward') {
+        if (week === undefined || !await read()) throw new HttpError(409, 'Publish a weekly Cup result first.')
+        await grantWeeklyReward()
       } else {
         const run = decodeCupSubmission(body.run)
         const name = body.name
@@ -80,14 +89,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
-        // Casual participation unlocks only a server-selected permanent cosmetic.
-        // If the board write succeeds and inventory write fails, republishing
-        // safely retries the unlock (including an equal or slower result).
-        if (week !== undefined) {
-          const reward = weeklyCup(week).reward
-          await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward), undefined, now)
-          weeklyReward = reward
-        }
+        // The independently idempotent claim action can recover a partial failure,
+        // including after the week ends, while the published result still exists.
+        if (week !== undefined) await grantWeeklyReward()
       }
     }
     const [top, mine] = await Promise.all([
