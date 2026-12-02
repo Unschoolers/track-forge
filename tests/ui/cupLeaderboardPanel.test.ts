@@ -17,7 +17,7 @@ it('loads automatically, shows own best, and never exposes a publication action'
   await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best: 12,500 score'))
   expect(panel.element.querySelector('[data-action="cup-board-publish"]')).toBeNull()
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
-  expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.hidden).toBe(false)
+  expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
   panel.cleanup()
 })
 
@@ -37,93 +37,31 @@ it('browses archived weekly standings without a claim button', async () => {
     panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
       await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week - 7))
     expect(panel.element.querySelector('[data-action="cup-week-claim"]')).toBeNull()
+    expect(panel.element.querySelector('[data-action="cup-board-legacy-weekly"]')).toBeNull()
+    expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
     expect(panel.element.querySelector<HTMLElement>('[aria-label="Cup difficulty"]')?.hidden).toBe(true)
     expect(claim).not.toHaveBeenCalled()
     panel.cleanup()
   } finally { vi.useRealTimers() }
 })
 
-it('opens and withdraws a legacy weekly result from an archived week and difficulty', async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    const now = Date.UTC(2026, 11, 7)
-    vi.setSystemTime(now)
-    const week = now / 86400000 - 7
-    const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
-    const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
-    const withdraw = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
-    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
-    const panel = createCupLeaderboardPanel(cloud, 'hard')
-    const legacy = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-legacy-weekly"]')
-
-    expect(panel.element.querySelector('[data-action="cup-board-weekly-v2"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(legacy?.hidden).toBe(false)
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
-    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
-    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
-    expect(legacy?.hidden).toBe(false)
-    legacy?.click()
-    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
-    expect(panel.element.querySelector('[data-action="cup-board-weekly-v2"]')?.getAttribute('aria-pressed')).toBe('false')
-    expect(panel.element.textContent).toContain('Legacy AI Weekly Cup')
-    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.hidden).toBe(false)
-    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
-    await vi.waitFor(() => expect(withdraw).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
-    panel.cleanup()
-  } finally {
-    confirm.mockRestore()
-    vi.useRealTimers()
-  }
-})
-
-it('withdraws a legacy weekly result from the current week', async () => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-  try {
-    const now = Date.UTC(2026, 11, 7)
-    vi.setSystemTime(now)
-    const week = now / 86400000
-    const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
-    const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
-    const withdraw = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
-    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
-    const panel = createCupLeaderboardPanel(cloud, 'hard')
-    const legacy = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-legacy-weekly"]')
-
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
-    expect(legacy?.hidden).toBe(false)
-    legacy?.click()
-    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
-    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
-    await vi.waitFor(() => expect(withdraw).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
-    panel.cleanup()
-  } finally {
-    confirm.mockRestore()
-    vi.useRealTimers()
-  }
-})
-
-it('refreshes after an acknowledged withdrawal and keeps success when the ranking refresh fails', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+it('allows retry after a failed read without exposing result mutations', async () => {
   const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
   const load = vi.fn()
-    .mockResolvedValueOnce({ ranking: CUP_RANKING, entries: [row], personalBest: row })
     .mockRejectedValueOnce(new Error('Leaderboard read failed.'))
-  const withdraw = vi.fn(async () => ({ accepted: true as const, action: 'withdraw' as const }))
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, entries: [row], personalBest: row })
+  const withdraw = vi.fn()
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
-  const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
+  const panel = createCupLeaderboardPanel(cloud, 'hard')
   try {
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Leaderboard read failed.'))
+    const retry = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')
+    expect(retry?.hidden).toBe(false)
+    retry?.click()
     await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
-    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
-    await vi.waitFor(() => expect(panel.element.textContent).toContain('Result removed, but the leaderboard could not refresh.'))
-    expect(withdraw).toHaveBeenCalledTimes(1)
-    expect(load).toHaveBeenCalledTimes(2)
-    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.hidden).toBe(false)
-  } finally {
-    panel.cleanup()
-    confirm.mockRestore()
-  }
+    expect(panel.element.querySelector('[data-action="cup-board-withdraw"]')).toBeNull()
+    expect(withdraw).not.toHaveBeenCalled()
+  } finally { panel.cleanup() }
 })
 
 it('filters boards and difficulty using accessible choices', async () => {

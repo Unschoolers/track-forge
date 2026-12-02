@@ -13,7 +13,7 @@ const menuSurfaces = [
   { screen: '.garage-modal', backdrop: '.garage-modal', groups: '.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel' },
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.results-modal', backdrop: '.results-modal', groups: '' },
-  { screen: '.cup-modal', backdrop: '.cup-modal', groups: '' },
+  { screen: '.cup-modal', backdrop: '.cup-modal', groups: '.cup-board-choices, .cup-difficulty' },
   { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
   { screen: '.editor-menu-modal', backdrop: '.editor-menu-modal .modal-card', groups: '.editor-menu-select-surface' },
@@ -36,6 +36,8 @@ export function attachMenuGlass(
     ? 'button.title-screen__start'
     : screen.matches('.race-setup-modal')
     ? standardActions + ', .race-preparation-sections .setup-choice:not(.lighting-toggle)'
+    : screen.matches('.cup-modal')
+    ? standardActions + ', button.cup-destination, button.cup-featured'
     : screen.matches('.editor-menu-modal, .track-share-modal')
       ? standardActions + ', button.track-icon-action'
       : standardActions
@@ -49,7 +51,7 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const dynamic = library || screen.matches('.title-screen, .options-modal, .results-modal, .nearby-static-modal, .quests-modal, .garage-modal')
+  const dynamic = library || screen.matches('.title-screen, .options-modal, .results-modal, .nearby-static-modal, .quests-modal, .garage-modal, .cup-modal')
   const observedCards = new Set<HTMLElement>()
   const visibleCards = new Set<HTMLElement>()
   // Limit expensive displacement maps on long scrollable libraries, including
