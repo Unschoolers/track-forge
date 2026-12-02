@@ -5,14 +5,14 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
-import { changeProgress } from './repository.js'
-import { createProgress } from './progress.js'
+import { recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement } from './repository.js'
+import { weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
+vi.mock('./repository.js', () => ({ recordWeeklyCupEntitlement: vi.fn(), deliverWeeklyCupEntitlement: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -84,10 +84,14 @@ it('isolates weeks, rejects late publication, and permits idempotent recovery of
   vi.setSystemTime(now)
   const week = now / 86400000
   const f = setup()
-  let progress = createProgress('111', now)
-  vi.mocked(changeProgress).mockImplementation(async (_config, _user, change) => {
-    progress = change(progress)
-    return progress
+  const earned = new Set<number>()
+  const delivered = new Set<string>()
+  vi.mocked(recordWeeklyCupEntitlement).mockImplementation(async (_config, _user, id) => { earned.add(id) })
+  vi.mocked(deliverWeeklyCupEntitlement).mockImplementation(async (_config, _user, id) => {
+    if (!earned.has(id)) return null
+    const reward = weeklyCup(id).reward
+    delivered.add(reward)
+    return reward
   })
   const weekly = (method: string, id: number, action?: string) => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v1', difficulty: 'hard', week: String(id) }),
@@ -95,18 +99,20 @@ it('isolates weeks, rejects late publication, and permits idempotent recovery of
       car: 'green', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
-  vi.mocked(changeProgress).mockRejectedValueOnce(new Error('Inventory temporarily unavailable'))
+  vi.mocked(deliverWeeklyCupEntitlement).mockRejectedValueOnce(new Error('Inventory temporarily unavailable'))
   expect((await weekly('POST', week, 'publish')).status).toBe(503)
   expect(f.rows.size).toBe(1)
-  expect(progress.ownedOutfits).toEqual([])
+  expect([...delivered]).toEqual([])
+  expect(earned.has(week)).toBe(true)
   vi.setSystemTime(now + 7 * 86400000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)
   expect((await weekly('GET', week + 7)).jsonBody).toEqual({ entries: [], personalBest: null })
+  expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
   expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:world-cup-racer' })
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(200)
-  expect(progress.ownedOutfits).toEqual(['blue:world-cup-racer'])
+  expect([...delivered]).toEqual(['blue:world-cup-racer'])
   expect((await weekly('POST', week + 7, 'publish')).jsonBody).toMatchObject({ weeklyReward: 'red:world-cup-racer' })
-  expect(progress.ownedOutfits).toEqual(['blue:world-cup-racer', 'red:world-cup-racer'])
-  expect(f.rows.size).toBe(2)
+  expect([...delivered]).toEqual(['blue:world-cup-racer', 'red:world-cup-racer'])
+  expect(f.rows.size).toBe(1)
   expect((await weekly('GET', week + 14)).status).toBe(400)
 })

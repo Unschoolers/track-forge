@@ -15,6 +15,8 @@ export interface CircuitCup {
   /** Frozen on starting a cup; legacy four-round cups omit this field. */
   readonly trackIds?: readonly string[]
   readonly weeklyId?: number
+  readonly rewardOwner?: string
+  readonly completedAt?: number
 }
 export const MAX_CUP_ROUNDS = 12
 export const DEFAULT_CUP_TRACK_IDS = CUP_CIRCUITS.map(({ track }) => track.id)
@@ -72,12 +74,14 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
   if (!validCupLineup(trackIds) || !trackIds.length) throw new Error('A cup needs 1–12 tracks.')
   return { car, difficulty, index: 0, rounds: [], trackIds: [...trackIds] }
 }
-export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number): CircuitCup {
-  return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week }
+export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number, owner?: string): CircuitCup {
+  return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week, ...(owner ? { rewardOwner: owner } : {}) }
 }
-export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[]): CircuitCup {
+export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
-  return { ...cup, rounds: [...cup.rounds, standings.map(driver => ({
+  const player = standings.find(driver => driver.player)
+  const complete = cup.weeklyId !== undefined && cup.index === cupRoundCount(cup) - 1 && player?.finishTime != null && completedAt !== undefined
+  return { ...cup, ...(complete && completedAt !== undefined ? { completedAt } : {}), rounds: [...cup.rounds, standings.map(driver => ({
     id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,
     ...(driver.player && driver.finishTime !== null && Number.isFinite(driver.finishTime) && driver.finishTime > 0
       ? { finishTimeMs: Math.round(driver.finishTime * 1000) } : {}),
@@ -97,7 +101,8 @@ export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefin
   })
 }
 export function retryCupRace(cup: CircuitCup): CircuitCup {
-  return { ...cup, rounds: cup.rounds.slice(0, cup.index) }
+  const { completedAt: _completedAt, ...rest } = cup
+  return { ...rest, rounds: cup.rounds.slice(0, cup.index) }
 }
 export function cupStandings(cup: CircuitCup): CupDriver[] {
   const totals = new Map<string, CupDriver>()

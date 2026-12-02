@@ -1,3 +1,4 @@
+import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
@@ -60,6 +61,8 @@ export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[];
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
 export interface CloudSyncInfo {
+  readonly pendingRewards?: number | null
+  readonly rewardIntegrity?: RewardIntegrity | null
   readonly enabled: boolean
   readonly busy: boolean
   readonly lastAttempt: number | null
@@ -104,6 +107,8 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
+  reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupLeaderboard>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
@@ -457,6 +462,23 @@ export class CloudProgressClient implements CloudProgressPort {
     decode: (response: Response, userId: string) => Promise<T>, personal = false, signal?: AbortSignal): Promise<T> {
     if (!this.account?.trackBackupsAllowed) throw new Error('Cloud track backup is unavailable. Refresh your account.')
     return this.accountRequest((personal ? '' : 'tracks/') + path, init, decode, signal)
+  }
+
+  async submitWeeklyReward(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void> {
+    await this.accountRequest('rewards', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(submission) }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || value.accepted !== true) throw new Error('Invalid reward acknowledgement.')
+    }, signal)
+  }
+
+  reconcileRewards(signal?: AbortSignal): Promise<RewardIntegrity> {
+    return this.accountRequest('rewards/reconcile', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: '{}' }, async response => {
+      const result = decodeRewardIntegrity(await response.json())
+      if (!result) throw new Error('Invalid reward integrity response.')
+      return result
+    }, signal)
   }
 
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {

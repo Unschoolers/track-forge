@@ -5,9 +5,8 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
-import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit } from './progress.js'
-import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement } from './repository.js'
+import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
   id: string
@@ -55,23 +54,30 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     }
     const grantWeeklyReward = async () => {
       if (week === undefined) throw new HttpError(400, 'Weekly Cup required.')
-      const reward = weeklyCup(week).reward
-      await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward), undefined, now)
-      weeklyReward = reward
+      await recordWeeklyCupEntitlement(config, userId, week, now)
+      weeklyReward = (await deliverWeeklyCupEntitlement(config, userId, week, now)) ?? undefined
     }
     if (request.method === 'POST') {
       const body = await readBody(request)
       if (body.action === 'withdraw') {
+        // Migrate a pre-ledger public result before removing its only evidence.
+        if (week !== undefined && await read()) await recordWeeklyCupEntitlement(config, userId, week, now)
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
       } else if (body.action === 'claim-reward') {
-        if (week === undefined || !await read()) throw new HttpError(409, 'Publish a weekly Cup result first.')
-        await grantWeeklyReward()
+        if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
+        if (await read()) await grantWeeklyReward()
+        else {
+          weeklyReward = (await deliverWeeklyCupEntitlement(config, userId, week, now)) ?? undefined
+          if (!weeklyReward) throw new HttpError(409, 'Complete a weekly Cup first.')
+        }
       } else {
         const run = decodeCupSubmission(body.run)
         const name = body.name
         if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
         if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
         if (board === 'weekly-v1' && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
+        // Commit eligibility before the separate leaderboard partition write.
+        if (week !== undefined) await recordWeeklyCupEntitlement(config, userId, week, now)
         const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {

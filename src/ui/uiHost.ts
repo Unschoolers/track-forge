@@ -576,9 +576,10 @@ export class DomUiHost implements UiHost {
   private decorateCupFinish(modal: HTMLElement, state: AppSnapshot, archived = false): HTMLElement {
     const cup = archived ? state.cupProgress?.lastCompleted : state.cup
     const run = cup ? completedCupSubmission(cup) : undefined
+    const wrongAccount = Boolean(cup?.rewardOwner && this.runtime.cloudProgress?.snapshot()?.userId !== cup.rewardOwner)
     const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
     if (finish) {
-      finish.disabled = Boolean(state.cupPublishing)
+      finish.disabled = Boolean(state.cupPublishing || (archived && wrongAccount))
       if (state.cupPublishing) finish.textContent = 'Publishing…'
     }
     if (run) {
@@ -586,6 +587,7 @@ export class DomUiHost implements UiHost {
       status.setAttribute('role', 'status')
       status.textContent = state.cupPublishing ? 'Saving your result online…' :
         archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
+        wrongAccount ? 'Connect the original account to publish. Your earned reward remains private.' :
         archived ? state.notice ?? 'Saved locally · Retry to enter the online leaderboard.' :
         'Finish Cup saves your result and publishes your in-game name, car, points and time.'
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)

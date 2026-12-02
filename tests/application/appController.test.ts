@@ -736,6 +736,28 @@ describe('AppController', () => {
     } finally { controller.destroy(); vi.useRealTimers() }
   })
 
+  it('does not publish a weekly Cup under a different remembered account', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 1))
+    const week = Date.UTC(2026, 10, 30) / 86400000
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week, '111'), standings, Date.now())
+    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings, Date.now())
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    store.save({ checkpoint: cup, bestPlacement: null })
+    const publish = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race' })
+      expect(publish).not.toHaveBeenCalled()
+      expect(store.load().lastCompleted).toEqual(cup)
+      expect(controller.snapshot().notice).toContain('original account')
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
+
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
@@ -1766,10 +1788,21 @@ describe('cloud gameplay inventory', () => {
 describe('startup cloud lifecycle', () => {
   function startupFixture(consent = true) {
     let remembered = 'player'
-    const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
-      userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true,
-      progress: { ledger: newQuestLedger(500), revision: 1, ownedOutfits: [], legacyImported: false },
-    })))
+    const rewardResponse = () => Response.json({
+      recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
+      audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 1,
+      currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+    })
+    const transport = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith('/rewards/reconcile')) {
+        expect(init?.method).toBe('POST')
+        return rewardResponse()
+      }
+      return Response.json({
+        userId: 'player', trackBackupsAllowed: true, personalRecordsAllowed: true,
+        progress: { ledger: newQuestLedger(500), revision: 1, ownedOutfits: [], legacyImported: false },
+      })
+    })
     const google = { requestCredential: vi.fn(async () => 'token'), requestAutomaticCredential: vi.fn(async () => 'token'),
       clearCredentialState: async () => undefined }
     const cloud = new CloudProgressClient('https://game.example/api', google, transport, false, { read: () => remembered, write: id => { remembered = id; return true }, clear: () => { remembered = ''; return true } }, { sleep: async () => undefined })
@@ -1795,8 +1828,10 @@ describe('startup cloud lifecycle', () => {
       controller.requestStartupFollowup()
       await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
       expect(sync).toHaveBeenCalledOnce()
-      expect(transport).toHaveBeenCalledTimes(1)
-      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
+      expect(transport).toHaveBeenCalledTimes(2)
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
+      expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ recovered: 0, pending: 0 })
+      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, rewards: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
       expect(controller.cloudSyncInfo().lastError).toBeNull()
     } finally { controller.destroy() }
   })
@@ -1815,13 +1850,30 @@ describe('startup cloud lifecycle', () => {
     } finally { controller.destroy() }
   })
 
-  it('does not automatically back up personal files without consent', async () => {
-    const { controller, sync } = startupFixture(false)
+  it('reconciles rewards independently of personal backup consent', async () => {
+    const { controller, sync, transport } = startupFixture(false)
     try {
       await controller.syncStartupCloud(new AbortController().signal, vi.fn())
       controller.requestStartupFollowup()
       await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
       expect(sync).not.toHaveBeenCalled()
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
+      expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
+    } finally { controller.destroy() }
+  })
+
+  it('does not reconcile rewards during inventory-only navigation', async () => {
+    const { controller, transport, sync } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      controller.dispatch({ type: 'open-quests' })
+      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(0)
+      expect(sync).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'close-overlay' })
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
     } finally { controller.destroy() }
   })
 
@@ -1884,7 +1936,7 @@ describe('startup cloud lifecycle', () => {
       expect(sync).not.toHaveBeenCalled()
       controller.requestStartupFollowup()
       await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
-      expect(transport).toHaveBeenCalledTimes(4)
+      expect(transport).toHaveBeenCalledTimes(5)
       expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
       expect(sync).toHaveBeenCalledOnce()
       expect(controller.cloudSyncInfo().lastError).toBeNull()

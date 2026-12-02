@@ -25,6 +25,8 @@ function validCup(value: unknown): value is CircuitCup {
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
+    (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
+    (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&
     Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
     (cup.rounds.length === cup.index || cup.rounds.length === cup.index + 1) &&

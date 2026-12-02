@@ -195,7 +195,7 @@ jobs:
           if [[ ! "$base_url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]; then exit 1; fi
           # A 401 with the application error proves that the real handler is
           # reachable, the operational gate is open, and unauthenticated access is denied.
-          for entry in 'GET session' 'GET inventory' 'POST initialize' 'POST claim' 'POST paint' 'POST outfit' 'GET events' 'POST activity' 'GET personal-sync' 'GET tracks/backup' 'POST tracks/backup' 'GET tracks/library' 'GET tracks/validate' 'GET records/leaderboard' 'GET records/ghost' 'GET cup-leaderboard' 'POST cup-leaderboard'; do
+          for entry in 'GET session' 'GET inventory' 'POST initialize' 'POST claim' 'POST paint' 'POST outfit' 'GET events' 'POST activity' 'GET personal-sync' 'GET tracks/backup' 'POST tracks/backup' 'GET tracks/library' 'GET tracks/validate' 'GET records/leaderboard' 'GET records/ghost' 'GET cup-leaderboard' 'POST cup-leaderboard' 'POST rewards' 'POST rewards/reconcile'; do
             read -r method route <<< "$entry"
             verified=false
             for attempt in {1..12}; do

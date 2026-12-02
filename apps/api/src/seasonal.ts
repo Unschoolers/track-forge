@@ -21,6 +21,7 @@ export interface SeasonalProgress {
   readonly fingerprint: string
   readonly count: number
   readonly completed: boolean
+  readonly rewardOutfitId?: string
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -81,7 +82,7 @@ export function advanceSeasonal(current: PlayerProgress, catalog: readonly Seaso
     if (!previous && history.length >= MAX_EVENT_HISTORY) throw new HttpError(409, 'Seasonal history limit reached.')
     const count = (previous?.count ?? 0) + 1
     const completed = count >= event.target
-    const progress: SeasonalProgress = { id: event.id, fingerprint: definition, count, completed }
+    const progress: SeasonalProgress = { id: event.id, fingerprint: definition, count, completed, ...(completed ? { rewardOutfitId: event.outfitId } : {}) }
     next = { ...next, seasonalProgress: [...history.filter(entry => entry.id !== event.id), progress] }
     if (completed) next = grantVerifiedOutfit(next, event.outfitId)
   }

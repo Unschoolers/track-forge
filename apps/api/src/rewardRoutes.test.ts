@@ -1,0 +1,43 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { rewardHandler } from './rewardRoutes.js'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { recordWeeklyCupEntitlement, reconcileRewardEntitlements } from './repository.js'
+import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
+
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
+vi.mock('./repository.js', () => ({ recordWeeklyCupEntitlement: vi.fn(), reconcileRewardEntitlements: vi.fn(), inspectRewardIntegrity: vi.fn() }))
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
+const context = { error: vi.fn() } as unknown as InvocationContext
+const request = (body: unknown) => ({ method: 'POST', headers: new Headers(), text: async () => JSON.stringify(body) }) as unknown as HttpRequest
+
+it('accepts an earlier completed weekly Cup privately and uses only the authenticated owner', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.useFakeTimers()
+  const completedAt = Date.UTC(2026, 10, 30)
+  const now = completedAt + 14 * 86400000
+  vi.setSystemTime(now)
+  const week = weeklyCupId(completedAt)
+  const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('111')
+  const run = { board: 'weekly-v1', week, difficulty: 'hard', car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) }
+  const payload = { run, completedAt, userId: '222', outfitId: 'red:other' }
+  expect((await rewardHandler('accept')(request(payload), context)).jsonBody).toEqual({ accepted: true })
+  expect(recordWeeklyCupEntitlement).toHaveBeenCalledWith(config, '111', week, now, completedAt)
+  expect((await rewardHandler('accept')(request({ ...payload, completedAt: now }), context)).status).toBe(400)
+  expect((await rewardHandler('accept')(request({ ...payload, run: { ...run, rounds: [] } }), context)).status).toBe(400)
+  expect(recordWeeklyCupEntitlement).toHaveBeenCalledTimes(1)
+})
+
+it('does not touch the ledger while the cloud feature is disabled', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  expect((await rewardHandler('accept')(request({}), context)).status).toBe(503)
+  expect((await rewardHandler('reconcile')(request({}), context)).status).toBe(503)
+  expect(gameUser).not.toHaveBeenCalled()
+  expect(recordWeeklyCupEntitlement).not.toHaveBeenCalled()
+  expect(reconcileRewardEntitlements).not.toHaveBeenCalled()
+})

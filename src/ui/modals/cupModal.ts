@@ -113,7 +113,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const reward = element('section', 'cup-weekly-reward')
     reward.append(element('span', 'cup-eyebrow', 'Weekly reward'),
       element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', 'Finish and publish to unlock · Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
+      element('p', 'cup-format-note', 'Finish with a connected or remembered account to earn · Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
     frame.body.append(reward)
   }
   if (!hosting) {

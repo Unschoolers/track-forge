@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PlayerProgress } from './progress.js'
 import { claimReward, equipPaint, requireRevision } from './progress.js'
-import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet } from './repository.js'
+import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
+import { periodIds } from '../../../src/domain/progression/quests.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
 
 const fake = vi.hoisted(() => {
@@ -15,12 +16,13 @@ const fake = vi.hoisted(() => {
       if (!value) throw failure(404)
       return { resource: structuredClone(value) }
     },
-    async replace(next: PlayerProgress, options: { accessCondition: { condition: string } }) {
-      const previous = documents.get(userId)
+    async replace(next: PlayerProgress | Record<string, unknown>, options: { accessCondition: { condition: string } }) {
+      const previous = id === 'progress' ? documents.get(userId) : receipts.get(userId + ':' + id)
       if (!previous || previous._etag !== options.accessCondition.condition) throw failure(412)
-      if (next.userId !== userId || id !== 'progress') throw Error('Partition mismatch')
+      if (next.userId !== userId || next.id !== id) throw Error('Partition mismatch')
       const value = { ...structuredClone(next), _etag: String(++etag) }
-      documents.set(userId, value)
+      if (id === 'progress') documents.set(userId, value as PlayerProgress & { _etag: string })
+      else receipts.set(userId + ':' + id, value)
       return { resource: value }
     },
   })
@@ -40,15 +42,29 @@ const fake = vi.hoisted(() => {
       const before = Number(spec.parameters.find(p => p.name === '@before')?.value)
       const user = spec.parameters.find(p => p.name === '@user')?.value
       if (options.partitionKey !== user) throw Error('Unscoped history query')
+      const kind = spec.parameters.find(p => p.name === '@kind')?.value
+      const status = spec.parameters.find(p => p.name === '@status')?.value
+      if (kind === 'reward-entitlement') {
+        const resources = [...receipts.values()].filter(r => r.kind === kind && r.userId === user && (!status || r.status === status))
+          .sort((a, b) => (status ? 1 : -1) * (Number(a.recordedAt) - Number(b.recordedAt))).slice(0, 26)
+        return { resources: structuredClone(resources) }
+      }
       const resources = [...receipts.values()].filter(r => r.kind === 'paint-transaction' && r.userId === user && Number(r.sequence) < before)
         .sort((a, b) => Number(b.sequence) - Number(a.sequence)).slice(0, 26)
       return { resources }
     },
   })
-  return { documents, receipts, item, batch, query, create: async (next: PlayerProgress) => {
-    if (documents.has(next.userId)) throw failure(409)
+  return { documents, receipts, item, batch, query, create: async (next: PlayerProgress | Record<string, unknown>) => {
+    if (next.id !== 'progress') {
+      const key = next.userId + ':' + next.id
+      if (receipts.has(key)) throw failure(409)
+      const resource = { ...structuredClone(next), _etag: String(++etag) }
+      receipts.set(key, resource)
+      return { resource }
+    }
+    if (documents.has(next.userId as string)) throw failure(409)
     const resource = { ...structuredClone(next), _etag: String(++etag) }
-    documents.set(next.userId, resource)
+    documents.set(next.userId as string, resource as PlayerProgress & { _etag: string })
     return { resource }
   } }
 })
@@ -227,4 +243,43 @@ it('audits a captured ledger read-only and identifies a corrupted projection', a
   const audit = await inspectPaintWallet(config, '111')
   expect(audit).toMatchObject({ complete: true, matches: false, mismatchedColors: ['cyan'] })
   expect(await inspectPaintWallet(config, '222')).toBeNull()
+})
+
+
+it('preserves a weekly entitlement independently of publication and delivers once across concurrent retries', async () => {
+  const start = Date.UTC(2026, 10, 30)
+  const week = periodIds(start).weekly
+  await Promise.all([recordWeeklyCupEntitlement(config, '111', week, start), recordWeeklyCupEntitlement(config, '111', week, start)])
+  await expect(deliverWeeklyCupEntitlement(config, '111', week, start)).rejects.toMatchObject({ status: 409 })
+  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending', ttl: -1 })
+  await initializeProgress(config, '111', start)
+  await initializeProgress(config, '222', start)
+  const later = start + 14 * 86400000
+  await Promise.all([deliverWeeklyCupEntitlement(config, '111', week, later), deliverWeeklyCupEntitlement(config, '111', week, later)])
+  expect((await readProgress(config, '111'))?.ownedOutfits).toEqual(['blue:world-cup-racer'])
+  expect((await readProgress(config, '111'))?.revision).toBe(2)
+  expect((await readProgress(config, '222'))?.ownedOutfits).toEqual([])
+  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'granted', grantedAt: later })
+  expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ sampled: 1, pending: 0, missingReceipts: 0, missingOutfits: 0 })
+  expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
+  fake.receipts.delete('111:grant:reward:cup:' + week)
+  expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ missingReceipts: 1 })
+})
+
+it('archives an earned unclaimed quest before rollover and grants the original paint amount exactly once', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_EVENT_CATALOG', '[]')
+  await initializeProgress(config, '111', now)
+  await commitVerifiedActivity(config, '111', now, verifiedWin('old-quest'))
+  const later = now + 86400000
+  await commitVerifiedActivity(config, '111', later, verifiedWin('new-quest', later))
+  const source = 'quest:daily:' + periodIds(now).daily + ':win'
+  expect(fake.receipts.get('111:reward:' + source)).toMatchObject({ status: 'pending' })
+  await Promise.all([reconcileRewardEntitlements(config, '111', later), reconcileRewardEntitlements(config, '111', later)])
+  const stored = await readProgress(config, '111')
+  expect(stored?.ledger.balance).toBe(10)
+  expect(stored?.ledger.daily.claimed).toEqual([])
+  expect(fake.receipts.get('111:paint:' + source)).toMatchObject({ timestamp: later, earnedAt: later - 1 })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
+  expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
 })
