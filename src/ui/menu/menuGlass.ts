@@ -4,7 +4,7 @@ import { glassOptics } from '@/ui/menu/glassMaterial'
 /** Static artwork is a screen capability, not a per-button allowlist.
  * All standard actions share one policy; the track library also opts its
  * visible selectable tiles in. Other content cards and live canvases stay excluded. */
-const standardActions = 'button.tf-menu-action, button.button, button.modal-close'
+const standardActions = 'button.tf-menu-action, button.button, button.modal-close, button[data-menu-action-intent]:not(.setup-choice, .track-mini-button, .car-choice, .lighting-toggle)'
 const explicitGlassGroups = '[data-ui-surface="glass"]'
 const menuSurfaces = [
   { screen: '.title-screen', backdrop: '#title-artwork', groups: '.title-screen__circuit' },
@@ -92,7 +92,7 @@ export function attachMenuGlass(
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
     const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open])')
-    const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(visible)
+    const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface => visible(surface) && !surface.closest(actionsSelector))
     // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
     const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
     const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
