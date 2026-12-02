@@ -107,6 +107,7 @@ export interface CloudProgressPort {
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupLeaderboard>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupLeaderboard>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
@@ -470,6 +471,11 @@ export class CloudProgressClient implements CloudProgressPort {
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
     return this.cupBoardRequest(board, difficulty, { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal, week)
+  }
+
+  claimWeeklyCupReward(week: number, difficulty: DifficultyId, signal?: AbortSignal) {
+    return this.cupBoardRequest('weekly-v1', difficulty, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-reward' }) }, signal, week)
   }
 
   private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number) {
