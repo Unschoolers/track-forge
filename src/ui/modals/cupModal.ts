@@ -241,7 +241,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     copy.append(element('strong', '', 'Personal-best ghost'), element('small', '', 'Show if available'))
     ghostChoice.setAttribute('aria-label', 'Show personal-best ghost (if available)')
     ghostLabel.append(cupIcon('ghost'), copy, ghostChoice)
-    frame.body.append(ghostLabel)
+    frame.body.append(ghostLabel, destination('leaderboard', 'Global standings'))
   }
   if (editable) {
     const add = button('+ Add track', 'cup-add-track', actions.addTrack, 'button')
