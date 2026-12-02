@@ -30,11 +30,11 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   let menuOpen = false
   let diagnosticsOpen = false
   let disposed = false
-  function run(operation: () => Promise<void>): void {
+  function run(operation: () => Promise<void>, preserveError = false): void {
     if (busy) return
     menuOpen = false
     busy = true
-    error = ''
+    if (!preserveError) error = ''
     render()
     void operation().catch((cause: unknown) => {
       account = client.snapshot()
@@ -78,12 +78,14 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const accountFailure = client.connectionDiagnostics?.()?.lastAccountFailure
     const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 || accountFailure?.status === 429 ||
       (accountFailure?.status ?? 0) >= 500)
+    const scheduled = Boolean(info?.startupFollowupPending && info.pendingActivities === 0 && info.lastSuccess != null)
     const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
           : setup ? 'Connected · Sync not enabled'
-            : info?.pendingActivities || info?.startupFollowupPending ? 'Connected · Pending sync'
+            : scheduled ? 'Connected · Sync scheduled'
+              : info?.pendingActivities || info?.startupFollowupPending ? 'Connected · Pending sync'
               : info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
     const row = element('div', 'cloud-account-row')
     const identity = element('div', 'cloud-account-identity')
@@ -92,6 +94,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     line.dataset.status = syncing ? 'busy' : failed || reconnect || serverUnavailable ? 'error' : status === 'Connected · Synced' ? 'synced' : connected ? 'connected' : 'offline'
     line.setAttribute('role', 'status')
     identity.append(line)
+    if (status === 'Connected · Sync scheduled') {
+      identity.append(element('p', 'modal-subtitle', 'Automatic sync resumes at home when online.'))
+    }
     const more = button('⋯', 'cloud-account-menu', () => {
       menuOpen = !menuOpen
       diagnosticsOpen = false
@@ -103,8 +108,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     more.disabled = busy
     row.append(accountIcon(), identity, more)
     root.replaceChildren(row)
-    const action = (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>) => {
-      const control = createMenuAction(label, id, () => run(operation))
+    const action = (parent: HTMLElement, label: string, id: string, operation: () => Promise<void>, preserveError = false) => {
+      const control = createMenuAction(label, id, () => run(operation, preserveError))
       control.disabled = syncing
       parent.append(control)
     }
@@ -154,13 +159,12 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       const panel = element('section', 'cloud-account-diagnostics')
       panel.append(element('h4', 'setup-label', 'Cloud diagnostics'))
       const data = report(info)
-      const details = element('pre', 'cloud-account-report', JSON.stringify(data, null, 2))
-      panel.append(details)
+      panel.append(element('p', 'modal-subtitle', 'Export a report to help investigate cloud problems.'))
       action(panel, 'Export diagnostics', 'cloud-export-diagnostics', async () => {
         if (!await saveJsonFile({ filename: 'trackforge-cloud-diagnostics-' + Date.now() + '.json', content: JSON.stringify(report(syncInfo?.()), null, 2) })) {
           throw new Error('Could not export cloud diagnostics.')
         }
-      })
+      }, true)
       if (account?.trackBackupsAllowed && account.progress && syncDevice) {
         action(panel, 'Recover missing cloud data', 'cloud-device-recover', async () => { result = await syncDevice(true) })
         if (info?.enabled && disableDeviceSync) action(panel, 'Disable automatic sync', 'cloud-device-sync-disable', async () => { disableDeviceSync(); result = '' })
@@ -176,7 +180,10 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
         panel.append(element('p', 'modal-subtitle', 'Rewards require an online Google account. Local wallets are no longer imported.'))
         action(panel, 'Create cloud inventory', 'cloud-create-empty', async () => { await client.initialize() })
       }
-      if (error) panel.append(element('p', 'modal-subtitle', data.lastError ?? 'Cloud operation failed.'))
+      if (data.lastError) panel.append(element('p', 'modal-subtitle', 'A cloud operation failed. The report contains the error details.'))
+      const details = element('details')
+      details.append(element('summary', undefined, 'Technical details'), element('pre', 'cloud-account-report', JSON.stringify(data, null, 2)))
+      panel.append(details)
       panel.append(createMenuAction('Close diagnostics', 'cloud-close-diagnostics', () => { diagnosticsOpen = false; render() }))
       root.append(panel)
     }
@@ -184,7 +191,8 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   render()
   const unsubscribe = subscribeSync?.(render)
   registerCleanup?.(() => { disposed = true; unsubscribe?.() })
-  if (!syncInfo?.().busy) {
+  // The controller owns scheduled sync; mounting Profile must not start a competing read.
+  if (!syncInfo) {
     if (account && !client.requiresReconnect?.() && (client.needsRefresh?.() ?? true)) run(async () => { await client.refresh(undefined, false) })
   }
   return root
