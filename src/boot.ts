@@ -3,6 +3,7 @@ import { attachMenuGlass } from './ui/menu/menuGlass'
 import { attachGlassTouch } from './ui/menu/glassTouch'
 import { runStartupCloudSync } from './application/progression/startupCloudSync'
 import { attachTitleReveal } from './ui/components/titleReveal'
+import { TRACK_LIBRARY_RECOVERY_SESSION_KEY, TrackRecoveryRequiredError } from './infrastructure/storage/trackLibraryRecovery'
 
 const title = document.querySelector<HTMLElement>('#title-screen')
 const app = document.querySelector<HTMLElement>('#app')
@@ -55,6 +56,55 @@ const showRetry = () => {
   start.textContent = 'Try again'
   start.hidden = false
   start.focus({ preventScroll: true })
+}
+
+const showTrackRecovery = (error: TrackRecoveryRequiredError) => {
+  disposeReveal()
+  disposeGlass()
+  disposeGlass = () => undefined
+  title.dataset.reveal = 'complete'
+  title.dataset.state = 'error'
+  loadingStatus.hidden = false
+  loadingStatus.textContent = `${error.rows.length} saved track record(s) could not be read. The original records are preserved. Export a diagnostic backup, or continue with readable tracks. Damaged records will remain protected.`
+  progress.hidden = true
+  start.hidden = true
+  const actions = document.createElement('div')
+  actions.className = 'title-screen__recovery-actions'
+  const exportButton = document.createElement('button')
+  exportButton.className = start.className
+  exportButton.type = 'button'
+  exportButton.textContent = 'Export diagnostic backup'
+  exportButton.addEventListener('click', async () => {
+    exportButton.disabled = true
+    loadingStatus.textContent = 'Preparing diagnostic backup…'
+    try {
+      const { saveJsonFile } = await import('./infrastructure/export/trackExport')
+      const saved = await saveJsonFile({
+        filename: 'trackforge-undecodable-tracks.json',
+        content: error.backupRepresentation(),
+      })
+      loadingStatus.textContent = saved
+        ? 'Diagnostic backup exported. Original records remain preserved.'
+        : 'Could not export the diagnostic backup. Original records remain preserved; you can retry.'
+    } catch (exportError) {
+      console.error('Could not export track recovery diagnostics.', exportError instanceof Error ? exportError.name : 'storage_error')
+      loadingStatus.textContent = 'Could not export the diagnostic backup. Original records remain preserved; you can retry.'
+    } finally {
+      exportButton.disabled = false
+    }
+  })
+  const continueButton = document.createElement('button')
+  continueButton.className = start.className
+  continueButton.type = 'button'
+  continueButton.textContent = 'Continue with readable tracks'
+  continueButton.addEventListener('click', () => {
+    sessionStorage.setItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY, '1')
+    window.location.reload()
+  })
+  actions.append(exportButton, continueButton)
+  title.querySelector('.title-screen__recovery-actions')?.remove()
+  title.querySelector('.title-screen__action')?.append(actions)
+  continueButton.focus({ preventScroll: true })
 }
 
 // The startup art stays available even if the game bundle cannot load.
@@ -119,10 +169,13 @@ try {
   start.hidden = false
   start.focus({ preventScroll: true, focusVisible: false })
 } catch (error) {
-  console.error('Track Forge startup failed', error)
-  showRetry()
+  if (error instanceof TrackRecoveryRequiredError) {
+    console.warn('Track library recovery is available.', { undecodableTrackCount: error.rows.length })
+    showTrackRecovery(error)
+  } else {
+    console.error('Track Forge startup failed', error)
+    showRetry()
+  }
 } finally {
   window.clearTimeout(timeout)
 }
-
-export {}

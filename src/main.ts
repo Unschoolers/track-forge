@@ -28,6 +28,7 @@ import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
+import { TRACK_LIBRARY_RECOVERY_SESSION_KEY } from '@/infrastructure/storage/trackLibraryRecovery'
 import { PhaserSceneHost } from '@/phaser/sceneHost'
 import { playVictoryFireworks } from '@/phaser/rendering/victoryFireworks'
 import { DomUiHost } from '@/ui/uiHost'
@@ -66,13 +67,17 @@ uiRoot.id = 'ui-root'
 appRoot.replaceChildren(gameContainer, uiRoot)
 
 const storage = new BrowserStorage()
-const trackStore = await IndexedDbTrackRepository.open()
-// Retire untouched system copies only. Never erase changed art or track data.
-for (const track of trackStore.list()) {
-  if (isUntouchedLegacyStarter(track) &&
-      (track.origin === 'seeded' || track.id === SYSTEM_STARTER_TRACK_ID ||
-       (!track.origin && !track.creator && track.id.startsWith('starter-')))) {
-    if (!await trackStore.remove(track.id)) console.error('Could not remove the retired starter circuit.')
+const trackStore = await IndexedDbTrackRepository.open(window.localStorage, indexedDB,
+  sessionStorage.getItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY) === '1')
+sessionStorage.removeItem(TRACK_LIBRARY_RECOVERY_SESSION_KEY)
+if (!trackStore.isInRecoveryMode()) {
+  // Retire untouched system copies only. Never erase changed art or track data.
+  for (const track of trackStore.list()) {
+    if (isUntouchedLegacyStarter(track) &&
+        (track.origin === 'seeded' || track.id === SYSTEM_STARTER_TRACK_ID ||
+         (!track.origin && !track.creator && track.id.startsWith('starter-')))) {
+      if (!await trackStore.remove(track.id)) console.error('Could not remove the retired starter circuit.')
+    }
   }
 }
 
@@ -85,7 +90,7 @@ const nearby = nearbyTransport && new NearbyRace(nearbyTransport,
   (track) => validateTrack(track, geometry.get(track).path.totalLength).ready, undefined, serializeSharedTrack)
 const initialPreferences = new BrowserPreferencesRepository(storage)
 // TEMPORARY one-time migration: safe to remove with its isolated module.
-if (!(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {
+if (!trackStore.isInRecoveryMode() && !(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {
   console.error('Track creator migration could not be persisted. It will be retried on the next launch.')
 }
 const toneSink = new BrowserToneSink()

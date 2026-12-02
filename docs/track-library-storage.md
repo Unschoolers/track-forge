@@ -24,6 +24,10 @@ system tracks and Cup/Nearby selection do not offer deletion.
 
 Version 1 of `trackforge-track-library` creates `tracks` and `legacyBackup` in one atomic upgrade transaction. Read the same v1/v2 library and recoverable autosave sources without quota-limited writes, normalize with the existing codec, and retain exact source strings in the backup store. Only after opening and reading the committed database remove unchanged source keys; an interrupted cleanup can retry at startup. Subsequent launches do not reimport old tracks. Failed opens surface through startup error handling, not a stale or empty fallback library. Do not downgrade to the old binary without exporting the current tracks: old binaries cannot read IndexedDB. Keep the backup store for recovery.
 
+## Undecodable rows
+
+Normal startup remains fail-visible when a persisted track cannot be decoded. The title offers an export of the row values for diagnosis and an explicit choice to continue with readable tracks. Recovery leaves undecodable rows at their existing IndexedDB keys, protects those keys from save/delete operations, and skips startup track cleanup and legacy-key cleanup for that launch. The opt-in is consumed after a successful repository open so later starts can surface newly damaged data. Database open/read failures remain separate startup errors and cannot be bypassed by row recovery.
+
 ## Verification
 
 Check large imported libraries beyond 5 MiB, migration and reload, transaction aborts, IDs/revisions, and retry without false success. Verify explicit-save and cancel behavior, share acknowledgement timing and production startup. The original Android quota error is still unconfirmed.

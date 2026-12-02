@@ -148,6 +148,7 @@ html { background: #080b10; }
 @keyframes title-atmosphere { from { opacity: .2; } 52% { opacity: 1; } to { opacity: .65; } }
 
 .title-screen__action { display: grid; gap: .7rem; min-height: 3.4rem; justify-items: start; }
+.title-screen__recovery-actions { display: grid; gap: .65rem; justify-items: start; }
 .title-screen__status {
   display: grid;
   gap: .65rem;
