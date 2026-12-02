@@ -121,7 +121,7 @@ describe('Weekly Cup hero rank', () => {
   const row = { name: 'Me', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
   function hero() {
     const modal = document.createElement('div')
-    modal.innerHTML = '<button class="cup-featured" data-week="' + week + '"><strong class="cup-featured-rank">—</strong><small class="cup-featured-rank-label">World rank</small></button>'
+    modal.innerHTML = `<button class="cup-featured" data-week="${week}"><strong class="cup-featured-rank">—</strong><small class="cup-featured-rank-label">World rank</small></button>`
     return modal
   }
   it.each([
@@ -167,7 +167,9 @@ describe('Weekly Cup hero rank', () => {
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     cleanup()
-    expect((load.mock.calls[0]?.[2] as AbortSignal).aborted).toBe(true)
+    const signal = load.mock.calls[0]?.[2]
+    if (!signal) throw new Error('Missing leaderboard cancellation signal')
+    expect(signal.aborted).toBe(true)
     finish({ ranking: CUP_RANKING, entries: [row], personalBest: row })
     await Promise.resolve()
     expect(modal.textContent).not.toContain('#1')
