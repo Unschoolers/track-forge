@@ -120,3 +120,81 @@ test('keeps legacy data intact when the database migration aborts and retries sa
   })
   expect(result).toEqual({ failure: 'QuotaExceededError', sourceIntact: true, ids: ['legacy-retry'] })
 })
+
+test('rejects stale writes and deletes across repository instances without losing committed edits', async ({ page }) => {
+  await storagePage(page)
+  const result = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
+    const first = createStarterTrack('concurrent-first', 10)
+    const second = createStarterTrack('concurrent-second', 20)
+    const imported = { ...createStarterTrack('concurrent-imported', 22), origin: 'imported' }
+    const initial = await IndexedDbTrackRepository.open()
+    await initial.saveMany([first, second, imported])
+    const stale = await IndexedDbTrackRepository.open()
+    const current = await IndexedDbTrackRepository.open()
+
+    const importedRemoved = await current.remove(imported.id)
+    const staleImportedDelete = await stale.remove(imported.id)
+    const staleImportedDeleteReason = stale.failureReason()
+
+    const createdRemotely = createStarterTrack('created-remotely', 25)
+    await current.save(createdRemotely)
+    const staleCreate = await stale.save({ ...createdRemotely, name: 'Stale create collision' })
+    const staleCreateReason = stale.failureReason()
+    const afterStaleCreate = (await IndexedDbTrackRepository.open()).find(createdRemotely.id)?.name
+
+    await current.save({ ...first, name: 'Current edit' })
+    const staleSave = await stale.save({ ...first, name: 'Stale edit' })
+    const staleSaveReason = stale.failureReason()
+    const afterStaleSave = (await IndexedDbTrackRepository.open()).find(first.id)?.name
+
+    await current.save({ ...second, name: 'Current second edit' })
+    const staleDelete = await stale.remove(second.id)
+    const staleDeleteReason = stale.failureReason()
+    const afterStaleDelete = (await IndexedDbTrackRepository.open()).find(second.id)?.name
+
+    await current.remove(first.id)
+    const staleResurrection = await stale.save({ ...first, name: 'Resurrected' })
+    const resurrectionReason = stale.failureReason()
+    const afterResurrection = (await IndexedDbTrackRepository.open()).find(first.id)
+
+    const unrelated = createStarterTrack('concurrent-unrelated', 30)
+    const unrelatedSave = await stale.save(unrelated)
+
+    const batchStale = await IndexedDbTrackRepository.open()
+    await current.save({ ...second, name: 'Latest second edit' })
+    const batch = await batchStale.saveMany([
+      { ...second, name: 'Stale batch edit' },
+      { ...unrelated, name: 'Stale batch unrelated' },
+    ])
+    const batchReason = batchStale.failureReason()
+    const queuedRepo = await IndexedDbTrackRepository.open()
+    const queuedSave = queuedRepo.save({ ...second, name: 'Queued first edit' })
+    const queuedStaleSave = queuedRepo.save({ ...second, name: 'Queued stale edit' })
+    const queuedResults = await Promise.all([queuedSave, queuedStaleSave])
+    const queuedConflictReason = queuedRepo.failureReason()
+    const finalRepo = await IndexedDbTrackRepository.open()
+    return {
+      importedRemoved, staleImportedDelete, staleImportedDeleteReason,
+      staleCreate, staleCreateReason, afterStaleCreate,
+      staleSave, staleSaveReason, afterStaleSave,
+      staleDelete, staleDeleteReason, afterStaleDelete,
+      staleResurrection, resurrectionReason, afterResurrection,
+      unrelatedSave, batch, batchReason,
+      queuedResults, queuedConflictReason,
+      afterBatchSecond: finalRepo.find(second.id)?.name,
+      afterBatchUnrelated: finalRepo.find(unrelated.id)?.name,
+    }
+  })
+  expect(result).toEqual({
+    importedRemoved: true, staleImportedDelete: false, staleImportedDeleteReason: 'track_conflict',
+    staleCreate: false, staleCreateReason: 'track_conflict', afterStaleCreate: 'Starter Circuit',
+    staleSave: false, staleSaveReason: 'track_conflict', afterStaleSave: 'Current edit',
+    staleDelete: false, staleDeleteReason: 'track_conflict', afterStaleDelete: 'Current second edit',
+    staleResurrection: false, resurrectionReason: 'track_conflict', afterResurrection: undefined,
+    unrelatedSave: true, batch: false, batchReason: 'track_conflict',
+    queuedResults: [true, false], queuedConflictReason: 'track_conflict',
+    afterBatchSecond: 'Queued first edit', afterBatchUnrelated: 'Starter Circuit',
+  })
+})

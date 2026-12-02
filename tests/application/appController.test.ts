@@ -31,6 +31,8 @@ import { nearbyTestSigner } from '../fixtures/nearbyRace'
 
 class TrackMemory implements TrackStore {
   readonly tracks = new Map<TrackId, Track>()
+  failure: string | null = null
+  failureReason = () => this.failure
   save = vi.fn((track: Track): Persistence<boolean> => {
     this.tracks.set(track.id, track)
     return true
@@ -1186,6 +1188,36 @@ describe('AppController', () => {
     expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
   })
 
+  it('keeps a conflicting editor draft and offers Save As without refreshing the stale baseline', () => {
+    const { controller, trackStore } = setup()
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    controller.dispatch({ type: 'go-home' })
+    trackStore.save.mockImplementation(track => {
+      if (track.id === asTrackId('starter')) return false
+      trackStore.tracks.set(track.id, track)
+      return true
+    })
+    trackStore.failure = 'track_conflict'
+
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    expect(controller.snapshot()).toMatchObject({
+      mode: 'editor', overlay: { type: 'editor-exit' },
+      notice: 'This track changed in another window. Your draft is still open; choose Save As to keep it.',
+    })
+    expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
+    expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    expect(controller.snapshot().notice).toContain('changed in another window')
+    expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
+
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save-as' })
+    controller.dispatch({ type: 'save-as-track', name: 'Conflict copy' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', currentTrack: { id: 'created', name: 'Conflict copy' } })
+    expect(trackStore.find(asTrackId('created'))?.trees).toContainEqual({ x: 4, y: 5 })
+    expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
+  })
+
   it('keeps an incomplete track editable when Race is chosen from the editor menu', () => {
     const incomplete = { ...createStarterTrack(asTrackId('incomplete'), 1), recoveryCheckpoints: [] }
     const { controller, raceSession } = setup(incomplete)
@@ -1534,6 +1566,19 @@ describe('AppController', () => {
     expect(scoreStore.removeTrack).toHaveBeenCalledWith(first.id)
     expect(controller.snapshot().currentTrack?.id).toBe('newest')
     expect(controller.snapshot().editor.points).toEqual(newest.points)
+  })
+
+  it('does not remove saved scores when a stale track delete conflicts', () => {
+    const track = createStarterTrack(asTrackId('stale-delete'), 1)
+    const { controller, trackStore, scoreStore } = setup(track)
+    trackStore.remove = vi.fn(() => false)
+    trackStore.failure = 'track_conflict'
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    controller.dispatch({ type: 'delete-track', id: track.id })
+    controller.dispatch({ type: 'confirm-track-delete', id: track.id })
+    expect(controller.snapshot().notice).toBe('This track changed in another window. Refresh the page before deleting it.')
+    expect(trackStore.find(track.id)).toBeDefined()
+    expect(scoreStore.removeTrack).not.toHaveBeenCalled()
   })
 
   it('does not offer confirmation for system tracks or a non-management picker', () => {

@@ -17,6 +17,12 @@ function errorName(error: unknown): string {
     ? error.name : 'storage_error'
 }
 
+function sameTrack(left: unknown, right: Track | undefined, decodeAt: number): boolean {
+  if (right === undefined) return left === undefined
+  const decoded = decodeTrack(left, decodeAt)
+  return decoded !== undefined && JSON.stringify(decoded) === JSON.stringify(right)
+}
+
 function readAll<T>(db: IDBDatabase, store: string): Promise<T[]> {
   return new Promise((resolve, reject) => {
     const request: IDBRequest<T[]> = db.transaction(store, 'readonly').objectStore(store).getAll()
@@ -73,7 +79,7 @@ export class IndexedDbTrackRepository implements TrackStore {
   private failure: string | null = null
   private readonly tracks = new Map<TrackId, Track>()
 
-  private constructor(private readonly db: IDBDatabase, tracks: readonly Track[]) {
+  private constructor(private readonly db: IDBDatabase, tracks: readonly Track[], private readonly decodeAt: number) {
     for (const track of tracks) this.tracks.set(track.id, track)
     db.onversionchange = () => db.close()
   }
@@ -82,9 +88,10 @@ export class IndexedDbTrackRepository implements TrackStore {
     const db = await openDatabase(factory, legacy)
     try {
       const records = await readAll<unknown>(db, TRACKS)
-      const tracks = records.map(value => decodeTrack(value, Date.now()))
+      const decodeAt = Date.now()
+      const tracks = records.map(value => decodeTrack(value, decodeAt))
       if (tracks.some(track => track === undefined)) throw new Error('Invalid persisted track record; original data retained.')
-      const repository = new IndexedDbTrackRepository(db, tracks.filter(track => track !== undefined))
+      const repository = new IndexedDbTrackRepository(db, tracks.filter(track => track !== undefined), decodeAt)
       // Free the old quota only after reading the committed database. Keep an
       // exact backup. Never remove a source that changed since migration.
       for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
@@ -125,29 +132,57 @@ export class IndexedDbTrackRepository implements TrackStore {
       this.failure = 'duplicate_track_id'
       return false
     }
+    // The expected state belongs to the operation, not to a later transaction
+    // callback that may observe this instance's cache after another write.
+    const expected = valid.map(track => ({ track, baseline: this.tracks.get(track.id) }))
     let readOnlyCollision = false
+    let conflict = false
     return this.write(store => {
-      // Read the persisted record inside the same transaction to protect
-      // originals saved by another window after this cache was hydrated.
+      // Compare each row with the version this repository hydrated. This
+      // prevents stale windows from overwriting edits or resurrecting deletes.
       const transaction = store.transaction
-      for (const track of valid) {
+      let pending = expected.length
+      let rejected = false
+      for (const { track, baseline } of expected) {
         const request: IDBRequest<Track | undefined> = store.get(track.id)
         request.onsuccess = () => {
-          if (isSharedTrack(request.result)) {
+          const persisted = request.result
+          if (isSharedTrack(persisted)) {
             readOnlyCollision = true
+            rejected = true
+          } else if (!sameTrack(persisted, baseline, this.decodeAt)) {
+            conflict = true
+            rejected = true
+          }
+          pending--
+          if (rejected) {
             transaction.abort()
-          } else {
-            store.put(track)
+          } else if (pending === 0) {
+            for (const item of valid) store.put(item)
           }
         }
       }
     }, () => {
       for (const track of valid) this.tracks.set(track.id, track)
-    }, () => readOnlyCollision ? 'read_only_track' : null)
+    }, () => readOnlyCollision ? 'read_only_track' : conflict ? 'track_conflict' : null)
   }
 
   remove(id: TrackId): Promise<boolean> {
-    return this.write(store => { store.delete(id) }, () => { this.tracks.delete(id) })
+    const baseline = this.tracks.get(id)
+    let conflict = false
+    return this.write(store => {
+      const transaction = store.transaction
+      const request: IDBRequest<Track | undefined> = store.get(id)
+      request.onsuccess = () => {
+        const persisted = request.result
+        if (!sameTrack(persisted, baseline, this.decodeAt)) {
+          conflict = true
+          transaction.abort()
+        } else {
+          store.delete(id)
+        }
+      }
+    }, () => { this.tracks.delete(id) }, () => conflict ? 'track_conflict' : null)
   }
 
   private async write(

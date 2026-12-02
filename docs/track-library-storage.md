@@ -8,9 +8,15 @@ The IndexedDB repository stores one canonical record per track ID and uses a syn
 
 Imported originals use the persisted `origin: imported` marker. Saves check that
 marker inside the write transaction, including when another window added the
-original after cache hydration. Save As assigns a new ID and regular editing
-permissions. Deleting a local library entry remains available from the garage
-and solo race picker, after an in-game confirmation naming the track and warning
+original after cache hydration. Every write also compares persisted rows with
+the version hydrated by that repository. A stale save, batch, or delete fails
+with `track_conflict` and leaves the cache unchanged; the editor keeps its draft
+available for Save As. Matching imported entries remain deletable, while saves
+cannot overwrite them. A stale delete cannot erase a newer edit or remove its
+scores, and a stale save cannot recreate a row deleted in another window. Save
+As assigns a new ID and regular editing permissions. Deleting a local library
+entry remains available from the garage and solo race picker, after an in-game
+confirmation naming the track and warning
 that saved race records are removed. Cancel/Back preserves the library view;
 system tracks and Cup/Nearby selection do not offer deletion.
 
