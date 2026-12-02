@@ -125,6 +125,8 @@ it('shows the featured reward and does not promise a participation collectible',
       actions(), undefined, { account: null, rememberedOwner: '111' })
     const reward = overlay.querySelector<HTMLElement>('.cup-weekly-reward')
     expect(reward?.dataset.featuredCar).toBe('blue')
+    expect(reward?.dataset.locked).toBe('true')
+    expect(reward?.querySelector(':scope > .racer-preview')?.getAttribute('alt')).toContain('locked')
     expect(reward?.textContent).toContain('Podium exclusive')
     expect(reward?.textContent).toContain('Podium rewards begin December 7, 2026')
     expect(reward?.querySelector('button')).toBeNull()
