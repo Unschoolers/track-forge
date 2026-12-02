@@ -379,6 +379,7 @@ export class AppController {
         }
         break
       case 'open-cup':
+      case 'cup-navigate':
       case 'cup-add-track':
       case 'cup-load-curated':
       case 'cup-load-classic':
@@ -894,7 +895,8 @@ export class AppController {
       const returnTo = overlay.type === 'track-library' && overlay.purpose === 'cup'
         ? overlay.cupReturnTo
         : undefined
-      const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}) }
+      const cupView = overlay.type === 'track-library' && overlay.purpose === 'cup' ? overlay.cupView : undefined
+      const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}), ...(cupView ? { view: cupView } : {}) }
       const lineup = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
       if (decision.lineupFull) {
         this.update({ ...this.state, overlay: cupOverlay, notice: 'Cup is limited to 12 races.' })
@@ -1078,7 +1080,7 @@ export class AppController {
       return
     }
     if (overlay.type === 'cup') {
-      this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : { type: 'none' }, notice: null })
+      this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : overlay.view ? { type: 'cup' } : { type: 'none' }, notice: null })
       return
     }
     if (overlay.type === 'player-name' && !this.state.preferences.displayName) return
@@ -1096,7 +1098,7 @@ export class AppController {
     }
     if (overlay.type === 'track-library' && overlay.purpose === 'cup') {
       this.update({ ...this.state, overlay: { type: 'cup',
-        ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}) }, notice: null })
+        ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}), ...(overlay.cupView ? { view: overlay.cupView } : {}) }, notice: null })
       return
     }
     if (overlay.type === 'track-library' && overlay.purpose === 'nearby') {

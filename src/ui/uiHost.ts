@@ -666,9 +666,11 @@ export class DomUiHost implements UiHost {
           declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
         }, this.runtime.nearbyConnections, flyover)
       }
-      case 'cup':
-        return this.attachCupLeaderboard(createCupModal(state, {
+      case 'cup': {
+        const modal = createCupModal(state, {
           close,
+          navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
+          difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
           addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
           loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
           loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
@@ -678,7 +680,9 @@ export class DomUiHost implements UiHost {
           startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
-        }), state)
+        }, this.runtime.geometry)
+        return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal
+      }
       case 'cup-final':
         return state.cup ? this.attachCupLeaderboard(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state, true) : undefined
       case 'results': {

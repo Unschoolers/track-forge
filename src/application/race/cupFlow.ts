@@ -7,9 +7,9 @@ import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
 
 interface CupFlowDependencies {
   readonly snapshot: () => AppSnapshot
@@ -47,11 +47,17 @@ export class CupFlow {
             ...(this.state.overlay.type === 'nearby' ? { returnTo: 'nearby' as const } : {}) }, notice: null })
         }
         break
+      case 'cup-navigate':
+        if (this.state.overlay.type === 'cup' && !this.state.overlay.returnTo) {
+          this.update({ ...this.state, overlay: { ...this.state.overlay, view: command.view }, notice: null })
+        }
+        break
       case 'cup-add-track':
         if (this.state.overlay.type === 'cup' &&
             (this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) < 12) {
           this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'cup',
-            ...(this.state.overlay.returnTo ? { cupReturnTo: this.state.overlay.returnTo } : {}) }, ...this.dependencies.librarySnapshot(), notice: null })
+            ...(this.state.overlay.returnTo ? { cupReturnTo: this.state.overlay.returnTo } : {}),
+            ...(this.state.overlay.view === 'custom' || this.state.overlay.view === 'nearby' ? { cupView: this.state.overlay.view } : {}) }, ...this.dependencies.librarySnapshot(), notice: null })
         }
         break
       case 'cup-load-curated':
@@ -78,7 +84,7 @@ export class CupFlow {
       }
       case 'start-cup': {
         if (this.state.overlay.type !== 'cup') break
-        const ids = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
+        const ids = cupLineupForView(this.state.overlay.view, this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS)
         if (!this.validateCupTracks(ids)) break
         this.preCupTrack = this.state.currentTrack
         this.launchCupRace(createCup(this.state.preferences.car, this.state.preferences.difficulty, ids))

@@ -25,6 +25,13 @@ export const CURATED_CUP_ROUNDS = [
   { trackId: 'official-rally-finale', focus: 'Gravel sweeps and a paved sprint to the finish' },
 ] as const
 export const CURATED_CUP_TRACK_IDS = CURATED_CUP_ROUNDS.map(({ trackId }) => trackId)
+
+export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby'
+
+/** Browsing a preset must not replace the player's editable lineup. */
+export function cupLineupForView(view: CupMenuView | undefined, lineup: readonly string[]): readonly string[] {
+  return view === 'classic' ? DEFAULT_CUP_TRACK_IDS : view === 'curated' ? CURATED_CUP_TRACK_IDS : lineup
+}
 export function validCupLineup(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length <= MAX_CUP_ROUNDS &&
     value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 120)

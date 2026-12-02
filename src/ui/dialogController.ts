@@ -32,9 +32,13 @@ export class DialogController {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
       const switchedQuestPeriod = next.type === 'quests' && this.previousOverlay.type === 'quests' &&
         next.period !== this.previousOverlay.period && active instanceof HTMLElement && active.dataset.action?.startsWith('quest-period-')
-      this.dialogScroll = switchedQuestPeriod ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
+      const switchedCupView = next.type === 'cup' && this.previousOverlay.type === 'cup' && next.view !== this.previousOverlay.view
+      this.dialogScroll = switchedQuestPeriod || switchedCupView ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
+      }
+      if (switchedCupView && next.type === 'cup' && !next.view && this.previousOverlay.type === 'cup') {
+        this.dialogAction = 'cup-select-' + this.previousOverlay.view
       }
     } else if (next.type === 'race-setup' && this.previousOverlay.type === 'options' &&
       this.previousOverlay.returnTo === 'race-setup') {
