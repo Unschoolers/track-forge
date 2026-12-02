@@ -5,7 +5,9 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
-import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { changeProgress } from './repository.js'
+import { grantCollectibleOutfit } from './progress.js'
+import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
   id: string
@@ -33,7 +35,14 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const board = request.query.get('board')
     const difficulty = request.query.get('difficulty')
     if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
-    const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty]))
+    const now = Date.now()
+    const currentWeek = weeklyCupId(now)
+    const rawWeek = request.query.get('week')
+    const week = rawWeek === null ? undefined : Number(rawWeek)
+    if (board === 'weekly-v1' ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
+      throw new HttpError(400, 'Invalid Cup week.')
+    const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
+    let weeklyReward: string | undefined
     const id = digest(JSON.stringify(['casual-cup-best', leaderboardId, userId]))
     const container = cosmosContainer(config, 'records')
     const item = container.item(id, leaderboardId)
@@ -52,6 +61,8 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         const run = decodeCupSubmission(body.run)
         const name = body.name
         if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
+        if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
+        if (board === 'weekly-v1' && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
         const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
@@ -69,6 +80,14 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+        // Casual participation unlocks only a server-selected permanent cosmetic.
+        // If the board write succeeds and inventory write fails, republishing
+        // safely retries the unlock (including an equal or slower result).
+        if (week !== undefined) {
+          const reward = weeklyCup(week).reward
+          await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward), undefined, now)
+          weeklyReward = reward
+        }
       }
     }
     const [top, mine] = await Promise.all([
@@ -78,7 +97,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
       read(),
     ])
-    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null }, origin)
+    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
