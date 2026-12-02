@@ -1,5 +1,5 @@
 import type { CarId } from '@/domain/model'
-import { SessionUnavailable } from './deviceSession'
+import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
@@ -24,6 +24,7 @@ export interface CloudAccount {
   readonly transaction?: PaintTransaction
 }
 export interface GoogleIdentityPort {
+  sessionDiagnostics?(): DeviceSessionDiagnostics
   requestCredential(): Promise<string>
   requestAutomaticCredential?(): Promise<string>
   clearCredentialState(): Promise<void>
@@ -78,6 +79,8 @@ export interface CloudConnectionDiagnostics {
   readonly lastInventoryReadMs: number | null
   readonly lastInventoryReadAt: number | null
   readonly transport?: CloudHttpDiagnostics
+  readonly deviceSession?: DeviceSessionDiagnostics
+  readonly restorePending?: boolean
   readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
 }
 
@@ -181,7 +184,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   /** Reuse an in-memory credential only for retrying a failed read of the same remembered account. */
   private retryCredential(expected: string): string | undefined {
-    if (this.userId !== expected || !this.lastAccountFailure || this.account ||
+    if (this.userId !== expected || (!this.lastAccountFailure && !this.token?.startsWith('tf1a.')) || this.account ||
       (this.credentialExpiresAt !== null && this.credentialExpiresAt <= Date.now())) return undefined
     return this.token
   }
@@ -229,8 +232,12 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   connectionDiagnostics(): CloudConnectionDiagnostics {
+    const deviceSession = this.identity.sessionDiagnostics?.()
     return { credentialExpiresAt: this.credentialExpiresAt, lastCredentialMs: this.lastCredentialMs,
       lastInventoryReadMs: this.lastInventoryReadMs, lastInventoryReadAt: this.lastInventoryReadAt, transport: this.transport.diagnostics(),
+      ...(deviceSession ? { deviceSession } : {}),
+      ...(!this.account && this.token?.startsWith('tf1a.') && !this.automaticRestoreBlocked && !this.lastAccountFailure
+        ? { restorePending: true } : {}),
       ...(this.lastAccountFailure ? { lastAccountFailure: this.lastAccountFailure } : {}) }
   }
 
@@ -296,7 +303,8 @@ export class CloudProgressClient implements CloudProgressPort {
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
         const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
-          error instanceof TemporaryAccountFailure && !signal?.aborted
+          (error instanceof TemporaryAccountFailure && !signal?.aborted ||
+            Boolean(signal?.aborted && this.token?.startsWith('tf1a.')))
         this.account = undefined
         this.lastInventoryReadAt = null
         if (!keepCredential) {
