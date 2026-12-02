@@ -48,9 +48,12 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   function render(result: CupLeaderboard) {
     current = result
     rows.replaceChildren()
+    let rank = 0
     for (const [i, entry] of result.entries.entries()) {
+      const previous = result.entries[i - 1]
+      if (!previous || previous.points !== entry.points || previous.timeMs !== entry.timeMs) rank = i + 1
       const row = element('li', 'cup-track-row')
-      row.append(element('span', 'cup-track-name', (i + 1) + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
+      row.append(element('span', 'cup-track-name', rank + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
         element('span', 'cup-lineup-count', entry.points + ' pts · ' + formatRaceTime(entry.timeMs / 1000)))
       rows.append(row)
     }
