@@ -583,3 +583,22 @@ it('does not retry a failed read with the previous account bearer after switchin
   expect(client.snapshot()?.userId).toBe('second')
   expect(transport).toHaveBeenCalledTimes(3)
 })
+
+
+it('reuses a durable same-account credential when startup inventory loading is cancelled', async () => {
+  const google = returningIdentity()
+  google.requestAutomaticCredential.mockResolvedValue('tf1a.durable-token')
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', google, transport, false, rememberedAccount('player'))
+  const abort = new AbortController()
+  transport.mockImplementationOnce(async () => {
+    abort.abort(new Error('Startup deadline'))
+    return progressReply(1)
+  })
+  await expect(client.restore(abort.signal)).rejects.toThrow('Startup deadline')
+  expect(client.snapshot()).toBeUndefined()
+  expect(client.connectionDiagnostics().restorePending).toBe(true)
+  await expect(client.restore()).resolves.toMatchObject({ userId: 'player' })
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+  expect(client.connectionDiagnostics().restorePending).toBeUndefined()
+})
