@@ -1,5 +1,5 @@
 import type { CarId, DifficultyId } from '@/domain/model'
-import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, matchesWeeklyCup, weeklyCup, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { RaceStanding } from '@/application/race/raceSession'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
@@ -128,6 +128,11 @@ export function pendingCupPublications(progress: CupProgress | undefined): reado
   // Migration of the earlier single-slot save, including an unpublished legacy result.
   const last = progress?.lastCompleted
   return last && !progress?.lastCompletedPublished && completedCupSubmission(last) ? [last] : []
+}
+
+/** Weekly publication is valid only for its original UTC week. Other Cup boards do not expire. */
+export function cupPublicationOpen(cup: CircuitCup, now = Date.now()): boolean {
+  return cup.weeklyId === undefined || cup.weeklyId === weeklyCupId(now)
 }
 
 export function retryCupRace(cup: CircuitCup): CircuitCup {

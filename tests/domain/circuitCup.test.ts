@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
-import { createCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds } from '@/application/race/circuitCup'
+import { createCup, createWeeklyCup, recordCupResult, advanceCup, cupStandings, retryCupRace, CUP_CIRCUITS, cupRoundCount, cupTrackIds, cupPublicationOpen } from '@/application/race/circuitCup'
 
 describe('official circuit cup', () => {
   it('offers each official circuit once in the default Cup', () => {
@@ -37,5 +37,15 @@ describe('official circuit cup', () => {
     cup = recordCupResult(cup, standings)
     expect(cupStandings(cup)[0]?.points).toBe(20)
     expect(cupStandings(retryCupRace(cup))[0]?.points).toBe(10)
+  })
+
+  it('uses the original UTC week for weekly publication eligibility', () => {
+    const monday = Date.UTC(2026, 10, 30)
+    const week = monday / 86400000
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = createWeeklyCup('blue', 'normal', week)
+    for (let i = 0; i < 3; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+    expect(cupPublicationOpen(cup, monday + 1)).toBe(true)
+    expect(cupPublicationOpen(cup, monday + 7 * 86400000)).toBe(false)
   })
 })

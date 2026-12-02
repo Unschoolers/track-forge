@@ -808,6 +808,66 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
+  it('keeps a full closed-week archive from blocking a new account\'s Cup finish after UTC rollover', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const standingsFor = (seconds: number) => [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: seconds, lap: 1 }]
+    const closedWeek = Date.UTC(2026, 10, 30) / 86400000
+    const closed: ReturnType<typeof recordCupResult>[] = []
+    for (let i = 0; i < 64; i++) {
+      let cup = createWeeklyCup('blue', 'normal', closedWeek, '111')
+      for (let round = 0; round < 3; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standingsFor(10 + i / 1000))
+      closed.push(cup)
+    }
+    const firstClosed = closed[0]
+    if (!firstClosed) throw new Error('Expected the closed weekly archive fixture.')
+    let current = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
+    for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) current = recordCupResult(round ? advanceCup(current) : current, standingsFor(12))
+    store.save({ checkpoint: current, bestPlacement: null, lastCompleted: firstClosed, pendingPublications: closed })
+    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race' })
+      await vi.waitFor(() => expect(store.load().pendingPublications).toHaveLength(64))
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(store.load().pendingPublications?.[0]).toEqual(firstClosed)
+      expect(store.load().lastCompleted).toEqual({ ...current, publicationOwner: '222' })
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+      controller.dispatch({ type: 'cup-discard-publication', index: 0 })
+      expect(store.load().pendingPublications).toHaveLength(63)
+      expect(store.load().pendingPublications?.[0]).toEqual(closed[1])
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
+
+  it('keeps the completed checkpoint and waits for durable archive before publishing', () => {
+    const values = new Map<string, string>()
+    let failSave = false
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null,
+      set: (key, value) => { if (failSave) return false; values.set(key, value); return true },
+      remove: key => values.delete(key) })
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
+    for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standings)
+    store.save({ checkpoint: cup, bestPlacement: null })
+    failSave = true
+    const publish = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race' })
+      expect(publish).not.toHaveBeenCalled()
+      expect(store.load().checkpoint).toEqual(cup)
+      expect(controller.snapshot().cupProgress?.checkpoint).toEqual(cup)
+      expect(controller.snapshot().notice).toContain('could not be saved')
+    } finally { controller.destroy() }
+  })
+
   it('retains a pending result when the server accepts it but the local confirmation write fails', async () => {
     const values = new Map<string, string>()
     let failConfirmation = true

@@ -35,8 +35,7 @@ import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createCupModal } from '@/ui/modals/cupModal'
 import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
-import { weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, pendingCupPublications } from '@/application/race/circuitCup'
+import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { button, element } from '@/ui/dom'
@@ -579,7 +578,7 @@ export class DomUiHost implements UiHost {
     const run = cup ? completedCupSubmission(cup) : undefined
     const owner = cup && cupPublicationOwner(cup)
     const wrongAccount = Boolean(owner && this.runtime.cloudProgress?.snapshot()?.userId !== owner)
-    const expired = run?.week !== undefined && run.week !== weeklyCupId(Date.now())
+    const expired = Boolean(cup && run && !cupPublicationOpen(cup))
     const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
     if (finish) {
       finish.disabled = Boolean(state.cupPublishing || (archived && (wrongAccount || expired)))
@@ -590,8 +589,8 @@ export class DomUiHost implements UiHost {
       status.setAttribute('role', 'status')
       status.textContent = state.cupPublishing ? 'Saving your result online…' :
         archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        wrongAccount ? 'Connect the original account to publish your result.' :
         expired ? 'Weekly Cup closed · Result remains saved locally.' :
+        wrongAccount ? 'Connect the original account to publish your result.' :
         archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
         'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
@@ -605,7 +604,7 @@ export class DomUiHost implements UiHost {
     if (!pending.length) return
     const body = modal.querySelector('.modal-body')
     const list = element('section', 'cup-pending-results')
-    list.append(element('h3', 'cup-lineup-heading', 'Pending publication · ' + pending.length))
+    list.append(element('h3', 'cup-lineup-heading', 'Saved results · ' + pending.length))
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
     const rememberedOwner = owner ?? cloud?.rememberedUserId?.()
@@ -615,7 +614,7 @@ export class DomUiHost implements UiHost {
       const row = element('div', 'cup-track-row')
       const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
       const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-      const expired = run.week !== undefined && run.week !== weeklyCupId(Date.now())
+      const expired = !cupPublicationOpen(cup)
       const bound = cupPublicationOwner(cup)
       const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
       const retry = button('Retry', 'cup-pending-retry-' + index, () => this.controller.dispatch({ type: 'cup-publish-completed', index }), 'button')
@@ -623,7 +622,7 @@ export class DomUiHost implements UiHost {
       const discard = button('Discard', 'cup-pending-discard-' + index, () => {
         if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
       }, 'button')
-      discard.disabled = Boolean(state.cupPublishing || (bound && bound !== rememberedOwner))
+      discard.disabled = Boolean(state.cupPublishing || (!expired && bound && bound !== rememberedOwner))
       const actions = element('div', 'cup-track-actions')
       // The latest result already has its own primary retry in the footer.
       if (!state.cupProgress?.lastCompleted || cupPublicationKey(cup) !== cupPublicationKey(state.cupProgress.lastCompleted)) actions.append(retry)
