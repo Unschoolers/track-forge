@@ -90,14 +90,17 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   return { ...current, equippedOutfits: { ...current.equippedOutfits, [body.car]: body.outfitId } };
 }
 
-/** Internal only: a verified reward/purchase service must authorize the exact catalog ID.
- * No public grant route. Permanent ownership is independent of seasons. */
-export function grantVerifiedOutfit(current: PlayerProgress, id: string): PlayerProgress {
+/** Internal only: callers must authorize a server-selected collectible.
+ * Permanent ownership is independent of seasons. Never forward an arbitrary client ID. */
+export function grantCollectibleOutfit(current: PlayerProgress, id: string): PlayerProgress {
   if (!isCollectibleOutfit(id)) throw new Error("Invalid collectible outfit ID.");
   if (current.ownedOutfits.includes(id)) return current;
   if (current.ownedOutfits.length >= MAX_COLLECTIBLE_OUTFITS) throw new HttpError(409, "Outfit storage limit reached.");
   return { ...current, ownedOutfits: [...current.ownedOutfits, id] };
 }
+
+/** Existing verified seasonal/purchase callers retain their original boundary. */
+export const grantVerifiedOutfit = grantCollectibleOutfit;
 
 /** Internal-only boundary: callers must have independently verified the activity.
  * Never register a public HTTP endpoint that forwards a client-supplied QuestEvent. */

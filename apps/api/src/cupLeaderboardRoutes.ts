@@ -5,7 +5,9 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
-import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { changeProgress } from './repository.js'
+import { grantCollectibleOutfit } from './progress.js'
+import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
   id: string
@@ -33,7 +35,14 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const board = request.query.get('board')
     const difficulty = request.query.get('difficulty')
     if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
-    const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty]))
+    const now = Date.now()
+    const currentWeek = weeklyCupId(now)
+    const rawWeek = request.query.get('week')
+    const week = rawWeek === null ? undefined : Number(rawWeek)
+    if (board === 'weekly-v1' ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
+      throw new HttpError(400, 'Invalid Cup week.')
+    const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
+    let weeklyReward: string | undefined
     const id = digest(JSON.stringify(['casual-cup-best', leaderboardId, userId]))
     const container = cosmosContainer(config, 'records')
     const item = container.item(id, leaderboardId)
@@ -44,14 +53,25 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         return row
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
     }
+    const grantWeeklyReward = async () => {
+      if (week === undefined) throw new HttpError(400, 'Weekly Cup required.')
+      const reward = weeklyCup(week).reward
+      await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward), undefined, now)
+      weeklyReward = reward
+    }
     if (request.method === 'POST') {
       const body = await readBody(request)
       if (body.action === 'withdraw') {
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
+      } else if (body.action === 'claim-reward') {
+        if (week === undefined || !await read()) throw new HttpError(409, 'Publish a weekly Cup result first.')
+        await grantWeeklyReward()
       } else {
         const run = decodeCupSubmission(body.run)
         const name = body.name
         if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
+        if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
+        if (board === 'weekly-v1' && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
         const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
@@ -69,6 +89,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+        // The independently idempotent claim action can recover a partial failure,
+        // including after the week ends, while the published result still exists.
+        if (week !== undefined) await grantWeeklyReward()
       }
     }
     const [top, mine] = await Promise.all([
@@ -78,7 +101,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
       read(),
     ])
-    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null }, origin)
+    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
