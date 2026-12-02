@@ -1340,7 +1340,7 @@ export class AppController {
       checkAccount()
       if (history?.errorPhase === 'quests') { history.lastError = null; history.errorPhase = null }
       let recoveredRewards = 0
-      if (account.progress && cloud.reconcileRewards) {
+      if (account.progress && cloud.reconcileRewards && (explicit || this.canRunAutomaticSync())) {
         phase('rewards')
         report?.(.35, 'Recovering earned rewards')
         // A completed checkpoint is a second durable source if the outbox write failed.
@@ -1784,7 +1784,7 @@ export class AppController {
     this.events.publish({ type: 'state-changed', snapshot: normalized })
     if (this.startupFollowupPending && normalized.mode === 'home' && normalized.overlay.type === 'none') {
       queueMicrotask(() => this.drainStartupFollowup())
-    } else if (enteringHome && this.usesCloudProgress() && (this.dependencies.cloudActivityQueue || this.dependencies.personalSync)) {
+    } else if (enteringHome && this.usesCloudProgress() && (this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync)) {
       queueMicrotask(() => { if (!this.destroyed) this.requestStartupFollowup() })
     }
   }
