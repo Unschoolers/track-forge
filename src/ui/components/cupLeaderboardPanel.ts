@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, cupScore, CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -111,7 +111,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   board.addEventListener('change', reset)
   level.addEventListener('change', reset)
   root.append(board, level, weeklyLabel, weekNav, load, status, rows, personal)
-  if (run) root.append(element('p', 'modal-subtitle', 'Optionally publish your completed Cup as “' + name + '”. Your in-game name, car, score and total time are visible to other players.'), publish)
+  if (run) {
+    const { timeMs } = cupScore(run)
+    root.prepend(element('p', 'cup-lineup-heading', 'Cup Score: ' + cupPerformanceScore(timeMs).toLocaleString('en-US') + ' · ' + formatRaceTime(timeMs / 1000)))
+    root.append(element('p', 'modal-subtitle', 'Optionally publish your completed Cup as “' + name + '”. Your in-game name, car, score and total time are visible to other players.'), publish)
+  }
   root.append(claim, withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'

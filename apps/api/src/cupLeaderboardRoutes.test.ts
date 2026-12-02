@@ -89,6 +89,7 @@ it('migrates old points-ranked records without rewriting them and preserves exac
   vi.mocked(gameUser).mockResolvedValue('222')
   await f.publish('Old runner-up', 6, 20000)
   const before = [...f.rows.entries()]
+  expect([...f.rows.values()].sort((a, b) => a.rankKey - b.rankKey).map(r => r.name)).toEqual(['Old champion', 'Old runner-up'])
   const result = await f.read()
   expect(result.jsonBody).toMatchObject({ ranking: CUP_RANKING, entries: [
     { name: 'Old runner-up', timeMs: 60000 },

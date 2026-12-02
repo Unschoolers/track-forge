@@ -14,6 +14,7 @@ it('loads explicitly, shows own best, and publishes only on a deliberate action'
   const run = { board: 'curated-v1' as const, difficulty: 'hard' as const, car: 'red' as const,
     rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 25000 })) }
   const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1', run, 'Test')
+  expect(panel.element.textContent).toContain('Cup Score: 13,333 · 01:15.000')
   expect(cloud.cupLeaderboard).not.toHaveBeenCalled()
   expect(cloud.publishCupResult).not.toHaveBeenCalled()
   panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.click()
