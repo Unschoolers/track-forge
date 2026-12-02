@@ -18,6 +18,10 @@ Menu glass uses LiquidGlass.dev's upstream SVG refraction of aligned copies of s
 
 Home's Android Back confirmation uses the ordinary in-game modal and two independent static-card lenses. Only an explicit Exit action calls the native app exit bridge. The legacy native dialog remains the recovery path when web navigation cannot handle Back.
 
+## Racer collectible artwork
+
+Weekly Cup prizes are always sharp and full color, regardless of ownership. Garage alone uses full-opacity grayscale for unowned racer previews and a labeled lock control. Owned racers remain sharp and full color. If ownership changes while the racer is visible, a single color reveal communicates the unlock; reduced-motion preferences show the final color immediately. Glass belongs to the surrounding UI, never a blur on the reward artwork.
+
 ## Shared control defaults
 
 Disable the native WebView tap highlight on interactive controls. Press feedback uses the existing glass contact reflection and elastic response without changing the authored tint; keyboard focus outlines and persistent selection colors remain intact.
