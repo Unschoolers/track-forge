@@ -385,6 +385,7 @@ export class AppController {
       case 'cup-remove-track':
       case 'cup-move-track':
       case 'start-cup':
+      case 'start-weekly-cup':
       case 'host-nearby-cup':
       case 'resume-cup':
       case 'next-cup-race':
