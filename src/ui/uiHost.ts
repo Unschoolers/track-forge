@@ -568,9 +568,10 @@ export class DomUiHost implements UiHost {
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
     const cup = final ? state.cup : null
     const run = cup ? completedCupSubmission(cup) : undefined
+    const wrongAccount = cup?.rewardOwner && this.runtime.cloudProgress?.snapshot()?.userId !== cup.rewardOwner
     if (final && !run) return modal
     const board = run?.board ?? 'weekly-v1'
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
+    const panel = createCupLeaderboardPanel(wrongAccount ? undefined : this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
       board, run, state.preferences.displayName)
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
