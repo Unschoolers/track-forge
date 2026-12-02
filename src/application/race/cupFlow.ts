@@ -7,7 +7,7 @@ import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
 
@@ -129,7 +129,8 @@ export class CupFlow {
           if (this.state.cup.index === cupRoundCount(this.state.cup) - 1) {
             const placement = cupStandings(this.state.cup).findIndex((driver) => driver.id === 'player') + 1
             const previous = this.state.cupProgress?.bestPlacement ?? null
-            const progress = { checkpoint: null, bestPlacement: placement > 0 ? Math.min(previous ?? placement, placement) : previous, lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
+            const completed = this.state.cup
+            const progress: CupProgress = { ...this.state.cupProgress, ...(completedCupSubmission(completed) ? { lastCompleted: completed } : {}), checkpoint: null, bestPlacement: placement > 0 ? Math.min(previous ?? placement, placement) : previous, lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
             const notice = this.saveCupProgress(progress)
             this.dependencies.goHome()
             this.update({ ...this.state, cupProgress: progress, notice })
@@ -148,7 +149,7 @@ export class CupFlow {
   }
 
   persistCup(checkpoint: CircuitCup): { progress: CupProgress; notice: string | null } {
-    const progress = { checkpoint, bestPlacement: this.state.cupProgress?.bestPlacement ?? null,
+    const progress: CupProgress = { ...this.state.cupProgress, ...(completedCupSubmission(checkpoint) ? { lastCompleted: checkpoint } : {}), checkpoint, bestPlacement: this.state.cupProgress?.bestPlacement ?? null,
       lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
     return { progress, notice: this.saveCupProgress(progress) }
   }

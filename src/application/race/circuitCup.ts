@@ -26,7 +26,7 @@ export const CURATED_CUP_ROUNDS = [
 ] as const
 export const CURATED_CUP_TRACK_IDS = CURATED_CUP_ROUNDS.map(({ trackId }) => trackId)
 
-export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby'
+export type CupMenuView = 'classic' | 'curated' | 'custom' | 'weekly' | 'leaderboard' | 'nearby' | 'completed'
 
 /** Browsing a preset must not replace the player's editable lineup. */
 export function cupLineupForView(view: CupMenuView | undefined, lineup: readonly string[]): readonly string[] {
@@ -62,6 +62,8 @@ export function cupRoundCount(cup: CircuitCup): number { return cupTrackIds(cup)
 export interface CupProgress {
   readonly checkpoint: CircuitCup | null
   readonly bestPlacement: number | null
+  /** Most recent publishable completion, retained independently of the active checkpoint. */
+  readonly lastCompleted?: CircuitCup
   /** The single most recently built lineup, not a library of saved cups. */
   readonly lineup?: readonly string[]
 }

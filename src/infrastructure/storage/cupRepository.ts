@@ -1,5 +1,5 @@
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
-import { cupRoundCount, cupTrackIds, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { cupRoundCount, cupTrackIds, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
 import { matchesWeeklyCup } from '@/domain/race/cupLeaderboard'
 
@@ -52,7 +52,8 @@ export class BrowserCupRepository implements CupStore {
       const safeCheckpoint = checkpoint &&
         (data.version === 2 || checkpoint.trackIds !== undefined) &&
         !includesRetired(cupTrackIds(checkpoint)) ? checkpoint : null
-      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup) }
+      const lastCompleted = validCup(data.lastCompleted) && completedCupSubmission(data.lastCompleted) ? data.lastCompleted : undefined
+      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup), ...(lastCompleted ? { lastCompleted } : {}) }
     } catch { return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] } }
   }
   save(progress: CupProgress): boolean { return this.storage.set(KEY, JSON.stringify({ version: 2, ...progress })) }

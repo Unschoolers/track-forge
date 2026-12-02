@@ -25,7 +25,7 @@ export interface CupMenuActions {
 
 const titles: Record<CupMenuView, string> = {
   classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
-  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup',
+  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Last completed Cup',
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
@@ -84,6 +84,8 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       progress.append(meter, button('Resume Cup', 'resume-cup', actions.resume, 'button button-primary'))
       frame.body.append(progress)
     }
+    const completed = state.cupProgress?.lastCompleted
+    if (completed) frame.body.append(destination('completed', cupName(cupTrackIds(completed), completed.weeklyId) + ' · View or publish result', '✓'))
     if (weekly && actions.startWeekly) {
       const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
       featured.classList.add('cup-featured')
@@ -102,7 +104,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     return frame.overlay
   }
   // Leaderboard lifecycle and cloud requests remain owned by UiHost.
-  if (view === 'leaderboard') return frame.overlay
+  if (view === 'leaderboard' || view === 'completed') return frame.overlay
 
   const hosting = view === 'nearby'
   const editable = view === 'custom' || hosting

@@ -7,7 +7,7 @@ import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progr
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   CupStore,
@@ -675,6 +675,30 @@ describe('AppController', () => {
     expect(final.raceSession.start).not.toHaveBeenCalled()
     final.controller.dispatch({ type: 'next-cup-race' })
     expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS })
+  })
+
+  it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const week = Date.UTC(2026, 10, 30) / 86400000
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
+    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
+    expect(completedCupSubmission(cup)?.week).toBe(week)
+    store.save({ checkpoint: cup, bestPlacement: null, lastCompleted: cup })
+    const first = setup(undefined, false, store)
+    first.controller.dispatch({ type: 'resume-cup' })
+    first.controller.dispatch({ type: 'next-cup-race' })
+    expect(store.load().checkpoint).toBeNull()
+    expect(store.load().lastCompleted).toEqual(cup)
+    first.controller.destroy()
+    const second = setup(undefined, false, store)
+    try {
+      second.controller.dispatch({ type: 'open-cup' })
+      second.controller.dispatch({ type: 'start-cup' })
+      expect(second.controller.snapshot().cupProgress?.lastCompleted).toEqual(cup)
+      expect(store.load().lastCompleted).toEqual(cup)
+    } finally { second.controller.destroy() }
   })
 
   it('shows an official race record on Home without adding the circuit to saved tracks', () => {

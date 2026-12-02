@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { cupScore, CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -125,10 +125,14 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   }
   function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
   root.append(boards, levels, weeklyLabel, weekNav, load, status, rows, personal)
-  if (run) root.append(element('p', 'modal-subtitle', 'Publish as “' + name + '” to save your best online. Your in-game name, car, points and time are public.'), publish)
+  if (run) {
+    const score = cupScore(run)
+    root.prepend(element('p', 'cup-lineup-heading', score.points + ' pts · ' + formatRaceTime(score.timeMs / 1000)),
+      element('p', 'modal-subtitle', 'Saved locally. Publish as “' + name + '” to enter the online leaderboard. Your in-game name, car, points and time are public.'), publish)
+  }
   root.append(claim, withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'
   controls(false)
-  return { element: root, publishButton: publish, isPublished: () => published, isBusy: () => Boolean(active), cleanup: () => { active?.abort() } }
+  return { element: root, isBusy: () => Boolean(active), cleanup: () => { active?.abort() } }
 }

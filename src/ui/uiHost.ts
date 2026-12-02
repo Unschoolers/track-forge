@@ -566,7 +566,7 @@ export class DomUiHost implements UiHost {
   }
 
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
-    const cup = final ? state.cup : null
+    const cup = final ? state.cup : state.overlay.type === 'cup' && state.overlay.view === 'completed' ? state.cupProgress?.lastCompleted : null
     const run = cup ? completedCupSubmission(cup) : undefined
     if (final && !run) {
       modal.querySelector('.modal-body')?.append(element('p', 'cup-checkpoint-note', 'This Cup is saved locally only. Online records require a supported official lineup and a measured finish time for every round.'))
@@ -576,13 +576,13 @@ export class DomUiHost implements UiHost {
     const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
       board, run, state.preferences.displayName)
     if (run) {
-      modal.querySelector('.modal-body')?.prepend(panel.element)
+      const body = modal.querySelector('.modal-body')
+      body?.prepend(panel.element)
       const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
       if (finish) {
         finish.textContent = 'Finish Cup'
         finish.addEventListener('click', event => {
-          if (panel.isPublished()) return
-          if (panel.isBusy() || !window.confirm('Your result is not confirmed online. Finish locally and discard this publication opportunity?')) event.stopImmediatePropagation()
+          if (panel.isBusy()) event.stopImmediatePropagation()
         }, { capture: true })
       }
     } else modal.querySelector('.modal-body')?.append(panel.element)
@@ -694,7 +694,7 @@ export class DomUiHost implements UiHost {
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }, this.runtime.geometry)
-        return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal
+        return state.overlay.view === 'leaderboard' || state.overlay.view === 'completed' ? this.attachCupLeaderboard(modal, state) : modal
       }
       case 'cup-final':
         return state.cup ? this.attachCupLeaderboard(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state, true) : undefined

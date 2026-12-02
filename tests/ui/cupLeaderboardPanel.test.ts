@@ -19,6 +19,7 @@ it('loads explicitly, shows own best, and publishes only on a deliberate action'
   await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best: 30 pts'))
   panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-publish"]')?.click()
   await vi.waitFor(() => expect(cloud.publishCupResult).toHaveBeenCalledWith(run, 'Test', expect.any(AbortSignal)))
+  await vi.waitFor(() => expect(panel.element.textContent).toContain('Result published'))
   panel.cleanup()
 })
 
