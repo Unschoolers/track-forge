@@ -91,7 +91,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const pending = pendingCupPublications(state.cupProgress).length
     if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
-      const featured = destination('weekly', '3 solo time trials · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
+      const featured = destination('weekly', capitalize(weekly.car) + ' only · 3 solo time trials · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
       featured.classList.add('cup-featured')
       featured.dataset.featuredCar = weekly.car
       frame.body.append(featured)
@@ -135,7 +135,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const ghostLabel = element('label', 'cup-format-note')
     ghostLabel.append(ghostChoice, document.createTextNode(' Show personal-best ghost (if available)'))
     frame.body.append(ghostLabel)
-    frame.body.append(element('p', 'cup-format-note', 'Solo · Stock ' + capitalize(state.preferences.car) + ' car · Fastest combined time wins.'))
+    frame.body.append(element('p', 'cup-format-note', weekly ? 'Solo · ' + capitalize(weekly.car) + ' car only · Garage tuning allowed · Fastest combined time wins.' : 'Weekly Cup unavailable.'))
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', 'Stock ' + capitalize(state.preferences.car) + ' car'))

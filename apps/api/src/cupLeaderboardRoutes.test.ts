@@ -32,7 +32,8 @@ function setup() {
   const query = vi.fn((spec: { query: string; parameters: { name: string; value: string | number }[] }, options: { partitionKey: string }) => ({
     fetchAll: async () => {
       const time = spec.parameters.find(p => p.name === '@time')?.value
-      const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best' &&
+      const car = spec.parameters.find(p => p.name === '@car')?.value
+      const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best' && (car === undefined || r.car === car) &&
         (typeof time !== 'number' || (spec.query.includes('c.timeMs <') ? r.timeMs < time : r.timeMs > time)))
       if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
       if (!spec.query.includes('ORDER BY c.timeMs')) throw new Error('Expected elapsed-time index')
@@ -161,7 +162,7 @@ it('retires participation claims and registers only published podium candidates 
   const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal') => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
     text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board, week: id, difficulty,
-      car: 'green', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
+      car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
   expect((await weekly('POST', week - 7, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
@@ -194,4 +195,27 @@ it('returns exact rank outside the top 25 and shares rank for exact ties', async
     { name: 'seed-28', rank: 29 }, { name: 'seed-29', rank: 30 },
     { name: 'seed-33', rank: 35 }, { name: 'seed-34', rank: 36 },
   ] })
+})
+
+
+it('invalidates wrong-car weekly records and lets slower eligible times replace them', async () => {
+  vi.useFakeTimers()
+  const now = Date.UTC(2026, 10, 30)
+  const week = now / 86400000
+  vi.setSystemTime(now)
+  const f = setup()
+  const weekly = (method: string, car = 'blue', timeMs = 20000) => cupLeaderboardHandler({
+    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week) }),
+    text: async () => JSON.stringify({ action: 'publish', name: 'Weekly Racer', run: { board: 'weekly-v2', week, difficulty: 'normal',
+      car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs })) } }),
+  } as unknown as HttpRequest, context)
+  expect((await weekly('POST', 'red')).status).toBe(400)
+  expect((await weekly('POST')).status).toBe(200)
+  const old = [...f.rows.values()][0]!
+  old.car = 'red'
+  const other = { ...old, id: 'legacy-other', car: 'green' }
+  f.rows.set(other.id, other)
+  expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [], personalBest: null, personalRank: null, totalPlayers: 0 })
+  expect((await weekly('POST', 'blue', 30000)).status).toBe(200)
+  expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [{ car: 'blue', timeMs: 90000 }], personalBest: { car: 'blue', timeMs: 90000 }, personalRank: 1, totalPlayers: 1 })
 })

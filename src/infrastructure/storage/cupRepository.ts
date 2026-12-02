@@ -1,7 +1,7 @@
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
 import { cupRoundCount, cupTrackIds, completedCupSubmission, cupPublicationKey, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
-import { matchesWeeklyCup, SOLO_CUP_DIFFICULTY } from '@/domain/race/cupLeaderboard'
+import { matchesWeeklyCup, SOLO_CUP_DIFFICULTY, weeklyCup } from '@/domain/race/cupLeaderboard'
 
 const KEY = 'trackforge-cup-v1'
 const RETIRED_OFFICIAL_TRACKS = new Set([
@@ -25,7 +25,7 @@ function validCup(value: unknown): value is CircuitCup {
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
-    (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
+    (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
     (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
     (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
     (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
