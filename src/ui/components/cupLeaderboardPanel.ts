@@ -1,7 +1,7 @@
 import type { DifficultyId } from '@/domain/model'
 import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
 /** Browse public boards. CupFlow owns result publication. */
@@ -40,7 +40,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   status.setAttribute('role', 'status')
   const rows = element('ol', 'cup-track-list')
   rows.setAttribute('aria-label', 'World Cup top 25')
-  const personal = element('section', 'cup-personal-rank')
+  const personal = createUiSurface('section', 'cup-personal-rank')
   personal.setAttribute('aria-live', 'polite')
   const nearby = element('ol', 'cup-track-list')
   nearby.setAttribute('aria-label', 'Racers near your rank')
