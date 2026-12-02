@@ -43,6 +43,67 @@ it('browses archived weekly standings without a claim button', async () => {
   } finally { vi.useRealTimers() }
 })
 
+it('opens and withdraws a legacy weekly result from an archived week and difficulty', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const now = Date.UTC(2026, 11, 7)
+    vi.setSystemTime(now)
+    const week = now / 86400000 - 7
+    const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
+    const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
+    const withdraw = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
+    const panel = createCupLeaderboardPanel(cloud, 'hard')
+    const legacy = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-legacy-weekly"]')
+
+    expect(panel.element.querySelector('[data-action="cup-board-weekly-v2"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(legacy?.hidden).toBe(false)
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
+    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week))
+    expect(legacy?.hidden).toBe(false)
+    legacy?.click()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
+    expect(panel.element.querySelector('[data-action="cup-board-weekly-v2"]')?.getAttribute('aria-pressed')).toBe('false')
+    expect(panel.element.textContent).toContain('Legacy AI Weekly Cup')
+    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.hidden).toBe(false)
+    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
+    await vi.waitFor(() => expect(withdraw).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
+    panel.cleanup()
+  } finally {
+    confirm.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('withdraws a legacy weekly result from the current week', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    const now = Date.UTC(2026, 11, 7)
+    vi.setSystemTime(now)
+    const week = now / 86400000
+    const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
+    const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
+    const withdraw = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
+    const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
+    const panel = createCupLeaderboardPanel(cloud, 'hard')
+    const legacy = panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-legacy-weekly"]')
+
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
+    expect(legacy?.hidden).toBe(false)
+    legacy?.click()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
+    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
+    await vi.waitFor(() => expect(withdraw).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week))
+    panel.cleanup()
+  } finally {
+    confirm.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
 it('filters boards and difficulty using accessible choices', async () => {
   const row = { name: 'Test', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
   const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
