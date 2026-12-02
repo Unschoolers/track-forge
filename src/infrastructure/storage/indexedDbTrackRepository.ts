@@ -4,6 +4,7 @@ import { decodeTrack } from '@/domain/track/trackCodec'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { BrowserTrackRepository } from './trackRepository'
 import { STORAGE_KEYS } from './storageKeys'
+import { TrackRecoveryRequiredError, type UndecodableTrack } from './trackLibraryRecovery'
 
 const DATABASE = 'trackforge-track-library'
 const TRACKS = 'tracks'
@@ -21,6 +22,23 @@ function sameTrack(left: unknown, right: Track | undefined, decodeAt: number): b
   if (right === undefined) return left === undefined
   const decoded = decodeTrack(left, decodeAt)
   return decoded !== undefined && JSON.stringify(decoded) === JSON.stringify(right)
+}
+
+function readTrackRows(db: IDBDatabase): Promise<{ values: unknown[]; keys: IDBValidKey[] }> {
+  return new Promise((resolve, reject) => {
+    const store = db.transaction(TRACKS, 'readonly').objectStore(TRACKS)
+    const values = store.getAll()
+    const keys = store.getAllKeys()
+    let valueRows: unknown[] | undefined
+    let keyRows: IDBValidKey[] | undefined
+    const complete = () => {
+      if (valueRows && keyRows) resolve({ values: valueRows, keys: keyRows })
+    }
+    values.onsuccess = () => { valueRows = values.result; complete() }
+    keys.onsuccess = () => { keyRows = keys.result; complete() }
+    values.onerror = () => reject(values.error ?? new Error('Could not read track storage.'))
+    keys.onerror = () => reject(keys.error ?? new Error('Could not read track keys.'))
+  })
 }
 
 function readAll<T>(db: IDBDatabase, store: string): Promise<T[]> {
@@ -78,27 +96,49 @@ function openDatabase(factory: IDBFactory, legacy: Storage): Promise<IDBDatabase
 export class IndexedDbTrackRepository implements TrackStore {
   private failure: string | null = null
   private readonly tracks = new Map<TrackId, Track>()
+  private readonly protectedKeys: ReadonlySet<string>
 
-  private constructor(private readonly db: IDBDatabase, tracks: readonly Track[], private readonly decodeAt: number) {
+  private constructor(
+    private readonly db: IDBDatabase,
+    tracks: readonly Track[],
+    private readonly decodeAt: number,
+    protectedKeys: ReadonlySet<string> = new Set(),
+    private readonly recoveryMode = false,
+  ) {
+    this.protectedKeys = protectedKeys
     for (const track of tracks) this.tracks.set(track.id, track)
     db.onversionchange = () => db.close()
   }
 
-  static async open(legacy: Storage = window.localStorage, factory: IDBFactory = indexedDB): Promise<IndexedDbTrackRepository> {
+  static async open(legacy: Storage = window.localStorage, factory: IDBFactory = indexedDB, recoverUndecodable = false): Promise<IndexedDbTrackRepository> {
     const db = await openDatabase(factory, legacy)
     try {
-      const records = await readAll<unknown>(db, TRACKS)
+      const { values: records, keys } = await readTrackRows(db)
       const decodeAt = Date.now()
-      const tracks = records.map(value => decodeTrack(value, decodeAt))
-      if (tracks.some(track => track === undefined)) throw new Error('Invalid persisted track record; original data retained.')
-      const repository = new IndexedDbTrackRepository(db, tracks.filter(track => track !== undefined), decodeAt)
+      const tracks: Track[] = []
+      const invalid: UndecodableTrack[] = []
+      if (keys.length !== records.length) throw new Error('Track records and keys could not be read consistently.')
+      records.forEach((value, index) => {
+        const track = decodeTrack(value, decodeAt)
+        if (track) tracks.push(track)
+        else {
+          const key = keys[index]
+          if (key === undefined) throw new Error('Track record key is missing.')
+          invalid.push({ key, value })
+        }
+      })
+      if (invalid.length && !recoverUndecodable) throw new TrackRecoveryRequiredError(invalid)
+      const protectedKeys = new Set(invalid.flatMap(row => typeof row.key === 'string' ? [row.key] : []))
+      const repository = new IndexedDbTrackRepository(db, tracks, decodeAt, protectedKeys, invalid.length > 0)
       // Free the old quota only after reading the committed database. Keep an
       // exact backup. Never remove a source that changed since migration.
-      for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
-        try {
-          if (legacy.getItem(key) === value) legacy.removeItem(key)
-        } catch (error) {
-          console.error('Could not clean up migrated track storage.', errorName(error))
+      if (invalid.length === 0) {
+        for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
+          try {
+            if (legacy.getItem(key) === value) legacy.removeItem(key)
+          } catch (error) {
+            console.error('Could not clean up migrated track storage.', errorName(error))
+          }
         }
       }
       return repository
@@ -119,9 +159,15 @@ export class IndexedDbTrackRepository implements TrackStore {
 
   failureReason(): string | null { return this.failure }
 
+  isInRecoveryMode(): boolean { return this.recoveryMode }
+
   save(track: Track): Promise<boolean> { return this.saveMany([track]) }
 
   async saveMany(tracks: readonly Track[]): Promise<boolean> {
+    if (tracks.some(track => this.protectedKeys.has(track.id))) {
+      this.failure = 'undecodable_track_protected'
+      return false
+    }
     const normalized = tracks.map(track => decodeTrack(track, Date.now()))
     if (normalized.some(track => track === undefined)) {
       this.failure = 'invalid_track'
@@ -168,6 +214,10 @@ export class IndexedDbTrackRepository implements TrackStore {
   }
 
   remove(id: TrackId): Promise<boolean> {
+    if (this.protectedKeys.has(id)) {
+      this.failure = 'undecodable_track_protected'
+      return Promise.resolve(false)
+    }
     const baseline = this.tracks.get(id)
     let conflict = false
     return this.write(store => {
