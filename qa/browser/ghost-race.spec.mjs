@@ -121,7 +121,7 @@ test('shares a saved creator ghost and opens the imported challenge with its lap
   await garage.getByRole('button', { name: `Race ${OWNED_TRACK_NAME} (2)`, exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Race setup' })
   await selectRaceLaps(page, 2)
-  await expect(setup.locator('[data-action="laps-cycle"]')).toHaveAttribute('data-race-laps', '2')
+  await expect(setup.locator('[data-race-laps]')).toHaveAttribute('data-race-laps', '2')
   await setup.locator('[data-car="red"]').click()
   await expect(setup.getByText(/Creator (challenge|target):.*Blue.*1 lap/)).toBeVisible()
   await selectRaceMode(page, 'ghost')

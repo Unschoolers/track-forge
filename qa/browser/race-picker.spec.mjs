@@ -354,8 +354,8 @@ test('race setup actions stay visible and reachable at narrow portrait and lands
     const setup = page.getByRole('dialog', { name: 'Race setup' })
     const footer = setup.locator('.modal-footer')
     const actions = [
-      footer.getByRole('button', { name: 'Back', exact: true }),
-      footer.getByRole('button', { name: 'Options', exact: true }),
+      setup.getByRole('button', { name: 'Back', exact: true }),
+      setup.getByRole('button', { name: 'Options', exact: true }),
       footer.getByRole('button', { name: 'Start Race', exact: true }),
     ]
     for (const action of actions) {
@@ -384,14 +384,18 @@ test('race setup actions stay visible and reachable at narrow portrait and lands
     await expect(setup).toHaveCSS('background-color', 'rgba(17, 25, 35, 0.72)')
     await expect(setup.locator('[data-action="setup-start"] > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
     await expect(setup.locator('[data-action="lighting-toggle"] .lighting-sky')).toHaveCSS('filter', /url\(/)
-    const lap = setup.locator('[data-action="laps-cycle"]')
+    await expect(footer.getByRole('button')).toHaveCount(1)
+    const group = setup.locator('.setup-settings-group')
+    const lap = setup.locator('[data-action="laps-increase"]')
     const mode = setup.locator('[data-action="mode-cycle"]')
-    await expect(lap.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    await expect(mode.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+    await group.scrollIntoViewIfNeeded()
+    await expect(group.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+    await expect(lap.locator('lg-panel')).toHaveCount(0)
+    await expect(mode.locator('lg-panel')).toHaveCount(0)
     // Retain the actual nodes and active lenses, not only their visual styles.
     const before = await setup.evaluateHandle(dialog => ({
       dialog, canvas: dialog.querySelector('canvas'), start: dialog.querySelector('[data-action="setup-start"] > lg-panel'),
-      lap: dialog.querySelector('[data-action="laps-cycle"] > lg-panel'), mode: dialog.querySelector('[data-action="mode-cycle"] > lg-panel'),
+      lap: dialog.querySelector('[data-action="laps-increase"]'), mode: dialog.querySelector('[data-action="mode-cycle"]'),
       lighting: dialog.querySelector('.lighting-sky'),
     }))
     await lap.click()
@@ -399,22 +403,22 @@ test('race setup actions stay visible and reachable at narrow portrait and lands
     await setup.locator('[data-action="lighting-toggle"]').click()
     expect(await setup.evaluate((dialog, nodes) => dialog === nodes.dialog && dialog.querySelector('canvas') === nodes.canvas &&
       dialog.querySelector('[data-action="setup-start"] > lg-panel') === nodes.start &&
-      dialog.querySelector('[data-action="laps-cycle"] > lg-panel') === nodes.lap &&
-      dialog.querySelector('[data-action="mode-cycle"] > lg-panel') === nodes.mode &&
+      dialog.querySelector('[data-action="laps-increase"]') === nodes.lap &&
+      dialog.querySelector('[data-action="mode-cycle"]') === nodes.mode &&
       dialog.querySelector('.lighting-sky') === nodes.lighting, before)).toBe(true)
     await before.dispose()
     await mode.click()
-    await lap.click()
-    await lap.click()
+    await setup.locator('[data-action="laps-decrease"]').click()
     await setup.locator('[data-action="lighting-toggle"]').click()
     await expect(setup.locator('.race-flyover-panel lg-panel')).toHaveCount(0)
     await testInfo.attach(`race-setup-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
+    for (const action of actions) {
+      await action.focus()
+      await expect(action).toBeFocused()
+    }
     await actions[0].focus()
-    await expect(actions[0]).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(actions[1]).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(actions[2]).toBeFocused()
     await setup.getByRole('button', { name: 'Back', exact: true }).click()
   }
 })

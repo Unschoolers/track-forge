@@ -577,8 +577,8 @@ describe('modal application flows', () => {
     expect(root.querySelector('[data-car="green"]')).not.toBeNull()
     expect(root.querySelector('[data-action="mode-cycle"]')).not.toBeNull()
     expect(root.querySelector('[data-action="difficulty-hard"]')).toBeNull()
-    expect(root.querySelector('[data-action="laps-cycle"]')).not.toBeNull()
-    const laps = root.querySelector<HTMLButtonElement>('[data-action="laps-cycle"]')
+    expect(root.querySelector('[data-action="laps-increase"]')).not.toBeNull()
+    const laps = root.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')
     const modal = root.querySelector('.race-setup-modal')
     const canvas = root.querySelector('.race-flyover')
     laps?.focus()
@@ -588,12 +588,12 @@ describe('modal application flows', () => {
     })
     update({ ...state({ type: 'race-setup' }), preferences: { ...preferences, raceLaps: 3 } })
     expect(root.querySelector('.race-setup-modal')).toBe(modal)
-    expect(root.querySelector('[data-action="laps-cycle"]')).toBe(laps)
+    expect(root.querySelector('[data-action="laps-increase"]')).toBe(laps)
     expect(root.querySelector('.race-flyover')).toBe(canvas)
-    expect(document.activeElement).toBe(laps)
-    laps?.click()
+    expect(laps?.disabled).toBe(true)
+    root.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')?.click()
     expect(port.dispatch).toHaveBeenLastCalledWith({
-      type: 'set-preferences', preferences: { ...preferences, raceLaps: 1 },
+      type: 'set-preferences', preferences: { ...preferences, raceLaps: 2 },
     })
     root.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'race-setup' })
@@ -602,7 +602,7 @@ describe('modal application flows', () => {
     expect(root.textContent).toContain('AI DIFFICULTY')
     expect(root.querySelector('[data-action="lighting-toggle"]')).toBeNull()
     expect(root.querySelector('[data-action="difficulty-hard"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="laps-cycle"]')).toBeNull()
+    expect(root.querySelector('[data-action="laps-increase"]')).toBeNull()
     root.querySelector<HTMLButtonElement>('[data-action="difficulty-hard"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'set-preferences', preferences: { ...preferences, difficulty: 'hard' },
@@ -680,7 +680,7 @@ describe('modal application flows', () => {
     expect(root.querySelector('input[type="range"][aria-label="Sound Effects"]')).not.toBeNull()
     expect(root.querySelector('[data-action="difficulty-hard"]')).toBeNull()
     expect(root.querySelector('[data-action="options-tab-race"]')).toBeNull()
-    expect(root.querySelector('[data-action="laps-cycle"]')).toBeNull()
+    expect(root.querySelector('[data-action="laps-increase"]')).toBeNull()
     expect(root.querySelector('[data-action="pedalMode-manual"]')).not.toBeNull()
     expect(root.querySelector('[data-action="lighting-toggle"]')).toBeNull()
   })

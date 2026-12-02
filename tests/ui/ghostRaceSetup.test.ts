@@ -53,10 +53,15 @@ describe('Shared race preparation', () => {
     expect(solo.querySelector('.race-preparation-picker')?.outerHTML).toEqual(multi.querySelector('.race-preparation-picker')?.outerHTML)
     expect(solo.querySelector('[data-action="setup-start"]')).not.toBeNull()
     const footerButtons = [...solo.querySelectorAll<HTMLButtonElement>('.modal-footer button')]
-    expect(footerButtons).toHaveLength(3)
-    expect(footerButtons.map(button => button.textContent)).toEqual([
-      'Back', 'Options', 'Start Race',
-    ])
+    expect(footerButtons).toHaveLength(1)
+    expect(footerButtons.map(button => button.textContent)).toEqual(['Start Race'])
+    expect(solo.querySelector('.modal-header [aria-label="Back"]')).not.toBeNull()
+    expect(solo.querySelector('.modal-header [data-action="setup-options"]')).not.toBeNull()
+    const group = solo.querySelector('.setup-settings-group')
+    expect(group?.getAttribute('data-ui-surface')).toBe('glass')
+    expect(group?.querySelector('[data-action="mode-cycle"]')).not.toBeNull()
+    expect(group?.querySelector('[data-action="laps-increase"]')).not.toBeNull()
+    expect(group?.querySelector('[data-action="lighting-toggle"]')).toBeNull()
     expect(footerButtons.every(button => !button.hidden && button.tabIndex >= 0)).toBe(true)
     expect(solo.querySelector('[data-action="nearby-ready"]')).toBeNull()
     expect(multi.querySelector('[data-action="nearby-ready"]')).not.toBeNull()
@@ -84,28 +89,47 @@ describe('Ghost Race setup', () => {
     expect(open.querySelector<HTMLButtonElement>('[data-action="mode-cycle"]')?.dataset.availableModes).toContain('boost-practice')
   })
 
-  it('cycles laps in place and indicates saved car/lap combinations', () => {
+  it('steps between valid laps in place and indicates saved car/lap combinations', () => {
     const callbacks = actions()
     const setups = [{ car: 'blue' as const, laps: 3 }, { car: 'red' as const, laps: 1 }]
     const modal = createRaceSetupModal(state, callbacks, null, undefined, setups)
-    const choice = modal.querySelector<HTMLButtonElement>('[data-action="laps-cycle"]')
-    expect(choice?.dataset.raceLaps).toBe('2')
+    const value = modal.querySelector<HTMLOutputElement>('[data-race-laps]')
+    const plus = modal.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')
+    const minus = modal.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')
+    expect(value?.dataset.raceLaps).toBe('2')
     expect(modal.textContent).toContain('Ghost available: 3 laps')
     expect(modal.querySelector('[data-car="red"] .setup-ghost-indicator')).not.toBeNull()
     expect(modal.querySelector('[data-car="yellow"] .setup-ghost-indicator')).toBeNull()
-    choice?.click()
+    plus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 3 })
     const changed = { ...state, preferences: { ...state.preferences, raceLaps: 3 as const } }
     expect(createRaceSetupModal(changed, callbacks, null, undefined, setups, modal)).toBe(modal)
-    expect(modal.querySelector('[data-action="laps-cycle"]')).toBe(choice)
-    expect(choice?.querySelector('.setup-ghost-indicator')).not.toBeNull()
-    choice?.click()
-    expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 1 })
+    expect(modal.querySelector('[data-race-laps]')).toBe(value)
+    expect(modal.querySelector('[data-action="laps-increase"]')).toBe(plus)
+    expect(value?.querySelector('.setup-ghost-indicator')).not.toBeNull()
+    expect(plus?.disabled).toBe(true)
+    minus?.click()
+    expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 2 })
     createRaceSetupModal({ ...changed, preferences: { ...changed.preferences, raceLaps: 1 } }, callbacks, null, undefined, setups, modal)
-    choice?.click()
+    expect(minus?.disabled).toBe(true)
+    plus?.click()
     expect(callbacks.preferences).toHaveBeenLastCalledWith({ ...state.preferences, raceLaps: 2 })
     const open = createRaceSetupModal({ ...state, currentTrack: { ...track, routeKind: 'point-to-point' } }, callbacks)
-    expect(open.querySelector('[data-action="laps-cycle"]')).toBeNull()
+    expect(open.querySelector('[data-action="laps-increase"]')).toBeNull()
+  })
+
+  it('uses a single standard race action and a neutral garage label', () => {
+    const callbacks = { ...actions(), garage: vi.fn() }
+    const modal = createRaceSetupModal(state, callbacks)
+    const garage = modal.querySelector<HTMLButtonElement>('[data-action="setup-garage"]')
+    expect(garage?.textContent).toBe('Garage')
+    expect(modal.querySelector('[data-action="setup-start"]')?.textContent).toBe('Start Race')
+    garage?.click()
+    expect(callbacks.garage).toHaveBeenCalledOnce()
+    modal.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
+    expect(callbacks.options).toHaveBeenCalledOnce()
+    modal.querySelector<HTMLButtonElement>('[aria-label="Back"]')?.click()
+    expect(callbacks.close).toHaveBeenCalledOnce()
   })
 
   it('skips unavailable Ghost Race without hiding the replay explanation', () => {

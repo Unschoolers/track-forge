@@ -1,11 +1,10 @@
-import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
 import { createCarPicker } from '@/ui/components/carPicker'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { createLightingToggle, updateLightingToggle } from '@/ui/components/lightingToggle'
@@ -63,7 +62,16 @@ export function createRaceSetupModal(
   let state = initial
   const frame = createModalFrame('Race setup', state.currentTrack?.name ?? 'Selected track', actions.close,
     'race-setup-modal race-preparation-modal')
-  const lightingSection = element('section', 'setup-section')
+  const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
+  if (back) {
+    back.textContent = '←'
+    back.setAttribute('aria-label', 'Back')
+    frame.header.prepend(back)
+  }
+  const options = button('⚙', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
+  options.setAttribute('aria-label', 'Options')
+  frame.header.append(options)
+  const lightingSection = element('section', 'setup-section setup-lighting-section')
   lightingSection.append(element('h3', 'setup-label', 'Lighting'))
   const lightingToggle = createLightingToggle(state.raceLighting ?? state.currentTrack?.lighting ?? 'day', actions.lighting)
   lightingSection.append(lightingToggle)
@@ -79,26 +87,43 @@ export function createRaceSetupModal(
 
   const lapSection = element('section', 'setup-section')
   lapSection.append(element('h3', 'setup-label', 'Laps'))
-  const lapButton = cycleControl('laps-cycle', () => {
+  const stepLaps = (direction: -1 | 1) => {
     const laps = state.preferences.raceLaps ?? 2
-    const next = laps === 1 ? 2 : laps === 2 ? 3 : 1
-    actions.preferences({ ...state.preferences, raceLaps: next })
-  })
+    const next = direction === -1 ? (laps === 3 ? 2 : 1) : (laps === 1 ? 2 : 3)
+    if (next !== laps) actions.preferences({ ...state.preferences, raceLaps: next })
+  }
+  const decrement = button('−', 'laps-decrease', () => stepLaps(-1), 'setup-choice setup-lap-step')
+  decrement.setAttribute('aria-label', 'Fewer laps')
+  const increment = button('+', 'laps-increase', () => stepLaps(1), 'setup-choice setup-lap-step')
+  increment.setAttribute('aria-label', 'More laps')
+  const lapValue = element('output', 'setup-lap-value')
+  lapValue.setAttribute('aria-live', 'polite')
+  const stepper = element('div', 'setup-lap-stepper')
+  stepper.append(decrement, lapValue, increment)
   const lapHint = element('p', 'modal-subtitle setup-lap-hint')
   lapHint.id = 'lap-ghost-availability'
-  lapButton.setAttribute('aria-describedby', lapHint.id)
-  lapSection.append(lapButton, lapHint)
+  lapValue.setAttribute('aria-describedby', lapHint.id)
+  lapSection.append(stepper, lapHint)
+  const settings = createUiSurface('div', 'setup-settings-group')
+  settings.setAttribute('role', 'group')
+  settings.setAttribute('aria-label', 'Race configuration')
+  settings.append(...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), mode)
 
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateRacePreparation(frame.body, {
     car: state.preferences.car, selectCar, preview: flyover, metadata: '',
-    sections: [...(state.currentTrack?.routeKind === 'point-to-point' ? [] : [lapSection]), lightingSection, mode],
+    sections: [settings, lightingSection],
   })
-  if (actions.garage) frame.body.querySelector('.race-preparation-picker')?.append(
-    button('Garage', 'setup-garage', actions.garage, 'button garage-setup-link'))
+  if (actions.garage) {
+    const heading = frame.body.querySelector('.race-preparation-picker > .setup-label')
+    if (heading) {
+      const pickerHeader = element('div', 'setup-car-heading')
+      heading.replaceWith(pickerHeader)
+      pickerHeader.append(heading, button('Garage', 'setup-garage', actions.garage, 'button garage-setup-link'))
+    }
+  }
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
-  frame.footer.append(button('Back', 'setup-back', actions.close, 'button'),
-    button('Options', 'setup-options', actions.options, 'button'), start)
+  frame.footer.append(start)
 
   let previousPickerKey: string | undefined
   const update: Update = (snapshot, availability, preview, availableSetups) => {
@@ -144,22 +169,23 @@ export function createRaceSetupModal(
       : ghost.kind === 'exact' ? [{ car: state.preferences.car, laps: openRoute ? 1 : laps }]
         : ghost.kind === 'different-setup' ? [ghost.setup] : [])
     const lapLabel = (count: number) => count === 1 ? '1 lap' : count + ' laps'
-    lapButton.dataset.raceLaps = String(laps)
-    paintCycle(lapButton, lapLabel(laps), 'Race laps', lapLabel(laps === 3 ? 1 : laps + 1))
-    lapButton.querySelector('.setup-ghost-indicator')?.remove()
-    lapButton.removeAttribute('aria-description')
-    lapButton.removeAttribute('title')
+    lapValue.dataset.raceLaps = String(laps)
+    lapValue.textContent = String(laps)
+    lapValue.setAttribute('aria-label', lapLabel(laps))
+    decrement.disabled = laps <= 1
+    increment.disabled = laps >= 3
+    lapValue.removeAttribute('aria-description')
+    lapValue.removeAttribute('title')
     const ghostLaps = [1, 2, 3].filter(count => creatorChallenge?.laps === count ||
       savedSetups.some(setup => setup.car === state.preferences.car && setup.laps === count))
-    if (ghostLaps.includes(laps)) appendGhostIndicator(lapButton, creatorChallenge ? 'Creator ghost available' : 'Saved ghost available for this car')
+    if (ghostLaps.includes(laps)) appendGhostIndicator(lapValue, creatorChallenge ? 'Creator ghost available' : 'Saved ghost available for this car')
     lapHint.textContent = ghostLaps.length ? 'Ghost available: ' + ghostLaps.map(lapLabel).join(', ') : ''
     lapHint.hidden = ghostLaps.length === 0
 
     const lighting = state.raceLighting ?? state.currentTrack?.lighting ?? 'day'
     updateLightingToggle(lightingToggle, lighting)
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
-    if (meta) meta.textContent = DIFFICULTY_SPECS[state.preferences.difficulty].name + ' · ' +
-      (openRoute ? 'Single run' : lapLabel(laps)) + ' · ' + (lighting === 'night' ? 'Night' : 'Day')
+    if (meta) meta.textContent = DIFFICULTY_SPECS[state.preferences.difficulty].name + (openRoute ? ' · Single run' : '')
     const previousPreview = frame.body.querySelector('.race-flyover-panel')
     if (preview && preview !== previousPreview) {
       if (previousPreview) previousPreview.replaceWith(preview)
@@ -190,14 +216,8 @@ export function createRaceSetupModal(
       const summary = fresh.querySelector('.car-summary')
       if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
     }
-    const tuned = raceMode !== 'boost-practice' && playerTuningForBuild(state.preferences.car, state.preferences.playerBuilds?.[state.preferences.car])
-    const garageLink = frame.body.querySelector<HTMLButtonElement>('.garage-setup-link')
-    if (garageLink) {
-      const label = [...garageLink.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
-      if (label) label.textContent = tuned ? 'Garage · tuned (ranked)' : 'Garage · stock race'
-    }
     const startLabel = raceMode === 'boost-practice' ? 'Start Boost Practice'
-      : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : tuned ? 'Start tuned race' : 'Start Race'
+      : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : 'Start Race'
     if (start.textContent !== startLabel) {
       // Keep the mounted optical and touch layers.
       const label = [...start.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
