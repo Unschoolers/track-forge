@@ -1,4 +1,4 @@
-/* Content-first championship navigation. Only independent actions use optics. */
+/* Content-first championship navigation. Weekly event groups share bounded optics. */
 #app .cup-modal {
   --cup-ink: #f4f6f8;
   --cup-muted: #b7c3d0;
@@ -241,7 +241,7 @@
 
 /* The shared LiquidGlass.dev adapter owns optics; Cup only sets content layout
    and the featured event's seasonal tint. Results and racer artwork stay plain. */
-#app .cup-modal[data-menu-material="static"] [data-liquid-glass].cup-featured {
+#app .cup-modal[data-menu-material="static"] :is(.cup-featured, .cup-weekly-reward)[data-liquid-glass] {
   --lg-tint: color-mix(in srgb, var(--cup-accent) 18%, #0f1c293d);
 }
 #app .cup-modal[data-menu-material="static"] [data-liquid-glass].cup-destination {
@@ -250,4 +250,16 @@
 #app .cup-modal[data-menu-material="static"] :is(.cup-board-choices, .cup-difficulty)[data-liquid-glass] {
   padding: .2rem;
   --lg-tint: rgb(15 28 41 / 24%);
+}
+
+#app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup, .cup-ghost-choice)[data-liquid-glass] {
+  --lg-tint: rgb(15 28 41 / 30%);
+}
+#app .cup-modal[data-menu-material="static"] :is(.cup-weekly-facts, .cup-weekly-lineup)[data-liquid-glass] {
+  padding: .2rem;
+}
+#app .cup-modal[data-menu-material="static"] .cup-weekly-facts[data-liquid-glass] > .cup-weekly-fact,
+#app .cup-modal[data-menu-material="static"] .cup-weekly-lineup[data-liquid-glass] > .cup-track-row {
+  background: rgb(15 28 41 / 24%);
+  border-color: rgb(219 234 254 / 14%);
 }
