@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import type { RaceResult } from '@/application/race/raceSession'
-import { createCup, recordCupResult } from '@/application/race/circuitCup'
+import { createCup, recordCupResult, advanceCup, cupRoundCount } from '@/application/race/circuitCup'
 import { asTrackId } from '@/domain/model'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { createStandings, updateStandings } from '@/ui/components/scoreboard'
@@ -62,9 +62,24 @@ describe('player names on finish screens', () => {
     const round = createResultsModal(result, actions, { cup, next: vi.fn() }, null, 'JulienQC')
     expect(round.textContent).toContain('1. JulienQC · 10 points')
     const final = createCupFinalModal(cup, vi.fn(), 'JulienQC')
-    expect(final.textContent).toContain('1. JulienQC · 10 points')
+    expect(final.querySelector('.cup-final-standings .player strong')?.textContent).toBe('1. JulienQC')
+    expect(final.querySelector('.cup-final-standings .player span')?.textContent).toBe('10 points')
     expect(final.textContent).not.toContain('You · 10 points')
   })
+  it('prioritizes the championship victory and keeps last-race diagnostics collapsed with one finish action', () => {
+    let cup = recordCupResult(createCup(), result.standings)
+    for (let i = 1; i < cupRoundCount(cup); i++) cup = recordCupResult(advanceCup(cup), result.standings)
+    const next = vi.fn()
+    const screen = createResultsModal(result, actions, { cup, next }, null, 'JulienQC')
+    expect(screen.querySelector('.results-celebration')?.textContent).toContain('1ST PLACE')
+    expect(screen.querySelector('.cup-final-stats')?.textContent).toContain('40')
+    expect(screen.querySelector<HTMLDetailsElement>('.cup-final-details')?.open).toBe(false)
+    expect(screen.querySelectorAll('.modal-footer button')).toHaveLength(1)
+    expect(screen.querySelector('[data-action="cup-board-publish"]')).toBeNull()
+    screen.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')?.click()
+    expect(next).toHaveBeenCalledOnce()
+  })
+
   it('celebrates a win once while preserving scores and all navigation without hiding actions in the scroll body', () => {
     const winning = {
       ...result,

@@ -42,7 +42,7 @@ Reduced-motion mode uses the regular race framing.
 
 ## Storage and compatibility
 
-`trackforge-cup-v1` keeps the `version: 1` envelope with an optional `lineup` array.
+`trackforge-cup-v1` keeps the `version: 2` envelope with an optional `lineup` array.
 The solo checkpoint may contain frozen `trackIds`; older checkpoints without `trackIds`
 resolve to the original four official tracks. Malformed or oversized stored lineups reset to the
 default; an intentionally empty lineup is preserved. A removed/invalid track prevents starting
@@ -60,9 +60,9 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 ## Global Cup leaderboards (casual v1)
 
 - Classic (four official circuits) and Curated (three official stages), with distinct Easy, Normal and Hard boards. The exact ordered lineup must match; custom and Nearby Cups remain local. Solo Cup uses stock cars. All four cars compete on the same board, with the car shown alongside the result. Points are the existing 10/6/4/2 per round, then lower total race time. Every round must have a measured finish time. Legacy checkpoints without measured times are still resumable but are not publishable.
-- View top 25 and personal best from the Cup builder. After the final round or a resumed final checkpoint, explicitly publish a result under the displayed in-game name. The best result per account/category is retained; slower attempts never overwrite it. A player can remove their own result. No Google subject, email, private track, ghost or inventory is published. This is client-reported, **casual/unverified** competition, not an anti-cheat or reward authority. No reward grants or online submission retries from gameplay.
+- View top 25 and personal best from the Cup builder. Finish Cup is the explicit intent to publish the eligible result under the displayed in-game name. The best result per account/category is retained; slower attempts never overwrite it. A player can remove their own result. No Google subject, email, private track, ghost or inventory is published. This is client-reported, **casual/unverified** competition, not an anti-cheat or reward authority. No reward grants or online submission retries from gameplay.
 - Reuse the existing Cosmos records container, partitioned by a digest of the board and difficulty, with a distinct document kind, deterministic per-account key and optimistic conditional writes. TOP 25 uses a single numeric rankKey; ensure this path is indexed. No new container or feature flag. The board versions must be bumped when competitive course/physics rules materially change; older boards require an archive/withdrawal policy before rollover. Exact global rank outside the top 25 and rotating weekly challenges are follow-up work.
-- Publication is explicit and requires connectivity. The finished checkpoint is retained until Finish Cup; finishing without publication remains local. No auto-publication, historical migration, or cross-device Cup checkpoint synchronization in v1.
+- Finish Cup persists the completion before attempting online publication. Disconnected or failed publication retains the local completion for retry from Last completed Cup. No historical migration or cross-device checkpoint synchronization.
 
 ## Weekly World Cup (casual v1)
 
@@ -72,4 +72,4 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 
 ## Championship navigation
 
-The Cup hub opens dedicated Classic, Curated, Custom, Weekly, Nearby and leaderboard views. Browsing or starting fixed presets does not overwrite the custom builder lineup. Nearby hosting and the custom builder keep their lineup when returning from track selection. The hub prioritizes an existing solo checkpoint. Difficulty uses the existing saved race preference. Online publication is explicit: the final results show publication status before local completion; the most recent publishable completed Cup is retained independently of the active checkpoint, including across reloads, and can be published from the hub later (weekly publication still expires at rollover). The version 2 save gains an optional backward-compatible field; older discarded completions cannot be reconstructed. No server change.
+The Cup hub opens dedicated Classic, Curated, Custom, Weekly, Nearby and leaderboard views. Browsing or starting fixed presets does not overwrite the custom builder lineup. Nearby hosting and the custom builder keep their lineup when returning from track selection. The hub prioritizes an existing solo checkpoint. Difficulty uses the existing saved race preference. Finish Cup automatically attempts publication for eligible connected players; the final screen has one finish action, championship standings, and collapsed last-race details; the most recent publishable completed Cup is retained independently of the active checkpoint, including across reloads, and can be published from the hub later (weekly publication still expires at rollover). The version 2 save gains an optional backward-compatible field; older discarded completions cannot be reconstructed. No server change.

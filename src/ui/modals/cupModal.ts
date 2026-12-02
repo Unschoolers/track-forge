@@ -85,7 +85,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       frame.body.append(progress)
     }
     const completed = state.cupProgress?.lastCompleted
-    if (completed) frame.body.append(destination('completed', cupName(cupTrackIds(completed), completed.weeklyId) + ' · View or publish result', '✓'))
+    if (completed) frame.body.append(destination('completed', cupName(cupTrackIds(completed), completed.weeklyId) + (state.cupProgress?.lastCompletedPublished ? ' · Published' : ' · Saved locally'), '✓'))
     if (weekly && actions.startWeekly) {
       const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
       featured.classList.add('cup-featured')
@@ -113,7 +113,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const reward = element('section', 'cup-weekly-reward')
     reward.append(element('span', 'cup-eyebrow', 'Weekly reward'),
       element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', 'Publish a finish to unlock · Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
+      element('p', 'cup-format-note', 'Finish and publish to unlock · Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
     frame.body.append(reward)
   }
   if (!hosting) {

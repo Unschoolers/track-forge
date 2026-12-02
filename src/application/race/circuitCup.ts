@@ -64,6 +64,7 @@ export interface CupProgress {
   readonly bestPlacement: number | null
   /** Most recent publishable completion, retained independently of the active checkpoint. */
   readonly lastCompleted?: CircuitCup
+  readonly lastCompletedPublished?: boolean
   /** The single most recently built lineup, not a library of saved cups. */
   readonly lineup?: readonly string[]
 }

@@ -674,7 +674,35 @@ describe('AppController', () => {
     expect(final.controller.snapshot().overlay.type).toBe('cup-final')
     expect(final.raceSession.start).not.toHaveBeenCalled()
     final.controller.dispatch({ type: 'next-cup-race' })
-    expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS })
+    expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS, lastCompleted: cup })
+  })
+
+  it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(createCup(), standings)
+    for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
+    store.save({ checkpoint: cup, bestPlacement: null })
+    const publish = vi.fn(async () => {
+      expect(store.load().lastCompleted).toEqual(cup)
+      if (outcome === 'failure') throw new Error('Network unavailable')
+      return { entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }
+    })
+    const cloud = { snapshot: () => ({ userId: 'account' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      expect(publish).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'next-cup-race' })
+      controller.dispatch({ type: 'next-cup-race' })
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
+      await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
+      expect(store.load().lastCompleted).toEqual(cup)
+      expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
+      expect(controller.snapshot().notice).toContain(outcome === 'success' ? 'Cup published' : 'Publication not confirmed')
+    } finally { controller.destroy() }
   })
 
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {

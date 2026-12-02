@@ -180,6 +180,8 @@ export class AppController {
       librarySnapshot: () => this.librarySnapshot(),
       goHome: () => this.dispatch({ type: 'go-home' }),
       cupStore: dependencies.cupStore,
+      cloud: dependencies.cloudProgress,
+      isOnline: () => dependencies.isOnline?.() ?? true,
       nearby: dependencies.nearby,
       raceSession: dependencies.raceSession,
       geometry: dependencies.geometry,
@@ -294,7 +296,7 @@ export class AppController {
 
   dispatch(command: AppCommand): void {
     // Do not allow another edit, navigation or share response to race a commit.
-    if (this.persistencePending || this.destroyed) return
+    if (this.persistencePending || this.destroyed || this.state.cupPublishing) return
     if (this.editorExitFlow.intercept(command)) return
     switch (command.type) {
       case 'go-home':
@@ -390,6 +392,7 @@ export class AppController {
       case 'host-nearby-cup':
       case 'resume-cup':
       case 'next-cup-race':
+      case 'cup-publish-completed':
         this.cupFlow.dispatch(command)
         break
       case 'set-race-lighting':
@@ -748,6 +751,7 @@ export class AppController {
 
   destroy(): void {
     this.destroyed = true
+    this.cupFlow.destroy()
     this.automaticSync?.abort(new Error('Synchronization stopped.'))
     this.clearFollowup()
     this.editorSession.discardPendingSave()

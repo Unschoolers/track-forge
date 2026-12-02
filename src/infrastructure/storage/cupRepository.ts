@@ -53,7 +53,7 @@ export class BrowserCupRepository implements CupStore {
         (data.version === 2 || checkpoint.trackIds !== undefined) &&
         !includesRetired(cupTrackIds(checkpoint)) ? checkpoint : null
       const lastCompleted = validCup(data.lastCompleted) && completedCupSubmission(data.lastCompleted) ? data.lastCompleted : undefined
-      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup), ...(lastCompleted ? { lastCompleted } : {}) }
+      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup), ...(lastCompleted ? { lastCompleted, ...(data.lastCompletedPublished === true ? { lastCompletedPublished: true } : {}) } : {}) }
     } catch { return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] } }
   }
   save(progress: CupProgress): boolean { return this.storage.set(KEY, JSON.stringify({ version: 2, ...progress })) }

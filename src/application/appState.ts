@@ -82,6 +82,7 @@ export interface AppSnapshot {
   readonly raceAgainTrackName?: string | undefined
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
+  readonly cupPublishing?: boolean
   readonly newTimeMedal?: TimeMedal | null
   readonly mode: AppMode
   readonly paused: boolean
@@ -171,6 +172,7 @@ export type AppCommand =
   | { readonly type: 'start-weekly-cup'; readonly week: number }
   | { readonly type: 'resume-cup' }
   | { readonly type: 'next-cup-race' }
+  | { readonly type: 'cup-publish-completed' }
   | { readonly type: 'pause-race' }
   | { readonly type: 'resume-race' }
   | { readonly type: 'restart-race' }

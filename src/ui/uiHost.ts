@@ -565,29 +565,31 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
 
-  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
-    const cup = final ? state.cup : state.overlay.type === 'cup' && state.overlay.view === 'completed' ? state.cupProgress?.lastCompleted : null
-    const run = cup ? completedCupSubmission(cup) : undefined
-    if (final && !run) {
-      modal.querySelector('.modal-body')?.append(element('p', 'cup-checkpoint-note', 'This Cup is saved locally only. Online records require a supported official lineup and a measured finish time for every round.'))
-      return modal
-    }
-    const board = run?.board ?? 'weekly-v1'
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
-      board, run, state.preferences.displayName)
-    if (run) {
-      const body = modal.querySelector('.modal-body')
-      body?.prepend(panel.element)
-      const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
-      if (finish) {
-        finish.textContent = 'Finish Cup'
-        finish.addEventListener('click', event => {
-          if (panel.isBusy()) event.stopImmediatePropagation()
-        }, { capture: true })
-      }
-    } else modal.querySelector('.modal-body')?.append(panel.element)
+  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v1')
+    modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
     this.overlayCleanup = () => { panel.cleanup(); previous?.() }
+    return modal
+  }
+
+  private decorateCupFinish(modal: HTMLElement, state: AppSnapshot, archived = false): HTMLElement {
+    const cup = archived ? state.cupProgress?.lastCompleted : state.cup
+    const run = cup ? completedCupSubmission(cup) : undefined
+    const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
+    if (finish) {
+      finish.disabled = Boolean(state.cupPublishing)
+      if (state.cupPublishing) finish.textContent = 'Publishing…'
+    }
+    if (run) {
+      const status = element('p', 'cup-final-note')
+      status.setAttribute('role', 'status')
+      status.textContent = state.cupPublishing ? 'Saving your result online…' :
+        archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
+        archived ? state.notice ?? 'Saved locally · Retry to enter the online leaderboard.' :
+        'Finish Cup saves your result and publishes your in-game name, car, points and time.'
+      modal.querySelector('.modal-footer')?.prepend(status)
+    }
     return modal
   }
 
@@ -680,6 +682,12 @@ export class DomUiHost implements UiHost {
         }, this.runtime.nearbyConnections, flyover)
       }
       case 'cup': {
+        if (state.overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
+          const modal = createCupFinalModal(state.cupProgress.lastCompleted,
+            () => this.controller.dispatch({ type: 'cup-publish-completed' }), state.preferences.displayName,
+            { close, published: Boolean(state.cupProgress.lastCompletedPublished) })
+          return this.decorateCupFinish(modal, state, true)
+        }
         const modal = createCupModal(state, {
           close,
           navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
@@ -694,10 +702,10 @@ export class DomUiHost implements UiHost {
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }, this.runtime.geometry)
-        return state.overlay.view === 'leaderboard' || state.overlay.view === 'completed' ? this.attachCupLeaderboard(modal, state) : modal
+        return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal
       }
       case 'cup-final':
-        return state.cup ? this.attachCupLeaderboard(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state, true) : undefined
+        return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state) : undefined
       case 'results': {
         const result = this.runtime.raceSession.snapshot().result
         if (!result) return undefined
@@ -741,7 +749,7 @@ export class DomUiHost implements UiHost {
             updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
           })
         }
-        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.attachCupLeaderboard(modal, state, true) : modal
+        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
       }
       case 'track-library':
         return createTrackLibraryModal(state, {
