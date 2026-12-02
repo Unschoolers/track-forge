@@ -12,6 +12,13 @@ async function selectCycle(control, attribute, target, max) {
 export function selectRaceMode(page, mode) {
   return selectCycle(page.locator('[data-action="mode-cycle"]'), 'data-race-mode', mode, 4)
 }
-export function selectRaceLaps(page, laps) {
-  return selectCycle(page.locator('[data-action="laps-cycle"]'), 'data-race-laps', laps, 3)
+export async function selectRaceLaps(page, laps) {
+  const value = page.locator('[data-race-laps]')
+  await expect(value).toBeVisible()
+  for (let i = 0; i < 3; i++) {
+    const current = Number(await value.getAttribute('data-race-laps'))
+    if (current === laps) return
+    await page.locator(current < laps ? '[data-action="laps-increase"]' : '[data-action="laps-decrease"]').click()
+  }
+  await expect(value).toHaveAttribute('data-race-laps', String(laps))
 }

@@ -1,5 +1,5 @@
 /** Informational replay glyph on an existing choice; no nested button. */
-export function appendGhostIndicator(choice: HTMLButtonElement, description: string): void {
+export function appendGhostIndicator(choice: HTMLElement, description: string): void {
   const marker = document.createElement('span')
   marker.className = 'setup-ghost-indicator'
   marker.setAttribute('aria-hidden', 'true')
