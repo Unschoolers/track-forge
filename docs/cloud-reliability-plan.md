@@ -72,3 +72,7 @@ Phase 1 is implemented on the existing PR #548 branch to avoid overlapping authe
 ### Connection UX follow-up
 
 A new explicit Google connection establishes owner-scoped device sync consent in the same flow and queues the existing Phase 3 coordinator. Silent restoration/reconnect does not change consent. Existing unconsented installations are not silently migrated, and explicit opt-out remains available. No new persistence schema or API is necessary.
+
+### Android restoration diagnostics
+
+Native session operations expose a bounded, metadata-only history of storage, Google credential acquisition, exchange, refresh and restoration. The last failure survives successful recovery within the process; no exception text, token, user ID or response body is exported. Device session mode and access expiry are distinct from Google JWT expiry. A cancelled startup inventory read can retain an already acquired same-account device access token without publishing a partial account; the next restore reuses it. Profile distinguishes this paused restoration from a definitive reconnect requirement. Explicit sign-out and account switches still invalidate stale work. Real signed-device verification remains required.
