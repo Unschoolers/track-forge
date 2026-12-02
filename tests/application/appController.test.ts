@@ -640,6 +640,12 @@ describe('AppController', () => {
     expect(controller.snapshot().currentTrack?.creator).toEqual({ id: 'local-user-123', name: 'Julien QC' })
     expect(trackStore.find(id!)?.raceRevision).toBe(previousRevision)
     controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-player-name' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay.type).toBe('options')
+    expect(controller.snapshot().preferences.displayName).toBe('Julien QC')
+    controller.dispatch({ type: 'open-player-name' })
     controller.dispatch({ type: 'set-player-name', name: 'Racer QC' })
     expect(controller.snapshot().overlay.type).toBe('options')
     expect(trackStore.find(id!)?.creator).toEqual({ id: 'local-user-123', name: 'Racer QC' })
@@ -2325,4 +2331,22 @@ describe('startup cloud lifecycle', () => {
     } finally { controller.destroy() }
   })
 
+})
+
+
+it('does not change a connected local name when the cloud reservation conflicts', async () => {
+  const reservePlayerName = vi.fn(async () => { throw new CloudHttpError('conflict', 409) })
+  const cloud = { snapshot: () => ({ userId: '111' }), reservePlayerName } as unknown as CloudProgressPort
+  const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+  try {
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-player-name' })
+    const before = controller.snapshot().preferences.displayName
+    controller.dispatch({ type: 'set-player-name', name: 'Taken Name' })
+    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('already taken'))
+    expect(reservePlayerName).toHaveBeenCalledWith('Taken Name')
+    expect(controller.snapshot().preferences.displayName).toBe(before)
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Taken Name' })
+    expect(preferencesStore.save).not.toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Taken Name' }))
+  } finally { controller.destroy() }
 })

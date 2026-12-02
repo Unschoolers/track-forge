@@ -44,6 +44,16 @@ test('loads the curated Cup and introduces the first round on the grid', async (
   await expect(page.locator('.cup-round-intro')).toContainText('Playroom Clover')
   await expect(page.locator('.cup-round-intro')).toContainText('ROUND 1/3')
   await expect(page.locator('.cup-round-intro')).toBeVisible()
+  const layout = await page.locator('.cup-round-intro').evaluate(intro => ({
+    width: intro.getBoundingClientRect().width, viewport: window.innerWidth,
+    textFits: intro.scrollWidth <= intro.clientWidth + 1,
+    focusSize: parseFloat(getComputedStyle(intro.querySelector('span:last-child')).fontSize),
+    countdownSize: parseFloat(getComputedStyle(document.querySelector('.countdown-value')).fontSize),
+  }))
+  expect(layout.width).toBeLessThanOrEqual(layout.viewport * .85 + 1)
+  expect(layout.textFits).toBe(true)
+  expect(layout.focusSize).toBeLessThan(20)
+  expect(layout.countdownSize).toBeGreaterThan(48)
   await expect(page.locator('.cup-round-intro')).toBeHidden({ timeout: 12_000 })
 })
 

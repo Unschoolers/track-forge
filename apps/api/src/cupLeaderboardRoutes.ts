@@ -5,6 +5,7 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
+import { cupPlayerName } from './playerNames.js'
 import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
@@ -82,7 +83,8 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
         // Register discovery before publishing so a successful result cannot lose its settlement path.
         if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
-        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
+        const registeredName = await cupPlayerName(config, userId, name)
+        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name: registeredName, car: run.car, ...cupScore(run) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
           const previous = await read()

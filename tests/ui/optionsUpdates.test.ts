@@ -29,7 +29,7 @@ function showDownloadedUpdate() {
       },
     } as AppSnapshot,
     {
-      close: vi.fn(), playerName: vi.fn(),
+      close: vi.fn(), editPlayerName: vi.fn(),
       preferences: vi.fn(),
       previewVolume: vi.fn(),
       setVolume: vi.fn(),
@@ -57,7 +57,7 @@ describe('home update shortcut', () => {
         dynamicZoomEnabled: true,
       },
     } as AppSnapshot, {
-      close: vi.fn(), playerName: vi.fn(),
+      close: vi.fn(), editPlayerName: vi.fn(),
       preferences: vi.fn(),
       previewVolume: vi.fn(),
       setVolume: vi.fn(),
@@ -84,7 +84,7 @@ describe('home update shortcut', () => {
         hapticsEnabled: true, dynamicZoomEnabled: true,
       },
     } as AppSnapshot, {
-      close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(),
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
       previewVolume: vi.fn(), setVolume: vi.fn(),
     }, { initialTab: 'updates', availableUpdate: {
       version: 'android-build-999-1',
@@ -117,7 +117,7 @@ describe('release notes shortcut', () => {
           hapticsEnabled: true, dynamicZoomEnabled: true,
         },
       } as AppSnapshot, {
-        close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(),
+        close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
         previewVolume: vi.fn(), setVolume: vi.fn(),
       }, { initialTab: 'updates', availableUpdate: {
         version: 'android-build-535-1',
@@ -197,7 +197,7 @@ describe('single-player topper customization', () => {
         playerIdentity: { icon: 'bolt', color: 'pink' },
       },
     } as AppSnapshot, {
-      close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(),
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
       previewVolume: vi.fn(), setVolume: vi.fn(),
     })
     document.body.replaceChildren(modal)
@@ -224,7 +224,7 @@ describe('single-player topper customization', () => {
         playerIdentity: { icon: 'crown', color: 'gold' },
       },
     } as AppSnapshot, {
-      close: vi.fn(), playerName: vi.fn(), preferences: save,
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: save,
       previewVolume: vi.fn(), setVolume: vi.fn(),
     })
     document.body.replaceChildren(modal)
@@ -265,7 +265,7 @@ describe('options category navigation', () => {
         dynamicZoomEnabled: true,
       },
     } as AppSnapshot, {
-      close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(),
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
       previewVolume: vi.fn(), setVolume: vi.fn(),
     })
     document.body.replaceChildren(modal)
@@ -303,7 +303,7 @@ it('places the optional account exclusively in the home Options profile tab', ()
     preferences: { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
   } as AppSnapshot
   const actions = {
-    close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
+    close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
   }
   const overlay = createOptionsModal(state, actions, { initialTab: 'updates', cloudProgress })
   document.body.replaceChildren(overlay)
@@ -317,4 +317,21 @@ it('places the optional account exclusively in the home Options profile tab', ()
   const paused = createOptionsModal({ ...state, overlay: { type: 'options', returnTo: 'race' } }, actions, { cloudProgress })
   paused.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
   expect(paused.querySelector('[data-action="cloud-account-menu"]')).toBeNull()
+})
+
+
+it('shows the saved profile name as text with an accessible edit icon', () => {
+  const editPlayerName = vi.fn()
+  const overlay = createOptionsModal({
+    overlay: { type: 'options', returnTo: 'home' },
+    preferences: { displayName: 'Racer QC', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+  } as AppSnapshot, { close: vi.fn(), editPlayerName, preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn() })
+  overlay.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')?.click()
+  expect(overlay.querySelector('.options-display-name')?.textContent).toBe('Racer QC')
+  expect(overlay.querySelector('input[name="player-name"]')).toBeNull()
+  const edit = overlay.querySelector<HTMLButtonElement>('[data-action="edit-player-name"]')!
+  expect(edit.getAttribute('aria-label')).toBe('Change player name')
+  expect(edit.querySelector('svg')).not.toBeNull()
+  edit.click()
+  expect(editPlayerName).toHaveBeenCalledOnce()
 })

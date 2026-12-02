@@ -9,7 +9,7 @@ export function androidBackCommand(
 ): AppCommand | null {
   if (state.overlay.type === 'pause') return { type: 'resume-race' }
   // The first-launch name is required. Back must not bypass that screen.
-  if (state.overlay.type === 'player-name' && !state.preferences.displayName) return null
+  if (state.overlay.type === 'player-name' && !state.overlay.returnTo && !state.preferences.displayName) return null
   if (state.overlay.type !== 'none') return { type: 'close-overlay' }
 
   if (state.mode === 'race') return { type: 'pause-race' }

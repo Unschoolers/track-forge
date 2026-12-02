@@ -1,0 +1,25 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+import { registeredPlayerName, reservePlayerName } from './playerNames.js'
+
+export async function playerNameHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    origin = allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const config = getConfig()
+    const owner = await gameUser(request, config.googleClientId)
+    const name = request.method === 'GET' ? await registeredPlayerName(config, owner) :
+      await reservePlayerName(config, owner, (await readBody(request)).name)
+    return response(200, { name }, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Player name unavailable', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Player name unavailable.' }, origin)
+  }
+}
+app.http('trackForgePlayerName', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/profile/name', handler: playerNameHandler })

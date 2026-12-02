@@ -110,22 +110,30 @@
   .race-controls[data-size='large'] { --steer-button-size: 60px; --pedal-size: 5.3125rem; }
   .recover-button { min-width: 4rem; }
 }
-.race-countdown { position: absolute; inset: 50% auto auto 50%; display: grid; justify-items: center; gap: .3rem; opacity: 0; translate: -50% -50%; scale: .7; color: var(--color-text); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: clamp(4rem, 18vw, 9rem); font-weight: 1000; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 .4rem 1.5rem #000b; transition: 120ms ease; pointer-events: none; }
+.race-countdown { position: absolute; inset: 50% auto auto 50%; display: grid; justify-items: center; gap: .3rem; opacity: 0; translate: -50% -50%; scale: .7; color: var(--color-text); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 1rem; font-weight: 1000; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 .4rem 1.5rem #000b; transition: 120ms ease; pointer-events: none; }
 .race-countdown.visible { opacity: 1; scale: 1; }
+.countdown-value { font-size: clamp(4rem, 18vw, 9rem); line-height: 1; }
 .cup-round-intro {
   display: grid;
   justify-items: center;
   gap: .2rem;
+  box-sizing: border-box;
+  inline-size: max-content;
   max-inline-size: min(85vw, 21rem);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   margin-block-end: .25rem;
   padding: .45rem .85rem;
   border: 1px solid #ffffff55;
   border-radius: var(--radius-sm);
   background: #1d2737e8;
   text-align: center;
-  font: 600 .75rem/1.3 var(--menu-mono);
+  font: 600 .75rem/1.3 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  text-shadow: none;
 }
 .cup-round-intro strong { font-size: clamp(.95rem, 4vw, 1.2rem); }
+.cup-round-intro > span { font-size: .75rem; }
 .cup-round-intro[hidden] { display: none; }
 .countdown-lights { display: flex; gap: .4rem; padding: .4rem .7rem; border-top: 2px solid var(--color-accent); background: #1d2737e8; clip-path: polygon(0 0, 100% 0, 100% 75%, calc(100% - .55rem) 100%, 0 100%); }
 .countdown-light { width: clamp(1rem, 4vw, 1.7rem); aspect-ratio: 1; border-radius: 50%; background: #59616b; box-shadow: inset 0 0 .25rem #000a; }

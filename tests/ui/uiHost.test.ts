@@ -385,7 +385,7 @@ describe('DomUiHost', () => {
       const frame = createOptionsModal({
         ...snapshot('home'), overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
       }, {
-        close: vi.fn(), playerName: vi.fn(), preferences: vi.fn(),
+        close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
         previewVolume: vi.fn(), setVolume: vi.fn(),
       }, {
         initialTab: 'updates',

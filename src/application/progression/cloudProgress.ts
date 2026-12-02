@@ -1,3 +1,4 @@
+import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
@@ -127,6 +128,7 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
@@ -498,6 +500,16 @@ export class CloudProgressClient implements CloudProgressPort {
       const result = decodeRewardIntegrity(await response.json())
       if (!result) throw new Error('Invalid reward integrity response.')
       return result
+    }, signal)
+  }
+
+  reservePlayerName(name: string, signal?: AbortSignal): Promise<string> {
+    return this.accountRequest('profile/name', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }) }, async response => {
+      const value: unknown = await response.json()
+      const accepted = object(value) && normalizeDisplayName(value.name)
+      if (!accepted) throw new Error('Invalid player name acknowledgement.')
+      return accepted
     }, signal)
   }
 

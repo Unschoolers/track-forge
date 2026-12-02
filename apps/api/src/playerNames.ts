@@ -1,0 +1,83 @@
+import type { ItemDefinition } from '@azure/cosmos'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import { HttpError } from './http.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+import { digest } from './trackBackup.js'
+import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
+
+// Names are globally unique, not unique only within a user's Cosmos partition.
+// This small, low-write registry uses one reserved logical partition so a rename
+// can atomically reserve the new name and release the old one.
+const partition = 'player-name-registry-v1'
+const ownerId = (owner: string) => 'owner:' + digest(owner)
+const nameId = (name: string) => 'name:' + digest(name.normalize('NFKC').toLowerCase())
+type Owner = { id: string; userId: string; kind: 'player-name-owner'; owner: string; name: string; _etag?: string }
+type Reservation = { id: string; userId: string; kind: 'player-name-reservation'; owner: string }
+function validName(raw: unknown): string {
+  const name = typeof raw === 'string' ? normalizeDisplayName(raw.normalize('NFKC')) : undefined
+  if (!name || name.toLowerCase() === 'track forge') throw new HttpError(400, 'Choose a valid, non-reserved player name.')
+  return name
+}
+async function read<T extends ItemDefinition>(config: ApiConfig, id: string): Promise<T | null> {
+  try {
+    return (await withCosmosRetry(() => cosmosContainer(config, 'players').item(id, partition).read<T>())).resource ?? null
+  } catch (error) {
+    if (isNotFoundError(error)) return null
+    throw error
+  }
+}
+async function readOwner(config: ApiConfig, owner: string): Promise<Owner | null> {
+  const row = await read<Owner>(config, ownerId(owner))
+  if (row && (row.kind !== 'player-name-owner' || row.userId !== partition || row.owner !== owner || row.id !== ownerId(owner) || !row._etag || !normalizeDisplayName(row.name)))
+    throw new Error('Invalid player name owner.')
+  return row
+}
+export async function registeredPlayerName(config: ApiConfig, owner: string): Promise<string | null> {
+  return (await readOwner(config, owner))?.name ?? null
+}
+
+/** Compare-and-set both documents; a read-only availability check is never sufficient. */
+export async function reservePlayerName(config: ApiConfig, owner: string, raw: unknown, rename = true): Promise<string> {
+  const name = validName(raw)
+  const key = nameId(name)
+  const container = cosmosContainer(config, 'players')
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const current = await readOwner(config, owner)
+    if (current && (!rename || current.name === name)) return current.name
+    const sameKey = current !== null && nameId(current.name) === key
+    const existing = await read<Reservation>(config, key)
+    if (existing && (existing.kind !== 'player-name-reservation' || existing.userId !== partition || existing.id !== key))
+      throw new Error('Invalid player name reservation.')
+    if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
+    // A same-account rename may have committed between the two point reads.
+    if ((sameKey && !existing) || (!sameKey && existing)) continue
+    const document: Owner = { id: ownerId(owner), userId: partition, kind: 'player-name-owner', owner, name }
+    const reservation: Reservation = { id: key, userId: partition, kind: 'player-name-reservation', owner }
+    try {
+      const result = await container.items.batch([
+        ...(!sameKey ? [{ operationType: 'Create' as const, resourceBody: reservation }] : []),
+        current
+          ? { operationType: 'Replace' as const, id: document.id, ifMatch: current._etag!, resourceBody: document }
+          : { operationType: 'Create' as const, resourceBody: document },
+        ...(current && !sameKey ? [{ operationType: 'Delete' as const, id: nameId(current.name) }] : []),
+      ], partition)
+      const statuses = result.result?.map(operation => operation.statusCode) ?? []
+      const expected = 1 + Number(!sameKey) + Number(Boolean(current && !sameKey))
+      if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return name
+      if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) continue
+      throw new Error('Name transaction failed: ' + statuses.join(','))
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined
+      if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error) &&
+          !isConflictError(cause) && !isPreconditionFailedError(cause) && !isNotFoundError(cause)) throw error
+    }
+  }
+  throw new HttpError(409, 'Player name changed. Retry with your chosen name.')
+}
+
+/** Legacy clients can claim once, but never overwrite an account's registered name by publishing a time. */
+export async function cupPlayerName(config: ApiConfig, owner: string, proposed: unknown): Promise<string> {
+  const existing = await registeredPlayerName(config, owner)
+  return existing ?? reservePlayerName(config, owner, proposed, false)
+}

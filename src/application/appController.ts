@@ -716,7 +716,9 @@ export class AppController {
         })
         break
       case 'open-player-name':
-        if (this.state.mode === 'home' && !this.state.preferences.displayName) {
+        if (this.state.overlay.type === 'options') {
+          this.update({ ...this.state, overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: this.state.overlay.returnTo } }, notice: null })
+        } else if (this.state.mode === 'home' && !this.state.preferences.displayName) {
           this.update({ ...this.state, overlay: { type: 'player-name' }, notice: null })
         }
         break
@@ -1188,7 +1190,12 @@ export class AppController {
       this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : overlay.view ? { type: 'cup' } : { type: 'none' }, notice: null })
       return
     }
-    if (overlay.type === 'player-name' && !this.state.preferences.displayName) return
+    if (overlay.type === 'player-name') {
+      if (overlay.saving) return
+      if (overlay.returnTo) this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      else if (this.state.preferences.displayName) this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+      return
+    }
     if (overlay.type === 'track-name') {
       this.update({
         ...this.state,
@@ -1267,6 +1274,36 @@ export class AppController {
       this.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
       return
     }
+    const cloud = this.dependencies.cloudProgress
+    if (cloud?.reservePlayerName && this.cloudOwner()) {
+      const overlay = this.state.overlay
+      if (overlay.type !== 'player-name' || overlay.saving) return
+      if (!cloud.snapshot()?.userId || cloud.requiresReconnect?.() || !(this.dependencies.isOnline?.() ?? true)) {
+        this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Reconnect to reserve a unique player name.' })
+        return
+      }
+      const owner = cloud.snapshot()?.userId
+      const epoch = cloud.accountEpoch?.()
+      this.update({ ...this.state, overlay: { ...overlay, draft: name, saving: true }, notice: null })
+      void cloud.reservePlayerName(name).then(accepted => {
+        if (this.destroyed) return
+        if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) {
+          this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Account changed. Retry your name.' })
+          return
+        }
+        this.update({ ...this.state, overlay: { ...overlay, draft: accepted }, notice: null })
+        this.persistPlayerName(accepted)
+      }, error => {
+        if (this.destroyed) return
+        this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: error instanceof CloudHttpError && error.status === 409
+          ? 'That player name is already taken. Choose another.' : 'Could not reserve your player name. Try again.' })
+      })
+      return
+    }
+    this.persistPlayerName(name)
+  }
+
+  private persistPlayerName(name: string): void {
     const id = this.state.preferences.creatorId ?? this.pendingCreatorId ??
       (this.dependencies.createCreatorId ?? (() => crypto.randomUUID()))()
     this.pendingCreatorId = id
@@ -1291,7 +1328,7 @@ export class AppController {
         preferences,
         tracks,
         currentTrack,
-        overlay: this.state.overlay.type === 'player-name' ? { type: 'none' } : this.state.overlay,
+        overlay: this.state.overlay.type === 'player-name' ? this.state.overlay.returnTo ?? { type: 'none' } : this.state.overlay,
         notice: result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
       })
     })
