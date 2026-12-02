@@ -1,0 +1,90 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+import { digest } from './trackBackup.js'
+import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+
+interface CupRecord {
+  id: string
+  leaderboardId: string
+  kind: 'casual-cup-best'
+  name: string
+  car: CupSubmission['car']
+  points: number
+  timeMs: number
+  rankKey: number
+  _etag?: string
+}
+function entry(row: CupRecord, id: string): CupBoardEntry {
+  return { name: row.name, car: row.car, points: row.points, timeMs: row.timeMs, mine: row.id === id }
+}
+export async function cupLeaderboardHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    origin = allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+    if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const config = getConfig()
+    const userId = await gameUser(request, config.googleClientId)
+    const board = request.query.get('board')
+    const difficulty = request.query.get('difficulty')
+    if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
+    const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty]))
+    const id = digest(JSON.stringify(['casual-cup-best', leaderboardId, userId]))
+    const container = cosmosContainer(config, 'records')
+    const item = container.item(id, leaderboardId)
+    const read = async () => {
+      try {
+        const row = (await withCosmosRetry(() => item.read<CupRecord>())).resource ?? null
+        if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
+        return row
+      } catch (error) { if (isNotFoundError(error)) return null; throw error }
+    }
+    if (request.method === 'POST') {
+      const body = await readBody(request)
+      if (body.action === 'withdraw') {
+        try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
+      } else {
+        const run = decodeCupSubmission(body.run)
+        const name = body.name
+        if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
+        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
+        let saved = false
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const previous = await read()
+          if (previous && previous.rankKey <= candidate.rankKey) { saved = true; break }
+          try {
+            if (previous) {
+              if (!previous._etag) throw new Error('Cup record missing ETag.')
+              await item.replace(candidate, { accessCondition: { type: 'IfMatch', condition: previous._etag } })
+            } else await container.items.create(candidate)
+            saved = true
+            break
+          } catch (error) {
+            if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+          }
+        }
+        if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+      }
+    }
+    const [top, mine] = await Promise.all([
+      container.items.query<CupRecord>({
+        query: 'SELECT TOP 25 c.id, c.name, c.car, c.points, c.timeMs FROM c WHERE c.kind = @kind ORDER BY c.rankKey ASC',
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }],
+      }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
+      read(),
+    ])
+    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null }, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Cup leaderboard unavailable.' }, origin)
+  }
+}
+app.http('trackForgeCupLeaderboard', {
+  methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/cup-leaderboard', handler: cupLeaderboardHandler,
+})

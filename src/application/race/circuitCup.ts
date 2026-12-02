@@ -1,11 +1,12 @@
 import type { CarId, DifficultyId } from '@/domain/model'
+import { CUP_POINTS, cupBoardFor, decodeCupSubmission, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { RaceStanding } from '@/application/race/raceSession'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
 
 export const CUP_CIRCUITS = [...OFFICIAL_CIRCUITS]
 
-export interface CupDriver { readonly id: string; readonly label: string; readonly points: number }
+export interface CupDriver { readonly id: string; readonly label: string; readonly points: number; readonly finishTimeMs?: number }
 export interface CircuitCup {
   readonly car: CarId
   readonly difficulty: DifficultyId
@@ -62,8 +63,22 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
 }
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[]): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
-  const points = [10, 6, 4, 2]
-  return { ...cup, rounds: [...cup.rounds, standings.map((driver) => ({ id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: points[driver.place - 1] ?? 0 }))] }
+  return { ...cup, rounds: [...cup.rounds, standings.map(driver => ({
+    id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,
+    ...(driver.player && driver.finishTime !== null && Number.isFinite(driver.finishTime) && driver.finishTime > 0
+      ? { finishTimeMs: Math.round(driver.finishTime * 1000) } : {}),
+  }))] }
+}
+/** Legacy checkpoints without measured round times and custom lineups stay local. */
+export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefined {
+  const board = cupBoardFor(cupTrackIds(cup))
+  if (!board || cup.index !== cupRoundCount(cup) - 1 || cup.rounds.length !== cupRoundCount(cup)) return undefined
+  return decodeCupSubmission({ board, car: cup.car, difficulty: cup.difficulty,
+    rounds: cup.rounds.map(round => {
+      const player = round.find(driver => driver.id === 'player')
+      return { points: player?.points, timeMs: player?.finishTimeMs }
+    }),
+  })
 }
 export function retryCupRace(cup: CircuitCup): CircuitCup {
   return { ...cup, rounds: cup.rounds.slice(0, cup.index) }

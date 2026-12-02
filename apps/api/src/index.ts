@@ -1,5 +1,6 @@
 import './deviceSessionRoutes.js'
 import './recordRoutes.js'
+import './cupLeaderboardRoutes.js'
 import './personalSync.js'
 import './trackRoutes.js'
 import { registerPaintEconomyRoutes } from './paintEconomyRoutes.js'

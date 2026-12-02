@@ -1,4 +1,5 @@
-import type { CarId } from '@/domain/model'
+import type { CarId, DifficultyId } from '@/domain/model'
+import { decodeCupLeaderboard, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
@@ -103,6 +104,9 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupLeaderboard>
+  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupLeaderboard>
+  withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupLeaderboard>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
@@ -452,6 +456,28 @@ export class CloudProgressClient implements CloudProgressPort {
     decode: (response: Response, userId: string) => Promise<T>, personal = false, signal?: AbortSignal): Promise<T> {
     if (!this.account?.trackBackupsAllowed) throw new Error('Cloud track backup is unavailable. Refresh your account.')
     return this.accountRequest((personal ? '' : 'tracks/') + path, init, decode, signal)
+  }
+
+  cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal) {
+    return this.cupBoardRequest(board, difficulty, { method: 'GET' }, signal)
+  }
+
+  publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal) {
+    return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name }) }, signal)
+  }
+
+  withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal) {
+    return this.cupBoardRequest(board, difficulty, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal)
+  }
+
+  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal) {
+    return this.accountRequest('cup-leaderboard?' + new URLSearchParams({ board, difficulty }), init, async response => {
+      const result = decodeCupLeaderboard(await response.json())
+      if (!result) throw new Error('Invalid Cup leaderboard.')
+      return result
+    }, signal)
   }
 
   private async accountRequest<T>(path: string, init: RequestInit,

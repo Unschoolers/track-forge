@@ -96,7 +96,7 @@ function transient(error: CloudHttpError) {
 }
 const routes = new Set(['session', 'inventory', 'initialize', 'activity', 'claim', 'paint', 'outfit',
   'paint-history', 'events', 'personal-sync', 'tracks/backup', 'tracks/library', 'tracks/validate', 'records/leaderboard',
-  'records/ghost', 'auth/exchange', 'auth/refresh', 'auth/logout'])
+  'records/ghost', 'cup-leaderboard', 'auth/exchange', 'auth/refresh', 'auth/logout'])
 const safeRoute = (path: string) => {
   const route = path.split('?')[0] ?? ''
   return routes.has(route) ? route : 'other'
