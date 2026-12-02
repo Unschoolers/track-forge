@@ -29,7 +29,8 @@ function validCup(value: unknown): value is CircuitCup {
     cup.rounds.every((round) =>
       Array.isArray(round) && round.length > 0 && round.length <= 4 &&
       round.every((driver) => driver && typeof driver.id === 'string' &&
-        typeof driver.label === 'string' && [0, 2, 4, 6, 10].includes(driver.points)) &&
+        typeof driver.label === 'string' && [0, 2, 4, 6, 10].includes(driver.points) &&
+        (driver.finishTimeMs === undefined || (Number.isSafeInteger(driver.finishTimeMs) && driver.finishTimeMs > 0))) &&
       new Set(round.map((driver) => driver.id)).size === round.length &&
       round.some((driver) => driver.id === 'player'))
 }
