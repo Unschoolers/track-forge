@@ -1,5 +1,6 @@
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { CloudProgressPort } from './cloudProgress'
+import { isWeeklyCupId } from '@/domain/race/cupLeaderboard'
 import { decodeWeeklyRewardSubmission, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 
 /** Private completion outbox; no name, public publication or inventory data.
@@ -8,27 +9,28 @@ export class CloudRewardQueue {
   private active: { owner: string; epoch: number | undefined; promise: Promise<number> } | undefined
   constructor(private readonly storage: KeyValueStore) {}
   private key(owner: string) { return 'trackforge-reward-outbox-v1:' + owner }
-  private read(owner: string): WeeklyRewardSubmission[] {
+  private read(owner: string): { pending: WeeklyRewardSubmission[]; accepted: number[] } {
     const raw = this.storage.get(this.key(owner))
-    if (!raw) return []
-    const data: unknown = JSON.parse(raw)
-    if (!Array.isArray(data)) throw new Error('Invalid pending reward storage.')
-    return data.map(value => {
+    if (!raw) return { pending: [], accepted: [] }
+    const data = JSON.parse(raw) as { pending?: unknown; accepted?: unknown }
+    if (!data || !Array.isArray(data.pending) || !Array.isArray(data.accepted) || !data.accepted.every(isWeeklyCupId)) throw new Error('Invalid pending reward storage.')
+    const pending = data.pending.map(value => {
       const decoded = decodeWeeklyRewardSubmission(value)
       if (!decoded) throw new Error('Invalid pending reward completion.')
       return decoded
     })
+    return { pending, accepted: data.accepted }
   }
-  private save(owner: string, items: WeeklyRewardSubmission[]) {
+  private save(owner: string, items: { pending: WeeklyRewardSubmission[]; accepted: number[] }) {
     if (!this.storage.set(this.key(owner), JSON.stringify(items))) throw new Error('Could not save pending reward.')
   }
-  pendingCount(owner: string): number { return this.read(owner).length }
+  pendingCount(owner: string): number { return this.read(owner).pending.length }
   enqueue(owner: string, submission: WeeklyRewardSubmission): void {
     const valid = decodeWeeklyRewardSubmission(submission)
     if (!valid) throw new Error('Invalid weekly reward completion.')
     const items = this.read(owner)
-    if (items.some(item => item.run.week === valid.run.week)) return
-    this.save(owner, [...items, valid])
+    if (items.accepted.includes(valid.run.week!) || items.pending.some(item => item.run.week === valid.run.week)) return
+    this.save(owner, { ...items, pending: [...items.pending, valid] })
   }
   flush(cloud: CloudProgressPort, signal?: AbortSignal): Promise<number> {
     const owner = cloud.snapshot()?.userId
@@ -44,11 +46,13 @@ export class CloudRewardQueue {
         signal?.throwIfAborted()
         if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
       }
-      for (const submission of this.read(owner)) {
+      for (const submission of this.read(owner).pending) {
         check()
         await cloud.submitWeeklyReward!(submission, signal)
         check()
-        this.save(owner, this.read(owner).filter(item => item.run.week !== submission.run.week))
+        const state = this.read(owner)
+        this.save(owner, { pending: state.pending.filter(item => item.run.week !== submission.run.week),
+          accepted: [...new Set([...state.accepted, submission.run.week!])] })
         delivered++
       }
       return delivered
