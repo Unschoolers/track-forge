@@ -131,3 +131,21 @@ it('keeps cloud paint mutations disabled while syncing and exposes owned racer o
   control('garage-outfit-blue:night').click()
   expect(outfit).toHaveBeenCalledWith('blue', 'blue:night')
 })
+
+it('previews the four podium racers and never equips a locked or retired avatar', () => {
+  const outfit = vi.fn()
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null,
+    { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
+  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  control('garage-outfit-tab').click()
+  expect(modal.querySelector('.garage-racer-art')).not.toBeNull()
+  expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
+  expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
+  control('garage-car-red').click()
+  control('garage-outfit-red:podium-racer').click()
+  expect(outfit).toHaveBeenCalledWith('red', 'red:podium-racer')
+  for (const car of ['green', 'yellow']) {
+    control('garage-car-' + car).click()
+    expect(control('garage-outfit-' + car + ':podium-racer').disabled).toBe(true)
+  }
+})

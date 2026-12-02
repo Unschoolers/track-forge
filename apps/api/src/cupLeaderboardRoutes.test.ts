@@ -5,14 +5,14 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
-import { recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement } from './repository.js'
-import { CUP_RANKING, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
+import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
+import { CUP_RANKING } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('./repository.js', () => ({ recordWeeklyCupEntitlement: vi.fn(), deliverWeeklyCupEntitlement: vi.fn() }))
+vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodium: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -108,49 +108,28 @@ it('migrates old points-ranked records without rewriting them and preserves exac
   expect((await f.read()).jsonBody).toMatchObject({ personalBest: { name: 'Faster by one millisecond', timeMs: 60000 } })
 })
 
-it('isolates weeks, rejects late publication, and permits idempotent recovery of a participation reward', async () => {
+it('retires participation claims and registers only published podium candidates from the new season', async () => {
   vi.useFakeTimers()
-  const now = Date.UTC(2026, 10, 30)
-  vi.setSystemTime(now)
+  const now = Date.UTC(2026, 11, 7)
   const week = now / 86400000
-  const f = setup()
-  const earned = new Set<number>()
-  const delivered = new Set<string>()
-  vi.mocked(recordWeeklyCupEntitlement).mockImplementation(async (_config, _user, id) => { earned.add(id) })
-  vi.mocked(deliverWeeklyCupEntitlement).mockImplementation(async (_config, _user, id) => {
-    if (!earned.has(id)) return null
-    const reward = weeklyCup(id).reward
-    delivered.add(reward)
-    return reward
-  })
+  vi.setSystemTime(now)
+  setup()
   const weekly = (method: string, id: number, action?: string) => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v1', difficulty: 'hard', week: String(id) }),
     text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board: 'weekly-v1', week: id, difficulty: 'hard',
       car: 'green', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
+  expect((await weekly('POST', week - 7, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'publish')).status).toBe(200)
-  expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
-  expect(deliverWeeklyCupEntitlement).not.toHaveBeenCalled()
-  expect(f.rows.size).toBe(1)
-  expect([...delivered]).toEqual([])
-  expect(earned.has(week)).toBe(true)
-  vi.setSystemTime(now + 7 * 86400000)
+  expect(registerPodiumCandidate).toHaveBeenCalledWith(expect.anything(), '111', week, 'hard')
+  expect(settlePodium).not.toHaveBeenCalled()
+  vi.setSystemTime(now + 7 * 86400000 + 300000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)
-  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ ranking: CUP_RANKING, entries: [], personalBest: null, personalRank: null, totalPlayers: 0, neighbors: [] })
+  vi.mocked(settlePodium).mockResolvedValue('red:podium-racer')
+  expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'red:podium-racer' })
   expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
-  expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:world-cup-racer' })
-  expect((await weekly('POST', week, 'claim-reward')).status).toBe(200)
-  expect([...delivered]).toEqual(['blue:world-cup-racer'])
-  expect((await weekly('POST', week + 7, 'publish')).status).toBe(200)
-  expect(earned.has(week + 7)).toBe(true)
-  expect((await weekly('POST', week + 7, 'claim-reward')).status).toBe(409)
-  expect([...delivered]).toEqual(['blue:world-cup-racer'])
-  vi.setSystemTime(now + 14 * 86400000)
-  expect((await weekly('POST', week + 7, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'red:world-cup-racer' })
-  expect([...delivered]).toEqual(['blue:world-cup-racer', 'red:world-cup-racer'])
-  expect(f.rows.size).toBe(1)
-  expect((await weekly('GET', week + 21)).status).toBe(400)
+  expect(settlePodium).toHaveBeenCalledTimes(2)
 })
 
 it('returns exact rank outside the top 25 and shares rank for exact ties', async () => {

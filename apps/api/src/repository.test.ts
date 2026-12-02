@@ -45,10 +45,9 @@ const fake = vi.hoisted(() => {
       const kind = spec.parameters.find(p => p.name === '@kind')?.value
       const status = spec.parameters.find(p => p.name === '@status')?.value
       if (kind === 'reward-entitlement') {
-        const currentWeek = spec.parameters.find(p => p.name === '@currentWeek')?.value
         const resources = [...receipts.values()].filter(r => {
           const reward = r.spec as { source: string; week?: number }
-          return r.kind === kind && r.userId === user && (!status || (r.status === status && (reward.source === 'quest' || Number(reward.week) < Number(currentWeek))))
+          return r.kind === kind && r.userId === user && (!status || (r.status === status && reward.source === 'quest'))
         })
           .sort((a, b) => (status ? 1 : -1) * (Number(a.recordedAt) - Number(b.recordedAt))).slice(0, 26)
         return { resources: structuredClone(resources) }
@@ -250,27 +249,17 @@ it('audits a captured ledger read-only and identifies a corrupted projection', a
 })
 
 
-it('preserves a weekly entitlement independently of publication and delivers once across concurrent retries', async () => {
+it('keeps historical participation evidence but never delivers retired pending outfits', async () => {
   const start = Date.UTC(2026, 10, 30)
   const week = periodIds(start).weekly
-  await Promise.all([recordWeeklyCupEntitlement(config, '111', week, start), recordWeeklyCupEntitlement(config, '111', week, start)])
-  expect(await deliverWeeklyCupEntitlement(config, '111', week, start)).toBeNull()
-  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending', ttl: -1 })
+  await recordWeeklyCupEntitlement(config, '111', week, start)
   await initializeProgress(config, '111', start)
-  await initializeProgress(config, '222', start)
   const later = start + 7 * 86400000
-  expect(await reconcileRewardEntitlements(config, '111', later - 1)).toMatchObject({ recovered: 0, pending: 0, failed: 0 })
+  expect(await deliverWeeklyCupEntitlement(config, '111', week, later)).toBeNull()
+  expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0, failed: 0 })
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
-  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending', attempts: 0 })
-  await Promise.all([reconcileRewardEntitlements(config, '111', later), deliverWeeklyCupEntitlement(config, '111', week, later)])
-  expect((await readProgress(config, '111'))?.ownedOutfits).toEqual(['blue:world-cup-racer'])
-  expect((await readProgress(config, '111'))?.revision).toBe(2)
-  expect((await readProgress(config, '222'))?.ownedOutfits).toEqual([])
-  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'granted', grantedAt: later })
-  expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ sampled: 1, pending: 0, missingReceipts: 0, missingOutfits: 0 })
-  expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
-  fake.receipts.delete('111:grant:reward:cup:' + week)
-  expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ missingReceipts: 1 })
+  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending' })
+  expect(await inspectRewardIntegrity(config, '111')).toMatchObject({ sampled: 1, pending: 0 })
 })
 
 it('archives an earned unclaimed quest before rollover and grants the original paint amount exactly once', async () => {

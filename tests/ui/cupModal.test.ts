@@ -112,7 +112,7 @@ describe('Championship menu', () => {
   })
 })
 
-it('shows the featured reward color and earned status without a claim control', () => {
+it('shows the featured reward and does not promise a participation collectible', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     const now = Date.UTC(2026, 11, 1)
@@ -125,8 +125,8 @@ it('shows the featured reward color and earned status without a claim control', 
       actions(), undefined, { account: null, rememberedOwner: '111' })
     const reward = overlay.querySelector<HTMLElement>('.cup-weekly-reward')
     expect(reward?.dataset.featuredCar).toBe('blue')
-    expect(reward?.textContent).toContain('Earned · Awaiting season close')
-    expect(reward?.textContent).toContain('2026-12-07 (00:00 UTC)')
+    expect(reward?.textContent).toContain('Podium exclusive')
+    expect(reward?.textContent).toContain('Podium rewards begin December 7, 2026')
     expect(reward?.querySelector('button')).toBeNull()
   } finally { vi.useRealTimers() }
 })
