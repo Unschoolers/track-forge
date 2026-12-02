@@ -37,7 +37,7 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   if (tx.sequence === 1) issues.push('opening')
   if (tx.type === 'quest-reward') {
     const source = questSource(tx)
-    if (!source || periodIds(tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return issues }
+    if (!source || periodIds(tx.earnedAt ?? tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return issues }
     const total = PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0)
     if (total !== rewardCans(source.period, source.reward) || PAINT_IDS.some(color => (tx.delta[color] ?? 0) < 0)) issues.push('quest-amount')
     if (source.period === 'weekly') {
@@ -76,7 +76,7 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
     if (source.period === 'weekly') weeklyClaims++; else dailyClaims++
     // An invalid transaction remains observable in actual counts, but only valid reward rules define expectations.
     if (defects.length) continue
-    const featured = featuredPaintCar(periodIds(tx.timestamp).weekly)
+    const featured = featuredPaintCar(periodIds(tx.earnedAt ?? tx.timestamp).weekly)
     const count = rewardCans(source.period, source.reward)
     for (const car of CAR_IDS) {
       if (source.period === 'weekly' && car !== featured) continue
