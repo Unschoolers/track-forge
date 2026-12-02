@@ -68,6 +68,7 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 - One worldwide leaderboard per week. The API uses board `weekly-v2` and the fixed compatibility transport slot `normal`; other difficulty values are rejected. The ranking is combined exact elapsed milliseconds; displayed Cup Score is derived from that time. Only completed rounds with measured times qualify. One best per account per week; retries are unlimited. Ties share rank.
 - Legacy `weekly-v1` results and checkpoints keep their old identity and can never qualify on the solo board or receive podium rewards. Existing Classic/Curated boards retain compatibility; custom and Nearby remain local. Historical data is not rewritten. New solo results are never counted as a local first-place championship.
 - Publication is accepted only during the run's original UTC week. No participation rewards. Podium avatar eligibility is based on the closed solo leaderboard starting December 7, 2026. Reconciliation awards cosmetics after closure and a short grace period. No verified replay/anti-cheat guarantees or paint payouts yet.
+- POST mutations keep the combined leaderboard response by default. Updated clients may request `?response=ack`; after the mutation is durable, the API returns `{ accepted: true, action: 'publish' | 'withdraw' | 'claim-reward' }`, with `weeklyReward` on a successful claim. This acknowledgement does not contain ranking data, so clients refresh the leaderboard separately. Older clients retain the combined response contract.
 
 ## Championship navigation
 
