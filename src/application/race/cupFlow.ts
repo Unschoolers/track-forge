@@ -1,15 +1,16 @@
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CupStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName } from '@/domain/race/cupLeaderboard'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
 interface CupFlowDependencies {
   readonly snapshot: () => AppSnapshot
@@ -18,6 +19,8 @@ interface CupFlowDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
   readonly goHome: () => void
   readonly cupStore: CupStore | undefined
+  readonly cloud: CloudProgressPort | undefined
+  readonly isOnline: () => boolean
   readonly nearby: NearbyRace | undefined
   readonly raceSession: Pick<RaceSessionPort, 'start'>
   readonly geometry: TrackGeometryService
@@ -30,10 +33,13 @@ interface CupFlowDependencies {
  */
 export class CupFlow {
   private preCupTrack: Track | null = null
+  private publication: AbortController | undefined
 
   constructor(private readonly dependencies: CupFlowDependencies) {}
 
   get previousTrack(): Track | null { return this.preCupTrack }
+
+  destroy(): void { this.publication?.abort(); this.publication = undefined }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
@@ -49,11 +55,17 @@ export class CupFlow {
             ...(this.state.overlay.type === 'nearby' ? { returnTo: 'nearby' as const } : {}) }, notice: null })
         }
         break
+      case 'cup-navigate':
+        if (this.state.overlay.type === 'cup' && !this.state.overlay.returnTo) {
+          this.update({ ...this.state, overlay: { ...this.state.overlay, view: command.view }, notice: null })
+        }
+        break
       case 'cup-add-track':
         if (this.state.overlay.type === 'cup' &&
             (this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) < 12) {
           this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'cup',
-            ...(this.state.overlay.returnTo ? { cupReturnTo: this.state.overlay.returnTo } : {}) }, ...this.dependencies.librarySnapshot(), notice: null })
+            ...(this.state.overlay.returnTo ? { cupReturnTo: this.state.overlay.returnTo } : {}),
+            ...(this.state.overlay.view === 'custom' || this.state.overlay.view === 'nearby' ? { cupView: this.state.overlay.view } : {}) }, ...this.dependencies.librarySnapshot(), notice: null })
         }
         break
       case 'cup-load-curated':
@@ -79,21 +91,21 @@ export class CupFlow {
         break
       }
       case 'start-cup': {
-        if (this.state.overlay.type !== 'cup' || !this.preserveReward(this.state.cupProgress?.checkpoint)) break
-        const ids = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
-        if (!this.validateCupTracks(ids)) break
+        if (this.state.overlay.type !== 'cup' || !this.preserveStoredRewards()) break
+        const ids = cupLineupForView(this.state.overlay.view, this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS)
+        if (!this.validateCupTracks(ids) || !this.preserveCompletedCheckpoint()) break
         this.preCupTrack = this.state.currentTrack
-        this.launchCupRace(createCup(this.state.preferences.car, this.state.preferences.difficulty, ids))
+        this.launchCupRace(createCup(this.state.preferences.car, this.state.preferences.difficulty, ids, this.dependencies.rewardOwner?.()))
         break
       }
       case 'start-weekly-cup': {
-        if (this.state.overlay.type !== 'cup' || !this.preserveReward(this.state.cupProgress?.checkpoint)) break
+        if (this.state.overlay.type !== 'cup' || !this.preserveStoredRewards()) break
         if (!isWeeklyCupId(command.week) || command.week !== weeklyCupId(Date.now())) {
           this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
           break
         }
         const weekly = weeklyCup(command.week)
-        if (!this.validateCupTracks(weekly.trackIds)) break
+        if (!this.validateCupTracks(weekly.trackIds) || !this.preserveCompletedCheckpoint()) break
         this.preCupTrack = this.state.currentTrack
         this.launchCupRace(createWeeklyCup(this.state.preferences.car, this.state.preferences.difficulty, command.week, this.dependencies.rewardOwner?.()))
         break
@@ -120,22 +132,135 @@ export class CupFlow {
         }
         break
       }
+      case 'cup-publish-completed': {
+        if (this.state.overlay.type !== 'cup' || this.state.overlay.view !== 'completed') break
+        const pending = pendingCupPublications(this.state.cupProgress)
+        const latest = this.state.cupProgress?.lastCompleted
+        const completed = command.index === undefined
+          ? pending.find(cup => latest && cupPublicationKey(cup) === cupPublicationKey(latest))
+          : pending[command.index]
+        if (completed) void this.publish(completed, false)
+        break
+      }
+      case 'cup-discard-publication': {
+        if (this.state.overlay.type !== 'cup' || this.state.overlay.view !== 'completed') break
+        const progress = this.state.cupProgress
+        const pending = pendingCupPublications(progress)
+        const cup = pending[command.index]
+        if (!progress || !cup || !this.preserveReward(cup)) break
+        const owner = cupPublicationOwner(cup)
+        if (owner && owner !== this.dependencies.rewardOwner?.()) {
+          this.update({ ...this.state, notice: 'Connect the original account to remove this pending result.' })
+          break
+        }
+        this.commitProgress({ ...progress, pendingPublications: pending.filter((_, index) => index !== command.index) })
+        break
+      }
       case 'next-cup-race':
+        if (this.publication) break
         if (this.state.cup && (this.state.overlay.type === 'results' || this.state.overlay.type === 'cup-final')) {
           if (this.state.cup.index === cupRoundCount(this.state.cup) - 1) {
-            if (!this.preserveReward(this.state.cup)) break
-            const placement = cupStandings(this.state.cup).findIndex((driver) => driver.id === 'player') + 1
+            const completed = this.state.cup
+            if (completed.rounds.length !== cupRoundCount(completed) || !this.preserveStoredRewards() || !this.preserveReward(completed)) break
+            const placement = cupStandings(completed).findIndex(driver => driver.id === 'player') + 1
             const previous = this.state.cupProgress?.bestPlacement ?? null
-            const progress = { checkpoint: null, bestPlacement: placement > 0 ? Math.min(previous ?? placement, placement) : previous, lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
-            const notice = this.saveCupProgress(progress)
-            this.dependencies.goHome()
-            this.update({ ...this.state, cupProgress: progress, notice })
+            const run = completedCupSubmission(completed)
+            const progress: CupProgress = { ...this.state.cupProgress,
+              checkpoint: null, bestPlacement: placement > 0 ? Math.min(previous ?? placement, placement) : previous,
+              lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
+            const archived = run ? this.archiveCompletion(progress, completed) : progress
+            if (!archived || !this.commitProgress(archived)) break
+            if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
+                !this.dependencies.cloud.requiresReconnect?.() && this.dependencies.isOnline() &&
+                (run.week === undefined || run.week === weeklyCupId(Date.now()))) {
+              void this.publish(completed, true)
+            } else {
+              this.dependencies.goHome()
+              this.update({ ...this.state, notice: run ? run.week !== undefined && run.week !== weeklyCupId(Date.now()) ? 'Weekly Cup ended. Result saved locally.' : 'Cup saved locally. Open Completed Cups to publish when available.' : null })
+            }
           } else {
             this.launchCupRace(advanceCup(this.state.cup))
           }
         }
         break
     }
+  }
+
+  /** Finish is the explicit publication intent. The result is durable before the request starts. */
+  private async publish(cup: CircuitCup, finish: boolean): Promise<void> {
+    if (this.publication) return
+    const run = completedCupSubmission(cup)
+    const cloud = this.dependencies.cloud
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    if (cupPublicationOwner(cup) && cupPublicationOwner(cup) !== owner) {
+      if (finish) this.dependencies.goHome()
+      this.update({ ...this.state, notice: 'Cup saved locally. Connect the original account to publish.' })
+      return
+    }
+    if (!run || !cloud?.publishCupResult || !owner || cloud.requiresReconnect?.() || !this.dependencies.isOnline()) {
+      if (finish) this.dependencies.goHome()
+      this.update({ ...this.state, notice: 'Cup saved locally. Connect your account to publish.' })
+      return
+    }
+    if (run.week !== undefined && run.week !== weeklyCupId(Date.now())) {
+      if (finish) this.dependencies.goHome()
+      this.update({ ...this.state, notice: 'This weekly Cup has ended. The result remains saved locally.' })
+      return
+    }
+    // Bind unowned legacy/guest results on the first explicit publication attempt, durably,
+    // before any network request. Never let a later account adopt a failed submission.
+    let key = cupPublicationKey(cup)
+    const original = this.state.cupProgress
+    const pending = pendingCupPublications(original)
+    if (!original || !pending.some(entry => cupPublicationKey(entry) === key)) return
+    if (!cupPublicationOwner(cup)) {
+      const bound = { ...cup, publicationOwner: owner }
+      const latest = original.lastCompleted
+      const updated = { ...original,
+        pendingPublications: pending.map(entry => cupPublicationKey(entry) === key ? bound : entry),
+        ...(latest && cupPublicationKey(latest) === key ? { lastCompleted: bound } : {}) }
+      if (!this.commitProgress(updated)) {
+        if (finish) {
+          const notice = this.state.notice
+          this.dependencies.goHome()
+          this.update({ ...this.state, notice })
+        }
+        return
+      }
+      key = cupPublicationKey(bound)
+    }
+    const name = this.state.preferences.displayName?.trim().slice(0, 32)
+    const controller = new AbortController()
+    this.publication = controller
+    this.update({ ...this.state, cupPublishing: true, notice: null })
+    let notice: string
+    try {
+      const result = await cloud.publishCupResult(run, validCupName(name) ? name : 'Player', controller.signal)
+      if (controller.signal.aborted) return
+      if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed during publication.')
+      if (!result.personalBest) throw new Error('The server did not confirm your result.')
+      const progress = this.state.cupProgress
+      if (!progress) throw new Error('Local Cup progress is unavailable.')
+      const latest = progress.lastCompleted
+      const saved: CupProgress = { ...progress,
+        pendingPublications: pendingCupPublications(progress).filter(entry => cupPublicationKey(entry) !== key),
+        ...(latest && cupPublicationKey(latest) === key ? { lastCompletedPublished: true } : {}) }
+      const error = this.saveCupProgress(saved)
+      // A failed local confirmation must leave the pending record and status unchanged.
+      // Repeating the server request is safe because it only retains the account's best.
+      if (!error) this.update({ ...this.state, cupProgress: saved })
+      notice = error ? 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.' :
+        run.week !== undefined ? 'Cup published · Weekly reward unlocks after the season ends.' : 'Cup published · Your best is saved online.'
+    } catch (error) {
+      if (controller.signal.aborted) return
+      notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')
+    } finally {
+      if (this.publication === controller) this.publication = undefined
+    }
+    this.update({ ...this.state, cupPublishing: false })
+    if (finish) this.dependencies.goHome()
+    this.update({ ...this.state, notice })
   }
 
   private rewardError(cup: CircuitCup | null | undefined): string | null {
@@ -151,6 +276,40 @@ export class CupFlow {
     return false
   }
 
+  private preserveStoredRewards(): boolean {
+    return this.preserveReward(this.state.cupProgress?.checkpoint) &&
+      this.preserveReward(this.state.cupProgress?.lastCompleted) &&
+      pendingCupPublications(this.state.cupProgress).every(cup => this.preserveReward(cup))
+  }
+
+  private archiveCompletion(progress: CupProgress, cup: CircuitCup): CupProgress | undefined {
+    const pending = pendingCupPublications(progress)
+    const key = cupPublicationKey(cup)
+    if (!pending.some(entry => cupPublicationKey(entry) === key)) {
+      if (pending.length >= MAX_PENDING_CUP_PUBLICATIONS) {
+        this.update({ ...this.state, notice: 'Pending Cup results are full. Publish or discard a saved result before continuing.' })
+        return undefined
+      }
+      return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: [...pending, cup] }
+    }
+    return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: pending }
+  }
+
+  private preserveCompletedCheckpoint(): boolean {
+    const progress = this.state.cupProgress
+    const checkpoint = progress?.checkpoint
+    if (!progress || !checkpoint || !completedCupSubmission(checkpoint)) return true
+    const archived = this.archiveCompletion(progress, checkpoint)
+    return Boolean(archived && this.commitProgress(archived))
+  }
+
+  private commitProgress(progress: CupProgress): boolean {
+    const notice = this.saveCupProgress(progress)
+    if (notice) { this.update({ ...this.state, notice }); return false }
+    this.update({ ...this.state, cupProgress: progress, notice: null })
+    return true
+  }
+
   private saveCupProgress(progress: CupProgress): string | null {
     return this.dependencies.cupStore?.save(progress) === false
       ? 'Cup progress could not be saved on this device.'
@@ -158,7 +317,7 @@ export class CupFlow {
   }
 
   persistCup(checkpoint: CircuitCup): { progress: CupProgress; notice: string | null } {
-    const progress = { checkpoint, bestPlacement: this.state.cupProgress?.bestPlacement ?? null,
+    const progress: CupProgress = { ...this.state.cupProgress, checkpoint, bestPlacement: this.state.cupProgress?.bestPlacement ?? null,
       lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
     const rewardError = this.rewardError(checkpoint)
     const saveError = this.saveCupProgress(progress)

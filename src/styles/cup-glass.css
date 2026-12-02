@@ -1,147 +1,138 @@
-/* Cup lineup: static harbor art supports the same real action lenses as the
-   other migrated menus. The scrim protects text before any lens is mounted. */
+/* Content-first championship navigation. Only independent actions use optics. */
 #app .cup-modal {
   --cup-ink: #f4f6f8;
-  --cup-muted: #c1cad4;
+  --cup-muted: #b7c3d0;
   --cup-accent: #ff925c;
   isolation: isolate;
-  overflow: auto;
-  background: linear-gradient(145deg, #07101ac2, #09111bd9 68%, #080d16ed),
+  overflow: hidden;
+  background: linear-gradient(145deg, #07101ab8, #09111bd9 68%, #080d16ed),
     var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
   color: var(--cup-ink);
 }
-
 #app .cup-modal .modal-card {
-  width: min(44rem, 100%);
+  width: min(36rem, 100%);
+  height: min(46rem, 100%);
   min-height: 0;
   max-height: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
-
-#app .cup-modal .modal-header,
-#app .cup-modal .modal-body,
-#app .cup-modal .modal-footer { min-width: 0; }
-
 #app .cup-modal .modal-header {
-  gap: 1rem;
-  padding: 1.2rem 1.35rem .9rem;
+  position: relative;
+  gap: .75rem;
+  padding: .9rem 1rem .75rem;
   border-color: #dbeafe20;
 }
-
-#app .cup-modal .modal-title {
-  font-size: clamp(1.75rem, 6vw, 2.6rem);
-  letter-spacing: -.04em;
-}
-
-#app .cup-modal .modal-subtitle,
-#app .cup-format-note { color: var(--cup-muted); }
-
+#app .cup-modal .modal-title { font-size: clamp(1.45rem, 5vw, 2.2rem); }
 #app .cup-modal .modal-body {
+  min-height: 0;
+  min-width: 0;
   display: grid;
+  grid-auto-rows: max-content;
   align-content: start;
-  gap: .8rem;
-  padding: .85rem 1.35rem 1rem;
+  gap: .65rem;
+  padding: .75rem 1rem 1rem;
+  overflow: auto;
   overscroll-behavior-y: contain;
 }
-
-#app .cup-lineup-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .25rem .75rem;
-  margin: 0;
-  color: var(--cup-ink);
-  font-size: 1rem;
-  font-weight: 750;
-}
-
-#app .cup-lineup-count {
-  color: var(--cup-muted);
-  font: 650 .8rem/1.3 var(--menu-control-font);
-  font-variant-numeric: tabular-nums;
-}
-
-#app .cup-track-list {
+#app .cup-modal .modal-footer { padding: .65rem 1rem max(.85rem, env(safe-area-inset-bottom)); }
+#app .cup-modal .modal-footer .button { flex: 1; }
+#app .cup-progress-card, #app .cup-weekly-reward {
   display: grid;
-  gap: .45rem;
-  margin: 0;
-}
-
-#app .cup-track-row {
-  min-height: 3.5rem;
-  gap: .6rem;
-  padding: .35rem .45rem .35rem .8rem;
-  border: 1px solid #d8eaff24;
+  gap: .4rem;
+  padding: .75rem;
   border-radius: 1rem;
-  background: linear-gradient(110deg, #dff1ff14, transparent 58%), #10192370;
+  background: #17222ee8;
+  border: 1px solid #a9c8de26;
 }
-
-#app .cup-track-name {
-  font-size: .9rem;
-  line-height: 1.35;
-}
-
-#app .cup-track-missing { color: #ffadb3; }
-
-#app .cup-track-actions { gap: .2rem; }
-
-#app .cup-track-actions .track-mini-button {
-  min-width: 44px;
-  min-height: 44px;
-  font-size: 1.05rem;
-}
-
-#app .cup-track-actions .track-mini-button:focus-visible,
-#app .cup-modal :is(button, input):focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 3px;
-}
-
-#app .cup-format-note,
-#app .cup-checkpoint-note {
-  margin: 0;
-  font-size: .8rem;
-  line-height: 1.5;
-}
-
-#app .cup-checkpoint-note {
-  padding: .7rem .8rem;
-  border-left: 3px solid var(--cup-accent);
-  border-radius: .25rem .8rem .8rem .25rem;
-  background: #101923a6;
+#app .cup-eyebrow { color: var(--cup-accent); font: 750 .7rem/1.2 var(--menu-control-font); letter-spacing: .09em; text-transform: uppercase; }
+#app .cup-progress-title { margin: 0; font-size: 1.12rem; line-height: 1.2; }
+#app .cup-progress-meter { display: flex; gap: .25rem; margin: .15rem 0 .3rem; }
+#app .cup-progress-meter span { flex: 1; height: .23rem; border-radius: 1rem; background: #65717e; }
+#app .cup-progress-meter .complete { background: var(--cup-accent); }
+#app .cup-destination-list { display: grid; border-radius: 1rem; overflow: hidden; background: #17222ee8; }
+#app .cup-destination {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) 1rem;
+  align-items: center;
+  text-align: left;
+  gap: .7rem;
+  width: 100%;
+  min-height: 58px;
+  padding: .45rem .7rem;
+  background: transparent;
+  border: 0;
   color: var(--cup-ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
 }
-
-
-#app .cup-modal .modal-footer {
-  flex-wrap: wrap;
-  justify-content: stretch;
-  padding: .8rem 1.35rem max(.9rem, env(safe-area-inset-bottom));
-  border-color: #dbeafe20;
+#app .cup-destination + .cup-destination { border-top: 1px solid #dbeafe20; }
+#app .cup-destination:focus-visible { outline-offset: -3px; }
+#app .cup-destination:active { background: #dbeafe16; }
+#app .cup-destination-art {
+  display: grid; place-items: center; min-width: 0; height: 2.4rem; border-radius: .55rem;
+  color: var(--cup-accent); background: #09111c;
 }
-
-#app .cup-modal .modal-footer .button { flex: 1 1 42%; }
-
-#app [data-graphics-quality='low'] .cup-modal .cup-track-row,
-#app [data-graphics-quality='low'] .cup-modal .cup-checkpoint-note {
-  background: #101821;
+#app .cup-glyph { font-size: 1.5rem; line-height: 1; }
+#app .cup-destination-copy { display: grid; min-width: 0; gap: .2rem; }
+#app .cup-destination-copy strong { font-size: .95rem; line-height: 1.25; }
+#app .cup-destination-copy small { color: var(--cup-muted); font-size: .72rem; line-height: 1.25; }
+#app .cup-chevron { color: var(--cup-muted); font-size: 1.5rem; text-align: center; }
+#app .cup-featured { border: 1px solid #ff925c60; border-radius: 1rem; background: #39271de8; }
+#app .cup-utility-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#app .cup-utility-list .cup-destination { grid-template-columns: 1.45rem minmax(0, 1fr); gap: .4rem; }
+#app .cup-utility-list .cup-destination:only-child { grid-column: 1 / -1; }
+#app .cup-utility-list .cup-destination-art { background: transparent; }
+#app .cup-utility-list .cup-chevron { display: none; }
+#app .cup-utility-list .cup-destination + .cup-destination { border-top: 0; border-left: 1px solid #dbeafe20; }
+#app .cup-lineup-heading {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: .25rem .5rem; margin: 0; color: var(--cup-ink, #f4f6f8); font-size: .9rem; font-weight: 750;
 }
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  #app .cup-modal .cup-track-row,
-  #app .cup-modal .cup-checkpoint-note { background: #101821; }
-}
-
+#app .cup-lineup-count { color: var(--cup-muted, #b7c3d0); font: 650 .75rem/1.3 var(--menu-control-font); font-variant-numeric: tabular-nums; }
+#app .cup-track-list { display: grid; gap: .35rem; margin: 0; }
+#app .cup-track-row { min-height: 3.1rem; gap: .5rem; padding: .3rem .45rem; border: 1px solid #d8eaff24; border-radius: .85rem; background: #17222ee8; }
+#app .cup-track-name { flex: 1; font-size: .85rem; line-height: 1.3; }
+#app .cup-track-missing { color: #ffadb3; }
+#app .cup-track-actions { gap: .15rem; }
+#app .cup-track-actions .track-mini-button { min-width: 44px; min-height: 44px; font-size: 1rem; }
+#app .cup-modal .track-preview { width: 3.1rem; height: 2.1rem; flex: none; color: var(--cup-accent); }
+#app .cup-modal .track-preview-halo { opacity: .18; }
+#app .cup-format-note, #app .cup-checkpoint-note { margin: 0; color: var(--cup-muted); font-size: .76rem; line-height: 1.4; }
+#app .cup-checkpoint-note { color: #ffc5a5; }
+#app .cup-difficulty, #app .cup-board-choices { display: flex; flex-wrap: wrap; gap: .35rem; }
+#app .cup-difficulty .setup-choice, #app .cup-board-choices .setup-choice { flex: 1 1 0; min-width: 0; padding: .4rem; }
+#app .cup-board-choices .setup-choice { flex-basis: 6rem; }
+#app .cup-leaderboard { display: grid; gap: .6rem; min-width: 0; }
+#app .cup-leaderboard > [hidden] { display: none; }
+#app .cup-leaderboard .modal-subtitle { margin: 0; font-size: .8rem; }
+#app .cup-leaderboard .cup-track-actions { flex-wrap: wrap; }
+#app .cup-leaderboard .cup-track-actions .button { flex: 1; }
+#app .cup-modal :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#app .cup-modal .cup-destination:focus-visible { outline-offset: -3px; }
 @media (max-width: 400px), (max-height: 420px) {
-  #app .cup-modal { place-items: stretch; padding: 0; }
-  #app .cup-modal .modal-card { width: 100%; border-radius: 0; }
-  #app .cup-modal .modal-header { padding: .8rem 1rem .65rem; }
-  #app .cup-modal .modal-body { padding: .65rem 1rem .8rem; }
-  #app .cup-modal .modal-footer { gap: .45rem; padding: .6rem 1rem max(.65rem, env(safe-area-inset-bottom)); }
-  #app .cup-modal .modal-footer .button { flex-basis: 46%; padding-inline: .6rem; font-size: .78rem; }
+  #app .cup-modal { place-items: stretch; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #app .cup-modal .modal-card { width: 100%; height: 100%; }
+  #app .cup-modal .modal-header { padding: .65rem .8rem; }
+  #app .cup-modal .modal-body { padding: .6rem .8rem .8rem; gap: .5rem; }
+  #app .cup-modal .modal-footer { padding: .6rem .8rem; }
+}
+@media (max-width: 380px) {
+  #app .cup-track-row:has(.cup-track-actions) .track-preview { display: none; }
+  #app .cup-utility-list .cup-destination { grid-template-columns: minmax(0, 1fr); }
+  #app .cup-utility-list .cup-destination-art { display: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #app .cup-modal { background: #080d16; }
+  #app .cup-modal :is(.cup-progress-card, .cup-destination-list, .cup-track-row, .cup-weekly-reward) { background: #17222e; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #app .cup-modal :is(.button, .track-mini-button, .modal-close) { transition: none; }
-}
+/* Featured season color follows the same shared rotation as weekly paint rewards. */
+#app .cup-modal [data-featured-car="blue"] { --cup-accent: #66aaff; }
+#app .cup-modal [data-featured-car="red"] { --cup-accent: #ff777d; }
+#app .cup-modal [data-featured-car="green"] { --cup-accent: #65df86; }
+#app .cup-modal [data-featured-car="yellow"] { --cup-accent: #f6da65; }
+#app .cup-modal .cup-featured[data-featured-car], #app .cup-modal .cup-weekly-reward[data-featured-car] { border-color: var(--cup-accent); background: #17222ee8; }
+#app .cup-modal .cup-featured[data-featured-car] .cup-destination-copy strong { color: var(--cup-accent); }
+.cup-pending-results { display: grid; gap: .4rem; }

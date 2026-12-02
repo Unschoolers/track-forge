@@ -7,7 +7,7 @@ import type { ScenerySelection } from '@/domain/track/sceneryTransform'
 import { sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TimeMedal } from '@/application/race/raceRecords'
-import type { CircuitCup, CupProgress } from '@/application/race/circuitCup'
+import type { CircuitCup, CupProgress, CupMenuView } from '@/application/race/circuitCup'
 import type { Preferences } from '@/application/ports/storage'
 import type { ScoreEntry } from '@/application/ports/storage'
 import type { TerrainBrushRadius } from '@/domain/config'
@@ -34,6 +34,7 @@ type TrackLibraryOverlay = {
   readonly type: 'track-library'
   readonly purpose: TrackLibraryPurpose
   readonly cupReturnTo?: 'nearby'
+  readonly cupView?: 'custom' | 'nearby'
 }
 
 export type OverlayReturn =
@@ -59,7 +60,7 @@ export type AppOverlay =
     }
   | { readonly type: 'player-name' }
   | { readonly type: 'race-setup' }
-  | { readonly type: 'cup'; readonly returnTo?: 'nearby' }
+  | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu' }
@@ -81,6 +82,7 @@ export interface AppSnapshot {
   readonly raceAgainTrackName?: string | undefined
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
+  readonly cupPublishing?: boolean
   readonly newTimeMedal?: TimeMedal | null
   readonly mode: AppMode
   readonly paused: boolean
@@ -159,6 +161,7 @@ export type AppCommand =
   | { readonly type: 'set-race-lighting'; readonly lighting: LightingMode }
   | { readonly type: 'race-again' }
   | { readonly type: 'open-cup' }
+  | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
   | { readonly type: 'cup-add-track' }
   | { readonly type: 'cup-load-curated' }
   | { readonly type: 'cup-load-classic' }
@@ -169,6 +172,8 @@ export type AppCommand =
   | { readonly type: 'start-weekly-cup'; readonly week: number }
   | { readonly type: 'resume-cup' }
   | { readonly type: 'next-cup-race' }
+  | { readonly type: 'cup-publish-completed'; readonly index?: number }
+  | { readonly type: 'cup-discard-publication'; readonly index: number }
   | { readonly type: 'pause-race' }
   | { readonly type: 'resume-race' }
   | { readonly type: 'restart-race' }

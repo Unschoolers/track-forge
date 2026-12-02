@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { CUP_BOARDS, CUP_RANKING, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
 import { createCup, createWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
@@ -71,4 +72,13 @@ it('rotates the weekly lineup and collectible at Monday UTC midnight, freezing a
   expect(decodeCupSubmission({ ...run, week: first.week + 1 })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, week: undefined })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, board: 'curated-v1' })).toBeUndefined()
+})
+
+it('aligns weekly collectible color with the four-car paint boost rotation', () => {
+  for (let index = 0; index < 12; index++) {
+    const week = WEEKLY_CUP_START + index * 7
+    expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
+    expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
+  }
+  expect(Array.from({ length: 4 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'red', 'green', 'yellow'])
 })

@@ -7,9 +7,17 @@ function isOpen(overlay: AppOverlay): boolean {
 function focusable(dialog: Element): HTMLElement[] {
   return [
     ...dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
+      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
-  ].filter(control => !control.closest('[hidden]'))
+  ].filter(control => {
+    if (control.closest('[hidden]')) return false
+    // A closed disclosure exposes only its first summary, not its body or nested disclosures.
+    for (let parent = control.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.hasAttribute('open') &&
+          !parent.querySelector(':scope > summary')?.contains(control)) return false
+    }
+    return true
+  })
 }
 
 export class DialogController {
@@ -32,9 +40,13 @@ export class DialogController {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
       const switchedQuestPeriod = next.type === 'quests' && this.previousOverlay.type === 'quests' &&
         next.period !== this.previousOverlay.period && active instanceof HTMLElement && active.dataset.action?.startsWith('quest-period-')
-      this.dialogScroll = switchedQuestPeriod ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
+      const switchedCupView = next.type === 'cup' && this.previousOverlay.type === 'cup' && next.view !== this.previousOverlay.view
+      this.dialogScroll = switchedQuestPeriod || switchedCupView ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
+      }
+      if (switchedCupView && next.type === 'cup' && !next.view && this.previousOverlay.type === 'cup') {
+        this.dialogAction = 'cup-select-' + this.previousOverlay.view
       }
     } else if (next.type === 'race-setup' && this.previousOverlay.type === 'options' &&
       this.previousOverlay.returnTo === 'race-setup') {

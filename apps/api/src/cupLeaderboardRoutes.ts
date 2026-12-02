@@ -65,6 +65,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
       } else if (body.action === 'claim-reward') {
         if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
+        if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
         if (await read()) await grantWeeklyReward()
         else {
           weeklyReward = (await deliverWeeklyCupEntitlement(config, userId, week, now)) ?? undefined
@@ -95,9 +96,8 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
-        // The independently idempotent claim action can recover a partial failure,
-        // including after the week ends, while the published result still exists.
-        if (week !== undefined) await grantWeeklyReward()
+        // Eligibility is durable, but cosmetics unlock only after rollover via reward reconciliation.
+        // Legacy claim requests remain supported for closed seasons.
       }
     }
     const [top, mine] = await Promise.all([

@@ -368,6 +368,7 @@ async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: num
 }
 async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: number): Promise<void> {
   if (row.status === 'granted') return;
+  if (row.spec.source === 'weekly-cup' && now < weeklyCup(row.spec.week).endsAt) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.');
   let grantedAt: number;
   if (row.spec.source === 'weekly-cup') grantedAt = await deliverOutfit(config, row, now);
   else {
@@ -421,23 +422,24 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
 export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<string | null> {
   const row = await readReward(config, userId, 'reward:cup:' + week);
   if (!row) return null;
+  if (now < weeklyCup(week).endsAt) return null;
   try { await deliverReward(config, row, now); }
   catch (error) { await recordRewardFailure(config, row, now, error); throw error; }
   return weeklyCup(week).reward;
 }
-async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean): Promise<RewardEntitlement[]> {
+async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean, now = Date.now()): Promise<RewardEntitlement[]> {
   const result = await withCosmosRetry(() => container(config).items.query<RewardEntitlement>({
     query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user' +
-      (pendingOnly ? ' AND c.status = @status ORDER BY c.lastAttemptAt ASC' : ' ORDER BY c.recordedAt DESC'),
+      (pendingOnly ? ' AND c.status = @status AND (c.spec.source = "quest" OR (c.spec.source = "weekly-cup" AND c.spec.week < @currentWeek)) ORDER BY c.lastAttemptAt ASC' : ' ORDER BY c.recordedAt DESC'),
     parameters: [{ name: '@kind', value: 'reward-entitlement' }, { name: '@user', value: userId },
-      ...(pendingOnly ? [{ name: '@status', value: 'pending' }] : [])],
+      ...(pendingOnly ? [{ name: '@status', value: 'pending' }, { name: '@currentWeek', value: periodIds(now).weekly }] : [])],
   }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
   return result.resources.map(row => validateReward(row, userId, row.id));
 }
-export async function inspectRewardIntegrity(config: ApiConfig, userId: string, audit = true) {
+export async function inspectRewardIntegrity(config: ApiConfig, userId: string, audit = true, now = Date.now()) {
   const current = await readProgress(config, userId);
   const rows = await rewardRows(config, userId, false);
-  const pending = await rewardRows(config, userId, true);
+  const pending = await rewardRows(config, userId, true, now);
   let missingReceipts = 0;
   let missingOutfits = 0;
   if (audit) for (const row of rows.slice(0, 25)) {
@@ -463,11 +465,11 @@ export async function reconcileRewardEntitlements(config: ApiConfig, userId: str
   const current = await readProgress(config, userId);
   if (!current) throw new HttpError(409, 'Initialize your inventory first.');
   await preserveExpiredQuestRewards(config, current, now);
-  const pending = await rewardRows(config, userId, true);
+  const pending = await rewardRows(config, userId, true, now);
   let recovered = 0, failed = 0;
   for (const row of pending.slice(0, 25)) {
     try { await deliverReward(config, row, now); recovered++; }
     catch (error) { await recordRewardFailure(config, row, now, error); failed++; }
   }
-  return { recovered, failed, ...(await inspectRewardIntegrity(config, userId, false)) };
+  return { recovered, failed, ...(await inspectRewardIntegrity(config, userId, false, now)) };
 }

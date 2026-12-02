@@ -45,7 +45,11 @@ const fake = vi.hoisted(() => {
       const kind = spec.parameters.find(p => p.name === '@kind')?.value
       const status = spec.parameters.find(p => p.name === '@status')?.value
       if (kind === 'reward-entitlement') {
-        const resources = [...receipts.values()].filter(r => r.kind === kind && r.userId === user && (!status || r.status === status))
+        const currentWeek = spec.parameters.find(p => p.name === '@currentWeek')?.value
+        const resources = [...receipts.values()].filter(r => {
+          const reward = r.spec as { source: string; week?: number }
+          return r.kind === kind && r.userId === user && (!status || (r.status === status && (reward.source === 'quest' || Number(reward.week) < Number(currentWeek))))
+        })
           .sort((a, b) => (status ? 1 : -1) * (Number(a.recordedAt) - Number(b.recordedAt))).slice(0, 26)
         return { resources: structuredClone(resources) }
       }
@@ -250,12 +254,15 @@ it('preserves a weekly entitlement independently of publication and delivers onc
   const start = Date.UTC(2026, 10, 30)
   const week = periodIds(start).weekly
   await Promise.all([recordWeeklyCupEntitlement(config, '111', week, start), recordWeeklyCupEntitlement(config, '111', week, start)])
-  await expect(deliverWeeklyCupEntitlement(config, '111', week, start)).rejects.toMatchObject({ status: 409 })
+  expect(await deliverWeeklyCupEntitlement(config, '111', week, start)).toBeNull()
   expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending', ttl: -1 })
   await initializeProgress(config, '111', start)
   await initializeProgress(config, '222', start)
-  const later = start + 14 * 86400000
-  await Promise.all([deliverWeeklyCupEntitlement(config, '111', week, later), deliverWeeklyCupEntitlement(config, '111', week, later)])
+  const later = start + 7 * 86400000
+  expect(await reconcileRewardEntitlements(config, '111', later - 1)).toMatchObject({ recovered: 0, pending: 0, failed: 0 })
+  expect((await readProgress(config, '111'))?.ownedOutfits).toEqual([])
+  expect(fake.receipts.get('111:reward:cup:' + week)).toMatchObject({ status: 'pending', attempts: 0 })
+  await Promise.all([reconcileRewardEntitlements(config, '111', later), deliverWeeklyCupEntitlement(config, '111', week, later)])
   expect((await readProgress(config, '111'))?.ownedOutfits).toEqual(['blue:world-cup-racer'])
   expect((await readProgress(config, '111'))?.revision).toBe(2)
   expect((await readProgress(config, '222'))?.ownedOutfits).toEqual([])

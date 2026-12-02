@@ -1,12 +1,19 @@
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupRoundCount } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, completedCupSubmission, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import type { CloudAccount } from '@/application/progression/cloudProgress'
+import type { RewardIntegrity } from '@/domain/progression/rewards'
 import type { AppSnapshot } from '@/application/appState'
+import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
+import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { CUP_DIFFICULTIES, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
-import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { createTrackPreview } from './trackPreview'
 
 export interface CupMenuActions {
   readonly close: () => void
+  readonly navigate: (view: CupMenuView) => void
+  readonly difficulty: (difficulty: DifficultyId) => void
   readonly addTrack: () => void
   readonly loadCurated: () => void
   readonly loadClassic?: () => void
@@ -18,77 +25,171 @@ export interface CupMenuActions {
   readonly hostNearby?: () => void
 }
 
-export function createCupModal(state: AppSnapshot, actions: CupMenuActions): HTMLElement {
-  const frame = createModalFrame('CUP', 'Build a series. Race every track. Win the championship.', actions.close, 'cup-modal')
+const titles: Record<CupMenuView, string> = {
+  classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
+  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups',
+}
+const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
+
+function cupName(ids: readonly string[], weeklyId?: number): string {
+  if (weeklyId !== undefined) return titles.weekly
+  const board = cupBoardFor(ids)
+  return board === 'classic-v1' ? titles.classic : board === 'curated-v1' ? titles.curated : titles.custom
+}
+
+export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined }): HTMLElement {
+  const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
+  const frame = createModalFrame(view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
-  const lineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
-  const tracks = [...state.tracks, ...OFFICIAL_COURSES.map(({ track }) => track)]
+  frame.overlay.dataset.cupView = view ?? 'hub'
+  const subtitle = frame.header.querySelector('.modal-subtitle')
+  if (subtitle) subtitle.remove()
+  if (view) {
+    const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
+    if (back) { back.textContent = '‹'; back.setAttribute('aria-label', 'Back') }
+  }
+  const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
+  const tracks = [...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
+  const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
   const checkpoint = state.cupProgress?.checkpoint
   const weekId = weeklyCupId(Date.now())
   const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
+  const preview = (id: string | undefined): SVGSVGElement | undefined => {
+    const track = id ? findTrack(id) : undefined
+    return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
+  }
+  function destination(target: CupMenuView, description: string, glyph: string, ids?: readonly string[]): HTMLButtonElement {
+    const control = button('', 'cup-select-' + target, () => actions.navigate(target), 'cup-destination')
+    const art = element('span', 'cup-destination-art')
+    art.setAttribute('aria-hidden', 'true')
+    const route = preview(ids?.[0])
+    art.append(route ?? element('span', 'cup-glyph', glyph))
+    const copy = element('span', 'cup-destination-copy')
+    copy.append(element('strong', '', titles[target]), element('small', '', description))
+    const arrow = element('span', 'cup-chevron', '›')
+    arrow.setAttribute('aria-hidden', 'true')
+    control.append(art, copy, arrow)
+    return control
+  }
+  if (!view) {
+    if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', 'Best local placement: ' + state.cupProgress.bestPlacement))
+    if (checkpoint) {
+      const progress = element('section', 'cup-progress-card')
+      const count = cupRoundCount(checkpoint)
+      const completed = checkpoint.rounds.length
+      progress.append(element('span', 'cup-eyebrow', 'In progress'),
+        element('h3', 'cup-progress-title', cupName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + capitalize(checkpoint.difficulty)))
+      const meter = element('div', 'cup-progress-meter')
+      meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
+      for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
+      progress.append(meter, button('Resume Cup', 'resume-cup', actions.resume, 'button button-primary'))
+      frame.body.append(progress)
+    }
+    const completed = state.cupProgress?.lastCompleted
+    const pending = pendingCupPublications(state.cupProgress).length
+    if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
+    if (weekly && actions.startWeekly) {
+      const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
+      featured.classList.add('cup-featured')
+      featured.dataset.featuredCar = weekly.car
+      frame.body.append(featured)
+    }
+    frame.body.append(element('h3', 'cup-lineup-heading', 'Choose your cup'))
+    const choices = element('div', 'cup-destination-list')
+    choices.append(destination('classic', DEFAULT_CUP_TRACK_IDS.length + ' races · Mixed circuits', '⚑', DEFAULT_CUP_TRACK_IDS),
+      destination('curated', CURATED_CUP_TRACK_IDS.length + ' races · Technical challenge', '⚑', CURATED_CUP_TRACK_IDS),
+      destination('custom', customLineup.length + ' tracks · Build your own', '+'))
+    frame.body.append(choices)
+    const links = element('div', 'cup-destination-list cup-utility-list')
+    links.append(destination('leaderboard', 'Global standings', '♜'))
+    if (actions.hostNearby) links.append(destination('nearby', 'Race with friends', '↔'))
+    frame.body.append(links)
+    return frame.overlay
+  }
+  // Leaderboard lifecycle and cloud requests remain owned by UiHost.
+  if (view === 'leaderboard' || view === 'completed') return frame.overlay
+
+  const hosting = view === 'nearby'
+  const editable = view === 'custom' || hosting
+  const lineup = view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup)
+  if (view === 'weekly' && weekly) {
+    const reward = element('section', 'cup-weekly-reward')
+    reward.dataset.featuredCar = weekly.car
+    const owner = rewardContext?.account?.userId ?? rewardContext?.rememberedOwner
+    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.reward)
+    const earned = Boolean(owner && (rewardContext?.integrity?.recent.some(entry => entry.id === 'reward:cup:' + weekly.week) ||
+      [checkpoint, state.cupProgress?.lastCompleted,
+        ...pendingCupPublications(state.cupProgress)].some(cup => cup?.rewardOwner === owner && cup.weeklyId === weekly.week &&
+          cup.completedAt !== undefined && cup.completedAt >= weekly.startsAt && cup.completedAt < weekly.endsAt && Boolean(completedCupSubmission(cup)))))
+    const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
+    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : earned ? 'Earned · Awaiting season close' : 'Weekly reward'),
+      element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
+      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' : earned ? 'Unlocks automatically after ' + closes : 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + closes))
+    frame.body.append(reward)
+  }
+  if (!hosting) {
+    const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
+    heading.append(element('span', 'cup-lineup-count', 'Stock ' + capitalize(state.preferences.car) + ' car'))
+    const difficulties = element('div', 'cup-difficulty')
+    difficulties.setAttribute('role', 'group')
+    difficulties.setAttribute('aria-label', 'Cup race difficulty')
+    for (const difficulty of CUP_DIFFICULTIES) {
+      const selected = difficulty === state.preferences.difficulty
+      const choice = button(capitalize(difficulty), 'cup-difficulty-' + difficulty, () => actions.difficulty(difficulty), 'setup-choice' + (selected ? ' active' : ''))
+      choice.setAttribute('aria-pressed', String(selected))
+      difficulties.append(choice)
+    }
+    frame.body.append(heading, difficulties)
+  }
+
+  if (hosting) {
+    const presets = element('div', 'cup-difficulty')
+    if (actions.loadClassic) presets.append(button('Load Classic', 'cup-load-classic', actions.loadClassic, 'setup-choice'))
+    presets.append(button('Load Curated', 'cup-load-curated', actions.loadCurated, 'setup-choice'))
+    frame.body.append(presets)
+  }
+  const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
+  heading.append(element('span', 'cup-lineup-count', editable ? lineup.length + ' of ' + MAX_CUP_ROUNDS + ' rounds' : lineup.length + ' rounds'))
   const list = element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
   lineup.forEach((id, index) => {
-    const track = tracks.find(track => track.id === id)
+    const track = findTrack(id)
     const row = element('li', 'cup-track-row')
-    const name = element('span', 'cup-track-name', `${index + 1}. ${track?.name ?? 'Missing track'}`)
+    const route = preview(id)
+    if (route) row.append(route)
+    const name = element('span', 'cup-track-name', (index + 1) + '. ' + (track?.name ?? 'Missing track'))
     if (!track) name.classList.add('cup-track-missing')
-    const controls = element('div', 'cup-track-actions')
-    const up = button('↑', `cup-up-${index}`, () => actions.moveTrack(index, -1), 'track-mini-button')
-    up.setAttribute('aria-label', `Move ${track?.name ?? 'track'} up`)
-    up.disabled = index === 0
-    const down = button('↓', `cup-down-${index}`, () => actions.moveTrack(index, 1), 'track-mini-button')
-    down.setAttribute('aria-label', `Move ${track?.name ?? 'track'} down`)
-    down.disabled = index === lineup.length - 1
-    const remove = button('×', `cup-remove-${index}`, () => actions.removeTrack(index), 'track-mini-button')
-    remove.setAttribute('aria-label', `Remove ${track?.name ?? 'track'}`)
-    controls.append(up, down, remove)
-    row.append(name, controls)
+    row.append(name)
+    if (editable) {
+      const controls = element('div', 'cup-track-actions')
+      const up = button('↑', 'cup-up-' + index, () => actions.moveTrack(index, -1), 'track-mini-button')
+      up.setAttribute('aria-label', 'Move ' + (track?.name ?? 'track') + ' up')
+      up.disabled = index === 0
+      const down = button('↓', 'cup-down-' + index, () => actions.moveTrack(index, 1), 'track-mini-button')
+      down.setAttribute('aria-label', 'Move ' + (track?.name ?? 'track') + ' down')
+      down.disabled = index === lineup.length - 1
+      const remove = button('×', 'cup-remove-' + index, () => actions.removeTrack(index), 'track-mini-button')
+      remove.setAttribute('aria-label', 'Remove ' + (track?.name ?? 'track'))
+      controls.append(up, down, remove)
+      row.append(controls)
+    }
     list.append(row)
   })
-  const lineupHeading = element('h3', 'cup-lineup-heading', 'Track lineup')
-  const lineupCount = element('span', 'cup-lineup-count', `${lineup.length} of ${MAX_CUP_ROUNDS} rounds`)
-  lineupHeading.append(lineupCount)
-  if (weekly && actions.startWeekly && state.overlay.type === 'cup' && state.overlay.returnTo !== 'nearby') {
-    const startWeekly = actions.startWeekly
-    frame.body.append(element('h3', 'cup-lineup-heading', 'Weekly World Cup'),
-      element('p', 'modal-subtitle', weekly.trackIds.map(id => tracks.find(track => track.id === id)?.name ?? id).join(' → ')),
-      element('p', 'cup-format-note', 'Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · Monday 00:00 UTC. Finish while connected or with a remembered account to earn the ' + weekly.car + ' World Cup racer collectible.'),
-      button('START WEEKLY CUP', 'start-weekly-cup', () => startWeekly(weekly.week), 'button cup-secondary-action'))
+  frame.body.append(heading, list)
+  if (editable) {
+    const add = button('+ Add track', 'cup-add-track', actions.addTrack, 'button')
+    add.disabled = lineup.length >= MAX_CUP_ROUNDS
+    frame.body.append(add)
   }
-  frame.body.append(lineupHeading, list)
-  const curated = button('LOAD CURATED CUP', 'cup-load-curated', actions.loadCurated, 'button cup-secondary-action')
-  curated.setAttribute('aria-pressed', String(lineup.length === CURATED_CUP_TRACK_IDS.length &&
-    lineup.every((id, index) => id === CURATED_CUP_TRACK_IDS[index])))
-  frame.body.append(curated, element('p', 'cup-format-note',
-    'Three stages: Kids Room tight turns, City Harbor speed and braking, then a Rally point-to-point finale.'))
-  if (actions.loadClassic) {
-    const classic = button('LOAD CLASSIC CUP', 'cup-load-classic', actions.loadClassic, 'button cup-secondary-action')
-    classic.setAttribute('aria-pressed', String(lineup.length === DEFAULT_CUP_TRACK_IDS.length &&
-      lineup.every((id, index) => id === DEFAULT_CUP_TRACK_IDS[index])))
-    frame.body.append(classic)
-  }
-  const add = button('Add track', 'cup-add-track', actions.addTrack, 'button cup-secondary-action')
-  add.disabled = lineup.length >= MAX_CUP_ROUNDS
-  frame.body.append(add)
-  if (checkpoint) {
-    const progress = element('p', 'cup-checkpoint-note',
-      `Unfinished cup · Race ${Math.min(checkpoint.index + 1, cupRoundCount(checkpoint))} of ${cupRoundCount(checkpoint)}. Its original lineup is preserved.`)
-    progress.setAttribute('role', 'status')
-    frame.body.append(progress)
-  }
-  const raceReady = lineup.length > 0 && lineup.every(id => tracks.some(track => track.id === id))
-  const hosting = state.overlay.type === 'cup' && state.overlay.returnTo === 'nearby' && !!actions.hostNearby
-  const start = button('START NEW CUP', 'start-cup', actions.start, hosting ? 'button' : 'button button-primary')
-  start.disabled = !raceReady
-  const host = actions.hostNearby
-    ? button('HOST NEARBY CUP', 'host-nearby-cup', actions.hostNearby, hosting ? 'button button-primary' : 'button')
-    : null
-  if (host) host.disabled = !raceReady
-  if (hosting && host) frame.footer.append(host)
-  if (checkpoint) frame.footer.append(button('RESUME CUP', 'resume-cup', actions.resume, 'button'))
+  if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
+  const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
+  const start = hosting && actions.hostNearby
+    ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
+    : view === 'weekly' && weekly && actions.startWeekly
+      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+      : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
+  start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly))
   frame.footer.append(start)
-  if (!hosting && host) frame.footer.append(host)
-  frame.footer.append(button('BACK', 'cup-back', actions.close, 'button'))
   return frame.overlay
 }

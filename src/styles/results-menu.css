@@ -379,3 +379,36 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .results-modal .results-celebration { background: var(--menu-static-card-fill); }
 }
+
+/* Championship completion is a distinct result, not a leaderboard browser. */
+#app .cup-final-results:not(.results-splits-open) .modal-card { width: min(36rem, 100%); }
+#app .cup-final-results:not(.results-splits-open) .modal-body { gap: .7rem; }
+#app .cup-final-results:not(.results-splits-open) .modal-footer { display: grid; gap: .45rem; grid-template-columns: minmax(0, 1fr); padding: .65rem 1rem max(.8rem, env(safe-area-inset-bottom)); }
+#app .cup-final-results:not(.results-splits-open) .modal-footer .button { width: 100%; }
+#app .cup-final-results:not(.results-splits-open) .modal-footer:empty { display: none; }
+.cup-final-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.cup-final-stats > div { display: grid; gap: .2rem; padding: .65rem .8rem; border-radius: .85rem; background: #14212ce8; }
+.cup-final-stats small { color: var(--menu-muted); font-size: .72rem; }
+.cup-final-stats strong { font: 750 clamp(1rem, 5vw, 1.65rem)/1.1 var(--menu-mono); color: var(--menu-ink); font-variant-numeric: tabular-nums; }
+.cup-final-standings { display: grid; margin: 0; padding: 0; list-style: none; overflow: hidden; border-radius: .85rem; background: #14212ce8; }
+.cup-final-standings li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 42px; padding: .5rem .8rem; font-size: .85rem; }
+.cup-final-standings li + li { border-top: 1px solid #ffffff19; }
+.cup-final-standings li.player { background: #ff925c20; box-shadow: inset 3px 0 #ff925c; }
+.cup-final-standings li strong { min-width: 0; overflow-wrap: anywhere; }
+.cup-final-standings li span { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--menu-muted); }
+.cup-final-note { margin: 0; color: var(--menu-muted); font-size: .78rem; line-height: 1.35; }
+.cup-final-details { border-top: 1px solid #ffffff20; }
+.cup-final-details > summary { min-height: 44px; }
+@media (min-width: 640px) and (max-height: 500px) {
+  #app .cup-final-results:not(.results-splits-open) .modal-card { width: min(46rem, 100%); }
+  #app .cup-final-results:not(.results-splits-open) .modal-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
+  .cup-final-results .results-celebration { grid-column: 1; grid-row: span 2; align-self: stretch; }
+  .cup-final-details, .cup-final-results .cup-final-note { grid-column: 1 / -1; }
+}
+
+.cup-final-placement { display: grid; justify-items: center; gap: .3rem; padding: 1rem; border-radius: 1rem; background: #14212ce8; }
+.cup-final-placement strong { font: italic 800 clamp(1.8rem, 8vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif; }
+.cup-final-placement span { font-size: .8rem; color: var(--menu-muted); }
+
+.cup-final-stats .cup-local-points { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
+.cup-final-stats .cup-local-points strong { font-size: 1rem; }

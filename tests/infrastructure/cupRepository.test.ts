@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, cupTrackIds, createCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import type { KeyValueStore } from '@/application/ports/storage'
 
@@ -70,4 +70,20 @@ describe('Cup lineup persistence', () => {
     })
   })
 
+})
+
+it('migrates an unpublished single-slot result, preserves account ownership, and isolates malformed pending entries', () => {
+  const storage = memoryStore()
+  let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
+  const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+  for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+  const repo = new BrowserCupRepository(storage)
+  storage.set('trackforge-cup-v1', JSON.stringify({ version: 2, checkpoint: null, bestPlacement: 1, lastCompleted: cup }))
+  expect(repo.load().pendingPublications).toEqual([cup])
+  storage.set('trackforge-cup-v1', JSON.stringify({ version: 2, checkpoint: createCup(), bestPlacement: 1, lastCompleted: cup,
+    pendingPublications: [null, cup, cup, { ...cup, publicationOwner: {} }] }))
+  expect(repo.load().pendingPublications).toEqual([cup])
+  expect(repo.load().checkpoint).toEqual(createCup())
+  expect(repo.save({ ...repo.load(), pendingPublications: [] })).toBe(true)
+  expect(repo.load().pendingPublications).toEqual([])
 })

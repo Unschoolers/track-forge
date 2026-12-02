@@ -35,7 +35,8 @@ import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createCupModal } from '@/ui/modals/cupModal'
 import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
-import { completedCupSubmission, cupRoundCount } from '@/application/race/circuitCup'
+import { weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { button, element } from '@/ui/dom'
@@ -565,18 +566,72 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
 
-  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
-    const cup = final ? state.cup : null
-    const run = cup ? completedCupSubmission(cup) : undefined
-    const wrongAccount = cup?.rewardOwner && this.runtime.cloudProgress?.snapshot()?.userId !== cup.rewardOwner
-    if (final && !run) return modal
-    const board = run?.board ?? 'weekly-v1'
-    const panel = createCupLeaderboardPanel(wrongAccount ? undefined : this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
-      board, run, state.preferences.displayName)
+  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v1')
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
     this.overlayCleanup = () => { panel.cleanup(); previous?.() }
     return modal
+  }
+
+  private decorateCupFinish(modal: HTMLElement, state: AppSnapshot, archived = false): HTMLElement {
+    const cup = archived ? state.cupProgress?.lastCompleted : state.cup
+    const run = cup ? completedCupSubmission(cup) : undefined
+    const owner = cup && cupPublicationOwner(cup)
+    const wrongAccount = Boolean(owner && this.runtime.cloudProgress?.snapshot()?.userId !== owner)
+    const expired = run?.week !== undefined && run.week !== weeklyCupId(Date.now())
+    const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
+    if (finish) {
+      finish.disabled = Boolean(state.cupPublishing || (archived && (wrongAccount || expired)))
+      if (state.cupPublishing) finish.textContent = 'Publishing…'
+    }
+    if (run) {
+      const status = element('p', 'cup-final-note')
+      status.setAttribute('role', 'status')
+      status.textContent = state.cupPublishing ? 'Saving your result online…' :
+        archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
+        wrongAccount ? 'Connect the original account to publish. Your earned reward remains private.' :
+        expired ? 'Weekly Cup closed · Result remains saved locally.' :
+        archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
+        'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'
+      if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
+      else modal.querySelector('.modal-footer')?.prepend(status)
+    }
+    return modal
+  }
+
+  private appendPendingCupResults(modal: HTMLElement, state: AppSnapshot): void {
+    const pending = pendingCupPublications(state.cupProgress)
+    if (!pending.length) return
+    const body = modal.querySelector('.modal-body')
+    const list = element('section', 'cup-pending-results')
+    list.append(element('h3', 'cup-lineup-heading', 'Pending publication · ' + pending.length))
+    const cloud = this.runtime.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const rememberedOwner = owner ?? cloud?.rememberedUserId?.()
+    for (const [index, cup] of pending.entries()) {
+      const run = completedCupSubmission(cup)
+      if (!run) continue
+      const row = element('div', 'cup-track-row')
+      const name = run.board === 'weekly-v1' ? 'Weekly World Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+      const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
+      const expired = run.week !== undefined && run.week !== weeklyCupId(Date.now())
+      const bound = cupPublicationOwner(cup)
+      const label = element('span', 'cup-track-name', name + ' · ' + run.difficulty + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
+      const retry = button('Retry', 'cup-pending-retry-' + index, () => this.controller.dispatch({ type: 'cup-publish-completed', index }), 'button')
+      retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
+      const discard = button('Discard', 'cup-pending-discard-' + index, () => {
+        if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
+      }, 'button')
+      discard.disabled = Boolean(state.cupPublishing || (bound && bound !== rememberedOwner))
+      const actions = element('div', 'cup-track-actions')
+      // The latest result already has its own primary retry in the footer.
+      if (!state.cupProgress?.lastCompleted || cupPublicationKey(cup) !== cupPublicationKey(state.cupProgress.lastCompleted)) actions.append(retry)
+      actions.append(discard)
+      row.append(label, actions)
+      list.append(row)
+    }
+    body?.append(list)
   }
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
@@ -667,9 +722,21 @@ export class DomUiHost implements UiHost {
           declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
         }, this.runtime.nearbyConnections, flyover)
       }
-      case 'cup':
-        return this.attachCupLeaderboard(createCupModal(state, {
+      case 'cup': {
+        if (state.overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
+          const latest = state.cupProgress.lastCompleted
+          const pending = pendingCupPublications(state.cupProgress)
+          const latestKey = cupPublicationKey(latest)
+          const modal = createCupFinalModal(latest,
+            () => this.controller.dispatch({ type: 'cup-publish-completed' }), state.preferences.displayName,
+            { close, retryable: pending.some(cup => cupPublicationKey(cup) === latestKey) })
+          this.appendPendingCupResults(modal, state)
+          return this.decorateCupFinish(modal, state, true)
+        }
+        const modal = createCupModal(state, {
           close,
+          navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
+          difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
           addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
           loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
           loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
@@ -679,9 +746,14 @@ export class DomUiHost implements UiHost {
           startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
-        }), state)
+        }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
+          rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
+          integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
+        if (state.overlay.view === 'completed') this.appendPendingCupResults(modal, state)
+        return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal
+      }
       case 'cup-final':
-        return state.cup ? this.attachCupLeaderboard(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state, true) : undefined
+        return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state) : undefined
       case 'results': {
         const result = this.runtime.raceSession.snapshot().result
         if (!result) return undefined
@@ -725,7 +797,7 @@ export class DomUiHost implements UiHost {
             updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
           })
         }
-        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.attachCupLeaderboard(modal, state, true) : modal
+        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
       }
       case 'track-library':
         return createTrackLibraryModal(state, {

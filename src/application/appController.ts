@@ -187,6 +187,8 @@ export class AppController {
       rewardOwner: () => this.cloudOwner(),
       queueWeeklyReward: cup => this.queueWeeklyReward(cup),
       cupStore: dependencies.cupStore,
+      cloud: dependencies.cloudProgress,
+      isOnline: () => dependencies.isOnline?.() ?? true,
       nearby: dependencies.nearby,
       raceSession: dependencies.raceSession,
       geometry: dependencies.geometry,
@@ -255,7 +257,7 @@ export class AppController {
           (this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results')) {
         const { cup } = this.state
         const { standings } = snapshot.result
-        if (cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
+        if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
           const updated = recordCupResult(retryCupRace(cup), standings, cup.completedAt ?? this.now())
           const { progress, notice } = this.cupFlow.persistCup(updated)
           this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
@@ -301,7 +303,7 @@ export class AppController {
 
   dispatch(command: AppCommand): void {
     // Do not allow another edit, navigation or share response to race a commit.
-    if (this.persistencePending || this.destroyed) return
+    if (this.persistencePending || this.destroyed || this.state.cupPublishing) return
     if (this.editorExitFlow.intercept(command)) return
     switch (command.type) {
       case 'go-home':
@@ -386,6 +388,7 @@ export class AppController {
         }
         break
       case 'open-cup':
+      case 'cup-navigate':
       case 'cup-add-track':
       case 'cup-load-curated':
       case 'cup-load-classic':
@@ -396,6 +399,8 @@ export class AppController {
       case 'host-nearby-cup':
       case 'resume-cup':
       case 'next-cup-race':
+      case 'cup-publish-completed':
+      case 'cup-discard-publication':
         this.cupFlow.dispatch(command)
         break
       case 'set-race-lighting':
@@ -754,6 +759,7 @@ export class AppController {
 
   destroy(): void {
     this.destroyed = true
+    this.cupFlow.destroy()
     this.automaticSync?.abort(new Error('Synchronization stopped.'))
     this.clearFollowup()
     this.editorSession.discardPendingSave()
@@ -901,7 +907,8 @@ export class AppController {
       const returnTo = overlay.type === 'track-library' && overlay.purpose === 'cup'
         ? overlay.cupReturnTo
         : undefined
-      const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}) }
+      const cupView = overlay.type === 'track-library' && overlay.purpose === 'cup' ? overlay.cupView : undefined
+      const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}), ...(cupView ? { view: cupView } : {}) }
       const lineup = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
       if (decision.lineupFull) {
         this.update({ ...this.state, overlay: cupOverlay, notice: 'Cup is limited to 12 races.' })
@@ -1085,7 +1092,7 @@ export class AppController {
       return
     }
     if (overlay.type === 'cup') {
-      this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : { type: 'none' }, notice: null })
+      this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : overlay.view ? { type: 'cup' } : { type: 'none' }, notice: null })
       return
     }
     if (overlay.type === 'player-name' && !this.state.preferences.displayName) return
@@ -1103,7 +1110,7 @@ export class AppController {
     }
     if (overlay.type === 'track-library' && overlay.purpose === 'cup') {
       this.update({ ...this.state, overlay: { type: 'cup',
-        ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}) }, notice: null })
+        ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}), ...(overlay.cupView ? { view: overlay.cupView } : {}) }, notice: null })
       return
     }
     if (overlay.type === 'track-library' && overlay.purpose === 'nearby') {
@@ -1344,8 +1351,9 @@ export class AppController {
         phase('rewards')
         report?.(.35, 'Recovering earned rewards')
         // A completed checkpoint is a second durable source if the outbox write failed.
-        const checkpoint = this.state.cupProgress?.checkpoint
-        if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
+        for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted, ...(this.state.cupProgress?.pendingPublications ?? [])]) {
+          if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
+        }
         await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
         checkAccount()
         const integrity = await cloud.reconcileRewards(signal)
