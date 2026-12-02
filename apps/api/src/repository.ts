@@ -273,7 +273,7 @@ export function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId
 // Durable entitlement is independent of its delivery receipt. Both are retained
 // permanently in the same /userId partition. Only internal server rules create them.
 type RewardSpec =
-  | { readonly source: 'weekly-cup'; readonly week: number; readonly outfitId: string }
+  | { readonly source: 'weekly-cup'; readonly week: number; readonly outfitId: string; readonly completedAt?: number }
   | { readonly source: 'quest'; readonly period: QuestPeriod; readonly periodId: number; readonly reward: QuestReward; readonly earnedAt: number };
 interface RewardEntitlement {
   id: string; userId: string; kind: 'reward-entitlement'; schemaVersion: 1;
@@ -320,8 +320,10 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   if (!saved) throw new Error('Reward entitlement not readable after creation.');
   return saved;
 }
-export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<void> {
-  await ensureReward(config, userId, { source: 'weekly-cup', week, outfitId: weeklyCup(week).reward }, now);
+export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number, completedAt?: number): Promise<void> {
+  const definition = weeklyCup(week);
+  if (completedAt !== undefined && (!Number.isSafeInteger(completedAt) || completedAt < definition.startsAt || completedAt >= definition.endsAt || completedAt > now)) throw new Error('Invalid weekly completion time.');
+  await ensureReward(config, userId, { source: 'weekly-cup', week, outfitId: definition.reward, ...(completedAt === undefined ? {} : { completedAt }) }, now);
 }
 /** Current quest counts in progress are themselves durable eligibility evidence.
  * Copy completed unclaimed old periods BEFORE any mutation can roll them over.
