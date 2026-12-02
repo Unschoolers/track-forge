@@ -285,8 +285,8 @@
 }
 .race-setup-modal .setup-lap-value .setup-ghost-indicator { position: static; display: block; margin: 0 auto; }
 .race-setup-modal .setup-lap-step:disabled { opacity: .45; }
-.race-setup-modal .setup-settings-group .setup-cycle { padding-inline: .35rem 1.4rem; }
-.race-setup-modal .setup-settings-group .setup-cycle-arrow { right: .35rem; }
+#app .race-setup-modal .setup-settings-group .setup-cycle { padding-inline: .35rem 1.4rem; }
+#app .race-setup-modal .setup-settings-group .setup-cycle-arrow { right: .35rem; }
 .race-setup-modal .setup-settings-group .modal-subtitle { margin: 0; font-size: .73rem; }
 .race-setup-modal .setup-lighting-section { padding: 0; border: 0; }
-.race-setup-modal .setup-lighting-section .lighting-toggle { min-height: 54px; }
+#app .race-setup-modal .setup-lighting-section .lighting-toggle { min-height: 54px; }
