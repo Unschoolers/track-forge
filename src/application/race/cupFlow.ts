@@ -8,7 +8,7 @@ import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
 
 interface CupFlowDependencies {
   readonly snapshot: () => AppSnapshot
@@ -54,13 +54,15 @@ export class CupFlow {
         }
         break
       case 'cup-load-curated':
-        if (this.state.overlay.type === 'cup' &&
-            CURATED_CUP_TRACK_IDS.every(id => this.cupTrack(id))) {
-          this.setCupLineup(CURATED_CUP_TRACK_IDS)
+      case 'cup-load-classic': {
+        const lineup = command.type === 'cup-load-classic' ? DEFAULT_CUP_TRACK_IDS : CURATED_CUP_TRACK_IDS
+        if (this.state.overlay.type === 'cup' && lineup.every(id => this.cupTrack(id))) {
+          this.setCupLineup(lineup)
         } else if (this.state.overlay.type === 'cup') {
-          this.update({ ...this.state, notice: 'The curated Cup course is unavailable.' })
+          this.update({ ...this.state, notice: 'The official Cup course is unavailable.' })
         }
         break
+      }
       case 'cup-remove-track': {
         if (this.state.overlay.type !== 'cup') break
         const lineup = removeCupTrack(this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS, command.index)
