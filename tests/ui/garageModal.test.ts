@@ -138,14 +138,18 @@ it('previews the four podium racers and never equips a locked or retired avatar'
     { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:world-cup-racer', 'red:podium-racer'] })
   const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
   control('garage-outfit-tab').click()
-  expect(modal.querySelector('.garage-racer-art')).not.toBeNull()
+  expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
+  expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).toContain('locked')
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
   expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
   control('garage-car-red').click()
+  expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
+  expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).not.toContain('locked')
   control('garage-outfit-red:podium-racer').click()
   expect(outfit).toHaveBeenCalledWith('red', 'red:podium-racer')
   for (const car of ['green', 'yellow']) {
     control('garage-car-' + car).click()
+    expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
     expect(control('garage-outfit-' + car + ':podium-racer').disabled).toBe(true)
   }
 })
