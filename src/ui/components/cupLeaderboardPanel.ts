@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, cupScore, CUP_DIFFICULTIES, validCupName, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -9,7 +9,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   initialBoard: CupBoard = 'curated-v1', run?: CupSubmission, displayName?: string) {
   const root = element('section', 'cup-leaderboard')
   root.append(element('h3', 'cup-lineup-heading', 'GLOBAL LEADERBOARD'),
-    element('p', 'modal-subtitle', 'Casual online results · points first, total race time breaks ties.'))
+    element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
   const board = element('select')
   board.setAttribute('aria-label', 'Cup championship')
   for (const [value, label] of [['weekly-v1', 'Weekly World Cup'], ['curated-v1', 'Curated Cup'], ['classic-v1', 'Classic Cup']] as const) {
@@ -67,17 +67,22 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   function render(result: CupLeaderboard) {
     current = result
     rows.replaceChildren()
+    if (result.ranking !== CUP_RANKING) {
+      status.textContent = 'Leaderboard scoring update pending. Your stored results are preserved.'
+      personal.textContent = result.weeklyReward ? 'World Cup racer collectible unlocked: ' + result.weeklyReward.split(':')[0] : ''
+      return
+    }
     let rank = 0
     for (const [i, entry] of result.entries.entries()) {
       const previous = result.entries[i - 1]
-      if (!previous || previous.points !== entry.points || previous.timeMs !== entry.timeMs) rank = i + 1
+      if (!previous || previous.timeMs !== entry.timeMs) rank = i + 1
       const row = element('li', 'cup-track-row')
       row.append(element('span', 'cup-track-name', rank + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
-        element('span', 'cup-lineup-count', entry.points + ' pts · ' + formatRaceTime(entry.timeMs / 1000)))
+        element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
       rows.append(row)
     }
     status.textContent = result.entries.length ? 'Worldwide top 25' : 'No published results yet. Be the first!'
-    personal.textContent = (result.personalBest ? 'Your best: ' + result.personalBest.points + ' pts · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '') +
+    personal.textContent = (result.personalBest ? 'Your best: ' + cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '') +
       (result.weeklyReward ? ' · World Cup racer collectible unlocked: ' + result.weeklyReward.split(':')[0] : '')
   }
   async function request(action: 'load' | 'publish' | 'withdraw' | 'claim') {
@@ -106,7 +111,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   board.addEventListener('change', reset)
   level.addEventListener('change', reset)
   root.append(board, level, weeklyLabel, weekNav, load, status, rows, personal)
-  if (run) root.append(element('p', 'modal-subtitle', 'Optionally publish your completed Cup as “' + name + '”. Your in-game name, car, points and time are visible to other players.'), publish)
+  if (run) {
+    const { timeMs } = cupScore(run)
+    root.prepend(element('p', 'cup-lineup-heading', 'Cup Score: ' + cupPerformanceScore(timeMs).toLocaleString('en-US') + ' · ' + formatRaceTime(timeMs / 1000)))
+    root.append(element('p', 'modal-subtitle', 'Optionally publish your completed Cup as “' + name + '”. Your in-game name, car, score and total time are visible to other players.'), publish)
+  }
   root.append(claim, withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'
