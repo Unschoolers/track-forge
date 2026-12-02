@@ -6,9 +6,10 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
-type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
+type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' }>
 
 interface CupFlowDependencies {
   readonly snapshot: () => AppSnapshot
@@ -81,6 +82,18 @@ export class CupFlow {
         if (!this.validateCupTracks(ids)) break
         this.preCupTrack = this.state.currentTrack
         this.launchCupRace(createCup(this.state.preferences.car, this.state.preferences.difficulty, ids))
+        break
+      }
+      case 'start-weekly-cup': {
+        if (this.state.overlay.type !== 'cup') break
+        if (!isWeeklyCupId(command.week) || command.week !== weeklyCupId(Date.now())) {
+          this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
+          break
+        }
+        const weekly = weeklyCup(command.week)
+        if (!this.validateCupTracks(weekly.trackIds)) break
+        this.preCupTrack = this.state.currentTrack
+        this.launchCupRace(createWeeklyCup(this.state.preferences.car, this.state.preferences.difficulty, command.week))
         break
       }
       case 'host-nearby-cup': {
