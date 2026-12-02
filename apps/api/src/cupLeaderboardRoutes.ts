@@ -42,7 +42,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
       throw new HttpError(400, 'Invalid Cup week.')
     const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
+    const acknowledgementRequested = request.method === 'POST' && request.query.get('response') === 'ack'
     let weeklyReward: string | undefined
+    let mutationAction: 'publish' | 'withdraw' | 'claim-reward' | undefined
     const id = digest(JSON.stringify(['casual-cup-best', leaderboardId, userId]))
     const container = cosmosContainer(config, 'records')
     const item = container.item(id, leaderboardId)
@@ -56,11 +58,13 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     if (request.method === 'POST') {
       const body = await readBody(request)
       if (body.action === 'withdraw') {
+        mutationAction = 'withdraw'
         // Freeze closed standings before deleting a result, and preserve an earned podium.
         if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek && await read())
           await settlePodium(config, userId, week, difficulty, now)
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
       } else if (body.action === 'claim-reward') {
+        mutationAction = 'claim-reward'
         if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
         if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
         if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
@@ -91,9 +95,16 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+        mutationAction = 'publish'
         // Eligibility is durable, but cosmetics unlock only after rollover via reward reconciliation.
         // Legacy claim requests remain supported for closed seasons.
       }
+    }
+    // New clients can acknowledge a durable mutation without coupling success to
+    // the independent leaderboard preview queries below. The combined response
+    // remains the default for older clients.
+    if (acknowledgementRequested && mutationAction) {
+      return response(200, { accepted: true, action: mutationAction, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
     }
     const [top, mine] = await Promise.all([
       container.items.query<CupRecord>({

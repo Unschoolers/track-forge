@@ -16,8 +16,8 @@ vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodiu
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
-const request = (method: string, body?: unknown, difficulty = 'hard') => ({
-  method, headers: new Headers(), query: new URLSearchParams({ board: 'curated-v1', difficulty }),
+const request = (method: string, body?: unknown, difficulty = 'hard', acknowledgement = false) => ({
+  method, headers: new Headers(), query: new URLSearchParams({ board: 'curated-v1', difficulty, ...(acknowledgement ? { response: 'ack' } : {}) }),
   text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
 type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string }
@@ -83,6 +83,50 @@ it('keeps the fastest per account regardless of placement points, isolates diffi
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
+})
+
+it('acknowledges committed mutations without depending on leaderboard preview reads', async () => {
+  const f = setup()
+  f.query.mockImplementationOnce(() => ({ fetchAll: async () => { throw new Error('ranking read failed') } }))
+  const publish = await cupLeaderboardHandler(request('POST', {
+    action: 'publish', name: 'Racer', run: { board: 'curated-v1', difficulty: 'hard', car: 'red',
+      rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 10000 })) },
+  }, 'hard', true), context)
+  expect(publish.status).toBe(200)
+  expect(publish.jsonBody).toEqual({ accepted: true, action: 'publish' })
+  expect(f.rows.size).toBe(1)
+  expect(f.query).not.toHaveBeenCalled()
+
+  const withdraw = await cupLeaderboardHandler(request('POST', { action: 'withdraw' }, 'hard', true), context)
+  expect(withdraw.status).toBe(200)
+  expect(withdraw.jsonBody).toEqual({ accepted: true, action: 'withdraw' })
+  expect(f.rows.size).toBe(0)
+  expect(f.query).not.toHaveBeenCalled()
+
+  const legacy = setup()
+  legacy.query.mockImplementationOnce(() => ({ fetchAll: async () => { throw new Error('ranking read failed') } }))
+  const oldResponse = await legacy.publish('Racer', 10, 10000)
+  expect(oldResponse.status).toBe(503)
+  expect(legacy.rows.size).toBe(1)
+})
+
+it('keeps the combined response for old clients and includes reward data in opted-in claims', async () => {
+  const f = setup()
+  const saved = await f.publish('Racer', 10, 10000)
+  expect(saved.status).toBe(200)
+  expect(saved.jsonBody).toHaveProperty('entries')
+  expect(saved.jsonBody).not.toHaveProperty('accepted')
+
+  vi.useFakeTimers()
+  vi.setSystemTime(Date.UTC(2026, 11, 7) + 7 * 86400000 + 300000)
+  vi.mocked(settlePodium).mockResolvedValue('red:podium-racer')
+  const week = Date.UTC(2026, 11, 7) / 86400000
+  const claim = await cupLeaderboardHandler({
+    ...request('POST', { action: 'claim-reward' }, 'hard', true),
+    query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'ack' }),
+  } as unknown as HttpRequest, context)
+  expect(claim.status).toBe(200)
+  expect(claim.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'red:podium-racer' })
 })
 
 
