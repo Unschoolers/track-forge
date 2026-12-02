@@ -760,6 +760,83 @@ describe('AppController', () => {
     } finally { controller.destroy(); vi.useRealTimers() }
   })
 
+  it('preserves multiple pending Cups across reloads and retries only the chosen result', async () => {
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const finish = (ids: readonly string[], time: number) => {
+      let cup = createCup('blue', 'normal', ids, '111')
+      const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: time, lap: 1 }]
+      for (let i = 0; i < ids.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+      return cup
+    }
+    const first = finish(DEFAULT_CUP_TRACK_IDS, 10)
+    const second = finish(CURATED_CUP_TRACK_IDS, 12)
+    store.save({ checkpoint: second, bestPlacement: 1, lastCompleted: first })
+    const offline = setup(undefined, false, store)
+    offline.controller.dispatch({ type: 'resume-cup' })
+    offline.controller.dispatch({ type: 'next-cup-race' })
+    offline.controller.destroy()
+    expect(store.load().pendingPublications).toEqual([first, second])
+    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+      controller.dispatch({ type: 'cup-publish-completed', index: 0 })
+      await vi.waitFor(() => expect(store.load().pendingPublications).toEqual([second]))
+      expect(publish).toHaveBeenCalledWith(completedCupSubmission(first), 'Player', expect.any(AbortSignal))
+      expect(store.load().lastCompleted).toEqual(second)
+      expect(store.load().lastCompletedPublished).toBeUndefined()
+    } finally { controller.destroy() }
+  })
+
+  it('retains a pending result when the server accepts it but the local confirmation write fails', async () => {
+    const values = new Map<string, string>()
+    let failConfirmation = true
+    const store = new BrowserCupRepository({
+      get: key => values.get(key) ?? null,
+      set: (key, value) => {
+        if (failConfirmation && JSON.parse(value).lastCompletedPublished === true) return false
+        values.set(key, value); return true
+      },
+      remove: key => values.delete(key),
+    })
+    let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
+    store.save({ checkpoint: cup, bestPlacement: null })
+    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
+    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race' })
+      await vi.waitFor(() => expect(controller.snapshot().notice).toContain('local confirmation could not be saved'))
+      expect(store.load().pendingPublications).toEqual([cup])
+      expect(controller.snapshot().cupProgress?.pendingPublications).toEqual([cup])
+      expect(controller.snapshot().cupProgress?.lastCompletedPublished).toBe(false)
+      failConfirmation = false
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+      controller.dispatch({ type: 'cup-publish-completed' })
+      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+      expect(publish).toHaveBeenCalledTimes(2)
+      expect(store.load().pendingPublications).toEqual([])
+    } finally { controller.destroy() }
+  })
+
+  it.each([{ view: 'classic' as const }, { view: 'curated' as const }])('freezes the account for a new $view Cup', ({ view }) => {
+    const cloud = { snapshot: () => ({ userId: '111' }) } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view })
+      controller.dispatch({ type: 'start-cup' })
+      expect(controller.snapshot().cup?.publicationOwner).toBe('111')
+    } finally { controller.destroy() }
+  })
+
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })

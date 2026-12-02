@@ -383,6 +383,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
     stats.append(score, time)
     points.querySelector('small')!.textContent = 'Local placement points'
+    points.classList.add('cup-local-points')
     stats.append(points)
     frame.body.append(stats)
   } else {

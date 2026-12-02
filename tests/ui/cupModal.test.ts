@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
-import { createCup } from '@/application/race/circuitCup'
+import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
 import { createCupModal } from '@/ui/modals/cupModal'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
@@ -110,4 +110,23 @@ describe('Championship menu', () => {
     expect(overlay.querySelector('[data-action="cup-add-track"]')).toBeNull()
     expect(overlay.querySelector<HTMLButtonElement>('[data-action="start-cup"]')?.disabled).toBe(false)
   })
+})
+
+it('shows the featured reward color and earned status without a claim control', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const now = Date.UTC(2026, 11, 1)
+    vi.setSystemTime(now)
+    const week = Date.UTC(2026, 10, 30) / 86400000
+    let cup = createWeeklyCup('red', 'normal', week, '111')
+    const standings = [{ id: 'player', car: 'red' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    for (let i = 0; i < 3; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings, now)
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'weekly' }, cupProgress: { checkpoint: cup, bestPlacement: null } },
+      actions(), undefined, { account: null, rememberedOwner: '111' })
+    const reward = overlay.querySelector<HTMLElement>('.cup-weekly-reward')
+    expect(reward?.dataset.featuredCar).toBe('blue')
+    expect(reward?.textContent).toContain('Earned · Awaiting season close')
+    expect(reward?.textContent).toContain('2026-12-07 (00:00 UTC)')
+    expect(reward?.querySelector('button')).toBeNull()
+  } finally { vi.useRealTimers() }
 })

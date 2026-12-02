@@ -409,3 +409,6 @@
 .cup-final-placement { display: grid; justify-items: center; gap: .3rem; padding: 1rem; border-radius: 1rem; background: #14212ce8; }
 .cup-final-placement strong { font: italic 800 clamp(1.8rem, 8vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif; }
 .cup-final-placement span { font-size: .8rem; color: var(--menu-muted); }
+
+.cup-final-stats .cup-local-points { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
+.cup-final-stats .cup-local-points strong { font-size: 1rem; }

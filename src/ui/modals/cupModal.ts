@@ -1,4 +1,6 @@
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, completedCupSubmission, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import type { CloudAccount } from '@/application/progression/cloudProgress'
+import type { RewardIntegrity } from '@/domain/progression/rewards'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -35,7 +37,7 @@ function cupName(ids: readonly string[], weeklyId?: number): string {
   return board === 'classic-v1' ? titles.classic : board === 'curated-v1' ? titles.curated : titles.custom
 }
 
-export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService): HTMLElement {
+export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined }): HTMLElement {
   const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
   const frame = createModalFrame(view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
@@ -114,9 +116,16 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   if (view === 'weekly' && weekly) {
     const reward = element('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
-    reward.append(element('span', 'cup-eyebrow', 'Weekly reward'),
+    const owner = rewardContext?.account?.userId ?? rewardContext?.rememberedOwner
+    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.reward)
+    const earned = Boolean(owner && (rewardContext?.integrity?.recent.some(entry => entry.id === 'reward:cup:' + weekly.week) ||
+      [checkpoint, state.cupProgress?.lastCompleted,
+        ...pendingCupPublications(state.cupProgress)].some(cup => cup?.rewardOwner === owner && cup.weeklyId === weekly.week &&
+          cup.completedAt !== undefined && cup.completedAt >= weekly.startsAt && cup.completedAt < weekly.endsAt && Boolean(completedCupSubmission(cup)))))
+    const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
+    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : earned ? 'Earned · Awaiting season close' : 'Weekly reward'),
       element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
+      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' : earned ? 'Unlocks automatically after ' + closes : 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + closes))
     frame.body.append(reward)
   }
   if (!hosting) {
