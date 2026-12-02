@@ -64,6 +64,8 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 
 ## Weekly World Cup (solo v2)
 
+- The championship hub hero reads the current solo board's personal worldwide rank on open. A connected player without a published result is Unranked; disconnected, loading and unavailable states never imply an unranked result. Navigation cancels the read. The full leaderboard and hero share exact-time tie handling.
+
 - Three rotating official tracks, one lap/run each. A new weekly checkpoint freezes the week, lineup, stock car and solo ruleset. All four factory cars remain eligible. No AI opponents, difficulty choice, random starting grid or garage performance tuning. A personal-best ghost is optional and non-colliding; its absence does not change the race mode.
 - One worldwide leaderboard per week. The API uses board `weekly-v2` and the fixed compatibility transport slot `normal`; other difficulty values are rejected. The ranking is combined exact elapsed milliseconds; displayed Cup Score is derived from that time. Only completed rounds with measured times qualify. One best per account per week; retries are unlimited. Ties share rank.
 - Legacy `weekly-v1` results and checkpoints keep their old identity and can never qualify on the solo board or receive podium rewards. Existing Classic/Curated boards retain compatibility; custom and Nearby remain local. Historical data is not rewritten. New solo results are never counted as a local first-place championship.
