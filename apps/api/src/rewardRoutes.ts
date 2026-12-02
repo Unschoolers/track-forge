@@ -21,7 +21,7 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       if (!submission || submission.run.week === undefined || submission.completedAt > now) throw new HttpError(400, 'Invalid weekly reward completion.')
       // Casual historical submissions may recover their cosmetic, never change closed rankings.
       // The server determines the reward; the client supplies only completion evidence.
-      await recordWeeklyCupEntitlement(config, userId, submission.run.week, now)
+      await recordWeeklyCupEntitlement(config, userId, submission.run.week, now, submission.completedAt)
       return response(200, { accepted: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
