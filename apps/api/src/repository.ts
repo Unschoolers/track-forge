@@ -1,6 +1,11 @@
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
+import { randomInt } from 'node:crypto';
+import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../src/domain/progression/quests.js';
+import { addRandomCans, featuredPaintCar } from '../../../src/domain/progression/carPaint.js';
+import { weeklyCup, isWeeklyCupId } from '../../../src/domain/race/cupLeaderboard.js';
+import { isCollectibleOutfit } from '../../../src/domain/progression/outfits.js';
 import { CAR_IDS } from '../../../src/domain/carId.js';
 import { cosmosContainer } from "./cloudCosmos.js";
 import type { ApiConfig } from "./config.js";
@@ -56,12 +61,13 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string } | { type: 'paint-purchase'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string };
 
-function entry(current: PlayerProgress, next: PlayerProgress, now: number, type: PaintTransactionType, sourceId: string): StoredPaintTransaction {
+function entry(current: PlayerProgress, next: PlayerProgress, now: number, type: PaintTransactionType, sourceId: string, earnedAt?: number): StoredPaintTransaction {
   const sequence = (current.paintSequence ?? 0) + 1;
   return { id: 'paint:' + sourceId, userId: current.userId, kind: 'paint-transaction', schemaVersion: 1,
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
+    ...(earnedAt === undefined ? {} : { earnedAt }),
     delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
 }
@@ -179,6 +185,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     const current = await ensurePaintLedger(config, userId, now);
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     if (duplicate) return { progress: current, transaction: duplicate };
+    await preserveExpiredQuestRewards(config, current, now);
     const next = change(current);
     if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
     if (next === current) return { progress: current };
@@ -194,7 +201,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
         if (unlocks.length === 1 && PAINT_IDS.every(color => (delta[color] ?? 0) <= 0)) command = { type: 'paint-purchase', sourceId: 'unlock:' + unlocks[0] };
       }
       if (!command || (command.type === 'quest-reward' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
-      const transaction = entry(current, document, now, command.type, command.sourceId);
+      const transaction = entry(current, document, now, command.type, command.sourceId, command.type === 'quest-reward' ? command.earnedAt : undefined);
       document.paintSequence = transaction.sequence;
       const publicTransaction = decodePaintTransaction(transaction);
       if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
@@ -248,6 +255,7 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     if (duplicate) return current;
     requireCurrentActivity(activity, now);
+    await preserveExpiredQuestRewards(config, current, now);
     const quest = recordVerifiedActivity(current, now, activity.id, activity.event);
     const next = advanceSeasonal(quest, catalog, activity.occurredAt, activity.event);
     const document = nextDocument(current, next);
@@ -259,4 +267,178 @@ export async function commitVerifiedActivity(config: ApiConfig, userId: string, 
 /** Future verified event/purchase integration; never directly callable by HTTP clients. */
 export function commitVerifiedOutfit(config: ApiConfig, userId: string, outfitId: string) {
   return changeProgress(config, userId, current => grantVerifiedOutfit(current, outfitId));
+}
+
+
+// Durable entitlement is independent of its delivery receipt. Both are retained
+// permanently in the same /userId partition. Only internal server rules create them.
+type RewardSpec =
+  | { readonly source: 'weekly-cup'; readonly week: number; readonly outfitId: string }
+  | { readonly source: 'quest'; readonly period: QuestPeriod; readonly periodId: number; readonly reward: QuestReward; readonly earnedAt: number };
+interface RewardEntitlement {
+  id: string; userId: string; kind: 'reward-entitlement'; schemaVersion: 1;
+  spec: RewardSpec; recordedAt: number; status: 'pending' | 'granted'; grantedAt?: number; ttl: -1; _etag?: string;
+}
+interface OutfitReceipt {
+  id: string; userId: string; kind: 'reward-grant'; entitlementId: string; outfitId: string; grantedAt: number; ttl: -1;
+}
+function rewardId(spec: RewardSpec): string {
+  return spec.source === 'weekly-cup' ? 'reward:cup:' + spec.week : 'reward:quest:' + spec.period + ':' + spec.periodId + ':' + spec.reward;
+}
+function validateReward(row: RewardEntitlement, userId: string, id: string): RewardEntitlement {
+  const spec = row.spec;
+  if (row.kind !== 'reward-entitlement' || row.schemaVersion !== 1 || row.userId !== userId || row.id !== id ||
+      !row._etag || !Number.isSafeInteger(row.recordedAt) || row.recordedAt < 0 ||
+      (row.status !== 'pending' && row.status !== 'granted') ||
+      (row.status === 'granted' && (!Number.isSafeInteger(row.grantedAt) || row.grantedAt! < row.recordedAt)) ||
+      !spec || (spec.source === 'weekly-cup' ? !isWeeklyCupId(spec.week) || weeklyCup(spec.week).reward !== spec.outfitId
+        : spec.source !== 'quest' || (spec.period !== 'daily' && spec.period !== 'weekly') ||
+          !Number.isSafeInteger(spec.periodId) || !Number.isSafeInteger(spec.earnedAt) ||
+          periodIds(spec.earnedAt)[spec.period] !== spec.periodId || !QUEST_REWARDS.includes(spec.reward)) ||
+      rewardId(spec) !== id) throw new Error('Invalid reward entitlement.');
+  return row;
+}
+async function readReward(config: ApiConfig, userId: string, id: string): Promise<RewardEntitlement | null> {
+  try {
+    const { resource } = await withCosmosRetry(() => container(config).item(id, userId).read<RewardEntitlement>());
+    return resource ? validateReward(resource, userId, id) : null;
+  } catch (error) { if (isNotFoundError(error)) return null; throw error; }
+}
+async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec, now: number): Promise<RewardEntitlement> {
+  const id = rewardId(spec);
+  const existing = await readReward(config, userId, id);
+  if (existing) return existing;
+  const row: RewardEntitlement = { id, userId, kind: 'reward-entitlement', schemaVersion: 1,
+    spec, recordedAt: now, status: 'pending', ttl: -1 };
+  try { await container(config).items.create(row); }
+  catch (error) { if (!isConflictError(error)) throw error; }
+  const saved = await readReward(config, userId, id);
+  if (!saved) throw new Error('Reward entitlement not readable after creation.');
+  return saved;
+}
+export async function recordWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<void> {
+  await ensureReward(config, userId, { source: 'weekly-cup', week, outfitId: weeklyCup(week).reward }, now);
+}
+/** Current quest counts in progress are themselves durable eligibility evidence.
+ * Copy completed unclaimed old periods BEFORE any mutation can roll them over.
+ * A crash after the copy leaves both sources intact; the paint receipt ID deduplicates. */
+async function preserveExpiredQuestRewards(config: ApiConfig, current: PlayerProgress, now: number): Promise<void> {
+  const ids = periodIds(now);
+  for (const period of ['daily', 'weekly'] as const) {
+    const progress = current.ledger[period];
+    if (progress.id >= ids[period]) continue;
+    const earnedAt = (progress.id + (period === 'daily' ? 1 : 7)) * 86_400_000 - 1;
+    for (const reward of claimableRewards(progress, period)) {
+      await ensureReward(config, current.userId, { source: 'quest', period, periodId: progress.id, reward, earnedAt }, now);
+    }
+  }
+}
+async function readOutfitReceipt(config: ApiConfig, row: RewardEntitlement): Promise<OutfitReceipt | null> {
+  const id = 'grant:' + row.id;
+  try {
+    const { resource } = await container(config).item(id, row.userId).read<OutfitReceipt>();
+    if (!resource) return null;
+    if (row.spec.source !== 'weekly-cup' || resource.id !== id || resource.userId !== row.userId ||
+        resource.kind !== 'reward-grant' || resource.entitlementId !== row.id ||
+        resource.outfitId !== row.spec.outfitId || !Number.isSafeInteger(resource.grantedAt)) throw new Error('Invalid outfit reward receipt.');
+    return resource;
+  } catch (error) { if (isNotFoundError(error)) return null; throw error; }
+}
+async function deliverOutfit(config: ApiConfig, row: RewardEntitlement, now: number): Promise<number> {
+  if (row.spec.source !== 'weekly-cup' || !isCollectibleOutfit(row.spec.outfitId)) throw new Error('Invalid outfit entitlement.');
+  const outfitId = row.spec.outfitId;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const duplicate = await readOutfitReceipt(config, row);
+    if (duplicate) return duplicate.grantedAt;
+    const current = await readProgress(config, row.userId);
+    if (!current) throw new HttpError(409, 'Initialize your inventory first.');
+    const next = grantVerifiedOutfit(current, outfitId);
+    const document = nextDocument(current, next);
+    const receipt: OutfitReceipt = { id: 'grant:' + row.id, userId: row.userId, kind: 'reward-grant',
+      entitlementId: row.id, outfitId, grantedAt: now, ttl: -1 };
+    if (await commitReceipt(config, current, receipt, document)) return now;
+  }
+  throw new HttpError(409, 'Reward inventory changed; retry.');
+}
+async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: number): Promise<void> {
+  if (row.status === 'granted') return;
+  let grantedAt: number;
+  if (row.spec.source === 'weekly-cup') grantedAt = await deliverOutfit(config, row, now);
+  else {
+    const spec = row.spec;
+    const sourceId = 'quest:' + spec.period + ':' + spec.periodId + ':' + spec.reward;
+    const result = await changeProgressWithReceipt(config, row.userId, current => {
+      const count = rewardCans(spec.period, spec.reward);
+      if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.');
+      const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
+        featuredPaintCar(periodIds(spec.earnedAt).weekly), spec.period === 'weekly');
+      // Mark the old period claimed if it has not yet been rolled over.
+      const old = current.ledger[spec.period];
+      const ledger = { ...current.ledger, inventory, balance: paintTotal(inventory),
+        ...(old.id === spec.periodId ? { [spec.period]: { ...old, claimed: [...new Set([...old.claimed, spec.reward])] } } : {}) };
+      return { ...current, ledger };
+    }, { type: 'quest-reward', sourceId, earnedAt: spec.earnedAt }, now);
+    if (!result.transaction) throw new Error('Reward delivery missing paint receipt.');
+    grantedAt = result.transaction.timestamp;
+  }
+  // The authoritative receipt and inventory were committed atomically.
+  // A separate, retryable status projection cannot duplicate delivery.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const latest = await readReward(config, row.userId, row.id);
+    if (!latest) throw new Error('Reward entitlement disappeared.');
+    if (latest.status === 'granted') return;
+    const { _etag, ...document } = latest;
+    try {
+      await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt) },
+        { accessCondition: { type: 'IfMatch', condition: _etag! } });
+      return;
+    } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
+  }
+  throw new HttpError(409, 'Reward status changed; retry.');
+}
+export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<string | null> {
+  const row = await readReward(config, userId, 'reward:cup:' + week);
+  if (!row) return null;
+  await deliverReward(config, row, now);
+  return weeklyCup(week).reward;
+}
+async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean): Promise<RewardEntitlement[]> {
+  const result = await withCosmosRetry(() => container(config).items.query<RewardEntitlement>({
+    query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user' +
+      (pendingOnly ? ' AND c.status = @status ORDER BY c.recordedAt ASC' : ' ORDER BY c.recordedAt DESC'),
+    parameters: [{ name: '@kind', value: 'reward-entitlement' }, { name: '@user', value: userId },
+      ...(pendingOnly ? [{ name: '@status', value: 'pending' }] : [])],
+  }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
+  return result.resources.map(row => validateReward(row, userId, row.id));
+}
+export async function inspectRewardIntegrity(config: ApiConfig, userId: string) {
+  const current = await readProgress(config, userId);
+  const rows = await rewardRows(config, userId, false);
+  const pending = await rewardRows(config, userId, true);
+  let missingReceipts = 0;
+  let missingOutfits = 0;
+  for (const row of rows.slice(0, 25)) {
+    if (row.status !== 'granted') continue;
+    if (row.spec.source === 'weekly-cup') {
+      if (!await readOutfitReceipt(config, row)) missingReceipts++;
+      if (!current?.ownedOutfits.includes(row.spec.outfitId)) missingOutfits++;
+    } else if (!await readPaintTransaction(config, userId, 'paint:' + row.id.slice('reward:'.length))) missingReceipts++;
+  }
+  return { sampled: Math.min(rows.length, 25), complete: rows.length <= 25, pending: Math.min(pending.length, 25),
+    pendingMore: pending.length > 25, missingReceipts, missingOutfits,
+    currentQuestEntitlements: current ? claimableRewards(current.ledger.daily, 'daily').length + claimableRewards(current.ledger.weekly, 'weekly').length : 0,
+    completedSeasonal: current?.seasonalProgress?.filter(event => event.completed).length ?? 0,
+    recent: rows.slice(0, 25).map(row => ({ id: row.id, source: row.spec.source, status: row.status,
+      recordedAt: row.recordedAt, grantedAt: row.grantedAt ?? null,
+      label: row.spec.source === 'weekly-cup' ? row.spec.outfitId : row.spec.period + ' ' + row.spec.reward })),
+  };
+}
+export async function reconcileRewardEntitlements(config: ApiConfig, userId: string, now: number) {
+  const current = await readProgress(config, userId);
+  if (!current) throw new HttpError(409, 'Initialize your inventory first.');
+  await preserveExpiredQuestRewards(config, current, now);
+  const pending = await rewardRows(config, userId, true);
+  let recovered = 0;
+  for (const row of pending.slice(0, 25)) { await deliverReward(config, row, now); recovered++; }
+  return { recovered, ...(await inspectRewardIntegrity(config, userId)) };
 }
