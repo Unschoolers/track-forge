@@ -593,7 +593,7 @@ export class DomUiHost implements UiHost {
         wrongAccount ? 'Connect the original account to publish. Your earned reward remains private.' :
         expired ? 'Weekly Cup closed · Result remains saved locally.' :
         archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
-        'Finish Cup saves your result and publishes your in-game name, car, points and time.'
+        'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
       else modal.querySelector('.modal-footer')?.prepend(status)
     }

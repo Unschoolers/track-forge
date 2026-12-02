@@ -674,7 +674,7 @@ describe('AppController', () => {
     expect(final.controller.snapshot().overlay.type).toBe('cup-final')
     expect(final.raceSession.start).not.toHaveBeenCalled()
     final.controller.dispatch({ type: 'next-cup-race' })
-    expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS, lastCompleted: cup })
+    expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS, lastCompleted: cup, pendingPublications: [cup] })
   })
 
   it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
@@ -685,11 +685,12 @@ describe('AppController', () => {
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async () => {
-      expect(store.load().lastCompleted).toEqual(cup)
+      expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
+      expect(store.load().pendingPublications).toHaveLength(1)
       if (outcome === 'failure') throw new Error('Network unavailable')
       return { entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }
     })
-    const cloud = { snapshot: () => ({ userId: 'account' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
     try {
       controller.dispatch({ type: 'resume-cup' })
@@ -699,7 +700,8 @@ describe('AppController', () => {
       expect(publish).toHaveBeenCalledTimes(1)
       expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
       await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
-      expect(store.load().lastCompleted).toEqual(cup)
+      expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
+      expect(store.load().pendingPublications).toHaveLength(outcome === 'success' ? 0 : 1)
       expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
       expect(controller.snapshot().notice).toContain(outcome === 'success' ? 'Cup published' : 'Publication not confirmed')
       if (outcome === 'failure') {
@@ -713,7 +715,7 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
-  it('publishes a weekly championship under its frozen week and announces the reward', async () => {
+  it('publishes a weekly championship under its frozen week and announces deferred reward', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const now = Date.UTC(2026, 11, 1)
     vi.setSystemTime(now)
@@ -724,15 +726,15 @@ describe('AppController', () => {
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true }, weeklyReward: 'blue:world-cup-racer' }))
-    const cloud = { snapshot: () => ({ userId: 'account' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true } }))
+    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
     try {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
       await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
       expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
-      expect(controller.snapshot().notice).toContain('World Cup racer unlocked')
+      expect(controller.snapshot().notice).toContain('Weekly reward unlocks after the season ends')
     } finally { controller.destroy(); vi.useRealTimers() }
   })
 

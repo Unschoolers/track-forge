@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { CUP_BOARDS, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { featuredPaintCar } from '@/domain/progression/carPaint'
+import { CUP_BOARDS, CUP_RANKING, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
 import { createCup, createWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
 it('matches the actual official lineups and excludes custom or reordered cups', () => {
@@ -24,10 +25,19 @@ it('publishes only a completed cup with measured times and replaces a retried ro
   expect(run).toMatchObject({ board: 'curated-v1', car: 'red', difficulty: 'hard' })
   if (!run) throw new Error('Expected a completed Cup')
   expect(cupScore(run)).toMatchObject({ points: 30, timeMs: 80000 })
-  expect(cupScore({ ...run, rounds: run.rounds.map(r => ({ ...r, timeMs: 100000 })) }).rankKey).toBeGreaterThan(cupScore(run).rankKey)
-  expect(cupScore({ ...run, rounds: run.rounds.map(() => ({ points: 6, timeMs: 1 })) }).rankKey).toBeGreaterThan(cupScore(run).rankKey)
+  expect(cupPerformanceScore(cupScore(run).timeMs)).toBe(12500)
+  expect(cupPerformanceScore(cupScore({ ...run, rounds: run.rounds.map(r => ({ ...r, timeMs: 100000 })) }).timeMs)).toBeLessThan(12500)
+  expect(cupPerformanceScore(cupScore({ ...run, rounds: run.rounds.map(() => ({ points: 6, timeMs: 1 })) }).timeMs)).toBeGreaterThan(12500)
   expect(decodeCupSubmission({ ...run, rounds: [{ points: 100, timeMs: 1 }] })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, rounds: run.rounds.map(r => ({ ...r, timeMs: -1 })) })).toBeUndefined()
+})
+
+it('derives a higher-is-better score from time only, without using rounded scores for ordering', () => {
+  expect(cupPerformanceScore(90000)).toBe(11111)
+  expect(cupPerformanceScore(100000)).toBe(10000)
+  expect(cupPerformanceScore(60000)).toBe(cupPerformanceScore(60001))
+  expect(cupPerformanceScore(180000)).toBe(5555)
+  for (const invalid of [0, -1, NaN, Infinity, 1.5]) expect(() => cupPerformanceScore(invalid)).toThrow('Invalid Cup elapsed time')
 })
 
 it('rejects invalid leaderboard responses and projects only public fields', () => {
@@ -36,6 +46,8 @@ it('rejects invalid leaderboard responses and projects only public fields', () =
     entries: [{ name: 'Racer', car: 'blue', points: 30, timeMs: 90000, mine: true }],
     personalBest: { name: 'Racer', car: 'blue', points: 30, timeMs: 90000, mine: true },
   })
+  expect(decodeCupLeaderboard({ entries: [row], personalBest: row, ranking: CUP_RANKING })?.ranking).toBe(CUP_RANKING)
+  expect(decodeCupLeaderboard({ entries: [row], personalBest: row, ranking: 'unknown' })).toBeUndefined()
   expect(decodeCupLeaderboard({ entries: [row], personalBest: { ...row, mine: false } })).toBeUndefined()
 })
 
@@ -60,4 +72,13 @@ it('rotates the weekly lineup and collectible at Monday UTC midnight, freezing a
   expect(decodeCupSubmission({ ...run, week: first.week + 1 })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, week: undefined })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, board: 'curated-v1' })).toBeUndefined()
+})
+
+it('aligns weekly collectible color with the four-car paint boost rotation', () => {
+  for (let index = 0; index < 12; index++) {
+    const week = WEEKLY_CUP_START + index * 7
+    expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
+    expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
+  }
+  expect(Array.from({ length: 4 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'red', 'green', 'yellow'])
 })

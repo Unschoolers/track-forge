@@ -127,3 +127,12 @@
   #app .cup-modal { background: #080d16; }
   #app .cup-modal :is(.cup-progress-card, .cup-destination-list, .cup-track-row, .cup-weekly-reward) { background: #17222e; }
 }
+
+/* Featured season color follows the same shared rotation as weekly paint rewards. */
+#app .cup-modal [data-featured-car="blue"] { --cup-accent: #66aaff; }
+#app .cup-modal [data-featured-car="red"] { --cup-accent: #ff777d; }
+#app .cup-modal [data-featured-car="green"] { --cup-accent: #65df86; }
+#app .cup-modal [data-featured-car="yellow"] { --cup-accent: #f6da65; }
+#app .cup-modal .cup-featured[data-featured-car], #app .cup-modal .cup-weekly-reward[data-featured-car] { border-color: var(--cup-accent); background: #17222ee8; }
+#app .cup-modal .cup-featured[data-featured-car] .cup-destination-copy strong { color: var(--cup-accent); }
+.cup-pending-results { display: grid; gap: .4rem; }

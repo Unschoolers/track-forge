@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -9,7 +9,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   initialBoard: CupBoard = 'curated-v1') {
   const root = element('section', 'cup-leaderboard')
   root.append(element('h3', 'cup-lineup-heading', 'Global leaderboard'),
-    element('p', 'modal-subtitle', 'Casual online results · points first, total race time breaks ties.'))
+    element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
   let board = initialBoard
   let level = difficulty
   const boards = element('div', 'cup-board-choices')
@@ -45,7 +45,6 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   let current: CupLeaderboard | undefined
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
   const load = button('View top 25', 'cup-board-load', () => { void request('load') }, 'button cup-secondary-action')
-  const claim = button('Claim collectible', 'cup-week-claim', () => { void request('claim') }, 'button cup-secondary-action')
   const withdraw = button('Remove my result', 'cup-board-withdraw', () => { void request('withdraw') }, 'button cup-secondary-action')
   function controls(busy: boolean) {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
@@ -62,8 +61,6 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     }
     withdraw.hidden = !current?.personalBest
     const weekly = board === 'weekly-v1'
-    claim.hidden = !weekly || !current?.personalBest || Boolean(current?.weeklyReward)
-    claim.disabled = busy || !connected || !cloud?.claimWeeklyCupReward || !isWeeklyCupId(week)
     if (weekly && !isWeeklyCupId(week)) load.disabled = true
     weeklyLabel.hidden = !weekly
     weekNav.hidden = !weekly
@@ -77,20 +74,24 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   function render(result: CupLeaderboard) {
     current = result
     rows.replaceChildren()
+    if (result.ranking !== CUP_RANKING) {
+      status.textContent = 'Leaderboard scoring update pending. Your stored results are preserved.'
+      personal.textContent = ''
+      return
+    }
     let rank = 0
     for (const [i, entry] of result.entries.entries()) {
       const previous = result.entries[i - 1]
-      if (!previous || previous.points !== entry.points || previous.timeMs !== entry.timeMs) rank = i + 1
+      if (!previous || previous.timeMs !== entry.timeMs) rank = i + 1
       const row = element('li', 'cup-track-row')
       row.append(element('span', 'cup-track-name', rank + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
-        element('span', 'cup-lineup-count', entry.points + ' pts · ' + formatRaceTime(entry.timeMs / 1000)))
+        element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
       rows.append(row)
     }
     status.textContent = result.entries.length ? 'Worldwide top 25' : 'No published results yet. Be the first!'
-    personal.textContent = (result.personalBest ? 'Your best: ' + result.personalBest.points + ' pts · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '') +
-      (result.weeklyReward ? ' · World Cup racer collectible unlocked: ' + result.weeklyReward.split(':')[0] : '')
+    personal.textContent = (result.personalBest ? 'Your best: ' + cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '')
   }
-  async function request(action: 'load' | 'withdraw' | 'claim') {
+  async function request(action: 'load' | 'withdraw') {
     if (active || !connected || !cloud) return
     if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board
@@ -101,8 +102,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     controls(true)
     status.textContent = 'Loading…'
     try {
-      const result = action === 'claim' && selectedWeek !== undefined ? await cloud.claimWeeklyCupReward?.(selectedWeek, selectedDifficulty, controller.signal)
-        : action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+      const result = action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
         : await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
       if (!controller.signal.aborted && result) render(result)
     } catch (error) {
@@ -113,7 +113,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   }
   function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
   root.append(boards, levels, weeklyLabel, weekNav, load, status, rows, personal)
-  root.append(claim, withdraw)
+  root.append(withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   controls(false)
   return { element: root, cleanup: () => { active?.abort() } }

@@ -73,6 +73,7 @@ describe('player names on finish screens', () => {
     const screen = createResultsModal(result, actions, { cup, next }, null, 'JulienQC')
     expect(screen.querySelector('.results-celebration')?.textContent).toContain('1ST PLACE')
     expect(screen.querySelector('.cup-final-stats')?.textContent).toContain('40')
+    expect(screen.querySelector('.cup-performance-score')?.textContent).toContain('5,952')
     expect(screen.querySelector<HTMLDetailsElement>('.cup-final-details')?.open).toBe(false)
     expect(screen.querySelectorAll('.modal-footer button')).toHaveLength(1)
     expect(screen.querySelector('[data-action="cup-board-publish"]')).toBeNull()

@@ -4,7 +4,7 @@ import { CAR_SPECS } from '@/domain/config'
 import type { TimeMedal } from '@/application/race/raceRecords'
 import { completedCupSubmission, cupRoundCount, cupStandings, cupTrackIds, type CircuitCup } from '@/application/race/circuitCup'
 import type { RaceResult } from '@/application/race/raceSession'
-import { cupBoardFor } from '@/domain/race/cupLeaderboard'
+import { cupBoardFor, cupPerformanceScore, cupScore } from '@/domain/race/cupLeaderboard'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createHighScores, createStandings } from '@/ui/components/scoreboard'
@@ -377,8 +377,18 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
   const times = cup.rounds.map(round => round.find(driver => driver.id === 'player')?.finishTimeMs)
   time.append(element('small', '', 'Total time'), element('strong', '', times.every(value => value !== undefined) && times.length
     ? formatRaceTime(times.reduce<number>((total, value) => total + (value ?? 0), 0) / 1000) : '—'))
-  stats.append(points, time)
-  frame.body.append(stats)
+  const run = completedCupSubmission(cup)
+  if (run) {
+    const score = element('div', 'cup-performance-score')
+    score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
+    stats.append(score, time)
+    points.querySelector('small')!.textContent = 'Local placement points'
+    stats.append(points)
+    frame.body.append(stats)
+  } else {
+    stats.append(points, time)
+    frame.body.append(stats)
+  }
   const list = element('ol', 'cup-final-standings')
   list.setAttribute('aria-label', 'Championship standings')
   for (const [index, driver] of standings.entries()) {

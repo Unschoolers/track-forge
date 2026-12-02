@@ -170,10 +170,7 @@ export class CupFlow {
               lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
             const archived = run ? this.archiveCompletion(progress, completed) : progress
             if (!archived || !this.commitProgress(archived)) break
-            if (run && archived.lastCompletedPublished) {
-              this.dependencies.goHome()
-              this.update({ ...this.state, notice: 'Cup saved · Your result is already published.' })
-            } else if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
+            if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
                 !this.dependencies.cloud.requiresReconnect?.() && this.dependencies.isOnline() &&
                 (run.week === undefined || run.week === weeklyCupId(Date.now()))) {
               void this.publish(completed, true)
@@ -223,7 +220,14 @@ export class CupFlow {
       const updated = { ...original,
         pendingPublications: pending.map(entry => cupPublicationKey(entry) === key ? bound : entry),
         ...(latest && cupPublicationKey(latest) === key ? { lastCompleted: bound } : {}) }
-      if (!this.commitProgress(updated)) return
+      if (!this.commitProgress(updated)) {
+        if (finish) {
+          const notice = this.state.notice
+          this.dependencies.goHome()
+          this.update({ ...this.state, notice })
+        }
+        return
+      }
       key = cupPublicationKey(bound)
     }
     const name = this.state.preferences.displayName?.trim().slice(0, 32)
@@ -247,7 +251,7 @@ export class CupFlow {
       // Repeating the server request is safe because it only retains the account's best.
       if (!error) this.update({ ...this.state, cupProgress: saved })
       notice = error ? 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.' :
-        result.weeklyReward ? 'Cup published · World Cup racer unlocked!' : 'Cup published · Your best is saved online.'
+        run.week !== undefined ? 'Cup published · Weekly reward unlocks after the season ends.' : 'Cup published · Your best is saved online.'
     } catch (error) {
       if (controller.signal.aborted) return
       notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')
@@ -281,16 +285,14 @@ export class CupFlow {
   private archiveCompletion(progress: CupProgress, cup: CircuitCup): CupProgress | undefined {
     const pending = pendingCupPublications(progress)
     const key = cupPublicationKey(cup)
-    const alreadyPublished = Boolean(progress.lastCompletedPublished && progress.lastCompleted &&
-      cupPublicationKey(progress.lastCompleted) === key)
-    if (!alreadyPublished && !pending.some(entry => cupPublicationKey(entry) === key)) {
+    if (!pending.some(entry => cupPublicationKey(entry) === key)) {
       if (pending.length >= MAX_PENDING_CUP_PUBLICATIONS) {
         this.update({ ...this.state, notice: 'Pending Cup results are full. Publish or discard a saved result before continuing.' })
         return undefined
       }
       return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: [...pending, cup] }
     }
-    return { ...progress, lastCompleted: cup, lastCompletedPublished: alreadyPublished, pendingPublications: pending }
+    return { ...progress, lastCompleted: cup, lastCompletedPublished: false, pendingPublications: pending }
   }
 
   private preserveCompletedCheckpoint(): boolean {

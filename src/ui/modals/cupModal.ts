@@ -90,6 +90,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     if (weekly && actions.startWeekly) {
       const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
       featured.classList.add('cup-featured')
+      featured.dataset.featuredCar = weekly.car
       frame.body.append(featured)
     }
     frame.body.append(element('h3', 'cup-lineup-heading', 'Choose your cup'))
@@ -112,9 +113,10 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const lineup = view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup)
   if (view === 'weekly' && weekly) {
     const reward = element('section', 'cup-weekly-reward')
+    reward.dataset.featuredCar = weekly.car
     reward.append(element('span', 'cup-eyebrow', 'Weekly reward'),
       element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', 'Finish with a connected or remembered account to earn · Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
+      element('p', 'cup-format-note', 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'))
     frame.body.append(reward)
   }
   if (!hosting) {

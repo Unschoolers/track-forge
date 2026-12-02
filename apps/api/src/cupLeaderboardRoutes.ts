@@ -6,7 +6,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement } from './repository.js'
-import { cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
   id: string
@@ -65,6 +65,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
       } else if (body.action === 'claim-reward') {
         if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
+        if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
         if (await read()) await grantWeeklyReward()
         else {
           weeklyReward = (await deliverWeeklyCupEntitlement(config, userId, week, now)) ?? undefined
@@ -82,7 +83,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
           const previous = await read()
-          if (previous && previous.rankKey <= candidate.rankKey) { saved = true; break }
+          if (previous && previous.timeMs <= candidate.timeMs) { saved = true; break }
           try {
             if (previous) {
               if (!previous._etag) throw new Error('Cup record missing ETag.')
@@ -95,19 +96,18 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           }
         }
         if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
-        // The independently idempotent claim action can recover a partial failure,
-        // including after the week ends, while the published result still exists.
-        if (week !== undefined) await grantWeeklyReward()
+        // Eligibility is durable, but cosmetics unlock only after rollover via reward reconciliation.
+        // Legacy claim requests remain supported for closed seasons.
       }
     }
     const [top, mine] = await Promise.all([
       container.items.query<CupRecord>({
-        query: 'SELECT TOP 25 c.id, c.name, c.car, c.points, c.timeMs FROM c WHERE c.kind = @kind ORDER BY c.rankKey ASC',
+        query: 'SELECT TOP 25 c.id, c.name, c.car, c.points, c.timeMs FROM c WHERE c.kind = @kind ORDER BY c.timeMs ASC',
         parameters: [{ name: '@kind', value: 'casual-cup-best' }],
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
       read(),
     ])
-    return response(200, { entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')
