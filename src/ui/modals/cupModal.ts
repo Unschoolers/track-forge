@@ -161,9 +161,10 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
     const copy = element('div', 'cup-reward-copy')
     const dateRange = element('span', 'cup-event-date', new Date(weekly.startsAt).toISOString().slice(0, 10) + ' – ' + new Date(weekly.endsAt - 1).toISOString().slice(0, 10) + ' UTC')
-    const portrait = element('img', 'cup-racer-preview')
+    reward.dataset.locked = String(!owned)
+    const portrait = element('img', 'cup-racer-preview racer-preview')
     portrait.src = racerArtwork(weekly.car)
-    portrait.alt = capitalize(weekly.car) + ' podium racer'
+    portrait.alt = capitalize(weekly.car) + (owned ? ' podium racer' : ' locked podium racer preview')
     copy.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : 'Podium exclusive'),
       element('h3', 'cup-reward-title', capitalize(weekly.car) + ' World Cup racer'),
       element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' :
