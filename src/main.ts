@@ -1,3 +1,4 @@
+import { equippedRacerArtwork } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider } from '@/application/updates/updateProvider'
@@ -24,7 +25,6 @@ import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferenc
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
-import { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
@@ -120,7 +120,7 @@ const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   isOnline: () => navigator.onLine,
-  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), cloudRewardQueue: new CloudRewardQueue(storage) } : {}),
+  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
   scoreStore,
@@ -297,6 +297,10 @@ export function hasStartupCloudSync(): boolean {
 
 export function syncStartupCloud(signal: AbortSignal, report: (fraction: number, phase: string) => void): Promise<void> {
   return controller.syncStartupCloud(signal, report)
+}
+export function startupRacerArtwork(): string | undefined {
+  const state = controller.snapshot()
+  return equippedRacerArtwork(state.preferences.car, cloudProgress?.snapshot()?.progress)
 }
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 

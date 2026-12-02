@@ -1,11 +1,12 @@
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, completedCupSubmission, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import { racerArtwork } from '@/presentation/racerArtwork'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { CUP_DIFFICULTIES, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, PODIUM_CUP_START, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
@@ -20,7 +21,7 @@ export interface CupMenuActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
-  readonly startWeekly?: (week: number) => void
+  readonly startWeekly?: (week: number, showBestGhost?: boolean) => void
   readonly resume: () => void
   readonly hostNearby?: () => void
 }
@@ -79,7 +80,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
         element('h3', 'cup-progress-title', cupName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
-        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + capitalize(checkpoint.difficulty)))
+        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
       for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
@@ -90,7 +91,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const pending = pendingCupPublications(state.cupProgress).length
     if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
-      const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
+      const featured = destination('weekly', '3 solo time trials · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
       featured.classList.add('cup-featured')
       featured.dataset.featuredCar = weekly.car
       frame.body.append(featured)
@@ -116,19 +117,26 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   if (view === 'weekly' && weekly) {
     const reward = element('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
-    const owner = rewardContext?.account?.userId ?? rewardContext?.rememberedOwner
-    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.reward)
-    const earned = Boolean(owner && (rewardContext?.integrity?.recent.some(entry => entry.id === 'reward:cup:' + weekly.week) ||
-      [checkpoint, state.cupProgress?.lastCompleted,
-        ...pendingCupPublications(state.cupProgress)].some(cup => cup?.rewardOwner === owner && cup.weeklyId === weekly.week &&
-          cup.completedAt !== undefined && cup.completedAt >= weekly.startsAt && cup.completedAt < weekly.endsAt && Boolean(completedCupSubmission(cup)))))
+    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.podiumReward)
     const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
-    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : earned ? 'Earned · Awaiting season close' : 'Weekly reward'),
-      element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' : earned ? 'Unlocks automatically after ' + closes : 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + closes))
+    const portrait = element('img', 'cup-racer-preview')
+    portrait.src = racerArtwork(weekly.car)
+    portrait.alt = capitalize(weekly.car) + ' podium racer'
+    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : 'Podium exclusive'),
+      portrait, element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
+      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' :
+        weekly.week < PODIUM_CUP_START ? 'Podium rewards begin December 7, 2026.' :
+        'Publish a time and finish in the worldwide top 3. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
     frame.body.append(reward)
   }
-  if (!hosting) {
+  const ghostChoice = element('input')
+  ghostChoice.type = 'checkbox'
+  if (view === 'weekly') {
+    const ghostLabel = element('label', 'cup-format-note')
+    ghostLabel.append(ghostChoice, document.createTextNode(' Show personal-best ghost (if available)'))
+    frame.body.append(ghostLabel)
+    frame.body.append(element('p', 'cup-format-note', 'Solo · Stock ' + capitalize(state.preferences.car) + ' car · Fastest combined time wins.'))
+  } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', 'Stock ' + capitalize(state.preferences.car) + ' car'))
     const difficulties = element('div', 'cup-difficulty')
@@ -187,7 +195,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const start = hosting && actions.hostNearby
     ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
     : view === 'weekly' && weekly && actions.startWeekly
-      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week, ghostChoice.checked), 'button button-primary')
       : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
   start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly))
   frame.footer.append(start)

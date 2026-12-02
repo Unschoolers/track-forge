@@ -7,7 +7,7 @@ import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progr
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, createSoloWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   CupStore,
@@ -106,6 +106,22 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('starts a real weekly solo race with stock settings, fixed grid and no AI even with Hard selected', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    const { controller, raceSession } = setup(undefined, true)
+    try {
+      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, difficulty: 'hard' } })
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 11, 7) / 86400000, showBestGhost: true })
+      const race = raceSession.snapshot()
+      expect(race.setup).toMatchObject({ mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], showBestGhost: true })
+      expect(race.setup?.playerTuning).toBeUndefined()
+      expect(race.state?.vehicles).toHaveLength(1)
+      expect(race.state?.vehicles[0]?.player).toBe(true)
+      expect(controller.snapshot().cup?.solo).toBe(true)
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
   it('keeps performance customization available without exposing the offline wallet', () => {
     const save = vi.fn(() => true)
     const quests = new QuestService({ load: () => newQuestLedger(500), save })
@@ -715,13 +731,14 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
-  it('publishes a weekly championship under its frozen week and announces deferred reward', async () => {
+  it.each([
+    { week: Date.UTC(2026, 10, 30) / 86400000, solo: false, notice: 'Cup published · Your best is saved online.' },
+    { week: Date.UTC(2026, 11, 7) / 86400000, solo: true, notice: 'Cup published · Podium rewards are based on final weekly standings.' },
+  ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, solo, notice }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const now = Date.UTC(2026, 11, 1)
-    vi.setSystemTime(now)
-    const week = Date.UTC(2026, 10, 30) / 86400000
+    vi.setSystemTime((week + 1) * 86400000)
     const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
+    let cup = recordCupResult(solo ? createSoloWeeklyCup('blue', week) : createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
@@ -733,8 +750,8 @@ describe('AppController', () => {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
       await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
-      expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
-      expect(controller.snapshot().notice).toContain('Weekly reward unlocks after the season ends')
+      expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: solo ? 'weekly-v2' : 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
+      expect(controller.snapshot().notice).toBe(notice)
     } finally { controller.destroy(); vi.useRealTimers() }
   })
 

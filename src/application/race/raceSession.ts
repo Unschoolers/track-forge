@@ -56,6 +56,7 @@ import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
 export interface RaceSetup {
+  readonly showBestGhost?: boolean
   readonly playerTuning?: PlayerTuning
   readonly lighting?: LightingMode
   readonly car: CarId
@@ -273,7 +274,7 @@ export class RaceSession implements RaceSessionPort {
     })
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
     this.timing = new LapTiming(
-      setup.mode === 'ghost' && this.bestGhost?.splits?.length === setup.laps * gatesPerLap
+      (setup.mode === 'ghost' || setup.showBestGhost) && this.bestGhost?.splits?.length === setup.laps * gatesPerLap
         ? this.bestGhost.splits : undefined,
       gatesPerLap,
     )
@@ -700,8 +701,8 @@ export class RaceSession implements RaceSessionPort {
       state,
       standings,
       result,
-      ghost: setup?.mode === 'ghost' && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null,
-      ...(setup?.mode === 'ghost' && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
+      ghost: (setup?.mode === 'ghost' || setup?.showBestGhost) && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null,
+      ...((setup?.mode === 'ghost' || setup?.showBestGhost) && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
       telemetry: {
         routeKind: normalizeRouteKind(track?.routeKind),
         routeProgress: player ? Math.max(0, Math.min(1, raceProgress(player, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind)) / Math.max(1, state.path.points.length - 1))) : 0,

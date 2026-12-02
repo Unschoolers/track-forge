@@ -1,6 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 import { featuredPaintCar } from '../progression/carPaint.js'
 import { periodIds } from '../progression/quests.js'
+import { podiumOutfit } from '../progression/outfits.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 export const CUP_BOARDS = {
@@ -8,9 +9,15 @@ export const CUP_BOARDS = {
   'curated-v1': ['official-playroom-clover', 'official-harbor-grid', 'official-rally-finale'],
 } as const
 export type FixedCupBoard = keyof typeof CUP_BOARDS
-export type CupBoard = FixedCupBoard | 'weekly-v1'
+export type CupBoard = FixedCupBoard | 'weekly-v1' | 'weekly-v2'
+export const SOLO_WEEKLY_BOARD = 'weekly-v2' as const
+/** Compatibility transport slot; solo competition never exposes difficulty as a choice. */
+export const SOLO_CUP_DIFFICULTY = 'normal' as const
+export function isWeeklyCupBoard(board: CupBoard): board is 'weekly-v1' | 'weekly-v2' { return board === 'weekly-v1' || board === SOLO_WEEKLY_BOARD }
 export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / 86_400_000
+export const PODIUM_CUP_START = WEEKLY_CUP_START + 7
 const DAY_MS = 86_400_000
+export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
 
 export function isWeeklyCupId(value: unknown): value is number {
@@ -23,7 +30,7 @@ export function weeklyCup(week: number) {
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
   const trackIds = Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
   const car = featuredPaintCar(week)
-  return { week, trackIds, car, reward: car + ':world-cup-racer', startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
+  return { week, trackIds, car, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean {
   if (!isWeeklyCupId(week)) return false
@@ -36,7 +43,7 @@ export const CUP_POINTS = [10, 6, 4, 2] as const
 export const CUP_RANKING = 'time-v1' as const
 const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
-  return value === 'weekly-v1' || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
+  return value === 'weekly-v1' || value === SOLO_WEEKLY_BOARD || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
 }
 export function isCupDifficulty(value: unknown): value is CupDifficulty {
   return CUP_DIFFICULTIES.some(difficulty => difficulty === value)
@@ -83,13 +90,15 @@ export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
     !Array.isArray(value.rounds)) return undefined
   const week = value.week
-  if (value.board === 'weekly-v1') {
+  if (isWeeklyCupBoard(value.board)) {
+    if (value.board === SOLO_WEEKLY_BOARD && value.difficulty !== SOLO_CUP_DIFFICULTY) return undefined
     if (!isWeeklyCupId(week) || value.rounds.length !== weeklyCup(week).trackIds.length) return undefined
   } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
   const rounds: CupRoundScore[] = []
   for (const round of value.rounds as unknown[]) {
     if (!object(round) || typeof round.points !== 'number' || !CUP_POINTS.some(p => p === round.points) ||
       typeof round.timeMs !== 'number' || !Number.isSafeInteger(round.timeMs) || round.timeMs < 1 || round.timeMs > MAX_ROUND_MS) return undefined
+    if (value.board === SOLO_WEEKLY_BOARD && round.points !== 10) return undefined
     rounds.push({ points: round.points, timeMs: round.timeMs })
   }
   return { board: value.board, difficulty: value.difficulty, car: value.car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
@@ -125,7 +134,7 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   }
   const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
-  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):world-cup-racer$/.test(value.weeklyReward))) return undefined
+  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward))) return undefined
   if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
   const total = value.totalPlayers
   const rank = value.personalRank

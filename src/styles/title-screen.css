@@ -354,3 +354,6 @@ html { background: #080b10; }
   .title-screen[data-reveal='playing'] .title-screen__atmosphere,
   .title-screen[data-state='ready'] .title-screen__start { animation: none; }
 }
+
+.title-racer-avatar { position: absolute; z-index: -1; pointer-events: none; right: 5%; bottom: 0; width: min(47vw, 35rem); height: 90%; object-fit: contain; object-position: center bottom; }
+@media (orientation: portrait) { .title-racer-avatar { width: 85%; height: 67%; right: -5%; bottom: 10%; } }

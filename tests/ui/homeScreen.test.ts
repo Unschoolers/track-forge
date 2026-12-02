@@ -111,3 +111,12 @@ describe('home screen', () => {
     expect(screen.querySelector('[data-action="open-updates"]')).toBeNull()
   })
 })
+
+it('layers only an owned and equipped podium racer over the home artwork', () => {
+  const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
+  const render = (ownedOutfits: string[], equippedOutfits: { blue: string }) => createHomeScreen({ ...state,
+    quests: { ledger: newQuestLedger(0), error: null, ownedOutfits, equippedOutfits } }, actions)
+  expect(render(['blue:podium-racer'], { blue: 'blue:podium-racer' }).querySelector('.home-racer-avatar')).not.toBeNull()
+  expect(render([], { blue: 'blue:podium-racer' }).querySelector('.home-racer-avatar')).toBeNull()
+  expect(render(['blue:world-cup-racer'], { blue: 'blue:world-cup-racer' }).querySelector('.home-racer-avatar')).toBeNull()
+})

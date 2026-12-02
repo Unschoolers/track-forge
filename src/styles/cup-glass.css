@@ -141,3 +141,5 @@
 #app .cup-rank-number { color: var(--cup-accent); font-size: clamp(2rem, 9vw, 3rem); font-variant-numeric: tabular-nums; line-height: 1.05; }
 #app .cup-rank-own { border-color: var(--cup-accent); }
 #app .cup-board-more > summary { cursor: pointer; padding: .65rem 0; }
+
+.cup-racer-preview { display: block; width: 100%; height: clamp(8rem, 23vh, 14rem); object-fit: contain; }

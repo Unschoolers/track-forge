@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
-import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
+import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
@@ -114,7 +114,7 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 }
 
 export function publicProgress(current: PlayerProgress) {
-  return { ledger: current.ledger, ownedOutfits: current.ownedOutfits,
+  return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     legacyImported: current.legacyImported };
 }

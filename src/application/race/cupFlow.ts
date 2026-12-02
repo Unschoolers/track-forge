@@ -7,8 +7,8 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD } from '@/domain/race/cupLeaderboard'
+import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createSoloWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
 
@@ -107,7 +107,7 @@ export class CupFlow {
         const weekly = weeklyCup(command.week)
         if (!this.validateCupTracks(weekly.trackIds) || !this.preserveCompletedCheckpoint()) break
         this.preCupTrack = this.state.currentTrack
-        this.launchCupRace(createWeeklyCup(this.state.preferences.car, this.state.preferences.difficulty, command.week, this.dependencies.rewardOwner?.()))
+        this.launchCupRace(createSoloWeeklyCup(this.state.preferences.car, command.week, this.dependencies.rewardOwner?.(), command.showBestGhost))
         break
       }
       case 'host-nearby-cup': {
@@ -162,7 +162,7 @@ export class CupFlow {
           if (this.state.cup.index === cupRoundCount(this.state.cup) - 1) {
             const completed = this.state.cup
             if (completed.rounds.length !== cupRoundCount(completed) || !this.preserveStoredRewards() || !this.preserveReward(completed)) break
-            const placement = cupStandings(completed).findIndex(driver => driver.id === 'player') + 1
+            const placement = completed.solo ? 0 : cupStandings(completed).findIndex(driver => driver.id === 'player') + 1
             const previous = this.state.cupProgress?.bestPlacement ?? null
             const run = completedCupSubmission(completed)
             const progress: CupProgress = { ...this.state.cupProgress,
@@ -179,6 +179,7 @@ export class CupFlow {
               this.update({ ...this.state, notice: run ? run.week !== undefined && run.week !== weeklyCupId(Date.now()) ? 'Weekly Cup ended. Result saved locally.' : 'Cup saved locally. Open Completed Cups to publish when available.' : null })
             }
           } else {
+            if (this.state.cup.rounds.length <= this.state.cup.index) break
             this.launchCupRace(advanceCup(this.state.cup))
           }
         }
@@ -251,7 +252,7 @@ export class CupFlow {
       // Repeating the server request is safe because it only retains the account's best.
       if (!error) this.update({ ...this.state, cupProgress: saved })
       notice = error ? 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.' :
-        run.week !== undefined ? 'Cup published · Weekly reward unlocks after the season ends.' : 'Cup published · Your best is saved online.'
+        run.board === SOLO_WEEKLY_BOARD && run.week !== undefined && run.week >= PODIUM_CUP_START ? 'Cup published · Podium rewards are based on final weekly standings.' : 'Cup published · Your best is saved online.'
     } catch (error) {
       if (controller.signal.aborted) return
       notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')
@@ -359,8 +360,9 @@ export class CupFlow {
       difficulty: cup.difficulty,
       laps: 1,
 
-      mode: 'normal',
-      gridPositions: cupGridPositions(cup),
+      mode: cup.solo ? 'time-trial' : 'normal',
+      ...(cup.solo && cup.showBestGhost ? { showBestGhost: true } : {}),
+      gridPositions: cup.solo ? [0, 1, 2, 3] : cupGridPositions(cup),
     })
     const { progress, notice } = this.persistCup(cup)
     this.update({ ...this.state, cup, cupProgress: progress, currentTrack: track, mode: 'race', paused: false, overlay: { type: 'none' }, notice })

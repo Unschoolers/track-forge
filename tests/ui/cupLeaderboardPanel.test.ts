@@ -32,11 +32,12 @@ it('browses archived weekly standings without a claim button', async () => {
     const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))
     const claim = vi.fn(async () => ({ entries: [row], personalBest: row, weeklyReward: 'blue:world-cup-racer' }))
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, claimWeeklyCupReward: claim } as unknown as CloudProgressPort
-    const panel = createCupLeaderboardPanel(cloud, 'hard', 'weekly-v1')
+    const panel = createCupLeaderboardPanel(cloud, 'hard', 'weekly-v2')
     await vi.waitFor(() => expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.disabled).toBe(false))
     panel.element.querySelector<HTMLButtonElement>('[data-action="cup-week-previous"]')?.click()
-      await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v1', 'hard', expect.any(AbortSignal), week - 7))
+      await vi.waitFor(() => expect(load).toHaveBeenCalledWith('weekly-v2', 'normal', expect.any(AbortSignal), week - 7))
     expect(panel.element.querySelector('[data-action="cup-week-claim"]')).toBeNull()
+    expect(panel.element.querySelector<HTMLElement>('[aria-label="Cup difficulty"]')?.hidden).toBe(true)
     expect(claim).not.toHaveBeenCalled()
     panel.cleanup()
   } finally { vi.useRealTimers() }

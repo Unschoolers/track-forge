@@ -4,6 +4,10 @@ export type OutfitSelection = Readonly<Partial<Record<CarId, string>>>
 export const MAX_COLLECTIBLE_OUTFITS = 128
 
 export function defaultOutfit(car: CarId): string { return car + ':default' }
+export function podiumOutfit(car: CarId): string { return car + ':podium-racer' }
+export function isRetiredParticipationOutfit(id: unknown): boolean {
+  return typeof id === 'string' && /^(blue|red|green|yellow):world-cup-racer$/.test(id)
+}
 
 export function outfitCar(id: unknown): CarId | undefined {
   if (typeof id !== 'string' || !/^[a-z]+:[a-z0-9][a-z0-9-]{0,63}$/.test(id)) return undefined
@@ -17,7 +21,7 @@ export function isCollectibleOutfit(id: unknown): id is string {
 }
 
 export function canEquipOutfit(car: CarId, id: unknown, owned: readonly string[]): id is string {
-  return outfitCar(id) === car && (id === defaultOutfit(car) || (typeof id === 'string' && owned.includes(id)))
+  return !isRetiredParticipationOutfit(id) && outfitCar(id) === car && (id === defaultOutfit(car) || (typeof id === 'string' && owned.includes(id)))
 }
 
 export function equippedOutfit(selection: OutfitSelection | undefined, car: CarId, owned: readonly string[]): string {
@@ -26,7 +30,7 @@ export function equippedOutfit(selection: OutfitSelection | undefined, car: CarI
 }
 
 export function availableOutfits(car: CarId, owned: readonly string[]): string[] {
-  return [defaultOutfit(car), ...owned.filter(id => isCollectibleOutfit(id) && outfitCar(id) === car)]
+  return [defaultOutfit(car), ...owned.filter(id => isCollectibleOutfit(id) && !isRetiredParticipationOutfit(id) && outfitCar(id) === car)]
 }
 
 export function defaultOutfitSelections(selection: OutfitSelection | undefined, owned: readonly string[]): Record<CarId, string> {

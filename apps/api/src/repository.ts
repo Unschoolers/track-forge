@@ -419,20 +419,18 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
   }
   throw new HttpError(409, 'Reward failure status changed; retry.');
 }
-export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<string | null> {
+export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, _now: number): Promise<string | null> {
   const row = await readReward(config, userId, 'reward:cup:' + week);
   if (!row) return null;
-  if (now < weeklyCup(week).endsAt) return null;
-  try { await deliverReward(config, row, now); }
-  catch (error) { await recordRewardFailure(config, row, now, error); throw error; }
-  return weeklyCup(week).reward;
+  // Legacy participation grants are retired; existing documents remain auditable.
+  return null;
 }
-async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean, now = Date.now()): Promise<RewardEntitlement[]> {
+async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean, _now = Date.now()): Promise<RewardEntitlement[]> {
   const result = await withCosmosRetry(() => container(config).items.query<RewardEntitlement>({
     query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user' +
-      (pendingOnly ? ' AND c.status = @status AND (c.spec.source = "quest" OR (c.spec.source = "weekly-cup" AND c.spec.week < @currentWeek)) ORDER BY c.lastAttemptAt ASC' : ' ORDER BY c.recordedAt DESC'),
+      (pendingOnly ? ' AND c.status = @status AND c.spec.source = "quest" ORDER BY c.lastAttemptAt ASC' : ' ORDER BY c.recordedAt DESC'),
     parameters: [{ name: '@kind', value: 'reward-entitlement' }, { name: '@user', value: userId },
-      ...(pendingOnly ? [{ name: '@status', value: 'pending' }, { name: '@currentWeek', value: periodIds(now).weekly }] : [])],
+      ...(pendingOnly ? [{ name: '@status', value: 'pending' }] : [])],
   }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
   return result.resources.map(row => validateReward(row, userId, row.id));
 }

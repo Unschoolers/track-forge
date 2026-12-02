@@ -2,7 +2,8 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
-import { recordWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
+import { reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
+import { reconcilePodiumCandidates } from './cupPodium.js'
 import { decodeWeeklyRewardSubmission } from '../../../src/domain/progression/rewards.js'
 
 export function rewardHandler(action: 'accept' | 'reconcile') {
@@ -16,13 +17,16 @@ export function rewardHandler(action: 'accept' | 'reconcile') {
       const config = getConfig()
       const userId = await gameUser(request, config.googleClientId)
       const now = Date.now()
-      if (action === 'reconcile') return response(200, await reconcileRewardEntitlements(config, userId, now), origin)
+      if (action === 'reconcile') {
+        const recovered = await reconcilePodiumCandidates(config, userId, now)
+        const integrity = await reconcileRewardEntitlements(config, userId, now)
+        return response(200, { ...integrity, recovered: integrity.recovered + recovered }, origin)
+      }
       const submission = decodeWeeklyRewardSubmission(await readBody(request))
       if (!submission || submission.run.week === undefined || submission.completedAt > now) throw new HttpError(400, 'Invalid weekly reward completion.')
-      // Casual historical submissions may recover their cosmetic, never change closed rankings.
-      // The server determines the reward; the client supplies only completion evidence.
-      await recordWeeklyCupEntitlement(config, userId, submission.run.week, now, submission.completedAt)
-      return response(200, { accepted: true }, origin)
+      // Compatibility acknowledgement drains retired participation outboxes on older APKs.
+      // No reward entitlement is created.
+      return response(200, { accepted: true, retired: true }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Reward synchronization failed', error instanceof Error ? error.name : 'Unknown error')

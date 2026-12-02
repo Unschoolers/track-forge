@@ -58,7 +58,7 @@ export function createResultsModal(
   if (boostPractice) frame.body.append(element('p', 'modal-subtitle', 'UNRANKED · BOOST ENABLED'))
   // The player's name and finish time are already visible in the standings.
   if (playerName && !hasStandings) frame.body.append(element('p', 'modal-subtitle', `DRIVER · ${playerName}`))
-  const finalCup = cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1
+  const finalCup = cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
   const medal = !finalCup && result.ghostTime === undefined && !timeTrial && !boostPractice
     ? medalForFinish(result.outcome, result.playerPlace) : null
   if (medal) frame.body.append(createFinishCelebration(medal, result.newRecord, true))
@@ -146,9 +146,9 @@ export function createResultsModal(
     frame.overlay.classList.add('cup-final-results')
     frame.overlay.dataset.modal = 'cup-final'
     const title = frame.header.querySelector('.modal-title')
-    if (title) title.textContent = 'Cup standings'
+    if (title) title.textContent = cupAction.cup.solo ? 'World Cup complete' : 'Cup standings'
     const dialog = frame.overlay.querySelector('[role="dialog"]')
-    dialog?.setAttribute('aria-label', 'CUP STANDINGS')
+    dialog?.setAttribute('aria-label', cupAction.cup.solo ? 'WORLD CUP COMPLETE' : 'CUP STANDINGS')
     const subtitle = frame.header.querySelector('.modal-subtitle')
     if (subtitle) subtitle.textContent = championshipName(cupAction.cup)
     appendChampionshipSummary(frame, cupAction.cup, playerName)
@@ -157,14 +157,24 @@ export function createResultsModal(
     return frame.overlay
   }
   if (cupAction) {
-    frame.body.append(element('h3', 'results-heading', `CUP STANDINGS · RACE ${cupAction.cup.index + 1}/${cupRoundCount(cupAction.cup)}`))
-    for (const [index, driver] of cupStandings(cupAction.cup).entries()) {
-      frame.body.append(element('p', 'modal-subtitle', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label} · ${driver.points} points`))
+    const cup = cupAction.cup
+    if (cup.solo) {
+      frame.body.append(element('h3', 'results-heading', `WORLD CUP · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
+      const total = cup.rounds.reduce((sum, round) => sum + (round[0]?.finishTimeMs ?? 0), 0)
+      frame.body.append(element('p', 'modal-subtitle', 'Combined time · ' + formatRaceTime(total / 1000)))
+      if (cup.rounds.length <= cup.index) frame.body.append(element('p', 'modal-subtitle', 'Complete this round before continuing.'))
+    } else {
+      frame.body.append(element('h3', 'results-heading', `CUP STANDINGS · RACE ${cup.index + 1}/${cupRoundCount(cup)}`))
+      for (const [index, driver] of cupStandings(cup).entries()) {
+        frame.body.append(element('p', 'modal-subtitle', `${index + 1}. ${driver.id === 'player' ? playerName ?? driver.label : driver.label} · ${driver.points} points`))
+      }
     }
+    const next = button('NEXT RACE', 'next-cup-race', cupAction.next, 'button button-primary')
+    next.disabled = Boolean(cup.solo && cup.rounds.length <= cup.index)
     frame.footer.append(
       button('LEAVE CUP', 'results-home', actions.home, 'button'),
       button('RETRY', 'retry-race', actions.retry, 'button'),
-      button('NEXT RACE', 'next-cup-race', cupAction.next, 'button button-primary'),
+      next,
     )
     return frame.overlay
   }
@@ -356,6 +366,31 @@ function championshipName(cup: CircuitCup): string {
 }
 
 function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerName?: string): void {
+  if (cup.solo) {
+    const run = completedCupSubmission(cup)
+    const hero = element('section', 'cup-final-placement')
+    hero.append(element('strong', '', 'ALL 3 ROUNDS COMPLETE'), element('span', '', 'Worldwide placement is determined online'))
+    frame.body.append(hero)
+    if (run) {
+      const stats = element('div', 'cup-final-stats')
+      const time = element('div')
+      time.append(element('small', '', 'Total time'), element('strong', '', formatRaceTime(cupScore(run).timeMs / 1000)))
+      const score = element('div', 'cup-performance-score')
+      score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
+      stats.append(score, time)
+      frame.body.append(stats)
+    }
+    const list = element('ol', 'cup-final-standings')
+    list.setAttribute('aria-label', 'Round times')
+    cup.rounds.forEach((round, index) => {
+      const row = element('li')
+      const time = round[0]?.finishTimeMs
+      row.append(element('strong', '', 'Round ' + (index + 1)), element('span', '', time === undefined ? '—' : formatRaceTime(time / 1000)))
+      list.append(row)
+    })
+    frame.body.append(list)
+    return
+  }
   const standings = cupStandings(cup)
   const place = standings.findIndex(driver => driver.id === 'player') + 1
   const medal = medalForFinish('finished', place)
@@ -403,7 +438,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
 }
 
 export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; retryable: boolean }): HTMLElement {
-  const frame = createModalFrame('CUP STANDINGS', championshipName(cup), archive?.close, 'results-modal cup-final-results')
+  const frame = createModalFrame(cup.solo ? 'WORLD CUP COMPLETE' : 'CUP STANDINGS', championshipName(cup), archive?.close, 'results-modal cup-final-results')
   frame.overlay.dataset.modal = 'cup-final'
   appendChampionshipSummary(frame, cup, playerName)
   if (!archive || archive.retryable) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))

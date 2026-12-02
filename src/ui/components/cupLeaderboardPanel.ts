@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -16,7 +16,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   boards.setAttribute('role', 'group')
   boards.setAttribute('aria-label', 'Cup championship')
   const boardChoices = ([
-    ['weekly-v1', 'Weekly'], ['curated-v1', 'Curated'], ['classic-v1', 'Classic'],
+    [SOLO_WEEKLY_BOARD, 'Weekly'], ['curated-v1', 'Curated'], ['classic-v1', 'Classic'],
   ] as const).map(([value, label]) => {
     const choice = button(label, 'cup-board-' + value, () => { board = value; reset() }, 'setup-choice')
     boards.append(choice)
@@ -70,7 +70,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       choice.setAttribute('aria-pressed', String(level === value))
     }
     withdraw.hidden = !current?.personalBest
-    const weekly = board === 'weekly-v1'
+    const weekly = isWeeklyCupBoard(board)
+    levels.hidden = board === SOLO_WEEKLY_BOARD
     if (weekly && !isWeeklyCupId(week)) load.disabled = true
     weeklyLabel.hidden = !weekly
     weekNav.hidden = !weekly
@@ -123,11 +124,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
   }
   async function request(action: 'load' | 'withdraw') {
-    if (active || !connected || !cloud || !cloud.cupLeaderboard || (board === 'weekly-v1' && !isWeeklyCupId(week))) return
+    if (active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
     if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board
-    const selectedDifficulty = level
-    const selectedWeek = selectedBoard === 'weekly-v1' ? week : undefined
+    const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level
+    const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
     const controller = new AbortController()
     active = controller
     controls(true)

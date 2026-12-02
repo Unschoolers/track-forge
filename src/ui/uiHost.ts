@@ -567,7 +567,7 @@ export class DomUiHost implements UiHost {
   }
 
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v1')
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2')
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
     this.overlayCleanup = () => { panel.cleanup(); previous?.() }
@@ -590,7 +590,7 @@ export class DomUiHost implements UiHost {
       status.setAttribute('role', 'status')
       status.textContent = state.cupPublishing ? 'Saving your result online…' :
         archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        wrongAccount ? 'Connect the original account to publish. Your earned reward remains private.' :
+        wrongAccount ? 'Connect the original account to publish your result.' :
         expired ? 'Weekly Cup closed · Result remains saved locally.' :
         archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
         'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'
@@ -613,11 +613,11 @@ export class DomUiHost implements UiHost {
       const run = completedCupSubmission(cup)
       if (!run) continue
       const row = element('div', 'cup-track-row')
-      const name = run.board === 'weekly-v1' ? 'Weekly World Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+      const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
       const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
       const expired = run.week !== undefined && run.week !== weeklyCupId(Date.now())
       const bound = cupPublicationOwner(cup)
-      const label = element('span', 'cup-track-name', name + ' · ' + run.difficulty + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
+      const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
       const retry = button('Retry', 'cup-pending-retry-' + index, () => this.controller.dispatch({ type: 'cup-publish-completed', index }), 'button')
       retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
       const discard = button('Discard', 'cup-pending-discard-' + index, () => {
@@ -743,7 +743,7 @@ export class DomUiHost implements UiHost {
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
-          startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
+          startWeekly: (week, showBestGhost) => this.controller.dispatch({ type: 'start-weekly-cup', week, ...(showBestGhost ? { showBestGhost } : {}) }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,

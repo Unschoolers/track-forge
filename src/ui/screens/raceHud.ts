@@ -421,7 +421,7 @@ export function createRaceHud(
     raceBanner.classList.toggle('visible', showBanner)
     if ((!racing || now >= bannerUntil) && raceBanner.textContent) raceBanner.replaceChildren()
     lastLap = telemetry.lap
-    const ghostRace = snapshot.setup?.mode === 'ghost' && snapshot.ghostTime !== undefined
+    const ghostRace = (snapshot.setup?.mode === 'ghost' || snapshot.setup?.showBestGhost) && snapshot.ghostTime !== undefined
     const openRoute = telemetry.routeKind === 'point-to-point'
     const timeTrial = snapshot.setup?.mode === 'time-trial'
     positionValue.textContent = nearby && !telemetry.positionKnown ? 'LIVE' : timeTrial ? 'SOLO' : ghostRace
