@@ -568,11 +568,24 @@ export class DomUiHost implements UiHost {
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
     const cup = final ? state.cup : null
     const run = cup ? completedCupSubmission(cup) : undefined
-    if (final && !run) return modal
+    if (final && !run) {
+      modal.querySelector('.modal-body')?.append(element('p', 'cup-checkpoint-note', 'This Cup is saved locally only. Online records require a supported official lineup and a measured finish time for every round.'))
+      return modal
+    }
     const board = run?.board ?? 'weekly-v1'
     const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
       board, run, state.preferences.displayName)
-    modal.querySelector('.modal-body')?.append(panel.element)
+    if (run) {
+      modal.querySelector('.modal-body')?.prepend(panel.element)
+      const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
+      if (finish) {
+        finish.textContent = 'Finish Cup'
+        finish.addEventListener('click', event => {
+          if (panel.isPublished()) return
+          if (panel.isBusy() || !window.confirm('Your result is not confirmed online. Finish locally and discard this publication opportunity?')) event.stopImmediatePropagation()
+        }, { capture: true })
+      }
+    } else modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
     this.overlayCleanup = () => { panel.cleanup(); previous?.() }
     return modal

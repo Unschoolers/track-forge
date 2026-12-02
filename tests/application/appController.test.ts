@@ -718,6 +718,30 @@ describe('AppController', () => {
     expect(trackStore.list().map((track) => track.id)).toEqual(['starter'])
   })
 
+  it('browses presets without changing the custom lineup and restores the builder after track selection', () => {
+    const { controller, raceSession } = setup()
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'custom' })
+      controller.dispatch({ type: 'cup-add-track' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
+      controller.dispatch({ type: 'cup-add-track' })
+      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+      expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
+      const custom = controller.snapshot().cupProgress?.lineup
+      expect(custom).toContain('starter')
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'curated' })
+      expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
+      controller.dispatch({ type: 'start-cup' })
+      expect(controller.snapshot().cup?.trackIds).toEqual(CURATED_CUP_TRACK_IDS)
+      expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
+      expect(raceSession.start).toHaveBeenCalledOnce()
+    } finally { controller.destroy() }
+  })
+
   it('loads and resumes the curated progression through its unique official tracks', () => {
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: (key) => values.delete(key) })

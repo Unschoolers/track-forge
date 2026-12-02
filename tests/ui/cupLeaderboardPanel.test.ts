@@ -44,3 +44,17 @@ it('browses archived weekly standings and disables publication of an ended champ
     old.cleanup()
   } finally { vi.useRealTimers() }
 })
+
+it('filters boards and difficulty using accessible choices and confirms publication', async () => {
+  const row = { name: 'Test', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
+  const load = vi.fn(async () => ({ entries: [row], personalBest: row }))
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal')
+  expect(panel.element.querySelector('select')).toBeNull()
+  panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-classic-v1"]')?.click()
+  panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-difficulty-hard"]')?.click()
+  expect(panel.element.querySelector('[data-action="cup-board-classic-v1"]')?.getAttribute('aria-pressed')).toBe('true')
+  panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.click()
+  await vi.waitFor(() => expect(load).toHaveBeenCalledWith('classic-v1', 'hard', expect.any(AbortSignal), undefined))
+  panel.cleanup()
+})

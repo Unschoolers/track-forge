@@ -53,7 +53,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const weekId = weeklyCupId(Date.now())
   const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
   const preview = (id: string | undefined): SVGSVGElement | undefined => {
-    const track = id && findTrack(id)
+    const track = id ? findTrack(id) : undefined
     return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
   }
   function destination(target: CupMenuView, description: string, glyph: string, ids?: readonly string[]): HTMLButtonElement {
@@ -70,6 +70,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     return control
   }
   if (!view) {
+    if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', 'Best local placement: ' + state.cupProgress.bestPlacement))
     if (checkpoint) {
       const progress = element('section', 'cup-progress-card')
       const count = cupRoundCount(checkpoint)

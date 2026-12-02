@@ -43,6 +43,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const personal = element('p', 'modal-subtitle')
   let active: AbortController | undefined
   let current: CupLeaderboard | undefined
+  let published = false
   const candidateName = displayName?.trim().slice(0, 32)
   const name = validCupName(candidateName) ? candidateName : 'Player'
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
@@ -52,7 +53,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const withdraw = button('Remove my result', 'cup-board-withdraw', () => { void request('withdraw') }, 'button cup-secondary-action')
   function controls(busy: boolean) {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
-    publish.disabled = busy || !connected || !run || !cloud?.publishCupResult || (run.week !== undefined && run.week !== weeklyCupId(Date.now()))
+    publish.disabled = busy || published || !connected || !run || !cloud?.publishCupResult || (run.week !== undefined && run.week !== weeklyCupId(Date.now()))
     withdraw.disabled = busy || !connected || !current?.personalBest || !cloud?.withdrawCupResult
     for (const { value, choice } of boardChoices) {
       choice.disabled = busy || Boolean(run)
@@ -109,7 +110,13 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
         : action === 'claim' && selectedWeek !== undefined ? await cloud.claimWeeklyCupReward?.(selectedWeek, selectedDifficulty, controller.signal)
         : action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
         : await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-      if (!controller.signal.aborted && result) render(result)
+      if (!controller.signal.aborted && result) {
+        render(result)
+        if (action === 'publish' && result.personalBest) {
+          published = true
+          status.textContent = 'Result published · Your best is saved online.'
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
     } finally {
@@ -118,10 +125,10 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   }
   function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
   root.append(boards, levels, weeklyLabel, weekNav, load, status, rows, personal)
-  if (run) root.append(element('p', 'modal-subtitle', 'Publish your completed Cup as “' + name + '”. Your in-game name, car, points and time are visible to other players.'), publish)
+  if (run) root.append(element('p', 'modal-subtitle', 'Publish as “' + name + '” to save your best online. Your in-game name, car, points and time are public.'), publish)
   root.append(claim, withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'
   controls(false)
-  return { element: root, cleanup: () => { active?.abort() } }
+  return { element: root, publishButton: publish, isPublished: () => published, isBusy: () => Boolean(active), cleanup: () => { active?.abort() } }
 }

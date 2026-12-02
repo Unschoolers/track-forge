@@ -6,8 +6,9 @@ import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup } from '@/application/race/circuitCup'
 import { createCupModal } from '@/ui/modals/cupModal'
 
-const track = OFFICIAL_CIRCUITS[0]?.track
-if (!track) throw new Error('Missing official circuit for Cup UI test')
+const officialTrack = OFFICIAL_CIRCUITS[0]?.track
+if (!officialTrack) throw new Error('Missing official circuit for Cup UI test')
+const track = officialTrack
 
 function state(lineup: readonly string[]): AppSnapshot {
   return {
@@ -28,64 +29,85 @@ function state(lineup: readonly string[]): AppSnapshot {
   }
 }
 
-describe('Cup menu', () => {
-  it('shows ordered tracks and dispatches deliberate edit/start actions', () => {
-    const actions = {
-      close: vi.fn(), addTrack: vi.fn(), loadCurated: vi.fn(), removeTrack: vi.fn(), moveTrack: vi.fn(),
-      start: vi.fn(), resume: vi.fn(), hostNearby: vi.fn(),
+function actions() {
+  return {
+    close: vi.fn(), navigate: vi.fn(), difficulty: vi.fn(), addTrack: vi.fn(), loadCurated: vi.fn(), loadClassic: vi.fn(),
+    removeTrack: vi.fn(), moveTrack: vi.fn(), start: vi.fn(), resume: vi.fn(), hostNearby: vi.fn(), startWeekly: vi.fn(),
+  }
+}
+
+describe('Championship menu', () => {
+  it('shows a compact hub and does not expose editing or leaderboard controls until selected', () => {
+    const callbacks = actions()
+    const overlay = createCupModal(state([track.id]), callbacks)
+    expect(overlay.querySelector('[data-action="cup-add-track"]')).toBeNull()
+    expect(overlay.querySelector('[data-action="start-cup"]')).toBeNull()
+    for (const view of ['classic', 'curated', 'custom', 'leaderboard', 'nearby']) {
+      overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-' + view + '"]')?.click()
+      expect(callbacks.navigate).toHaveBeenLastCalledWith(view)
     }
-    const overlay = createCupModal(state([OFFICIAL_CIRCUITS[0]!.track.id, OFFICIAL_CIRCUITS[1]!.track.id]), actions)
+  })
+
+  it('shows ordered custom tracks and dispatches deliberate editing, difficulty and start actions', () => {
+    const callbacks = actions()
+    const second = OFFICIAL_CIRCUITS[1]?.track
+    if (!second) throw new Error('Missing second circuit')
+    const overlay = createCupModal({ ...state([track.id, second.id]), overlay: { type: 'cup', view: 'custom' } }, callbacks)
     const lineup = overlay.querySelector('ol.cup-track-list')
     expect(lineup?.getAttribute('aria-label')).toBe('Cup track order')
-    expect(lineup?.hasAttribute('aria-labelledby')).toBe(false)
     expect(lineup?.querySelectorAll('li')).toHaveLength(2)
-    const first = OFFICIAL_CIRCUITS[0]
-    const second = OFFICIAL_CIRCUITS[1]
-    expect([...overlay.querySelectorAll('.cup-track-name')].map(node => node.textContent))
-      .toEqual([`1. ${first?.track.name}`, `2. ${second?.track.name}`])
+    expect([...overlay.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['1. ' + track.name, '2. ' + second.name])
     overlay.querySelector<HTMLButtonElement>('[data-action="cup-down-0"]')?.click()
-    expect(actions.moveTrack).toHaveBeenCalledExactlyOnceWith(0, 1)
+    expect(callbacks.moveTrack).toHaveBeenCalledExactlyOnceWith(0, 1)
     overlay.querySelector<HTMLButtonElement>('[data-action="cup-remove-1"]')?.click()
-    expect(actions.removeTrack).toHaveBeenCalledExactlyOnceWith(1)
+    expect(callbacks.removeTrack).toHaveBeenCalledExactlyOnceWith(1)
     overlay.querySelector<HTMLButtonElement>('[data-action="cup-add-track"]')?.click()
-    expect(actions.addTrack).toHaveBeenCalledOnce()
-    expect(overlay.querySelector('[data-action="cup-load-curated"]')?.textContent).toBe('LOAD CURATED CUP')
-    overlay.querySelector<HTMLButtonElement>('[data-action="cup-load-curated"]')?.click()
-    expect(actions.loadCurated).toHaveBeenCalledOnce()
+    expect(callbacks.addTrack).toHaveBeenCalledOnce()
+    overlay.querySelector<HTMLButtonElement>('[data-action="cup-difficulty-hard"]')?.click()
+    expect(callbacks.difficulty).toHaveBeenCalledExactlyOnceWith('hard')
     overlay.querySelector<HTMLButtonElement>('[data-action="start-cup"]')?.click()
-    expect(actions.start).toHaveBeenCalledOnce()
-    overlay.querySelector<HTMLButtonElement>('[data-action="host-nearby-cup"]')?.click()
-    expect(actions.hostNearby).toHaveBeenCalledOnce()
+    expect(callbacks.start).toHaveBeenCalledOnce()
   })
 
-  it.each(['solo', 'nearby'] as const)('prioritizes the intended %s Cup action even with a saved solo checkpoint', (mode) => {
-    const actions = {
-      close: vi.fn(), addTrack: vi.fn(), loadCurated: vi.fn(), removeTrack: vi.fn(), moveTrack: vi.fn(),
-      start: vi.fn(), resume: vi.fn(), hostNearby: vi.fn(),
-    }
-    const initial = state([track!.id])
-    const overlay = createCupModal({
-      ...initial,
-      overlay: mode === 'nearby' ? { type: 'cup', returnTo: 'nearby' } : { type: 'cup' },
-      cupProgress: { checkpoint: createCup(), bestPlacement: null, lineup: [track!.id] },
-    }, actions)
-    const primary = overlay.querySelectorAll<HTMLButtonElement>('.modal-footer .button-primary')
+  it('shows the saved championship rather than the editable lineup and gives Resume priority', () => {
+    const callbacks = actions()
+    const initial = state([track.id])
+    const overlay = createCupModal({ ...initial,
+      cupProgress: { checkpoint: createCup(), bestPlacement: null, lineup: [track.id] },
+    }, callbacks)
+    expect(overlay.querySelector('.cup-progress-card')?.textContent).toContain('Classic Cup')
+    expect(overlay.querySelector('.cup-progress-card')?.textContent).toContain('Race 1 of 4')
+    const primary = overlay.querySelectorAll<HTMLButtonElement>('.button-primary')
     expect(primary).toHaveLength(1)
-    expect(primary[0]?.dataset.action).toBe(mode === 'nearby' ? 'host-nearby-cup' : 'start-cup')
+    expect(primary[0]?.dataset.action).toBe('resume-cup')
     primary[0]?.click()
-    expect(actions.hostNearby).toHaveBeenCalledTimes(mode === 'nearby' ? 1 : 0)
-    expect(actions.start).toHaveBeenCalledTimes(mode === 'solo' ? 1 : 0)
-    expect(actions.resume).not.toHaveBeenCalled()
-    expect(overlay.querySelector('[data-action="resume-cup"]')).not.toBeNull()
+    expect(callbacks.resume).toHaveBeenCalledOnce()
+    expect(callbacks.start).not.toHaveBeenCalled()
   })
 
-  it('keeps cleared lineups editable but disallows starting an empty Cup', () => {
-    const overlay = createCupModal(state([]), {
-      close: vi.fn(), addTrack: vi.fn(), loadCurated: vi.fn(), removeTrack: vi.fn(), moveTrack: vi.fn(),
-      start: vi.fn(), resume: vi.fn(), hostNearby: vi.fn(),
-    })
-    expect(overlay.querySelector<HTMLButtonElement>('[data-action="start-cup"]')?.disabled).toBe(true)
-    expect(overlay.querySelector<HTMLButtonElement>('[data-action="host-nearby-cup"]')?.disabled).toBe(true)
+  it('keeps nearby hosting separate from a saved solo Cup and offers preset loading', () => {
+    const callbacks = actions()
+    const overlay = createCupModal({ ...state([track.id]), overlay: { type: 'cup', returnTo: 'nearby' },
+      cupProgress: { checkpoint: createCup(), bestPlacement: null, lineup: [track.id] },
+    }, callbacks)
+    expect(overlay.querySelector('[data-action="resume-cup"]')).toBeNull()
+    expect(overlay.querySelector('[data-action="start-cup"]')).toBeNull()
+    overlay.querySelector<HTMLButtonElement>('[data-action="cup-load-curated"]')?.click()
+    expect(callbacks.loadCurated).toHaveBeenCalledOnce()
+    overlay.querySelector<HTMLButtonElement>('[data-action="host-nearby-cup"]')?.click()
+    expect(callbacks.hostNearby).toHaveBeenCalledOnce()
+  })
+
+  it.each(['custom', 'nearby'] as const)('keeps empty %s lineups editable but cannot start', view => {
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view } }, actions())
+    expect(overlay.querySelector<HTMLButtonElement>('.modal-footer .button-primary')?.disabled).toBe(true)
     expect(overlay.querySelector<HTMLButtonElement>('[data-action="cup-add-track"]')?.disabled).toBe(false)
+  })
+
+  it('shows a read-only curated preset independently from an empty custom lineup', () => {
+    const overlay = createCupModal({ ...state([]), overlay: { type: 'cup', view: 'curated' } }, actions())
+    expect(overlay.querySelectorAll('.cup-track-list li')).toHaveLength(3)
+    expect(overlay.querySelector('[data-action="cup-add-track"]')).toBeNull()
+    expect(overlay.querySelector<HTMLButtonElement>('[data-action="start-cup"]')?.disabled).toBe(false)
   })
 })
