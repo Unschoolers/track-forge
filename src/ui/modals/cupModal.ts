@@ -88,7 +88,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     }
     const completed = state.cupProgress?.lastCompleted
     const pending = pendingCupPublications(state.cupProgress).length
-    if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : 'Latest result · Published', '✓'))
+    if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
       const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
       featured.classList.add('cup-featured')
