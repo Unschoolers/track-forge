@@ -231,7 +231,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       if (!owned) outfitPanel.append(element('p', 'modal-subtitle', 'Cloud outfits unavailable.'))
       else for (const outfitId of availableOutfits(selected, owned)) {
         const equipped = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned) === outfitId
-        const label = outfitId === defaultOutfit(selected) ? 'Default racer' : outfitId.split(':')[1]!
+        const label = outfitId === defaultOutfit(selected) ? 'Default racer' : outfitId.endsWith(':world-cup-racer') ? '🏆 World Cup racer' : outfitId.split(':')[1]!
         const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
         action.disabled = equipped || Boolean(paintSnapshot?.readOnly)
         action.setAttribute('aria-pressed', String(equipped))
