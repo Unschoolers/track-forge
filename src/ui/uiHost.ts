@@ -34,6 +34,9 @@ import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createCupModal } from '@/ui/modals/cupModal'
+import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
+import { completedCupSubmission, cupRoundCount, DEFAULT_CUP_TRACK_IDS } from '@/application/race/circuitCup'
+import { cupBoardFor } from '@/domain/race/cupLeaderboard'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { button, element } from '@/ui/dom'
@@ -563,6 +566,19 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
 
+  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot, final = false): HTMLElement {
+    const cup = final ? state.cup : null
+    const run = cup ? completedCupSubmission(cup) : undefined
+    if (final && !run) return modal
+    const board = run?.board ?? cupBoardFor(state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS) ?? 'curated-v1'
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
+      board, run, state.preferences.displayName)
+    modal.querySelector('.modal-body')?.append(panel.element)
+    const previous = this.overlayCleanup
+    this.overlayCleanup = () => { panel.cleanup(); previous?.() }
+    return modal
+  }
+
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     switch (state.overlay.type) {
@@ -652,7 +668,7 @@ export class DomUiHost implements UiHost {
         }, this.runtime.nearbyConnections, flyover)
       }
       case 'cup':
-        return createCupModal(state, {
+        return this.attachCupLeaderboard(createCupModal(state, {
           close,
           addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
           loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
@@ -661,9 +677,9 @@ export class DomUiHost implements UiHost {
           start: () => this.controller.dispatch({ type: 'start-cup' }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
-        })
+        }), state)
       case 'cup-final':
-        return state.cup ? createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName) : undefined
+        return state.cup ? this.attachCupLeaderboard(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state, true) : undefined
       case 'results': {
         const result = this.runtime.raceSession.snapshot().result
         if (!result) return undefined
@@ -707,7 +723,7 @@ export class DomUiHost implements UiHost {
             updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
           })
         }
-        return modal
+        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.attachCupLeaderboard(modal, state, true) : modal
       }
       case 'track-library':
         return createTrackLibraryModal(state, {
