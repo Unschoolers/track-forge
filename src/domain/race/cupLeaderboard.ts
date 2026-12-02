@@ -60,7 +60,24 @@ export interface CupBoardEntry {
   readonly timeMs: number
   readonly mine: boolean
 }
-export interface CupLeaderboard { readonly entries: readonly CupBoardEntry[]; readonly personalBest: CupBoardEntry | null; readonly weeklyReward?: string; readonly ranking?: typeof CUP_RANKING }
+export interface RankedCupEntry extends CupBoardEntry { readonly rank: number }
+export interface CupLeaderboard {
+  readonly entries: readonly CupBoardEntry[]
+  readonly personalBest: CupBoardEntry | null
+  readonly personalRank?: number | null
+  readonly totalPlayers?: number
+  readonly neighbors?: readonly RankedCupEntry[]
+  readonly weeklyReward?: string
+  readonly ranking?: typeof CUP_RANKING
+}
+
+/** Future verified weekly bonus. Strict percentile thresholds, highest tier only. */
+export function weeklyCupBonusCans(rank: number, totalPlayers: number): number {
+  if (!Number.isSafeInteger(rank) || !Number.isSafeInteger(totalPlayers) || rank < 1 || rank > totalPlayers)
+    throw new Error('Invalid Cup placement.')
+  const percentage = rank / totalPlayers * 100
+  return percentage <= 1 ? 20 : percentage <= 5 ? 10 : percentage <= 25 ? 5 : 0
+}
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
 export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
@@ -110,6 +127,22 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
   if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):world-cup-racer$/.test(value.weeklyReward))) return undefined
   if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
-  return { entries, personalBest, ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
+  const total = value.totalPlayers
+  const rank = value.personalRank
+  const nearby = value.neighbors
+  const standingsPresent = total !== undefined || rank !== undefined || nearby !== undefined
+  const neighbors: RankedCupEntry[] = []
+  if (standingsPresent) {
+    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < entries.length ||
+      (personalBest ? typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 || rank > total : rank !== null) ||
+      !Array.isArray(nearby) || nearby.length > 4 || (!personalBest && nearby.length)) return undefined
+    for (const raw of nearby as unknown[]) {
+      const row = decodeEntry(raw)
+      if (!row || row.mine || !object(raw) || typeof raw.rank !== 'number' ||
+        !Number.isSafeInteger(raw.rank) || raw.rank < 1 || raw.rank > total) return undefined
+      neighbors.push({ ...row, rank: raw.rank })
+    }
+  }
+  return { entries, personalBest, ...(standingsPresent ? { totalPlayers: total as number, personalRank: rank as number | null, neighbors } : {}), ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
     ...(value.ranking === CUP_RANKING ? { ranking: CUP_RANKING } : {}) }
 }

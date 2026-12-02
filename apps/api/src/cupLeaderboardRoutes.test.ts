@@ -29,10 +29,14 @@ function setup() {
   let version = 0
   const key = (id: string, pk: string) => pk + ':' + id
   const save = (row: Row) => rows.set(key(row.id, row.leaderboardId), { ...row, _etag: String(++version) })
-  const query = vi.fn((spec: { query: string }, options: { partitionKey: string }) => ({
+  const query = vi.fn((spec: { query: string; parameters: { name: string; value: string | number }[] }, options: { partitionKey: string }) => ({
     fetchAll: async () => {
-      if (!spec.query.includes('ORDER BY c.timeMs ASC')) throw new Error('Expected elapsed-time index')
-      return { resources: [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best').sort((a, b) => a.timeMs - b.timeMs).slice(0, 25) }
+      const time = spec.parameters.find(p => p.name === '@time')?.value
+      const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best' &&
+        (typeof time !== 'number' || (spec.query.includes('c.timeMs <') ? r.timeMs < time : r.timeMs > time)))
+      if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
+      if (!spec.query.includes('ORDER BY c.timeMs')) throw new Error('Expected elapsed-time index')
+      return { resources: selected.sort((a, b) => spec.query.includes('DESC') ? b.timeMs - a.timeMs : a.timeMs - b.timeMs).slice(0, spec.query.includes('TOP 2 ') ? 2 : 25) }
     },
   }))
   vi.mocked(cosmosContainer).mockReturnValue({
@@ -75,7 +79,7 @@ it('keeps the fastest per account regardless of placement points, isolates diffi
   expect(result.jsonBody).toEqual({ ranking: CUP_RANKING, entries: [
     { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true },
     { name: 'First', car: 'red', points: 18, timeMs: 54000, mine: false },
-  ], personalBest: { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true } })
+  ], personalBest: { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true }, personalRank: 1, totalPlayers: 2, neighbors: [] })
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
@@ -133,7 +137,7 @@ it('isolates weeks, rejects late publication, and permits idempotent recovery of
   expect(earned.has(week)).toBe(true)
   vi.setSystemTime(now + 7 * 86400000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)
-  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ ranking: CUP_RANKING, entries: [], personalBest: null })
+  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ ranking: CUP_RANKING, entries: [], personalBest: null, personalRank: null, totalPlayers: 0, neighbors: [] })
   expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
   expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:world-cup-racer' })
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(200)
@@ -147,4 +151,20 @@ it('isolates weeks, rejects late publication, and permits idempotent recovery of
   expect([...delivered]).toEqual(['blue:world-cup-racer', 'red:world-cup-racer'])
   expect(f.rows.size).toBe(1)
   expect((await weekly('GET', week + 21)).status).toBe(400)
+})
+
+it('returns exact rank outside the top 25 and shares rank for exact ties', async () => {
+  const f = setup()
+  await f.publish('Me', 10, 30000)
+  const mine = [...f.rows.values()][0]!
+  for (let i = 0; i < 40; i++) {
+    const id = 'seed-' + i
+    f.rows.set(id, { ...mine, id, name: id, timeMs: i < 30 ? 10000 + i : i < 33 ? 90000 : 100000 + i })
+  }
+  const result = await f.read()
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toMatchObject({ personalRank: 31, totalPlayers: 41, neighbors: [
+    { name: 'seed-28', rank: 29 }, { name: 'seed-29', rank: 30 },
+    { name: 'seed-33', rank: 35 }, { name: 'seed-34', rank: 36 },
+  ] })
 })

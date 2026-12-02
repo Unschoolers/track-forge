@@ -136,3 +136,8 @@
 #app .cup-modal .cup-featured[data-featured-car], #app .cup-modal .cup-weekly-reward[data-featured-car] { border-color: var(--cup-accent); background: #17222ee8; }
 #app .cup-modal .cup-featured[data-featured-car] .cup-destination-copy strong { color: var(--cup-accent); }
 .cup-pending-results { display: grid; gap: .4rem; }
+
+#app .cup-personal-rank { display: grid; gap: .35rem; padding: 1rem; border-radius: 1rem; background: #17222ee8; border: 1px solid #a9c8de26; text-align: center; }
+#app .cup-rank-number { color: var(--cup-accent); font-size: clamp(2rem, 9vw, 3rem); font-variant-numeric: tabular-nums; line-height: 1.05; }
+#app .cup-rank-own { border-color: var(--cup-accent); }
+#app .cup-board-more > summary { cursor: pointer; padding: .65rem 0; }

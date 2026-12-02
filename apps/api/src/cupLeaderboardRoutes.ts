@@ -107,7 +107,36 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
       read(),
     ])
-    return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    const count = async (before?: number): Promise<number> => {
+      const result = await withCosmosRetry(() => container.items.query<number>({
+        query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind' + (before === undefined ? '' : ' AND c.timeMs < @time'),
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
+      }, { partitionKey: leaderboardId }).fetchAll())
+      const total = result.resources[0]
+      if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
+      return total
+    }
+    const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
+    const personalRank = faster === null ? null : faster + 1
+    const neighbors: (CupBoardEntry & { rank: number })[] = []
+    if (mine && personalRank !== null && personalRank > 3) {
+      const adjacent = (fasterSide: boolean) => withCosmosRetry(() => container.items.query<CupRecord>({
+        query: 'SELECT TOP 2 c.id, c.name, c.car, c.points, c.timeMs FROM c WHERE c.kind = @kind AND c.timeMs ' +
+          (fasterSide ? '<' : '>') + ' @time ORDER BY c.timeMs ' + (fasterSide ? 'DESC' : 'ASC'),
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@time', value: mine.timeMs }],
+      }, { partitionKey: leaderboardId, maxItemCount: 2 }).fetchAll())
+      const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
+      const nearby = [...before.resources.reverse(), ...after.resources]
+      const ranks = new Map<number, Promise<number>>()
+      for (const row of nearby) {
+        if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
+      }
+      neighbors.push(...await Promise.all(nearby.map(async row => ({
+        ...entry(row, id), rank: (await ranks.get(row.timeMs)!) + 1,
+      }))))
+    }
+    return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id)), personalBest: mine ? entry(mine, id) : null,
+      personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
-import { CUP_BOARDS, CUP_RANKING, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { CUP_BOARDS, CUP_RANKING, weeklyCupBonusCans, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
 import { createCup, createWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
 it('matches the actual official lineups and excludes custom or reordered cups', () => {
@@ -81,4 +81,17 @@ it('aligns weekly collectible color with the four-car paint boost rotation', () 
     expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
   }
   expect(Array.from({ length: 4 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'red', 'green', 'yellow'])
+})
+
+it('validates rank metadata while supporting older servers', () => {
+  const row = { name: 'Me', car: 'blue', points: 30, timeMs: 90000, mine: true }
+  const data = { entries: [], personalBest: row, personalRank: 1576, totalPlayers: 2000, neighbors: [] }
+  expect(decodeCupLeaderboard(data)).toMatchObject({ personalRank: 1576, totalPlayers: 2000 })
+  expect(decodeCupLeaderboard({ ...data, personalRank: 2001 })).toBeUndefined()
+  expect(decodeCupLeaderboard({ ...data, personalRank: null })).toBeUndefined()
+})
+it('defines non-stacking bonus tiers for a future verified weekly board', () => {
+  expect([1, 10, 11, 50, 51, 250, 251].map(rank => weeklyCupBonusCans(rank, 1000))).toEqual([20, 20, 10, 10, 5, 5, 0])
+  expect(weeklyCupBonusCans(1, 3)).toBe(0)
+  expect(() => weeklyCupBonusCans(0, 100)).toThrow()
 })

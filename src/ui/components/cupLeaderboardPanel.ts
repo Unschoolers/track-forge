@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, type CupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -40,14 +40,24 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   status.setAttribute('role', 'status')
   const rows = element('ol', 'cup-track-list')
   rows.setAttribute('aria-label', 'World Cup top 25')
-  const personal = element('p', 'modal-subtitle')
+  const personal = element('section', 'cup-personal-rank')
+  personal.setAttribute('aria-live', 'polite')
+  const nearby = element('ol', 'cup-track-list')
+  nearby.setAttribute('aria-label', 'Racers near your rank')
+  const nearbyHeading = element('h3', 'cup-lineup-heading', 'Near your rank')
+  const topHeading = element('h3', 'cup-lineup-heading', 'Global leaders')
+  const more = element('details', 'cup-board-more')
+  const remaining = element('ol', 'cup-track-list')
+  remaining.setAttribute('aria-label', 'Remaining top 25')
+  more.append(element('summary', 'cup-format-note', 'More standings · Top 25'), remaining)
   let active: AbortController | undefined
   let current: CupLeaderboard | undefined
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
-  const load = button('View top 25', 'cup-board-load', () => { void request('load') }, 'button cup-secondary-action')
+  const load = button('Retry leaderboard', 'cup-board-load', () => { void request('load') }, 'button cup-secondary-action')
   const withdraw = button('Remove my result', 'cup-board-withdraw', () => { void request('withdraw') }, 'button cup-secondary-action')
   function controls(busy: boolean) {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
+    load.hidden = busy || !connected || Boolean(current)
     withdraw.disabled = busy || !connected || !current?.personalBest || !cloud?.withdrawCupResult
     for (const { value, choice } of boardChoices) {
       choice.disabled = busy
@@ -73,26 +83,47 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   }
   function render(result: CupLeaderboard) {
     current = result
-    rows.replaceChildren()
+    clearStandings()
     if (result.ranking !== CUP_RANKING) {
       status.textContent = 'Leaderboard scoring update pending. Your stored results are preserved.'
-      personal.textContent = ''
       return
     }
+    const rowFor = (entry: CupBoardEntry, rank: number) => {
+      const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
+      row.append(element('span', 'cup-track-name', rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
+        element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
+      return row
+    }
     let rank = 0
+    let legacyRank: number | undefined
     for (const [i, entry] of result.entries.entries()) {
       const previous = result.entries[i - 1]
       if (!previous || previous.timeMs !== entry.timeMs) rank = i + 1
-      const row = element('li', 'cup-track-row')
-      row.append(element('span', 'cup-track-name', rank + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
-        element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
-      rows.append(row)
+      if (entry.mine) legacyRank = rank
+      ;(i < 3 ? rows : remaining).append(rowFor(entry, rank))
     }
-    status.textContent = result.entries.length ? 'Worldwide top 25' : 'No published results yet. Be the first!'
-    personal.textContent = (result.personalBest ? 'Your best: ' + cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(result.personalBest.timeMs / 1000) : '')
+    const ownRank = result.personalRank ?? legacyRank
+    personal.hidden = false
+    personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
+      element('strong', 'cup-rank-number', ownRank === undefined ? '—' : '#' + ownRank.toLocaleString('en-US')))
+    if (result.totalPlayers !== undefined) personal.append(element('p', 'cup-format-note',
+      'Out of ' + result.totalPlayers.toLocaleString('en-US') + ' racers' +
+      (ownRank !== undefined && result.totalPlayers > 0 ? ' · Top ' + (ownRank / result.totalPlayers * 100).toLocaleString('en-US', { maximumSignificantDigits: 3 }) + '%' : '')))
+    if (result.personalBest) {
+      personal.append(element('p', 'cup-format-note', 'Your best: ' + cupPerformanceScore(result.personalBest.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(result.personalBest.timeMs / 1000)))
+      if (ownRank === undefined) personal.append(element('p', 'cup-format-note', 'Worldwide rank unavailable until the server is updated.'))
+      if (result.neighbors?.length && ownRank !== undefined) {
+        nearbyHeading.hidden = nearby.hidden = false
+        const neighbors = [...result.neighbors, { ...result.personalBest, rank: ownRank }].sort((a, b) => a.timeMs - b.timeMs)
+        nearby.append(...neighbors.map(entry => rowFor(entry, entry.rank)))
+      }
+    } else personal.append(element('p', 'cup-format-note', 'Finish and publish a Cup to earn your rank.'))
+    topHeading.hidden = rows.hidden = !result.entries.length
+    more.hidden = remaining.childElementCount === 0
+    status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
   }
   async function request(action: 'load' | 'withdraw') {
-    if (active || !connected || !cloud) return
+    if (active || !connected || !cloud || !cloud.cupLeaderboard || (board === 'weekly-v1' && !isWeeklyCupId(week))) return
     if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board
     const selectedDifficulty = level
@@ -111,10 +142,22 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       if (active === controller) { active = undefined; controls(false) }
     }
   }
-  function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
-  root.append(boards, levels, weeklyLabel, weekNav, load, status, rows, personal)
-  root.append(withdraw)
-  if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
-  controls(false)
+  function clearStandings() {
+    rows.replaceChildren()
+    remaining.replaceChildren()
+    personal.replaceChildren()
+    nearby.replaceChildren()
+    personal.hidden = nearby.hidden = nearbyHeading.hidden = topHeading.hidden = rows.hidden = more.hidden = true
+    more.open = false
+  }
+  function reset() {
+    current = undefined
+    clearStandings()
+    status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'
+    controls(false)
+    void request('load')
+  }
+  root.append(boards, levels, weeklyLabel, weekNav, status, personal, topHeading, rows, nearbyHeading, nearby, more, load, withdraw)
+  reset()
   return { element: root, cleanup: () => { active?.abort() } }
 }
