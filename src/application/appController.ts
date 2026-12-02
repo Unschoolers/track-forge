@@ -717,7 +717,7 @@ export class AppController {
         break
       case 'open-player-name':
         if (this.state.overlay.type === 'options') {
-          this.update({ ...this.state, overlay: { type: 'player-name', returnTo: this.state.overlay }, notice: null })
+          this.update({ ...this.state, overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: this.state.overlay.returnTo } }, notice: null })
         } else if (this.state.mode === 'home' && !this.state.preferences.displayName) {
           this.update({ ...this.state, overlay: { type: 'player-name' }, notice: null })
         }

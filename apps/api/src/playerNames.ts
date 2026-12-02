@@ -49,8 +49,8 @@ export async function reservePlayerName(config: ApiConfig, owner: string, raw: u
     if (existing && (existing.kind !== 'player-name-reservation' || existing.userId !== partition || existing.id !== key))
       throw new Error('Invalid player name reservation.')
     if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
-    if (sameKey && !existing) throw new Error('Player name reservation is missing.')
-    if (!sameKey && existing) throw new Error('Unexpected player name reservation.')
+    // A same-account rename may have committed between the two point reads.
+    if ((sameKey && !existing) || (!sameKey && existing)) continue
     const document: Owner = { id: ownerId(owner), userId: partition, kind: 'player-name-owner', owner, name }
     const reservation: Reservation = { id: key, userId: partition, kind: 'player-name-reservation', owner }
     try {
