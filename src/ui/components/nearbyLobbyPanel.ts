@@ -1,7 +1,7 @@
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CAR_SPECS } from '@/domain/config'
 import { populateRacePreparation } from '@/ui/components/racePreparationLayout'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import type { ModalFrame } from '@/ui/modals/modalFrame'
 
 type LobbySnapshot = ReturnType<NearbyRace['snapshot']>
@@ -14,7 +14,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
     ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
   ]
-  const rosterPanel = element('section', 'setup-section nearby-lobby-roster')
+  const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
   const heading = element('div', 'nearby-lobby-roster-header')
   const players = snapshot.lobbyPlayers.map(player => {
     const local = player.slot === localSlot
