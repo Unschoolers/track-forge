@@ -3,6 +3,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
+import { isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 
 export interface CupMenuActions {
   readonly close: () => void
@@ -12,6 +13,7 @@ export interface CupMenuActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
+  readonly startWeekly?: (week: number) => void
   readonly resume: () => void
   readonly hostNearby?: () => void
 }
@@ -22,6 +24,8 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions): HTM
   const lineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
   const tracks = [...state.tracks, ...OFFICIAL_COURSES.map(({ track }) => track)]
   const checkpoint = state.cupProgress?.checkpoint
+  const weekId = weeklyCupId(Date.now())
+  const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
   const list = element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
   lineup.forEach((id, index) => {
@@ -45,6 +49,13 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions): HTM
   const lineupHeading = element('h3', 'cup-lineup-heading', 'Track lineup')
   const lineupCount = element('span', 'cup-lineup-count', `${lineup.length} of ${MAX_CUP_ROUNDS} rounds`)
   lineupHeading.append(lineupCount)
+  if (weekly && actions.startWeekly && state.overlay.type === 'cup' && state.overlay.returnTo !== 'nearby') {
+    const startWeekly = actions.startWeekly
+    frame.body.append(element('h3', 'cup-lineup-heading', 'Weekly World Cup'),
+      element('p', 'modal-subtitle', weekly.trackIds.map(id => tracks.find(track => track.id === id)?.name ?? id).join(' → ')),
+      element('p', 'cup-format-note', 'Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · Monday 00:00 UTC. Publish a finish to unlock the ' + weekly.car + ' World Cup racer collectible.'),
+      button('START WEEKLY CUP', 'start-weekly-cup', () => startWeekly(weekly.week), 'button cup-secondary-action'))
+  }
   frame.body.append(lineupHeading, list)
   const curated = button('LOAD CURATED CUP', 'cup-load-curated', actions.loadCurated, 'button cup-secondary-action')
   curated.setAttribute('aria-pressed', String(lineup.length === CURATED_CUP_TRACK_IDS.length &&
