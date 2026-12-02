@@ -408,7 +408,13 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(customAction.querySelector('lg-panel')).not.toBeNull()
     const late = createUiSurface('section', 'late-panel')
     frame.body.append(late)
+    expect(late.querySelector('lg-panel')).toBeNull()
+    late.textContent = 'Loaded content'
     await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    late.replaceChildren(document.createTextNode('Updated content'))
+    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    late.replaceChildren()
+    await vi.waitFor(() => expect(late.dataset.liquidGlass).toBeUndefined())
     cleanup()
     expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(0)
   })
