@@ -56,13 +56,13 @@ it('leaves offline players alone', () => {
 })
 
 
-function connectedPanel(lastError: string | null = null, enabled = true) {
+function connectedPanel(lastError: string | null = null, enabled = true, overrides: Partial<CloudSyncInfo> = {}) {
   const account: CloudAccount = { userId: 'private-google-subject', trackBackupsAllowed: true,
     personalRecordsAllowed: true, progress: { ledger: newQuestLedger(0), revision: 7,
       ownedOutfits: [], equippedOutfits: {}, legacyImported: true } }
   const client = { snapshot: () => account, refresh: vi.fn(async () => account) } as unknown as CloudProgressPort
   const info: CloudSyncInfo = { enabled, busy: false, lastAttempt: 100, lastSuccess: lastError ? null : 100,
-    lastError, lastResult: null, pendingActivities: 0 }
+    lastError, lastResult: null, pendingActivities: 0, ...overrides }
   const sync = vi.fn(async () => 'Sync completed')
   const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info)
   document.body.append(root)
@@ -87,6 +87,7 @@ it('offers Sync only after a failure and exports diagnostics without credentials
   control('cloud-account-menu')!.click()
   expect(control('cloud-device-sync')?.textContent).toBe('Sync')
   control('cloud-diagnostics')!.click()
+  expect(root.querySelector('details')?.open).toBe(false)
   const report = JSON.parse(root.querySelector('pre')!.textContent!)
   expect(report).toMatchObject({ inventoryRevision: 7, pendingActivities: 0, lastError: 'HTTP 503; Bearer [redacted]' })
   expect(JSON.stringify(report)).not.toContain('private-google-subject')
@@ -212,4 +213,28 @@ it('does not re-enable opted-out device sync on same-account reconnect', async (
   await vi.waitFor(() => expect(root.textContent).toContain('Connected'))
   expect(enable).not.toHaveBeenCalled()
   expect(sync).not.toHaveBeenCalled()
+})
+
+
+it('distinguishes a completed sync with a scheduled follow-up from unsynchronized activities', () => {
+  const { root, control } = connectedPanel(null, true, { startupFollowupPending: true })
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Sync scheduled')
+  expect(root.textContent).toContain('Automatic sync resumes at home when online.')
+  control('cloud-account-menu')!.click()
+  expect(control('cloud-device-sync')).toBeNull()
+  const pending = connectedPanel(null, true, { startupFollowupPending: true, pendingActivities: 2 })
+  expect(pending.root.querySelector('[role="status"]')?.textContent).toBe('Connected · Pending sync')
+  const failed = connectedPanel('HTTP 503', true, { startupFollowupPending: true, lastSuccess: 100 })
+  expect(failed.root.querySelector('[role="status"]')?.textContent).toBe('Connected · Sync failed')
+})
+
+it('does not initiate a competing account refresh when a controller owns synchronization', () => {
+  const account: CloudAccount = { userId: 'player', progress: null }
+  const refresh = vi.fn(async () => account)
+  const client = { snapshot: () => account, needsRefresh: () => true, refresh } as unknown as CloudProgressPort
+  createCloudProgressPanel(client, undefined, undefined, undefined, () => ({
+    enabled: true, busy: false, lastAttempt: 100, lastSuccess: 100,
+    lastError: null, lastResult: null, pendingActivities: 0,
+  }))
+  expect(refresh).not.toHaveBeenCalled()
 })
