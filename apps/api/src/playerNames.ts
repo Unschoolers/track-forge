@@ -1,3 +1,4 @@
+import type { ItemDefinition } from '@azure/cosmos'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { HttpError } from './http.js'
@@ -18,7 +19,7 @@ function validName(raw: unknown): string {
   if (!name || name.toLowerCase() === 'track forge') throw new HttpError(400, 'Choose a valid, non-reserved player name.')
   return name
 }
-async function read<T>(config: ApiConfig, id: string): Promise<T | null> {
+async function read<T extends ItemDefinition>(config: ApiConfig, id: string): Promise<T | null> {
   try {
     return (await withCosmosRetry(() => cosmosContainer(config, 'players').item(id, partition).read<T>())).resource ?? null
   } catch (error) {

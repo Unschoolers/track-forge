@@ -26,7 +26,7 @@ beforeEach(() => {
         } else if (operation.resourceBody) next.set(key, { ...operation.resourceBody, _etag: String(++version) })
       }
       rows.clear()
-      next.forEach((value, key) => rows.set(key, value))
+      for (const [key, value] of next) rows.set(key, value)
       return status(200)
     } },
   } as unknown as ReturnType<typeof cosmosContainer>)
