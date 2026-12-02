@@ -1,6 +1,6 @@
 import type { DifficultyId } from '@/domain/model'
 import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { isCupMutationAcknowledgement, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
@@ -134,14 +134,29 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
     const controller = new AbortController()
     active = controller
+    let mutationAccepted = false
     controls(true)
     status.textContent = 'Loading…'
     try {
-      const result = action === 'withdraw' ? await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-        : await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-      if (!controller.signal.aborted && result) render(result)
+      if (action === 'withdraw') {
+        const result = await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+        if (!result || controller.signal.aborted) return
+        if (isCupMutationAcknowledgement(result, 'withdraw')) {
+          mutationAccepted = true
+          current = undefined
+          clearStandings()
+          status.textContent = 'Result removed. Refreshing leaderboard…'
+          const refreshed = await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+          if (!controller.signal.aborted && refreshed) render(refreshed)
+        } else render(result)
+      } else {
+        const result = await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+        if (!controller.signal.aborted && result) render(result)
+      }
     } catch (error) {
-      if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
+      if (!controller.signal.aborted) status.textContent = mutationAccepted
+        ? 'Result removed, but the leaderboard could not refresh. Retry the leaderboard.'
+        : error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
     } finally {
       if (active === controller) { active = undefined; controls(false) }
     }

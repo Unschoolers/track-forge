@@ -25,6 +25,26 @@ export interface CloudAccount {
   readonly progress: CloudProgress | null
   readonly transaction?: PaintTransaction
 }
+
+export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
+export interface CupMutationAcknowledgement {
+  readonly accepted: true
+  readonly action: CupMutationAction
+  readonly weeklyReward?: string
+}
+export type CupMutationResult = CupLeaderboard | CupMutationAcknowledgement
+
+export function decodeCupMutationAcknowledgement(value: unknown, action: CupMutationAction): CupMutationAcknowledgement | undefined {
+  if (!object(value) || value.accepted !== true || value.action !== action) return undefined
+  if (action === 'claim-reward') {
+    if (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward)) return undefined
+    return { accepted: true, action, weeklyReward: value.weeklyReward }
+  }
+  return value.weeklyReward === undefined ? { accepted: true, action } : undefined
+}
+export function isCupMutationAcknowledgement(value: unknown, action: CupMutationAction): value is CupMutationAcknowledgement {
+  return decodeCupMutationAcknowledgement(value, action) !== undefined
+}
 export interface GoogleIdentityPort {
   sessionDiagnostics?(): DeviceSessionDiagnostics
   requestCredential(): Promise<string>
@@ -110,9 +130,9 @@ export interface CloudProgressPort {
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
-  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupLeaderboard>
-  withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
-  claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupLeaderboard>
+  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupMutationResult>
+  withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
+  claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
@@ -487,22 +507,34 @@ export class CloudProgressClient implements CloudProgressPort {
 
   publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal) {
     return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name }) }, signal, run.week)
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name }) }, signal, run.week, 'publish')
   }
 
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
     return this.cupBoardRequest(board, difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal, week)
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal, week, 'withdraw')
   }
 
   claimWeeklyCupReward(week: number, _difficulty: DifficultyId, signal?: AbortSignal) {
     return this.cupBoardRequest('weekly-v2', 'normal', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-reward' }) }, signal, week)
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-reward' }) }, signal, week, 'claim-reward')
   }
 
-  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number) {
-    return this.accountRequest('cup-leaderboard?' + new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }) }), init, async response => {
-      const result = decodeCupLeaderboard(await response.json())
+  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal: AbortSignal | undefined, week: number | undefined,
+    mutationAction: CupMutationAction): Promise<CupMutationResult>
+  private cupBoardRequest(board: CupBoard, difficulty: DifficultyId, init: RequestInit, signal?: AbortSignal, week?: number,
+    mutationAction?: CupMutationAction): Promise<CupMutationResult> {
+    const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }),
+      ...(mutationAction ? { response: 'ack' } : {}) })
+    return this.accountRequest('cup-leaderboard?' + query, init, async response => {
+      const body: unknown = await response.json()
+      const acknowledgement = mutationAction ? decodeCupMutationAcknowledgement(body, mutationAction) : undefined
+      if (acknowledgement) return acknowledgement
+      if (object(body) && 'accepted' in body) {
+        throw new Error(mutationAction ? 'Invalid Cup mutation acknowledgement.' : 'Invalid Cup leaderboard.')
+      }
+      const result = decodeCupLeaderboard(body)
       if (!result) throw new Error('Invalid Cup leaderboard.')
       return result
     }, signal)
