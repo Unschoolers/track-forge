@@ -104,6 +104,28 @@ it('withdraws a legacy weekly result from the current week', async () => {
   }
 })
 
+it('refreshes after an acknowledged withdrawal and keeps success when the ranking refresh fails', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const row = { name: 'Test', car: 'blue' as const, points: 30, timeMs: 80000, mine: true }
+  const load = vi.fn()
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, entries: [row], personalBest: row })
+    .mockRejectedValueOnce(new Error('Leaderboard read failed.'))
+  const withdraw = vi.fn(async () => ({ accepted: true as const, action: 'withdraw' as const }))
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, withdrawCupResult: withdraw } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
+  try {
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Your best:'))
+    panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-withdraw"]')?.click()
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Result removed, but the leaderboard could not refresh.'))
+    expect(withdraw).toHaveBeenCalledTimes(1)
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(panel.element.querySelector<HTMLButtonElement>('[data-action="cup-board-load"]')?.hidden).toBe(false)
+  } finally {
+    panel.cleanup()
+    confirm.mockRestore()
+  }
+})
+
 it('filters boards and difficulty using accessible choices', async () => {
   const row = { name: 'Test', car: 'red' as const, points: 30, timeMs: 80000, mine: true }
   const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [row], personalBest: row }))

@@ -28,6 +28,28 @@ it('does not silently fall back to local writes if the server fails', async () =
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('503')
 })
 
+it('requests mutation acknowledgements and accepts both acknowledgements and legacy boards', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  const run = { board: 'curated-v1' as const, difficulty: 'normal' as const, car: 'blue' as const,
+    rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 10000 })) }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ accepted: true, action: 'publish' }), { status: 200 }))
+  await expect(client.publishCupResult(run, 'Player')).resolves.toEqual({ accepted: true, action: 'publish' })
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/cup-leaderboard?board=curated-v1&difficulty=normal&response=ack',
+    expect.objectContaining({ method: 'POST', body: expect.stringContaining('"action":"publish"') }))
+
+  const row = { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true }
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', entries: [row], personalBest: row }), { status: 200 }))
+  await expect(client.publishCupResult(run, 'Player')).resolves.toMatchObject({ personalBest: row })
+
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ accepted: true, action: 'claim-reward', weeklyReward: 'blue:podium-racer' }), { status: 200 }))
+  await expect(client.claimWeeklyCupReward(Date.UTC(2026, 11, 7) / 86400000, 'normal')).resolves.toEqual({
+    accepted: true, action: 'claim-reward', weeklyReward: 'blue:podium-racer',
+  })
+  expect(transport).toHaveBeenLastCalledWith(expect.stringContaining('response=ack'), expect.anything())
+})
+
 it('rejects stale responses after sign-out', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)

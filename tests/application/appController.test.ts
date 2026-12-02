@@ -2,7 +2,7 @@ import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
-import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
+import { CloudProgressClient, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
@@ -700,11 +700,11 @@ describe('AppController', () => {
     let cup = recordCupResult(createCup(), standings)
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
-    const publish = vi.fn(async () => {
+    const publish = vi.fn(async (): Promise<CupMutationResult> => {
       expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
       expect(store.load().pendingPublications).toHaveLength(1)
       if (outcome === 'failure') throw new Error('Network unavailable')
-      return { entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }
+      return { accepted: true, action: 'publish' as const }
     })
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)

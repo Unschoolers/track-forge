@@ -1,6 +1,6 @@
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { isCupMutationAcknowledgement, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CupStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -241,7 +241,7 @@ export class CupFlow {
       const result = await cloud.publishCupResult(run, validCupName(name) ? name : 'Player', controller.signal)
       if (controller.signal.aborted) return
       if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed during publication.')
-      if (!result.personalBest) throw new Error('The server did not confirm your result.')
+      if (!isCupMutationAcknowledgement(result, 'publish') && !result.personalBest) throw new Error('The server did not confirm your result.')
       const progress = this.state.cupProgress
       if (!progress) throw new Error('Local Cup progress is unavailable.')
       const latest = progress.lastCompleted
