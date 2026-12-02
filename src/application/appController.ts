@@ -381,6 +381,7 @@ export class AppController {
       case 'open-cup':
       case 'cup-add-track':
       case 'cup-load-curated':
+      case 'cup-load-classic':
       case 'cup-remove-track':
       case 'cup-move-track':
       case 'start-cup':
