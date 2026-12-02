@@ -12,6 +12,7 @@ export interface MenuLayout {
 export function createMenuLayout(backdrop: 'static' | 'live' = 'live'): MenuLayout {
   const root = element('section', 'tf-menu')
   root.dataset.backdrop = backdrop
+  root.dataset.uiMaterial = backdrop === 'static' ? 'glass' : 'live'
   const media = element('div', 'tf-menu-media')
   media.setAttribute('aria-hidden', 'true')
   const header = element('header', 'tf-menu-header')
@@ -27,5 +28,6 @@ export function createMenuDock(label: string, material: 'regular' | 'clear' = 'r
   dock.setAttribute('role', 'group')
   dock.setAttribute('aria-label', label)
   dock.dataset.material = material
+  dock.dataset.uiSurface = 'glass'
   return dock
 }
