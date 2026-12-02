@@ -74,6 +74,13 @@ export interface AppControllerDependencies {
   readonly createCreatorId?: () => string
 }
 
+/** A deliberate lifecycle pause, not a failed synchronization. */
+class AutomaticSyncPause extends Error {
+  constructor(readonly causeKind: 'background' | 'offline' | 'navigation' | 'account') {
+    super('Automatic synchronization paused: ' + causeKind)
+  }
+}
+
 export class AppController {
   private readonly events = new EventBus<AppEvent>()
   private readonly cloudSyncEvents = new EventBus<void>()
@@ -104,7 +111,7 @@ export class AppController {
   private cloudForeground = true
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
-  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number> } | undefined
+  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -1261,6 +1268,7 @@ export class AppController {
       phase: history?.phase ?? null,
       errorPhase: history?.errorPhase ?? null,
       phaseDurationsMs: history?.phaseDurationsMs ?? {},
+      lastPause: history?.lastPause ?? null,
     }
   }
 
@@ -1272,6 +1280,7 @@ export class AppController {
       lastResult: this.syncHistory?.owner === owner ? this.syncHistory.lastResult : null,
       phase: null as string | null, errorPhase: this.syncHistory?.owner === owner ? this.syncHistory.errorPhase : null,
       phaseDurationsMs: {} as Record<string, number>,
+      lastPause: this.syncHistory?.owner === owner ? this.syncHistory.lastPause : null,
     } : undefined
     if (history) this.syncHistory = history
     let phaseStarted = this.now()
@@ -1326,6 +1335,8 @@ export class AppController {
           }
           if (result.includes('conflict(s)')) this.personalSyncNotice = result
         } catch (error) {
+          // A lifecycle cancellation is handled by the outer catch, not by the failure path.
+          if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
           if (history) {
             history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
             history.errorPhase = history.phase ?? 'library'
@@ -1346,8 +1357,12 @@ export class AppController {
       return result
     } catch (error) {
       if (history) {
-        history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
-        history.errorPhase = history.phase
+        if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) {
+          history.lastPause = { at: this.now(), phase: history.phase, reason: signal.reason.causeKind }
+        } else {
+          history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
+          history.errorPhase = history.phase
+        }
       }
       throw error
     } finally { phase(null) }
@@ -1414,7 +1429,9 @@ export class AppController {
     if (!active || active.signal.aborted) return
     // Retain the request, not a captured payload or another account's credential.
     if (!this.destroyed && this.followupOwner === this.cloudOwner()) this.startupFollowupPending = true
-    active.abort(new Error('Synchronization paused because the account or screen changed.'))
+    const reason = this.followupOwner !== this.cloudOwner() ? 'account' : !this.cloudForeground ? 'background'
+      : !(this.dependencies.isOnline?.() ?? true) ? 'offline' : 'navigation'
+    active.abort(new AutomaticSyncPause(reason))
     this.cloudSyncEvents.publish()
   }
 
