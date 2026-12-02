@@ -7,7 +7,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName } from '@/domain/race/cupLeaderboard'
+import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS, cupLineupForView, completedCupSubmission, cupPublicationKey, cupPublicationOwner, pendingCupPublications, MAX_PENDING_CUP_PUBLICATIONS, cupTrackIds, cupRoundCount, validCupLineup, cupStandings, createCup, createWeeklyCup, advanceCup, cupGridPositions, moveCupTrack, removeCupTrack, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 
 type CupCommand = Extract<AppCommand, { type: 'open-cup' | 'cup-navigate' | 'cup-add-track' | 'cup-load-curated' | 'cup-load-classic' | 'cup-remove-track' | 'cup-move-track' | 'start-cup' | 'start-weekly-cup' | 'host-nearby-cup' | 'resume-cup' | 'next-cup-race' | 'cup-publish-completed' | 'cup-discard-publication' }>
@@ -251,7 +251,7 @@ export class CupFlow {
       // Repeating the server request is safe because it only retains the account's best.
       if (!error) this.update({ ...this.state, cupProgress: saved })
       notice = error ? 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.' :
-        run.week !== undefined ? 'Cup published · Podium rewards are based on final weekly standings.' : 'Cup published · Your best is saved online.'
+        run.week !== undefined && run.week >= PODIUM_CUP_START ? 'Cup published · Podium rewards are based on final weekly standings.' : 'Cup published · Your best is saved online.'
     } catch (error) {
       if (controller.signal.aborted) return
       notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')

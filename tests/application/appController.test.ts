@@ -715,11 +715,12 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
-  it('publishes a weekly championship under its frozen week and announces deferred reward', async () => {
+  it.each([
+    { week: Date.UTC(2026, 10, 30) / 86400000, notice: 'Cup published · Your best is saved online.' },
+    { week: Date.UTC(2026, 11, 7) / 86400000, notice: 'Cup published · Podium rewards are based on final weekly standings.' },
+  ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, notice }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    const now = Date.UTC(2026, 11, 1)
-    vi.setSystemTime(now)
-    const week = Date.UTC(2026, 10, 30) / 86400000
+    vi.setSystemTime((week + 1) * 86400000)
     const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
     let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
@@ -734,7 +735,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'next-cup-race' })
       await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
       expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
-      expect(controller.snapshot().notice).toContain('Weekly reward unlocks after the season ends')
+      expect(controller.snapshot().notice).toBe(notice)
     } finally { controller.destroy(); vi.useRealTimers() }
   })
 
