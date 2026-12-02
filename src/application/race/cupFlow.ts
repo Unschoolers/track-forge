@@ -107,7 +107,7 @@ export class CupFlow {
         const weekly = weeklyCup(command.week)
         if (!this.validateCupTracks(weekly.trackIds) || !this.preserveCompletedCheckpoint()) break
         this.preCupTrack = this.state.currentTrack
-        this.launchCupRace(createSoloWeeklyCup(this.state.preferences.car, command.week, this.dependencies.rewardOwner?.()))
+        this.launchCupRace(createSoloWeeklyCup(this.state.preferences.car, command.week, this.dependencies.rewardOwner?.(), command.showBestGhost))
         break
       }
       case 'host-nearby-cup': {
@@ -361,6 +361,7 @@ export class CupFlow {
       laps: 1,
 
       mode: cup.solo ? 'time-trial' : 'normal',
+      ...(cup.solo && cup.showBestGhost ? { showBestGhost: true } : {}),
       gridPositions: cup.solo ? [0, 1, 2, 3] : cupGridPositions(cup),
     })
     const { progress, notice } = this.persistCup(cup)

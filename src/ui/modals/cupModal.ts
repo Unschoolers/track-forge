@@ -21,7 +21,7 @@ export interface CupMenuActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
-  readonly startWeekly?: (week: number) => void
+  readonly startWeekly?: (week: number, showBestGhost?: boolean) => void
   readonly resume: () => void
   readonly hostNearby?: () => void
 }
@@ -129,7 +129,12 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
         'Publish a time and finish in the worldwide top 3. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
     frame.body.append(reward)
   }
+  const ghostChoice = element('input')
+  ghostChoice.type = 'checkbox'
   if (view === 'weekly') {
+    const ghostLabel = element('label', 'cup-format-note')
+    ghostLabel.append(ghostChoice, document.createTextNode(' Show personal-best ghost (if available)'))
+    frame.body.append(ghostLabel)
     frame.body.append(element('p', 'cup-format-note', 'Solo · Stock ' + capitalize(state.preferences.car) + ' car · Fastest combined time wins.'))
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
@@ -190,7 +195,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const start = hosting && actions.hostNearby
     ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
     : view === 'weekly' && weekly && actions.startWeekly
-      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week, ghostChoice.checked), 'button button-primary')
       : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
   start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly))
   frame.footer.append(start)

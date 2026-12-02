@@ -613,7 +613,7 @@ export class DomUiHost implements UiHost {
       const run = completedCupSubmission(cup)
       if (!run) continue
       const row = element('div', 'cup-track-row')
-      const name = run.board === 'weekly-v1' ? 'Weekly World Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+      const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
       const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
       const expired = run.week !== undefined && run.week !== weeklyCupId(Date.now())
       const bound = cupPublicationOwner(cup)
@@ -743,7 +743,7 @@ export class DomUiHost implements UiHost {
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
-          startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
+          startWeekly: (week, showBestGhost) => this.controller.dispatch({ type: 'start-weekly-cup', week, ...(showBestGhost ? { showBestGhost } : {}) }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,

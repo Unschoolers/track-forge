@@ -26,6 +26,7 @@ function validCup(value: unknown): value is CircuitCup {
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
     (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
+    (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
     (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
     (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
     (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&

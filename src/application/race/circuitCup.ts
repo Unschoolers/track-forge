@@ -17,6 +17,7 @@ export interface CircuitCup {
   readonly weeklyId?: number
   /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
   readonly solo?: true
+  readonly showBestGhost?: true
   readonly rewardOwner?: string
   /** Account frozen at start (or first explicit publication for legacy/guest Cups). */
   readonly publicationOwner?: string
@@ -83,8 +84,8 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
 export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number, owner?: string): CircuitCup {
   return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week, ...(owner ? { rewardOwner: owner } : {}) }
 }
-export function createSoloWeeklyCup(car: CarId, week: number, owner?: string): CircuitCup {
-  return { ...createWeeklyCup(car, SOLO_CUP_DIFFICULTY, week, owner), solo: true }
+export function createSoloWeeklyCup(car: CarId, week: number, owner?: string, showBestGhost = false): CircuitCup {
+  return { ...createWeeklyCup(car, SOLO_CUP_DIFFICULTY, week, owner), solo: true, ...(showBestGhost ? { showBestGhost: true } : {}) }
 }
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
