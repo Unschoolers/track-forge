@@ -20,8 +20,10 @@ export interface RewardIntegrity {
   readonly complete: boolean
   readonly pending: number
   readonly pendingMore: boolean
-  readonly missingReceipts: number
-  readonly missingOutfits: number
+  readonly audited: boolean
+  readonly missingReceipts: number | null
+  readonly missingOutfits: number | null
+  readonly inventoryRevision: number | null
   readonly currentQuestEntitlements: number
   readonly completedSeasonal: number
   readonly recent: readonly {
@@ -41,7 +43,9 @@ function count(value: unknown): value is number {
 }
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
   if (!object(value) || !count(value.recovered) || !count(value.sampled) || value.sampled > 25 ||
-      !count(value.pending) || value.pending > 25 || !count(value.missingReceipts) || !count(value.missingOutfits) ||
+      !count(value.pending) || value.pending > 25 || typeof value.audited !== 'boolean' ||
+      (value.audited ? (!count(value.missingReceipts) || !count(value.missingOutfits)) : (value.missingReceipts !== null || value.missingOutfits !== null)) ||
+      (value.inventoryRevision !== null && !count(value.inventoryRevision)) ||
       !count(value.currentQuestEntitlements) || !count(value.completedSeasonal) ||
       typeof value.complete !== 'boolean' || typeof value.pendingMore !== 'boolean' ||
       !Array.isArray(value.recent) || value.recent.length !== value.sampled) return undefined
@@ -56,6 +60,7 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
       grantedAt: entry.grantedAt as number | null, label: entry.label })
   }
   return { recovered: value.recovered, sampled: value.sampled, complete: value.complete, pending: value.pending,
-    pendingMore: value.pendingMore, missingReceipts: value.missingReceipts, missingOutfits: value.missingOutfits,
+    pendingMore: value.pendingMore, audited: value.audited, missingReceipts: value.missingReceipts as number | null,
+    missingOutfits: value.missingOutfits as number | null, inventoryRevision: value.inventoryRevision,
     currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent }
 }
