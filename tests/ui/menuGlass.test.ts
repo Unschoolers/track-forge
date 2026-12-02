@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
+import { createUiSurface, button as uiButton } from '@/ui/dom'
+import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 
 function setup(quality = 'medium') {
@@ -384,6 +386,45 @@ describe('LiquidGlass.dev menu adapter', () => {
     reduced.media.matches = true
     attachMenuGlass(reduced.root, reduced.screen, load)()
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it('automatically lenses a new shared modal without registering its class', async () => {
+    const { root } = setup()
+    const frame = createModalFrame('Future dialog', '', vi.fn(), 'future-dialog')
+    const group = createUiSurface('section', 'future-panel')
+    const inner = createUiSurface('div', 'nested-panel')
+    const action = uiButton('Group action', 'group-action', vi.fn())
+    inner.append(action)
+    group.append(inner)
+    const art = createUiSurface('section', 'future-art', 'artwork')
+    const customAction = uiButton('New action', 'future-action', vi.fn(), 'future-action')
+    frame.body.append(group, art, customAction)
+    root.append(frame.overlay)
+    const cleanup = attachMenuGlass(root, frame.overlay, async () => undefined)
+    await vi.waitFor(() => expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(3))
+    expect(group.querySelector(':scope > lg-panel')?.getAttribute('backdrop')).toBe('.modal-overlay[data-ui-material="glass"] > .modal-card')
+    expect(inner.querySelector('lg-panel')).toBeNull()
+    expect(art.querySelector('lg-panel')).toBeNull()
+    expect(customAction.querySelector('lg-panel')).not.toBeNull()
+    const late = createUiSurface('section', 'late-panel')
+    frame.body.append(late)
+    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    cleanup()
+    expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(0)
+  })
+
+  it('keeps new shared dialog surfaces readable without loading optics on Low', () => {
+    const { root } = setup('low')
+    const frame = createModalFrame('Future dialog', '', undefined)
+    const group = createUiSurface('section', 'future-panel')
+    frame.body.append(group)
+    root.append(frame.overlay)
+    const load = vi.fn(async () => undefined)
+    const cleanup = attachMenuGlass(root, frame.overlay, load)
+    expect(frame.overlay.dataset.menuMaterial).toBe('static')
+    expect(group.dataset.uiSurface).toBe('glass')
+    expect(load).not.toHaveBeenCalled()
+    cleanup()
   })
 
   it('does not mount after navigation disposes a pending module load', async () => {
