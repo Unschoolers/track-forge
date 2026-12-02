@@ -3,11 +3,12 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 
-export function createPlayerNameModal(state: AppSnapshot, submit: (name: string) => void): HTMLElement {
+export function createPlayerNameModal(state: AppSnapshot, submit: (name: string) => void, close?: () => void): HTMLElement {
+  const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
   const frame = createModalFrame(
-    'Choose your player name',
-    'This is how other racers will see your track creations. You can change it later in Options.',
-    undefined,
+    editing ? 'Change player name' : 'Choose your player name',
+    editing ? 'Your name appears on tracks and race standings.' : 'This is how other racers will see your track creations. You can change it later in Options.',
+    editing ? close : undefined,
     'player-name-modal',
   )
   const form = element('form', 'name-form')
@@ -18,7 +19,8 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   input.name = 'player-name'
   input.maxLength = 24
   input.autocomplete = 'off'
-  input.placeholder = 'Example: JulienQC'
+  input.placeholder = 'Enter your nickname'
+  input.value = state.preferences?.displayName ?? ''
   const error = element('div', 'name-error', state.notice ?? '')
   error.setAttribute('role', 'alert')
   const submitName = () => {
@@ -30,7 +32,8 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   }
   form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
   form.append(label, input, error)
-  frame.body.append(form, element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
-  frame.footer.append(button('LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary'))
+  frame.body.append(form)
+  if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
+  frame.footer.append(button(editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary'))
   return frame.overlay
 }

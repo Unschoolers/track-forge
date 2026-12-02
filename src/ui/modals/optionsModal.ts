@@ -14,7 +14,6 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
 import { createTopperSelector } from '@/ui/components/playerTopperPicker'
-import { normalizeDisplayName } from '@/domain/track/trackCreator'
 
 type DownloadState = { downloadId: number; version: string; downloaded: number; total: number; state: 'pending' | 'downloading' | 'paused' | 'complete' | 'failed' }
 const updates = registerPlugin<{ download(options: { url: string; version: string }): Promise<{ downloadId: number }>; progress(options: { downloadId: number }): Promise<DownloadState>; current(): Promise<DownloadState | { state: 'none' }>; cancel(): Promise<void>; install(): Promise<{ state: 'permission-required' | 'installer-opened' }> }>('TrackForgeUpdates')
@@ -64,7 +63,7 @@ export function createOptionsModal(
   state: AppSnapshot,
   actions: {
     readonly close: () => void
-    readonly playerName: (name: string) => void
+    readonly editPlayerName: () => void
     readonly preferences: (preferences: AppSnapshot['preferences']) => void
     readonly previewVolume: (setting: AudioVolumeSetting, volume: number) => void
     readonly setVolume: (setting: AudioVolumeSetting, volume: number) => void
@@ -88,29 +87,18 @@ export function createOptionsModal(
   }
   const profileStart = frame.body.children.length
   const profile = element('section', 'setup-section')
-  profile.append(element('h3', 'setup-label', 'PLAYER NAME'))
-  const form = element('form', 'name-form')
-  const label = element('label', 'name-label', 'DISPLAY NAME')
-  label.htmlFor = 'options-player-name'
-  const input = element('input', 'name-input')
-  input.id = 'options-player-name'
-  input.name = 'player-name'
-  input.autocomplete = 'off'
-  input.maxLength = 24
-  input.value = state.preferences.displayName ?? ''
-  const error = element('div', 'name-error', '')
-  error.setAttribute('role', 'alert')
-  const submitName = () => {
-    if (!normalizeDisplayName(input.value)) {
-      error.textContent = 'Use 2–24 letters, numbers or simple punctuation.'
-      return
-    }
-    actions.playerName(input.value)
-  }
-  const save = button('SAVE NAME', 'save-player-name', submitName, 'button button-primary')
-  form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
-  form.append(label, input, save, error)
-  profile.append(form)
+  const nameRow = element('div', 'options-name-row')
+  const nameCopy = element('div', 'options-name-copy')
+  nameCopy.append(element('h3', 'setup-label', 'Display name'),
+    element('strong', 'options-display-name', state.preferences.displayName ?? 'Not set'))
+  const edit = button('', 'edit-player-name', actions.editPlayerName, 'button button-secondary options-name-edit')
+  edit.setAttribute('aria-label', 'Change player name')
+  edit.title = 'Change player name'
+  const pencil = optionsTabIcon('profile')
+  pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
+  edit.append(pencil)
+  nameRow.append(nameCopy, edit)
+  profile.append(nameRow)
   frame.body.append(profile)
   const topper = createTopperSelector(
     state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,

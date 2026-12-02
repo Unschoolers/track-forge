@@ -22,3 +22,22 @@ describe('first-time player name', () => {
     expect(submit).toHaveBeenCalledWith(' Émile QC ')
   })
 })
+
+
+it('prefills the existing name in a cancelable rename dialog without changing it on close', () => {
+  const submit = vi.fn()
+  const close = vi.fn()
+  const modal = createPlayerNameModal({
+    overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: 'home' } },
+    preferences: { displayName: 'Racer QC' }, notice: null,
+  } as AppSnapshot, submit, close)
+  const input = modal.querySelector<HTMLInputElement>('#player-name-input')!
+  expect(input.value).toBe('Racer QC')
+  expect(input.placeholder).toBe('Enter your nickname')
+  modal.querySelector<HTMLButtonElement>('[data-action="close-dialog"]')?.click()
+  expect(close).toHaveBeenCalledOnce()
+  expect(submit).not.toHaveBeenCalled()
+  input.value = 'New Racer'
+  modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
+  expect(submit).toHaveBeenCalledWith('New Racer')
+})

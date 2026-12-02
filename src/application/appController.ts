@@ -716,7 +716,9 @@ export class AppController {
         })
         break
       case 'open-player-name':
-        if (this.state.mode === 'home' && !this.state.preferences.displayName) {
+        if (this.state.overlay.type === 'options') {
+          this.update({ ...this.state, overlay: { type: 'player-name', returnTo: this.state.overlay }, notice: null })
+        } else if (this.state.mode === 'home' && !this.state.preferences.displayName) {
           this.update({ ...this.state, overlay: { type: 'player-name' }, notice: null })
         }
         break
@@ -1188,7 +1190,11 @@ export class AppController {
       this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : overlay.view ? { type: 'cup' } : { type: 'none' }, notice: null })
       return
     }
-    if (overlay.type === 'player-name' && !this.state.preferences.displayName) return
+    if (overlay.type === 'player-name') {
+      if (overlay.returnTo) this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      else if (this.state.preferences.displayName) this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+      return
+    }
     if (overlay.type === 'track-name') {
       this.update({
         ...this.state,
@@ -1291,7 +1297,7 @@ export class AppController {
         preferences,
         tracks,
         currentTrack,
-        overlay: this.state.overlay.type === 'player-name' ? { type: 'none' } : this.state.overlay,
+        overlay: this.state.overlay.type === 'player-name' ? this.state.overlay.returnTo ?? { type: 'none' } : this.state.overlay,
         notice: result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
       })
     })

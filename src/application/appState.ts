@@ -45,6 +45,12 @@ export type OverlayReturn =
 
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
+export type OptionsOverlay = {
+  readonly type: 'options'
+  readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
+  readonly tab?: 'updates'
+}
+
 export type AppOverlay =
   | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup'; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
@@ -58,18 +64,14 @@ export type AppOverlay =
       readonly purpose: 'create' | 'rename' | 'save-as'
       readonly returnTo: OverlayReturn
     }
-  | { readonly type: 'player-name' }
+  | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay }
   | { readonly type: 'race-setup' }
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu' }
   | { readonly type: 'editor-exit' }
-  | {
-      readonly type: 'options'
-      readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
-      readonly tab?: 'updates'
-    }
+  | OptionsOverlay
   | { readonly type: 'pause' }
   | { readonly type: 'results' }
   | { readonly type: 'cup-final' }

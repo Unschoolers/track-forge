@@ -823,7 +823,7 @@ export class DomUiHost implements UiHost {
         }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
-          this.controller.dispatch({ type: 'set-player-name', name }))
+          this.controller.dispatch({ type: 'set-player-name', name }), close)
       case 'track-name':
         return createNameModal(state, {
           close,
@@ -884,7 +884,7 @@ export class DomUiHost implements UiHost {
         return createOptionsModal(state, {
           close,
           previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
-          playerName: (name) => this.controller.dispatch({ type: 'set-player-name', name }),
+          editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
           setVolume: (setting, volume) => this.controller.dispatch({
             type: 'set-preferences',
             preferences: {
