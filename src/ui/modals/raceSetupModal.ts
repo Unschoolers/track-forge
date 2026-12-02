@@ -71,7 +71,7 @@ export function createRaceSetupModal(
   const options = button('⚙', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
   options.setAttribute('aria-label', 'Options')
   frame.header.append(options)
-  const lightingSection = element('section', 'setup-section setup-lighting-section')
+  const lightingSection = createUiSurface('section', 'setup-section setup-lighting-section', 'artwork')
   lightingSection.append(element('h3', 'setup-label', 'Lighting'))
   const lightingToggle = createLightingToggle(state.raceLighting ?? state.currentTrack?.lighting ?? 'day', actions.lighting)
   lightingSection.append(lightingToggle)
