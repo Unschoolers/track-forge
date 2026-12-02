@@ -154,7 +154,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   function remaining(car: CarId): number {
     return PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + draft[car][attribute], 0)
   }
-  function update(): void {
+  function update(revealUnlock = false): void {
     paintTab.hidden = collectionTab.hidden = !paintSnapshot
     if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits') { clearHistory(); activeTab = 'performance' }
     const spec = CAR_SPECS[selected]
@@ -238,11 +238,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       portrait.src = racerArtwork(selected)
       portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
       portrait.draggable = false
+      if (revealUnlock && unlocked) portrait.classList.add('racer-preview--unlocked')
       const details = element('div', 'garage-racer-details')
       details.append(element('span', 'garage-racer-rarity', 'PODIUM EXCLUSIVE'),
         element('h3', '', spec.name + ' World Cup racer'),
         element('p', '', unlocked ? 'Unlocked · Cosmetic only' : 'Finish in the worldwide top 3 of the Weekly World Cup.'))
-      const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : 'Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
+      const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : '🔒 Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
       equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly)
       equip.setAttribute('aria-pressed', String(current === podium))
       details.append(equip)
@@ -268,10 +269,13 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     if (activeTab === 'paint') updatePaintPanel()
   }
   refreshers.set(frame.overlay, (snapshot, nextNotice) => {
+    const podium = podiumOutfit(selected)
+    const revealUnlock = activeTab === 'outfits' && paintSnapshot !== undefined &&
+      !paintSnapshot.ownedOutfits?.includes(podium) && Boolean(snapshot?.ownedOutfits?.includes(podium))
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
     error.hidden = !nextNotice
-    update()
+    update(revealUnlock)
   })
   update()
   return frame.overlay

@@ -141,6 +141,8 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).toContain('locked')
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
+  expect(control('garage-outfit-blue:podium-racer').textContent).toContain('Locked')
+  expect(modal.querySelector('.racer-preview--unlocked')).toBeNull()
   expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
   control('garage-car-red').click()
   expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
@@ -152,4 +154,18 @@ it('previews the four podium racers and never equips a locked or retired avatar'
     expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
     expect(control('garage-outfit-' + car + ':podium-racer').disabled).toBe(true)
   }
+})
+
+it('reveals the color once when a visible locked racer becomes owned', () => {
+  const ledger = newQuestLedger(0)
+  const snapshot = { ledger, error: null, ownedOutfits: [] as string[] }
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null, snapshot)
+  modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-tab"]')?.click()
+  expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
+  const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer'] }
+  refreshGarageModal(modal, owned, null)
+  expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview--unlocked')).not.toBeNull()
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-blue:podium-racer"]')?.disabled).toBe(false)
+  refreshGarageModal(modal, owned, null)
+  expect(modal.querySelector('.racer-preview--unlocked')).toBeNull()
 })

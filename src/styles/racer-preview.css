@@ -1,4 +1,4 @@
-/* Static reward artwork only; never blur the live canvas or the glass controls.
+/* Static reward artwork stays sharp; ownership changes color, not detail.
    A common 3:4 box makes the 2:3 Yellow source the same visual height as
    the other racers on width-constrained screens without stretching it. */
 .racer-preview {
@@ -10,7 +10,16 @@
   object-fit: contain;
   object-position: center bottom;
 }
-[data-locked='true'] > .racer-preview {
-  filter: blur(9px);
-  opacity: .72;
+/* Only the Garage represents locked ownership visually. Cup prizes stay in color. */
+.garage-racer-card[data-locked='true'] > .racer-preview {
+  filter: grayscale(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .garage-racer-card[data-locked='false'] > .racer-preview--unlocked {
+    animation: racer-unlock-color 650ms ease-out both;
+  }
+}
+@keyframes racer-unlock-color {
+  from { filter: grayscale(1); }
+  to { filter: grayscale(0); }
 }
