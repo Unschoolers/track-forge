@@ -672,6 +672,7 @@ export class DomUiHost implements UiHost {
           close,
           addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
           loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
+          loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
