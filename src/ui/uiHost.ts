@@ -617,7 +617,7 @@ export class DomUiHost implements UiHost {
       const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
       const expired = run.week !== undefined && run.week !== weeklyCupId(Date.now())
       const bound = cupPublicationOwner(cup)
-      const label = element('span', 'cup-track-name', name + ' · ' + run.difficulty + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
+      const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
       const retry = button('Retry', 'cup-pending-retry-' + index, () => this.controller.dispatch({ type: 'cup-publish-completed', index }), 'button')
       retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
       const discard = button('Discard', 'cup-pending-discard-' + index, () => {

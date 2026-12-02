@@ -106,6 +106,22 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('starts a real weekly solo race with stock settings, fixed grid and no AI even with Hard selected', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    const { controller, raceSession } = setup(undefined, true)
+    try {
+      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, difficulty: 'hard' } })
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 11, 7) / 86400000, showBestGhost: true })
+      const race = raceSession.snapshot()
+      expect(race.setup).toMatchObject({ mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], showBestGhost: true })
+      expect(race.setup?.playerTuning).toBeUndefined()
+      expect(race.state?.vehicles).toHaveLength(1)
+      expect(race.state?.vehicles[0]?.player).toBe(true)
+      expect(controller.snapshot().cup?.solo).toBe(true)
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
   it('keeps performance customization available without exposing the offline wallet', () => {
     const save = vi.fn(() => true)
     const quests = new QuestService({ load: () => newQuestLedger(500), save })
