@@ -1,6 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 import { featuredPaintCar } from '../progression/carPaint.js'
 import { periodIds } from '../progression/quests.js'
+import { podiumOutfit } from '../progression/outfits.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 export const CUP_BOARDS = {
@@ -10,7 +11,9 @@ export const CUP_BOARDS = {
 export type FixedCupBoard = keyof typeof CUP_BOARDS
 export type CupBoard = FixedCupBoard | 'weekly-v1'
 export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / 86_400_000
+export const PODIUM_CUP_START = WEEKLY_CUP_START + 7
 const DAY_MS = 86_400_000
+export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
 
 export function isWeeklyCupId(value: unknown): value is number {
@@ -23,7 +26,7 @@ export function weeklyCup(week: number) {
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
   const trackIds = Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
   const car = featuredPaintCar(week)
-  return { week, trackIds, car, reward: car + ':world-cup-racer', startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
+  return { week, trackIds, car, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean {
   if (!isWeeklyCupId(week)) return false
@@ -125,7 +128,7 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   }
   const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
-  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):world-cup-racer$/.test(value.weeklyReward))) return undefined
+  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward))) return undefined
   if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
   const total = value.totalPlayers
   const rank = value.personalRank
