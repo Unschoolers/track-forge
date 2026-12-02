@@ -32,6 +32,36 @@ const titles: Record<CupMenuView, string> = {
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
+const cupIconPaths = {
+  classic: 'M4 22V3l3-1 5 3 5-2 3 1v12l-3-1-5 2-5-3-3 1',
+  curated: 'M5 4h4v4H5z M15 16h4v4h-4z M7 8v4h10v4',
+  custom: 'M12 5v14 M5 12h14',
+  weekly: 'M7 3h10v6a5 5 0 0 1-10 0z M7 5H3v3a4 4 0 0 0 4 4 M17 5h4v3a4 4 0 0 1-4 4 M12 14v5 M8 21h8',
+  leaderboard: 'M4 20v-7h4v7z M10 20V4h4v16z M16 20v-11h4v11z',
+  nearby: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M2 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M16 14a5 5 0 0 1 6 5v1',
+  completed: 'M3 12a9 9 0 1 0 3-7 M3 4v5h5 M12 7v5l3 2',
+  car: 'M3 15v-3l2-2 2-5h10l2 5 2 2v3 M3 15h18v4h-3v-2H6v2H3z M5 10h14',
+  timer: 'M9 2h6 M12 2v3 M19 6l2 2 M12 9v5l3 2 M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16z',
+  ghost: 'M4 20V10a8 8 0 0 1 16 0v10l-4-3-4 3-4-3z M9 10h.01 M15 10h.01',
+} as const
+
+function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.classList.add('cup-icon')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '1.7')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  const path = document.createElementNS(ns, 'path')
+  path.setAttribute('d', cupIconPaths[icon])
+  svg.append(path)
+  return svg
+}
+
 function cupName(ids: readonly string[], weeklyId?: number): string {
   if (weeklyId !== undefined) return titles.weekly
   const board = cupBoardFor(ids)
@@ -59,12 +89,12 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const track = id ? findTrack(id) : undefined
     return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
   }
-  function destination(target: CupMenuView, description: string, glyph: string, ids?: readonly string[]): HTMLButtonElement {
+  function destination(target: CupMenuView, description: string, ids?: readonly string[]): HTMLButtonElement {
     const control = button('', 'cup-select-' + target, () => actions.navigate(target), 'cup-destination')
     const art = element('span', 'cup-destination-art')
     art.setAttribute('aria-hidden', 'true')
     const route = preview(ids?.[0])
-    art.append(route ?? element('span', 'cup-glyph', glyph))
+    art.append(route ?? cupIcon(target))
     const copy = element('span', 'cup-destination-copy')
     copy.append(element('strong', '', titles[target]), element('small', '', description))
     const arrow = element('span', 'cup-chevron', '›')
@@ -73,7 +103,6 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     return control
   }
   if (!view) {
-    if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', 'Best local placement: ' + state.cupProgress.bestPlacement))
     if (checkpoint) {
       const progress = element('section', 'cup-progress-card')
       const count = cupRoundCount(checkpoint)
@@ -89,23 +118,34 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     }
     const completed = state.cupProgress?.lastCompleted
     const pending = pendingCupPublications(state.cupProgress).length
-    if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
-      const featured = destination('weekly', '3 solo time trials · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
-      featured.classList.add('cup-featured')
+      const featured = button('', 'cup-select-weekly', () => actions.navigate('weekly'), 'cup-featured')
       featured.dataset.featuredCar = weekly.car
+      const copy = element('span', 'cup-featured-copy')
+      copy.append(element('span', 'cup-eyebrow', 'Featured event'),
+        element('strong', 'cup-featured-title', titles.weekly),
+        element('span', 'cup-format-note', weekly.trackIds.length + ' solo time trials · Global competition'),
+        element('span', 'cup-featured-prize', weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'))
+      const art = element('span', 'cup-featured-art')
+      art.append(cupIcon('weekly'))
+      const enter = element('span', 'cup-featured-enter', 'Enter World Cup')
+      enter.append(element('span', 'cup-chevron', '›'))
+      featured.append(copy, art, enter)
       frame.body.append(featured)
     }
-    frame.body.append(element('h3', 'cup-lineup-heading', 'Choose your cup'))
-    const choices = element('div', 'cup-destination-list')
-    choices.append(destination('classic', DEFAULT_CUP_TRACK_IDS.length + ' races · Mixed circuits', '⚑', DEFAULT_CUP_TRACK_IDS),
-      destination('curated', CURATED_CUP_TRACK_IDS.length + ' races · Technical challenge', '⚑', CURATED_CUP_TRACK_IDS),
-      destination('custom', customLineup.length + ' tracks · Build your own', '+'))
+    if (pending) frame.body.append(destination('completed', pending + ' pending publication' + (pending === 1 ? '' : 's')))
+    frame.body.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
+    const choices = element('div', 'cup-destination-list cup-mode-grid')
+    choices.append(destination('classic', DEFAULT_CUP_TRACK_IDS.length + ' races · Mixed circuits', DEFAULT_CUP_TRACK_IDS),
+      destination('curated', CURATED_CUP_TRACK_IDS.length + ' races · Technical challenge', CURATED_CUP_TRACK_IDS),
+      destination('custom', customLineup.length + ' tracks · Build your own'))
+    if (actions.hostNearby) choices.append(destination('nearby', 'Race with friends'))
     frame.body.append(choices)
     const links = element('div', 'cup-destination-list cup-utility-list')
-    links.append(destination('leaderboard', 'Global standings', '♜'))
-    if (actions.hostNearby) links.append(destination('nearby', 'Race with friends', '↔'))
+    links.append(destination('leaderboard', 'Global standings'))
+    if (completed && !pending) links.append(destination('completed', state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally'))
     frame.body.append(links)
+    if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', 'Best local placement: ' + state.cupProgress.bestPlacement))
     return frame.overlay
   }
   // Leaderboard lifecycle and cloud requests remain owned by UiHost.
@@ -119,23 +159,31 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     reward.dataset.featuredCar = weekly.car
     const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.podiumReward)
     const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
+    const copy = element('div', 'cup-reward-copy')
+    const dateRange = element('span', 'cup-event-date', new Date(weekly.startsAt).toISOString().slice(0, 10) + ' – ' + new Date(weekly.endsAt - 1).toISOString().slice(0, 10) + ' UTC')
     const portrait = element('img', 'cup-racer-preview')
     portrait.src = racerArtwork(weekly.car)
     portrait.alt = capitalize(weekly.car) + ' podium racer'
-    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : 'Podium exclusive'),
-      portrait, element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
+    copy.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : 'Podium exclusive'),
+      element('h3', 'cup-reward-title', capitalize(weekly.car) + ' World Cup racer'),
       element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' :
         weekly.week < PODIUM_CUP_START ? 'Podium rewards begin December 7, 2026.' :
         'Publish a time and finish in the worldwide top 3. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
+    reward.append(dateRange, copy, portrait)
     frame.body.append(reward)
   }
   const ghostChoice = element('input')
   ghostChoice.type = 'checkbox'
   if (view === 'weekly') {
-    const ghostLabel = element('label', 'cup-format-note')
-    ghostLabel.append(ghostChoice, document.createTextNode(' Show personal-best ghost (if available)'))
-    frame.body.append(ghostLabel)
-    frame.body.append(element('p', 'cup-format-note', 'Solo · Stock ' + capitalize(state.preferences.car) + ' car · Fastest combined time wins.'))
+    const facts = element('div', 'cup-weekly-facts')
+    const fact = (icon: keyof typeof cupIconPaths, label: string, detail: string) => {
+      const item = element('div', 'cup-weekly-fact')
+      item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
+      return item
+    }
+    facts.append(fact('car', 'Stock ' + capitalize(state.preferences.car), 'Your selected car'),
+      fact('classic', lineup.length + ' rounds', 'One run each'), fact('timer', 'Time trial', 'Solo'))
+    frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
   } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', 'Stock ' + capitalize(state.preferences.car) + ' car'))
@@ -161,12 +209,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   heading.append(element('span', 'cup-lineup-count', editable ? lineup.length + ' of ' + MAX_CUP_ROUNDS + ' rounds' : lineup.length + ' rounds'))
   const list = element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
+  if (view === 'weekly') list.classList.add('cup-weekly-lineup')
   lineup.forEach((id, index) => {
     const track = findTrack(id)
     const row = element('li', 'cup-track-row')
     const route = preview(id)
     if (route) row.append(route)
-    const name = element('span', 'cup-track-name', (index + 1) + '. ' + (track?.name ?? 'Missing track'))
+    if (view === 'weekly') row.prepend(element('span', 'cup-round-label', 'Round ' + (index + 1)))
+    const name = element('span', 'cup-track-name', (view === 'weekly' ? '' : (index + 1) + '. ') + (track?.name ?? 'Missing track'))
     if (!track) name.classList.add('cup-track-missing')
     row.append(name)
     if (editable) {
@@ -185,6 +235,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     list.append(row)
   })
   frame.body.append(heading, list)
+  if (view === 'weekly') {
+    const ghostLabel = element('label', 'cup-ghost-choice')
+    const copy = element('span', 'cup-ghost-copy')
+    copy.append(element('strong', '', 'Personal-best ghost'), element('small', '', 'Show if available'))
+    ghostChoice.setAttribute('aria-label', 'Show personal-best ghost (if available)')
+    ghostLabel.append(cupIcon('ghost'), copy, ghostChoice)
+    frame.body.append(ghostLabel, destination('leaderboard', 'Global standings'))
+  }
   if (editable) {
     const add = button('+ Add track', 'cup-add-track', actions.addTrack, 'button')
     add.disabled = lineup.length >= MAX_CUP_ROUNDS
