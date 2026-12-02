@@ -68,6 +68,7 @@ export interface UiRuntime {
   readonly cloudSyncInfo?: () => CloudSyncInfo
   readonly subscribeCloudSync?: (listener: () => void) => () => void
   readonly disableDeviceSync?: () => void
+  readonly enableDeviceSync?: (owner: string) => void
   readonly exitApp?: () => Promise<void>
   readonly nearby?: NearbyRace | undefined
   readonly nearbyConnections?: NearbyConnectionModes
@@ -588,7 +589,7 @@ export class DomUiHost implements UiHost {
           state.overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
           (claims, period) => this.redeemQuests(claims, period)) : undefined
       case 'account-welcome':
-        return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close) : undefined
+        return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined
       case 'app-exit':
         return createAppExitModal(close, this.runtime.exitApp)
       case 'track-delete': {
@@ -817,6 +818,7 @@ export class DomUiHost implements UiHost {
           subscribeCloudSync: this.runtime.subscribeCloudSync,
           registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
           disableDeviceSync: this.runtime.disableDeviceSync,
+          enableDeviceSync: this.runtime.enableDeviceSync,
         })
       case 'pause': {
         const nearby = this.runtime.nearby

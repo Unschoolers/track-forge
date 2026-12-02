@@ -31,12 +31,18 @@ function readHashes(value: unknown): Map<string, string> {
 }
 
 /** Private device sync. Conditional saves preserve conflicting local edits.
- * Explicit initial consent avoids silently uploading this device's library to a new account. */
+ * Interactive Google connection authorizes device sync; silent restoration never changes consent. */
 export class PersonalSync {
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean) {}
+
+  enable(owner: string): void {
+    const account = this.cloud.snapshot()
+    if (!account?.trackBackupsAllowed || account.userId !== owner) throw new Error('Cloud account changed or synchronization is unavailable.')
+    if (!this.storage.set(consentKey, owner)) throw new Error('Could not save sync preference.')
+  }
 
   disable(): void {
     if (!this.storage.remove(consentKey)) throw new Error('Could not disable device synchronization.')
@@ -56,7 +62,10 @@ export class PersonalSync {
     }
     if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
-    if (explicit && !recoverMissing && !this.storage.set(consentKey, owner)) return Promise.reject(new Error('Could not save sync preference.'))
+    if (explicit && !recoverMissing) {
+      try { this.enable(owner) }
+      catch (error) { return Promise.reject(error) }
+    }
     const epoch = this.cloud.accountEpoch?.()
     const pending = Promise.resolve().then(() => this.run(owner, epoch, recoverMissing, signal, report))
     this.pending = { owner, epoch, recover: recoverMissing, explicit, promise: pending }
