@@ -57,6 +57,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       trackBackupsAllowed: account?.trackBackupsAllowed ?? false,
       personalRecordsAllowed: account?.personalRecordsAllowed ?? false,
       automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
+      pendingRewards: info?.pendingRewards ?? null, rewardIntegrity: info?.rewardIntegrity ?? null,
       connection: client.connectionDiagnostics?.() ?? null,
       startupFollowupPending: info?.startupFollowupPending ?? false,
       lastPause: info?.lastPause ?? null,
@@ -162,6 +163,17 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       const panel = element('section', 'cloud-account-diagnostics')
       panel.append(element('h4', 'setup-label', 'Cloud diagnostics'))
       const data = report(info)
+      if (data.pendingRewards !== null || data.rewardIntegrity) {
+        const rewards = data.rewardIntegrity
+        panel.append(element('h4', 'setup-label', 'Reward integrity'),
+          element('p', 'modal-subtitle', 'Queued on device: ' + (data.pendingRewards ?? 'unknown') +
+            ' · Pending on server: ' + (rewards ? rewards.pending + (rewards.pendingMore ? '+' : '') : 'not checked')))
+        if (rewards) {
+          panel.append(element('p', 'modal-subtitle', rewards.sampled + ' recent entitlements · ' + rewards.recovered + ' recovered in last sync'))
+          for (const reward of rewards.recent.slice(0, 10)) panel.append(element('p', 'modal-subtitle',
+            reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10)))
+        }
+      }
       panel.append(element('p', 'modal-subtitle', 'Export a report to help investigate cloud problems.'))
       action(panel, 'Export diagnostics', 'cloud-export-diagnostics', async () => {
         if (!await saveJsonFile({ filename: 'trackforge-cloud-diagnostics-' + Date.now() + '.json', content: JSON.stringify(report(syncInfo?.()), null, 2) })) {
