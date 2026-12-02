@@ -58,8 +58,10 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
           const previous = await read()
           if (previous && previous.rankKey <= candidate.rankKey) { saved = true; break }
           try {
-            if (previous) await item.replace(candidate, { accessCondition: { type: 'IfMatch', condition: previous._etag! } })
-            else await container.items.create(candidate)
+            if (previous) {
+              if (!previous._etag) throw new Error('Cup record missing ETag.')
+              await item.replace(candidate, { accessCondition: { type: 'IfMatch', condition: previous._etag } })
+            } else await container.items.create(candidate)
             saved = true
             break
           } catch (error) {
