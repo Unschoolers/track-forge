@@ -16,6 +16,7 @@ export function decodeWeeklyRewardSubmission(value: unknown): WeeklyRewardSubmis
 }
 export interface RewardIntegrity {
   readonly recovered: number
+  readonly failed: number
   readonly sampled: number
   readonly complete: boolean
   readonly pending: number
@@ -32,6 +33,8 @@ export interface RewardIntegrity {
     readonly status: 'pending' | 'granted'
     readonly recordedAt: number
     readonly grantedAt: number | null
+    readonly attempts: number
+    readonly lastFailure: 'conflict' | 'unavailable' | null
     readonly label: string
   }[]
 }
@@ -42,7 +45,7 @@ function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
-  if (!object(value) || !count(value.recovered) || !count(value.sampled) || value.sampled > 25 ||
+  if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled) || value.sampled > 25 ||
       !count(value.pending) || value.pending > 25 || typeof value.audited !== 'boolean' ||
       (value.audited ? (!count(value.missingReceipts) || !count(value.missingOutfits)) : (value.missingReceipts !== null || value.missingOutfits !== null)) ||
       (value.inventoryRevision !== null && !count(value.inventoryRevision)) ||
@@ -55,11 +58,12 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
       (entry.source !== 'weekly-cup' && entry.source !== 'quest') ||
       (entry.status !== 'pending' && entry.status !== 'granted') || !count(entry.recordedAt) ||
       (entry.status === 'granted' ? !count(entry.grantedAt) : entry.grantedAt !== null) ||
+      !count(entry.attempts) || (entry.lastFailure !== null && entry.lastFailure !== 'conflict' && entry.lastFailure !== 'unavailable') ||
       typeof entry.label !== 'string' || entry.label.length > 128) return undefined
     recent.push({ id: entry.id, source: entry.source, status: entry.status, recordedAt: entry.recordedAt,
-      grantedAt: entry.grantedAt as number | null, label: entry.label })
+      grantedAt: entry.grantedAt as number | null, attempts: entry.attempts, lastFailure: entry.lastFailure, label: entry.label })
   }
-  return { recovered: value.recovered, sampled: value.sampled, complete: value.complete, pending: value.pending,
+  return { recovered: value.recovered, failed: value.failed, sampled: value.sampled, complete: value.complete, pending: value.pending,
     pendingMore: value.pendingMore, audited: value.audited, missingReceipts: value.missingReceipts as number | null,
     missingOutfits: value.missingOutfits as number | null, inventoryRevision: value.inventoryRevision,
     currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent }
