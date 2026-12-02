@@ -194,7 +194,7 @@
   color: var(--cup-muted); font-variant-numeric: tabular-nums;
 }
 #app .cup-racer-preview {
-  display: block; width: 100%; min-width: 0; height: clamp(6.5rem, 18vh, 10rem); object-fit: contain;
+  max-height: clamp(6.5rem, 18vh, 10rem);
 }
 #app .cup-weekly-facts, #app .cup-weekly-lineup {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem;
