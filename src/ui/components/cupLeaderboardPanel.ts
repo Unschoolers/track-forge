@@ -4,6 +4,65 @@ import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
+function rankedEntries(result: CupLeaderboard) {
+  let rank = 0
+  return result.entries.map((entry, index) => {
+    if (result.entries[index - 1]?.timeMs !== entry.timeMs) rank = index + 1
+    return { entry, rank }
+  })
+}
+
+function personalRank(result: CupLeaderboard, entries = rankedEntries(result)): number | undefined {
+  return result.personalRank ?? entries.find(({ entry }) => entry.mine)?.rank
+}
+
+/** The hub reads only the active solo board; the host owns request cancellation. */
+export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgressPort | undefined): () => void {
+  const hero = modal.querySelector<HTMLElement>('.cup-featured')
+  const number = hero?.querySelector<HTMLElement>('.cup-featured-rank')
+  const label = hero?.querySelector<HTMLElement>('.cup-featured-rank-label')
+  const week = Number(hero?.dataset.week)
+  if (!number || !label || !isWeeklyCupId(week)) return () => {}
+  const controller = new AbortController()
+  const show = (value: string, detail: string) => {
+    if (controller.signal.aborted) return
+    number.textContent = value
+    label.textContent = detail
+    number.classList.toggle('is-ranked', value.startsWith('#'))
+  }
+  const owner = cloud?.snapshot()?.userId
+  if (!owner || cloud?.requiresReconnect?.()) show('—', 'Connect to rank')
+  else if (!cloud?.cupLeaderboard) show('—', 'Rank unavailable')
+  else {
+    show('—', 'Loading rank…')
+    const load = async () => {
+      try {
+        const result = await cloud.cupLeaderboard!(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
+        if (controller.signal.aborted) return
+        if (cloud.snapshot()?.userId !== owner || cloud.requiresReconnect?.()) {
+          show('—', 'Connect to rank')
+          return
+        }
+        if (!result || result.ranking !== CUP_RANKING) {
+          show('—', 'Rank unavailable')
+          return
+        }
+        if (!result.personalBest) {
+          show('Unranked', 'World rank')
+          return
+        }
+        const rank = personalRank(result)
+        if (rank === undefined) show('—', 'Rank unavailable')
+        else show('#' + rank.toLocaleString('en-US'), 'World rank')
+      } catch {
+        show('—', 'Rank unavailable')
+      }
+    }
+    void load()
+  }
+  return () => controller.abort()
+}
+
 /** Browse public boards. CupFlow owns result publication. */
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
   initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
@@ -92,15 +151,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
         element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
       return row
     }
-    let rank = 0
-    let visibleRank: number | undefined
-    for (const [i, entry] of result.entries.entries()) {
-      const previous = result.entries[i - 1]
-      if (!previous || previous.timeMs !== entry.timeMs) rank = i + 1
-      if (entry.mine) visibleRank = rank
+    const ranked = rankedEntries(result)
+    for (const [i, { entry, rank }] of ranked.entries()) {
       ;(i < 3 ? rows : remaining).append(rowFor(entry, rank))
     }
-    const ownRank = result.personalRank ?? visibleRank
+    const ownRank = personalRank(result, ranked)
     personal.hidden = false
     personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
       element('strong', 'cup-rank-number', ownRank === undefined ? '—' : '#' + ownRank.toLocaleString('en-US')))
