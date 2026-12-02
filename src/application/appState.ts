@@ -64,7 +64,7 @@ export type AppOverlay =
       readonly purpose: 'create' | 'rename' | 'save-as'
       readonly returnTo: OverlayReturn
     }
-  | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay }
+  | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
   | { readonly type: 'race-setup' }
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }

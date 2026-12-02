@@ -1,4 +1,5 @@
 import './deviceSessionRoutes.js'
+import './playerNameRoutes.js'
 import './recordRoutes.js'
 import './cupLeaderboardRoutes.js'
 import './rewardRoutes.js'

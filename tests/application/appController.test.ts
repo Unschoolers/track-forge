@@ -2331,3 +2331,21 @@ describe('startup cloud lifecycle', () => {
   })
 
 })
+
+
+it('does not change a connected local name when the cloud reservation conflicts', async () => {
+  const reservePlayerName = vi.fn(async () => { throw new CloudHttpError('conflict', 409) })
+  const cloud = { snapshot: () => ({ userId: '111' }), reservePlayerName } as unknown as CloudProgressPort
+  const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+  try {
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'open-player-name' })
+    const before = controller.snapshot().preferences.displayName
+    controller.dispatch({ type: 'set-player-name', name: 'Taken Name' })
+    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('already taken'))
+    expect(reservePlayerName).toHaveBeenCalledWith('Taken Name')
+    expect(controller.snapshot().preferences.displayName).toBe(before)
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Taken Name' })
+    expect(preferencesStore.save).not.toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Taken Name' }))
+  } finally { controller.destroy() }
+})

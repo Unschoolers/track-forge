@@ -20,10 +20,13 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   input.maxLength = 24
   input.autocomplete = 'off'
   input.placeholder = 'Enter your nickname'
-  input.value = state.preferences?.displayName ?? ''
+  const saving = state.overlay.type === 'player-name' && state.overlay.saving === true
+  input.value = (state.overlay.type === 'player-name' ? state.overlay.draft : undefined) ?? state.preferences?.displayName ?? ''
+  input.disabled = saving
   const error = element('div', 'name-error', state.notice ?? '')
   error.setAttribute('role', 'alert')
   const submitName = () => {
+    if (saving) return
     if (!normalizeDisplayName(input.value)) {
       error.textContent = 'Use 2–24 letters, numbers or simple punctuation.'
       return
@@ -34,6 +37,8 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   form.append(label, input, error)
   frame.body.append(form)
   if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
-  frame.footer.append(button(editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary'))
+  const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
+  save.disabled = saving
+  frame.footer.append(save)
   return frame.overlay
 }
