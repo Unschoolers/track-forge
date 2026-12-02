@@ -495,8 +495,8 @@ export class CloudProgressClient implements CloudProgressPort {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'withdraw' }) }, signal, week)
   }
 
-  claimWeeklyCupReward(week: number, difficulty: DifficultyId, signal?: AbortSignal) {
-    return this.cupBoardRequest('weekly-v1', difficulty, { method: 'POST',
+  claimWeeklyCupReward(week: number, _difficulty: DifficultyId, signal?: AbortSignal) {
+    return this.cupBoardRequest('weekly-v2', 'normal', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-reward' }) }, signal, week)
   }
 
