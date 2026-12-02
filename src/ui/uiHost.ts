@@ -35,8 +35,7 @@ import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
 import { createCupModal } from '@/ui/modals/cupModal'
 import { createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
-import { completedCupSubmission, cupRoundCount, DEFAULT_CUP_TRACK_IDS } from '@/application/race/circuitCup'
-import { cupBoardFor } from '@/domain/race/cupLeaderboard'
+import { completedCupSubmission, cupRoundCount } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { button, element } from '@/ui/dom'
@@ -570,7 +569,7 @@ export class DomUiHost implements UiHost {
     const cup = final ? state.cup : null
     const run = cup ? completedCupSubmission(cup) : undefined
     if (final && !run) return modal
-    const board = run?.board ?? cupBoardFor(state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS) ?? 'curated-v1'
+    const board = run?.board ?? 'weekly-v1'
     const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, run?.difficulty ?? state.preferences.difficulty,
       board, run, state.preferences.displayName)
     modal.querySelector('.modal-body')?.append(panel.element)
@@ -676,6 +675,7 @@ export class DomUiHost implements UiHost {
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
+          startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }), state)
