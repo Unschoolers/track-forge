@@ -132,7 +132,7 @@ export class CupFlow {
       }
       case 'cup-publish-completed': {
         const completed = this.state.cupProgress?.lastCompleted
-        if (this.state.overlay.type === 'cup' && this.state.overlay.view === 'completed' && completed) {
+        if (this.state.overlay.type === 'cup' && this.state.overlay.view === 'completed' && completed && !this.state.cupProgress?.lastCompletedPublished) {
           void this.publish(completed, false)
         }
         break
@@ -151,13 +151,13 @@ export class CupFlow {
             const notice = this.saveCupProgress(progress)
             if (notice) { this.update({ ...this.state, notice }); break }
             this.update({ ...this.state, cupProgress: progress })
-            if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot() &&
+            if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
                 !this.dependencies.cloud.requiresReconnect?.() && this.dependencies.isOnline() &&
                 (run.week === undefined || run.week === weeklyCupId(Date.now()))) {
               void this.publish(completed, true)
             } else {
               this.dependencies.goHome()
-              this.update({ ...this.state, notice: run ? 'Cup saved locally. Open Last completed Cup to publish when available.' : null })
+              this.update({ ...this.state, notice: run ? run.week !== undefined && run.week !== weeklyCupId(Date.now()) ? 'Weekly Cup ended. Result saved locally.' : 'Cup saved locally. Open Last completed Cup to publish when available.' : null })
             }
           } else {
             this.launchCupRace(advanceCup(this.state.cup))

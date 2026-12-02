@@ -381,11 +381,11 @@
 }
 
 /* Championship completion is a distinct result, not a leaderboard browser. */
-#app .cup-final-results .modal-card { width: min(36rem, 100%); }
-#app .cup-final-results .modal-body { gap: .7rem; }
-#app .cup-final-results .modal-footer { display: grid; gap: .45rem; grid-template-columns: minmax(0, 1fr); padding: .65rem 1rem max(.8rem, env(safe-area-inset-bottom)); }
-#app .cup-final-results .modal-footer .button { width: 100%; }
-#app .cup-final-results .modal-footer:empty { display: none; }
+#app .cup-final-results:not(.results-splits-open) .modal-card { width: min(36rem, 100%); }
+#app .cup-final-results:not(.results-splits-open) .modal-body { gap: .7rem; }
+#app .cup-final-results:not(.results-splits-open) .modal-footer { display: grid; gap: .45rem; grid-template-columns: minmax(0, 1fr); padding: .65rem 1rem max(.8rem, env(safe-area-inset-bottom)); }
+#app .cup-final-results:not(.results-splits-open) .modal-footer .button { width: 100%; }
+#app .cup-final-results:not(.results-splits-open) .modal-footer:empty { display: none; }
 .cup-final-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .cup-final-stats > div { display: grid; gap: .2rem; padding: .65rem .8rem; border-radius: .85rem; background: #14212ce8; }
 .cup-final-stats small { color: var(--menu-muted); font-size: .72rem; }
@@ -400,8 +400,12 @@
 .cup-final-details { border-top: 1px solid #ffffff20; }
 .cup-final-details > summary { min-height: 44px; }
 @media (min-width: 640px) and (max-height: 500px) {
-  #app .cup-final-results .modal-card { width: min(46rem, 100%); }
-  #app .cup-final-results .modal-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
+  #app .cup-final-results:not(.results-splits-open) .modal-card { width: min(46rem, 100%); }
+  #app .cup-final-results:not(.results-splits-open) .modal-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
   .cup-final-results .results-celebration { grid-column: 1; grid-row: span 2; align-self: stretch; }
   .cup-final-details, .cup-final-results .cup-final-note { grid-column: 1 / -1; }
 }
+
+.cup-final-placement { display: grid; justify-items: center; gap: .3rem; padding: 1rem; border-radius: 1rem; background: #14212ce8; }
+.cup-final-placement strong { font: italic 800 clamp(1.8rem, 8vw, 3rem)/1 'Track Forge Title', system-ui, sans-serif; }
+.cup-final-placement span { font-size: .8rem; color: var(--menu-muted); }

@@ -588,7 +588,8 @@ export class DomUiHost implements UiHost {
         archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
         archived ? state.notice ?? 'Saved locally · Retry to enter the online leaderboard.' :
         'Finish Cup saves your result and publishes your in-game name, car, points and time.'
-      modal.querySelector('.modal-footer')?.prepend(status)
+      if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
+      else modal.querySelector('.modal-footer')?.prepend(status)
     }
     return modal
   }

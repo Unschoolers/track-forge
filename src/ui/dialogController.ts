@@ -7,9 +7,10 @@ function isOpen(overlay: AppOverlay): boolean {
 function focusable(dialog: Element): HTMLElement[] {
   return [
     ...dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
+      'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
-  ].filter(control => !control.closest('[hidden]'))
+  ].filter(control => !control.closest('[hidden]') &&
+    !(control.matches('summary') ? control.parentElement?.parentElement?.closest('details:not([open])') : control.closest('details:not([open])')))
 }
 
 export class DialogController {

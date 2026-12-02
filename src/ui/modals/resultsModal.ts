@@ -141,7 +141,8 @@ export function createResultsModal(
   }
   if (cupAction && finalCup) {
     const details = element('details', 'cup-final-details')
-    details.append(element('summary', 'results-history-toggle', 'Last race details'), ...Array.from(frame.body.childNodes))
+    details.append(element('summary', 'results-history-toggle', 'Last race details'), ...Array.from(frame.body.childNodes),
+      button('Retry last race', 'retry-race', actions.retry, 'button'))
     frame.overlay.classList.add('cup-final-results')
     frame.overlay.dataset.modal = 'cup-final'
     const title = frame.header.querySelector('.modal-title')
@@ -358,7 +359,16 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
   const standings = cupStandings(cup)
   const place = standings.findIndex(driver => driver.id === 'player') + 1
   const medal = medalForFinish('finished', place)
-  if (medal) frame.body.append(createFinishCelebration(medal, false, true))
+  if (medal) {
+    const celebration = createFinishCelebration(medal, false, true)
+    const kicker = celebration.querySelector('.results-celebration-kicker')
+    if (kicker) kicker.textContent = place === 1 ? 'CUP CHAMPION' : 'CHAMPIONSHIP PODIUM'
+    frame.body.append(celebration)
+  } else if (place > 0) {
+    const hero = element('section', 'cup-final-placement')
+    hero.append(element('strong', '', place + ordinalSuffix(place).toUpperCase() + ' PLACE'), element('span', '', 'Championship complete'))
+    frame.body.append(hero)
+  }
   const player = standings.find(driver => driver.id === 'player')
   const stats = element('div', 'cup-final-stats')
   const points = element('div')

@@ -250,7 +250,7 @@ export class AppController {
           (this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results')) {
         const { cup } = this.state
         const { standings } = snapshot.result
-        if (cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
+        if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
           const updated = recordCupResult(retryCupRace(cup), standings)
           const { progress, notice } = this.cupFlow.persistCup(updated)
           this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
