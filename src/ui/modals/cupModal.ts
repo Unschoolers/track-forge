@@ -124,7 +124,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const copy = element('span', 'cup-featured-copy')
       copy.append(element('span', 'cup-eyebrow', 'Featured event'),
         element('strong', 'cup-featured-title', titles.weekly),
-        element('span', 'cup-format-note', weekly.trackIds.length + ' solo time trials · Global competition'),
+        element('span', 'cup-format-note', capitalize(weekly.car) + ' only · ' + weekly.trackIds.length + ' solo time trials · Global competition'),
         element('span', 'cup-featured-prize', weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'))
       const art = element('span', 'cup-featured-art')
       art.append(cupIcon('weekly'))
@@ -181,7 +181,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
       return item
     }
-    facts.append(fact('car', 'Stock ' + capitalize(state.preferences.car), 'Your selected car'),
+    facts.append(fact('car', weekly ? capitalize(weekly.car) + ' only' : 'Unavailable', weekly ? 'Garage tuning allowed' : 'No weekly event'),
       fact('classic', lineup.length + ' rounds', 'One run each'), fact('timer', 'Time trial', 'Solo'))
     frame.body.append(facts, element('p', 'cup-format-note cup-weekly-rule', 'Fastest combined time wins.'))
   } else if (!hosting) {

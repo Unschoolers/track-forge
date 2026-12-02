@@ -5,6 +5,7 @@ import type { CupStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { Track } from '@/domain/model'
+import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { isWeeklyCupId, weeklyCup, weeklyCupId, validCupName, PODIUM_CUP_START, SOLO_WEEKLY_BOARD } from '@/domain/race/cupLeaderboard'
@@ -107,7 +108,7 @@ export class CupFlow {
         const weekly = weeklyCup(command.week)
         if (!this.validateCupTracks(weekly.trackIds) || !this.preserveCompletedCheckpoint()) break
         this.preCupTrack = this.state.currentTrack
-        this.launchCupRace(createSoloWeeklyCup(this.state.preferences.car, command.week, this.dependencies.rewardOwner?.(), command.showBestGhost))
+        this.launchCupRace(createSoloWeeklyCup(command.week, this.dependencies.rewardOwner?.(), command.showBestGhost))
         break
       }
       case 'host-nearby-cup': {
@@ -123,6 +124,10 @@ export class CupFlow {
       case 'resume-cup': {
         const cup = this.state.cupProgress?.checkpoint
         if (!cup) break
+        if (cup.solo && (cup.weeklyId === undefined || cup.car !== weeklyCup(cup.weeklyId).car)) {
+          this.update({ ...this.state, notice: 'This Cup used the wrong car. Start a new Weekly Cup.' })
+          break
+        }
         this.preCupTrack = this.state.currentTrack
         if (!this.validateCupTracks(cupTrackIds(cup))) break
         if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
@@ -357,8 +362,10 @@ export class CupFlow {
       this.update({ ...this.state, notice: 'The next Cup track is unavailable.' })
       return
     }
+    const playerTuning = cup.solo ? playerTuningForBuild(cup.car, this.state.preferences.playerBuilds?.[cup.car]) : undefined
     this.dependencies.raceSession.start(track, {
       car: cup.car,
+      ...(playerTuning ? { playerTuning } : {}),
       difficulty: cup.difficulty,
       laps: 1,
 

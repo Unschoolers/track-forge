@@ -18,9 +18,9 @@ const records = new Map<string, Row>()
 const players = new Map<string, Row>()
 const grants = new Set<string>()
 const key = (partition: string, id: string) => partition + ':' + id
-function addResult(owner: string, timeMs: number) {
+function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
   const id = digest(JSON.stringify(['casual-cup-best', board, owner]))
-  records.set(key(board, id), { id, kind: 'casual-cup-best', leaderboardId: board, timeMs })
+  records.set(key(board, id), { id, kind: 'casual-cup-best', leaderboardId: board, timeMs, car })
   return id
 }
 beforeEach(() => {
@@ -43,7 +43,7 @@ beforeEach(() => {
           fetchAll: async () => {
             const candidates = [...rows.values()].filter(row => (row.leaderboardId ?? row.userId) === options.partitionKey)
             return { resources: name === 'records'
-              ? candidates.filter(row => row.kind === 'casual-cup-best').sort((a, b) => Number(a.timeMs) - Number(b.timeMs)).slice(0, 3)
+              ? candidates.filter(row => row.kind === 'casual-cup-best' && row.car === spec.parameters.find(param => param.name === '@car')?.value).sort((a, b) => Number(a.timeMs) - Number(b.timeMs)).slice(0, 3)
               : candidates.filter(row => row.kind === 'cup-podium-candidate' && row.status === 'pending' &&
                 Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).slice(0, 25) }
           },
@@ -56,6 +56,7 @@ beforeEach(() => {
 })
 
 it('awards only closed podium ranks including exact ties and never promotes fourth after withdrawal', async () => {
+  addResult('wrong-car', 50, 'blue')
   const first = addResult('first', 100)
   addResult('second', 200)
   addResult('third', 300)
@@ -69,6 +70,7 @@ it('awards only closed podium ranks including exact ties and never promotes four
   expect(await settlePodium(config, 'third', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'tied', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBeNull()
+  expect(await settlePodium(config, 'wrong-car', week, 'normal', close)).toBeNull()
   expect(await settlePodium(config, 'missing', week, 'normal', close)).toBeNull()
   expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward])
 })

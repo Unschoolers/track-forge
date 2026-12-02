@@ -145,6 +145,7 @@ describe('Championship event presentation', () => {
       expect(body?.firstElementChild).toBe(featured)
       expect(featured?.dataset.featuredCar).toBe('blue')
       expect(featured?.textContent).toContain('Podium rewards next week')
+      expect(featured?.textContent).toContain('Blue only')
       expect(body?.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(4)
       expect(body?.querySelector('.cup-utility-list [data-action="cup-select-leaderboard"]')).not.toBeNull()
       featured?.click()
@@ -160,7 +161,7 @@ describe('Championship event presentation', () => {
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
 
-  it('separates the featured reward from the selected stock car and preserves track order and ghost selection', () => {
+  it('requires the featured car with Garage tuning and preserves track order and ghost selection', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(Date.UTC(2026, 11, 1))
@@ -169,7 +170,9 @@ describe('Championship event presentation', () => {
       const overlay = createCupModal({ ...initial, preferences: { ...initial.preferences, car: 'red' },
         overlay: { type: 'cup', view: 'weekly' } }, callbacks)
       expect(overlay.querySelector('.cup-reward-title')?.textContent).toBe('Blue World Cup racer')
-      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Stock Red')
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Blue only')
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Garage tuning allowed')
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).not.toContain('Stock Red')
       expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('2026-11-30 – 2026-12-06 UTC')
       expect([...overlay.querySelectorAll('.cup-weekly-lineup .cup-track-name')].map(node => node.textContent))
         .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
