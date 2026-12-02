@@ -106,7 +106,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   board.addEventListener('change', reset)
   level.addEventListener('change', reset)
   root.append(board, level, weeklyLabel, weekNav, load, status, rows, personal)
-  if (run) root.append(element('p', 'modal-subtitle', 'Publish your completed Cup as “' + name + '”. Your in-game name, car, points and time are visible to other players.'), publish)
+  if (run) root.append(element('p', 'modal-subtitle', 'Optionally publish your completed Cup as “' + name + '”. Your in-game name, car, points and time are visible to other players.'), publish)
   root.append(claim, withdraw)
   if (!connected) status.textContent = 'Connect your account in Profile to view or publish online results.'
   else if (run?.week !== undefined && run.week !== weeklyCupId(Date.now())) status.textContent = 'This weekly Cup has ended. Publication is closed.'
