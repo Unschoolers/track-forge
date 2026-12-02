@@ -82,14 +82,14 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const restorePending = !connected && connection?.restorePending === true
     const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 || accountFailure?.status === 429 ||
       (accountFailure?.status ?? 0) >= 500)
-    const scheduled = Boolean(info?.startupFollowupPending && info.pendingActivities === 0 && info.lastSuccess != null)
+    const scheduled = Boolean(info?.startupFollowupPending && info.pendingActivities === 0 && !info.pendingRewards && !info.rewardIntegrity?.pending && info.lastSuccess != null)
     const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : restorePending ? 'Connection scheduled' : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
           : setup ? 'Connected · Sync not enabled'
             : scheduled ? 'Connected · Sync scheduled'
-              : info?.pendingActivities || info?.startupFollowupPending ? 'Connected · Pending sync'
+              : info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending || info?.startupFollowupPending ? 'Connected · Pending sync'
               : info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
     const row = element('div', 'cloud-account-row')
     const identity = element('div', 'cloud-account-identity')
