@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { CUP_BOARDS, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
-import { createCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
+import { CUP_BOARDS, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
+import { createCup, createWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
 it('matches the actual official lineups and excludes custom or reordered cups', () => {
   expect(CUP_BOARDS['classic-v1']).toEqual(DEFAULT_CUP_TRACK_IDS)
@@ -37,4 +37,27 @@ it('rejects invalid leaderboard responses and projects only public fields', () =
     personalBest: { name: 'Racer', car: 'blue', points: 30, timeMs: 90000, mine: true },
   })
   expect(decodeCupLeaderboard({ entries: [row], personalBest: { ...row, mine: false } })).toBeUndefined()
+})
+
+
+it('rotates the weekly lineup and collectible at Monday UTC midnight, freezing an ongoing cup', () => {
+  const start = Date.UTC(2026, 10, 30)
+  expect(weeklyCupId(start)).toBe(WEEKLY_CUP_START)
+  expect(weeklyCupId(start + 7 * 86400000 - 1)).toBe(WEEKLY_CUP_START)
+  expect(weeklyCupId(start + 7 * 86400000)).toBe(WEEKLY_CUP_START + 7)
+  const first = weeklyCup(WEEKLY_CUP_START)
+  const second = weeklyCup(WEEKLY_CUP_START + 7)
+  expect(first.trackIds).toHaveLength(3)
+  expect(second.trackIds).not.toEqual(first.trackIds)
+  expect(first.reward).toBe('blue:world-cup-racer')
+  expect(second.reward).toBe('red:world-cup-racer')
+  let cup = createWeeklyCup('green', 'hard', first.week)
+  const standing = [{ id: 'player', player: true, car: 'green' as const, place: 1, finishTime: 25, lap: 1 }]
+  for (let i = 0; i < 3; i++) cup = advanceCup(recordCupResult(cup, standing))
+  const run = completedCupSubmission(cup)
+  expect(run).toMatchObject({ board: 'weekly-v1', week: first.week, car: 'green' })
+  expect(completedCupSubmission({ ...cup, trackIds: second.trackIds })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, week: first.week + 1 })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, week: undefined })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, board: 'curated-v1' })).toBeUndefined()
 })
