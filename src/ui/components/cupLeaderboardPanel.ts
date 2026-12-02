@@ -6,7 +6,7 @@ import { formatRaceTime } from '@/ui/format'
 
 /** Read and manage public boards. CupFlow owns result publication. */
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
-  initialBoard: CupBoard = 'curated-v1') {
+  initialBoard: CupBoard = SOLO_WEEKLY_BOARD) {
   const root = element('section', 'cup-leaderboard')
   root.append(element('h3', 'cup-lineup-heading', 'Global leaderboard'),
     element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
@@ -27,7 +27,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const weekNav = element('div', 'cup-track-actions')
   const previousWeek = button('Previous week', 'cup-week-previous', () => { week -= 7; reset() }, 'button cup-secondary-action')
   const nextWeek = button('Next week', 'cup-week-next', () => { week += 7; reset() }, 'button cup-secondary-action')
-  weekNav.append(previousWeek, nextWeek)
+  const legacy = button('View legacy results', 'cup-board-legacy-weekly', () => { board = 'weekly-v1'; reset() }, 'button cup-secondary-action')
+  weekNav.append(previousWeek, nextWeek, legacy)
   const levels = element('div', 'cup-board-choices')
   levels.setAttribute('role', 'group')
   levels.setAttribute('aria-label', 'Cup difficulty')
@@ -77,9 +78,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     weekNav.hidden = !weekly
     previousWeek.disabled = busy || week <= WEEKLY_CUP_START
     nextWeek.disabled = busy || week >= weeklyCupId(Date.now())
+    legacy.hidden = board !== SOLO_WEEKLY_BOARD || !isWeeklyCupId(week)
+    legacy.disabled = busy
     if (weekly && isWeeklyCupId(week)) {
       const info = weeklyCup(week)
-      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
+      weeklyLabel.textContent = (board === 'weekly-v1' ? 'Legacy AI Weekly Cup · ' : '') + 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
     }
   }
   function render(result: CupLeaderboard) {
