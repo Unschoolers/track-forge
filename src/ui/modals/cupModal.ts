@@ -8,6 +8,7 @@ export interface CupMenuActions {
   readonly close: () => void
   readonly addTrack: () => void
   readonly loadCurated: () => void
+  readonly loadClassic?: () => void
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
@@ -50,6 +51,12 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions): HTM
     lineup.every((id, index) => id === CURATED_CUP_TRACK_IDS[index])))
   frame.body.append(curated, element('p', 'cup-format-note',
     'Three stages: Kids Room tight turns, City Harbor speed and braking, then a Rally point-to-point finale.'))
+  if (actions.loadClassic) {
+    const classic = button('LOAD CLASSIC CUP', 'cup-load-classic', actions.loadClassic, 'button cup-secondary-action')
+    classic.setAttribute('aria-pressed', String(lineup.length === DEFAULT_CUP_TRACK_IDS.length &&
+      lineup.every((id, index) => id === DEFAULT_CUP_TRACK_IDS[index])))
+    frame.body.append(classic)
+  }
   const add = button('Add track', 'cup-add-track', actions.addTrack, 'button cup-secondary-action')
   add.disabled = lineup.length >= MAX_CUP_ROUNDS
   frame.body.append(add)
