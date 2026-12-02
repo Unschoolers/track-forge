@@ -400,6 +400,7 @@ export class AppController {
       case 'resume-cup':
       case 'next-cup-race':
       case 'cup-publish-completed':
+      case 'cup-discard-publication':
         this.cupFlow.dispatch(command)
         break
       case 'set-race-lighting':
@@ -1350,7 +1351,7 @@ export class AppController {
         phase('rewards')
         report?.(.35, 'Recovering earned rewards')
         // A completed checkpoint is a second durable source if the outbox write failed.
-        for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted]) {
+        for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted, ...(this.state.cupProgress?.pendingPublications ?? [])]) {
           if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
         }
         await this.dependencies.cloudRewardQueue?.flush(cloud, signal)

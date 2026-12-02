@@ -9,8 +9,15 @@ function focusable(dialog: Element): HTMLElement[] {
     ...dialog.querySelectorAll<HTMLElement>(
       'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), summary:not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])',
     ),
-  ].filter(control => !control.closest('[hidden]') &&
-    !(control.matches('summary') ? control.parentElement?.parentElement?.closest('details:not([open])') : control.closest('details:not([open])')))
+  ].filter(control => {
+    if (control.closest('[hidden]')) return false
+    // A closed disclosure exposes only its first summary, not its body or nested disclosures.
+    for (let parent = control.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.hasAttribute('open') &&
+          !parent.querySelector(':scope > summary')?.contains(control)) return false
+    }
+    return true
+  })
 }
 
 export class DialogController {

@@ -391,10 +391,10 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
   if (!completedCupSubmission(cup)) frame.body.append(element('p', 'cup-final-note', 'Local championship · No online result available.'))
 }
 
-export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; published: boolean }): HTMLElement {
+export function createCupFinalModal(cup: CircuitCup, finish: () => void, playerName?: string, archive?: { close: () => void; retryable: boolean }): HTMLElement {
   const frame = createModalFrame('CUP STANDINGS', championshipName(cup), archive?.close, 'results-modal cup-final-results')
   frame.overlay.dataset.modal = 'cup-final'
   appendChampionshipSummary(frame, cup, playerName)
-  if (!archive?.published) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))
+  if (!archive || archive.retryable) frame.footer.append(button(archive ? 'Retry publication' : 'Finish Cup', 'next-cup-race', finish, 'button button-primary'))
   return frame.overlay
 }

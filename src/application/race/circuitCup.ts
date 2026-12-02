@@ -16,6 +16,8 @@ export interface CircuitCup {
   readonly trackIds?: readonly string[]
   readonly weeklyId?: number
   readonly rewardOwner?: string
+  /** Account frozen at start (or first explicit publication for legacy/guest Cups). */
+  readonly publicationOwner?: string
   readonly completedAt?: number
 }
 export const MAX_CUP_ROUNDS = 12
@@ -67,12 +69,14 @@ export interface CupProgress {
   /** Most recent publishable completion, retained independently of the active checkpoint. */
   readonly lastCompleted?: CircuitCup
   readonly lastCompletedPublished?: boolean
+  /** Independent durable outbox; entries are removed only after acknowledged publication or explicit discard. */
+  readonly pendingPublications?: readonly CircuitCup[]
   /** The single most recently built lineup, not a library of saved cups. */
   readonly lineup?: readonly string[]
 }
-export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'normal', trackIds: readonly string[] = DEFAULT_CUP_TRACK_IDS): CircuitCup {
+export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'normal', trackIds: readonly string[] = DEFAULT_CUP_TRACK_IDS, owner?: string): CircuitCup {
   if (!validCupLineup(trackIds) || !trackIds.length) throw new Error('A cup needs 1–12 tracks.')
-  return { car, difficulty, index: 0, rounds: [], trackIds: [...trackIds] }
+  return { car, difficulty, index: 0, rounds: [], trackIds: [...trackIds], ...(owner ? { publicationOwner: owner } : {}) }
 }
 export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number, owner?: string): CircuitCup {
   return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week, ...(owner ? { rewardOwner: owner } : {}) }
@@ -100,6 +104,24 @@ export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefin
     }),
   })
 }
+export const MAX_PENDING_CUP_PUBLICATIONS = 64
+
+export function cupPublicationOwner(cup: CircuitCup): string | undefined {
+  return cup.rewardOwner ?? cup.publicationOwner
+}
+
+/** The server is idempotent per account/category. Identical submissions need only one pending entry. */
+export function cupPublicationKey(cup: CircuitCup): string {
+  return JSON.stringify([cupPublicationOwner(cup) ?? null, completedCupSubmission(cup)])
+}
+
+export function pendingCupPublications(progress: CupProgress | undefined): readonly CircuitCup[] {
+  if (progress?.pendingPublications) return progress.pendingPublications
+  // Migration of the earlier single-slot save, including an unpublished legacy result.
+  const last = progress?.lastCompleted
+  return last && !progress?.lastCompletedPublished && completedCupSubmission(last) ? [last] : []
+}
+
 export function retryCupRace(cup: CircuitCup): CircuitCup {
   const { completedAt: _completedAt, ...rest } = cup
   return { ...rest, rounds: cup.rounds.slice(0, cup.index) }

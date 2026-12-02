@@ -1,4 +1,4 @@
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, type CupMenuView } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -25,7 +25,7 @@ export interface CupMenuActions {
 
 const titles: Record<CupMenuView, string> = {
   classic: 'Classic Cup', curated: 'Curated Cup', custom: 'Custom Cup',
-  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Last completed Cup',
+  weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups',
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
@@ -85,7 +85,8 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       frame.body.append(progress)
     }
     const completed = state.cupProgress?.lastCompleted
-    if (completed) frame.body.append(destination('completed', cupName(cupTrackIds(completed), completed.weeklyId) + (state.cupProgress?.lastCompletedPublished ? ' · Published' : ' · Saved locally'), '✓'))
+    const pending = pendingCupPublications(state.cupProgress).length
+    if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : 'Latest result · Published', '✓'))
     if (weekly && actions.startWeekly) {
       const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
       featured.classList.add('cup-featured')

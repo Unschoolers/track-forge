@@ -1,5 +1,5 @@
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
-import { cupRoundCount, cupTrackIds, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
+import { cupRoundCount, cupTrackIds, completedCupSubmission, cupPublicationKey, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
 import { matchesWeeklyCup } from '@/domain/race/cupLeaderboard'
 
@@ -26,6 +26,7 @@ function validCup(value: unknown): value is CircuitCup {
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
     (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
+    (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
     (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&
     Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
@@ -55,7 +56,15 @@ export class BrowserCupRepository implements CupStore {
         (data.version === 2 || checkpoint.trackIds !== undefined) &&
         !includesRetired(cupTrackIds(checkpoint)) ? checkpoint : null
       const lastCompleted = validCup(data.lastCompleted) && completedCupSubmission(data.lastCompleted) ? data.lastCompleted : undefined
-      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup), ...(lastCompleted ? { lastCompleted, ...(data.lastCompletedPublished === true ? { lastCompletedPublished: true } : {}) } : {}) }
+      // Keep malformed entries isolated from the active checkpoint; validate before accepting any publication.
+      const rawPending: unknown[] | undefined = Array.isArray(data.pendingPublications) ? data.pendingPublications : undefined
+      const pending = rawPending ? [...new Map(rawPending.filter((cup): cup is CircuitCup => validCup(cup) && Boolean(completedCupSubmission(cup)))
+        .map(cup => [cupPublicationKey(cup), cup])).values()] :
+        lastCompleted && data.lastCompletedPublished !== true ? [lastCompleted] : undefined
+      // Never truncate valid pending entries from an older or newer save. The writer enforces the limit.
+      return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup),
+        ...(lastCompleted ? { lastCompleted, ...(data.lastCompletedPublished === true ? { lastCompletedPublished: true } : {}) } : {}),
+        ...(pending ? { pendingPublications: pending } : {}) }
     } catch { return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] } }
   }
   save(progress: CupProgress): boolean { return this.storage.set(KEY, JSON.stringify({ version: 2, ...progress })) }

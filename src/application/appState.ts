@@ -172,7 +172,8 @@ export type AppCommand =
   | { readonly type: 'start-weekly-cup'; readonly week: number }
   | { readonly type: 'resume-cup' }
   | { readonly type: 'next-cup-race' }
-  | { readonly type: 'cup-publish-completed' }
+  | { readonly type: 'cup-publish-completed'; readonly index?: number }
+  | { readonly type: 'cup-discard-publication'; readonly index: number }
   | { readonly type: 'pause-race' }
   | { readonly type: 'resume-race' }
   | { readonly type: 'restart-race' }
