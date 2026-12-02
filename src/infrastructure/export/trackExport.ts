@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { MAX_TRACK_EXPORT_CHARS, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
@@ -15,7 +16,7 @@ export const TRACK_FILE_MIME_TYPE = 'application/vnd.trackforge.track+json'
 export type IncomingTrackFile =
   | { readonly pending: false }
   | { readonly pending: true; readonly content: string }
-  | { readonly pending: true; readonly error: string }
+  | { readonly pending: true; readonly error: IncomingTrackImportError }
 
 const nativeExporter = registerPlugin<{
   save(options: { filename: string; content: string }): Promise<{ saved: boolean }>
@@ -80,7 +81,37 @@ export async function exportTrack(track: Track, creatorChallenge?: CreatorGhostC
 
 export async function consumeIncomingTrack(): Promise<IncomingTrackFile> {
   if (!Capacitor.isNativePlatform()) return { pending: false }
-  return nativeExporter.consumeIncomingTrack()
+  const result: unknown = await nativeExporter.consumeIncomingTrack()
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return { pending: true, error: 'invalid_response' }
+  const response = result as Record<string, unknown>
+  if (response.pending === false) return { pending: false }
+  if (response.pending !== true) return { pending: true, error: 'invalid_response' }
+  if (typeof response.content === 'string' && response.content.length <= MAX_TRACK_EXPORT_CHARS) {
+    return { pending: true, content: response.content }
+  }
+  if (response.error === 'read_failed' || response.error === 'too_many_files' ||
+      response.error === 'too_large' || response.error === 'invalid_encoding') {
+    return { pending: true, error: response.error }
+  }
+  return { pending: true, error: 'invalid_response' }
+}
+
+/** Drain the native intent queue in order, waiting for each import to finish. */
+export async function drainIncomingTrackImports(
+  consume: () => Promise<IncomingTrackFile>,
+  importTrack: (content: string) => Promise<void>,
+  reportError: (error: IncomingTrackImportError) => void | Promise<void>,
+): Promise<void> {
+  while (true) {
+    const incoming = await consume()
+    if (!incoming.pending) return
+    if ('content' in incoming) {
+      await importTrack(incoming.content)
+    } else {
+      await reportError(incoming.error)
+      if (incoming.error === 'invalid_response') return
+    }
+  }
 }
 
 export async function saveJsonFile(file: { filename: string; content: string }): Promise<boolean> {

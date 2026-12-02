@@ -42,6 +42,7 @@ import {
   type TrackMutationResult,
 } from '@/application/library/trackLibraryService'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
+import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
@@ -94,6 +95,10 @@ export class AppController {
   private readonly cupFlow: CupFlow
   private pendingCreatorId: string | undefined
   private persistencePending = false
+  private persistenceSettled: Promise<void> = Promise.resolve()
+  private releasePersistence: (() => void) | undefined
+  private incomingTrackImports: Promise<void> = Promise.resolve()
+  private readonly importAvailabilityWaiters = new Set<() => void>()
   private destroyed = false
   private readonly editorSession: EditorSession
   private readonly editorExitFlow: EditorExitFlow
@@ -299,6 +304,114 @@ export class AppController {
 
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe {
     return this.events.subscribe((event) => listener(event.snapshot))
+  }
+
+  /** Import a native file and resolve only after its library write and UI update finish. */
+  importIncomingTrack(content: string): Promise<void> {
+    const operation = this.incomingTrackImports.then(async () => {
+      await this.waitForImportAvailability()
+      if (this.destroyed) return
+      return this.importTrack(content, this.shouldPreserveNativeImportUi())
+    })
+    this.incomingTrackImports = operation.catch((error: unknown) => {
+      console.error('Incoming track import failed unexpectedly.', error)
+    })
+    return operation
+  }
+
+  async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
+    await this.waitForImportAvailability()
+    if (this.destroyed) return
+    this.update({ ...this.state, notice: this.incomingTrackErrorMessage(reason) })
+  }
+
+  private async waitForImportAvailability(): Promise<void> {
+    while (!this.destroyed) {
+      if (this.persistencePending) {
+        await this.persistenceSettled
+        continue
+      }
+      if (!this.state.cupPublishing) return
+      await this.waitForCupPublication()
+    }
+  }
+
+  private waitForCupPublication(): Promise<void> {
+    return new Promise(resolve => {
+      let unsubscribe: Unsubscribe = () => undefined
+      const finish = (): void => {
+        unsubscribe()
+        this.importAvailabilityWaiters.delete(finish)
+        resolve()
+      }
+      this.importAvailabilityWaiters.add(finish)
+      unsubscribe = this.subscribe(snapshot => {
+        if (!snapshot.cupPublishing) finish()
+      })
+      if (this.destroyed || !this.state.cupPublishing) finish()
+    })
+  }
+
+  private importTrack(content: string, preserveUi = false): Promise<void> {
+    if (this.destroyed) return Promise.resolve()
+    if (this.persistencePending || this.state.cupPublishing) {
+      return this.waitForImportAvailability().then(() => this.importTrack(content, preserveUi))
+    }
+    const overlay = this.state.overlay
+    const finishPersistence = this.beginPersistence()
+    this.update({ ...this.state, notice: preserveUi ? 'Opening track file…' : 'Saving track library…' })
+    const imported = parseSharedTrackImport(content).then((parsed): Persistence<TrackMutationResult> => {
+      if (!parsed.ok) return parsed
+      if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
+      const track = {
+        ...parsed.track,
+        ...(parsed.signedSource ? { signedSource: parsed.signedSource } : {}),
+        ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}),
+      }
+      return this.library.importShared(track)
+    })
+    return imported.then(result => {
+      if (this.destroyed) return
+      if (preserveUi) {
+        this.update({
+          ...this.state,
+          ...(result.ok ? this.librarySnapshot() : {}),
+          notice: result.ok ? `Imported "${result.track.name}" to your library.` : result.message,
+        })
+      } else if (result.ok && result.track.creatorChallenge && this.state.overlay === overlay &&
+          overlay.type === 'track-library' && overlay.purpose === 'race') {
+        this.selectTrackForRace(result.track.id)
+      } else {
+        this.applyTrackMutation(result, true)
+      }
+    }).catch((error: unknown) => {
+      console.error('Incoming track import transaction failed unexpectedly.', error)
+      if (!this.destroyed) this.update({ ...this.state, notice: 'Track import failed. Try opening the file again from Files.' })
+    }).finally(finishPersistence)
+  }
+
+  private shouldPreserveNativeImportUi(): boolean {
+    return this.state.mode !== 'home' || this.state.overlay.type !== 'none'
+  }
+
+  private beginPersistence(): () => void {
+    this.persistencePending = true
+    this.persistenceSettled = new Promise(resolve => { this.releasePersistence = resolve })
+    return () => {
+      this.persistencePending = false
+      this.releasePersistence?.()
+      this.releasePersistence = undefined
+    }
+  }
+
+  private incomingTrackErrorMessage(reason: IncomingTrackImportError): string {
+    if (reason === 'too_many_files') {
+      return 'Too many track files were opened at once. Some were not queued; open them again from Files.'
+    }
+    if (reason === 'too_large') return 'This track file is too large to import. Choose a smaller export.'
+    if (reason === 'invalid_encoding') return 'This track file has invalid text encoding. Re-export it from Track Forge.'
+    if (reason === 'read_failed') return 'Could not read this track file. The next queued file will still be checked.'
+    return 'Could not open the track file. Try opening it again from Files.'
   }
 
   dispatch(command: AppCommand): void {
@@ -733,9 +846,6 @@ export class AppController {
       case 'import-track':
         this.importTrack(command.content)
         break
-      case 'report-track-import-error':
-        this.update({ ...this.state, notice: 'Could not open the track file. Try opening it again from Files.' })
-        break
       case 'select-track-for-edit':
         this.selectTrackForEdit(command.id)
         break
@@ -759,6 +869,8 @@ export class AppController {
 
   destroy(): void {
     this.destroyed = true
+    for (const wake of this.importAvailabilityWaiters) wake()
+    this.importAvailabilityWaiters.clear()
     this.cupFlow.destroy()
     this.automaticSync?.abort(new Error('Synchronization stopped.'))
     this.clearFollowup()
@@ -991,28 +1103,6 @@ export class AppController {
         result.track,
       ),
       notice: null,
-    })
-  }
-
-  private importTrack(content: string): void {
-    const overlay = this.state.overlay
-    const imported = parseSharedTrackImport(content).then((parsed): Persistence<TrackMutationResult> => {
-      if (!parsed.ok) return parsed
-      if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
-      const track = {
-        ...parsed.track,
-        ...(parsed.signedSource ? { signedSource: parsed.signedSource } : {}),
-        ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}),
-      }
-      return this.library.importShared(track)
-    })
-    this.completePersistence(imported, result => {
-      if (result.ok && result.track.creatorChallenge && this.state.overlay === overlay &&
-          overlay.type === 'track-library' && overlay.purpose === 'race') {
-        this.selectTrackForRace(result.track.id)
-        return
-      }
-      this.applyTrackMutation(result, true)
     })
   }
 
@@ -1691,13 +1781,13 @@ export class AppController {
       complete(result)
       return
     }
-    this.persistencePending = true
+    const finishPersistence = this.beginPersistence()
     this.update({ ...this.state, notice: 'Saving track library…' })
     void result.then(value => {
-      this.persistencePending = false
+      finishPersistence()
       if (!this.destroyed) complete(value)
     }, (error: unknown) => {
-      this.persistencePending = false
+      finishPersistence()
       console.error('Track library transaction failed unexpectedly.', error)
       if (!this.destroyed) this.update({ ...this.state, notice: 'Track library operation failed. Try again.' })
     })

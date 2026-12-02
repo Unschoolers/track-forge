@@ -50,7 +50,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId } = {}) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -95,7 +95,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     scoreStore,
     raceSession: session,
     geometry: new TrackGeometryService(),
-    createTrackId: () => asTrackId('created'),
+    createTrackId: options.createTrackId ?? (() => asTrackId('created')),
     now: () => 500,
   })
   return {
@@ -204,6 +204,85 @@ describe('AppController', () => {
         origin: 'imported',
         signedSource: original,
       }))
+    } finally {
+      controller.destroy()
+    }
+  })
+
+  it('resolves native imports only after the track write commits', async () => {
+    let nextId = 0
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+      createTrackId: () => asTrackId(`native-import-${++nextId}`),
+    })
+    try {
+      const sign = nearbyTestSigner()
+      const firstContent = await sign({ ...createStarterTrack(asTrackId('native-import-one'), 1), name: 'Native Import One' })
+      const secondContent = await sign({ ...createStarterTrack(asTrackId('native-import-two'), 1), name: 'Native Import Two' })
+      let finishWrite: ((saved: boolean) => void) | undefined
+      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+        finishWrite = saved => {
+          if (saved) trackStore.tracks.set(track.id, track)
+          resolve(saved)
+        }
+      }))
+      let completed = false
+      const firstImport = controller.importIncomingTrack(firstContent).then(() => { completed = true })
+      const secondImport = controller.importIncomingTrack(secondContent)
+
+      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      expect(completed).toBe(false)
+      expect(trackStore.save).toHaveBeenCalledTimes(1)
+      expect(controller.snapshot().notice).toBe('Saving track library…')
+      finishWrite?.(true)
+      await Promise.all([firstImport, secondImport])
+
+      expect(completed).toBe(true)
+      expect(trackStore.save).toHaveBeenCalledTimes(2)
+      expect(trackStore.find(asTrackId('native-import-1'))).toMatchObject({ origin: 'imported', name: 'Native Import One' })
+      expect(trackStore.find(asTrackId('native-import-2'))).toMatchObject({ origin: 'imported', name: 'Native Import Two' })
+      expect(controller.snapshot().mode).toBe('editor')
+    } finally {
+      controller.destroy()
+    }
+  })
+
+  it('shows safe, actionable native import failure categories', async () => {
+    const { controller } = setup()
+    try {
+      await controller.reportIncomingTrackError('read_failed')
+      expect(controller.snapshot().notice).toContain('next queued file')
+      await controller.reportIncomingTrackError('too_many_files')
+      expect(controller.snapshot().notice).toContain('Some were not queued')
+      await controller.reportIncomingTrackError('too_large')
+      expect(controller.snapshot().notice).toContain('too large to import')
+      await controller.reportIncomingTrackError('invalid_encoding')
+      expect(controller.snapshot().notice).toContain('invalid text encoding')
+      await controller.reportIncomingTrackError('invalid_response')
+      expect(controller.snapshot().notice).toContain('Try opening it again')
+    } finally {
+      controller.destroy()
+    }
+  })
+
+  it('imports an Android track without discarding a dirty editor draft or leaving its screen', async () => {
+    const { controller, trackStore } = setup()
+    try {
+      controller.dispatch({ type: 'open-editor' })
+      controller.dispatch({ type: 'editor', command: { type: 'add-point', point: { x: 20, y: 30, surface: 'street' } } })
+      const draft = controller.snapshot()
+      const source = { ...createStarterTrack(asTrackId('native-import-draft'), 1), name: 'Incoming Track' }
+      const content = await nearbyTestSigner()(source)
+
+      await controller.importIncomingTrack(content)
+
+      expect(draft.editor.points).toContainEqual(expect.objectContaining({ x: 20, y: 30 }))
+      expect(controller.snapshot().mode).toBe('editor')
+      expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+      expect(controller.snapshot().currentTrack).toBe(draft.currentTrack)
+      expect(controller.snapshot().editor).toBe(draft.editor)
+      expect(controller.snapshot().editor.points).toHaveLength(draft.editor.points.length)
+      expect(trackStore.find(asTrackId('created'))).toMatchObject({ origin: 'imported', name: 'Incoming Track' })
+      expect(controller.snapshot().tracks).toContainEqual(expect.objectContaining({ name: 'Incoming Track' }))
     } finally {
       controller.destroy()
     }
