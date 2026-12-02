@@ -1,5 +1,5 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_DIFFICULTIES, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, validCupName, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
@@ -33,7 +33,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const personal = element('p', 'modal-subtitle')
   let active: AbortController | undefined
   let current: CupLeaderboard | undefined
-  const name = (displayName?.trim().slice(0, 32) || 'Player')
+  const candidateName = displayName?.trim().slice(0, 32)
+  const name = validCupName(candidateName) ? candidateName : 'Player'
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
   const load = button('VIEW TOP 25', 'cup-board-load', () => { void request('load') }, 'button cup-secondary-action')
   const publish = button('PUBLISH RESULT', 'cup-board-publish', () => { void request('publish') }, 'button button-primary')
@@ -58,6 +59,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   }
   async function request(action: 'load' | 'publish' | 'withdraw') {
     if (active || !connected || !cloud) return
+    if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board.value as CupBoard
     const selectedDifficulty = level.value as DifficultyId
     const controller = new AbortController()
@@ -75,7 +77,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       if (active === controller) { active = undefined; controls(false) }
     }
   }
-  function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = ''; controls(false) }
+  function reset() { current = undefined; rows.replaceChildren(); personal.textContent = ''; status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'; controls(false) }
   board.addEventListener('change', reset)
   level.addEventListener('change', reset)
   root.append(board, level, load, status, rows, personal)
