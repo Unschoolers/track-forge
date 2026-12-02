@@ -71,7 +71,7 @@ export function recordCupResult(cup: CircuitCup, standings: readonly RaceStandin
   if (cup.rounds.length > cup.index) return cup
   const player = standings.find(driver => driver.player)
   const complete = cup.weeklyId !== undefined && cup.index === cupRoundCount(cup) - 1 && player?.finishTime != null && completedAt !== undefined
-  return { ...cup, ...(complete ? { completedAt } : {}), rounds: [...cup.rounds, standings.map(driver => ({
+  return { ...cup, ...(complete && completedAt !== undefined ? { completedAt } : {}), rounds: [...cup.rounds, standings.map(driver => ({
     id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,
     ...(driver.player && driver.finishTime !== null && Number.isFinite(driver.finishTime) && driver.finishTime > 0
       ? { finishTimeMs: Math.round(driver.finishTime * 1000) } : {}),
