@@ -702,7 +702,38 @@ describe('AppController', () => {
       expect(store.load().lastCompleted).toEqual(cup)
       expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
       expect(controller.snapshot().notice).toContain(outcome === 'success' ? 'Cup published' : 'Publication not confirmed')
+      if (outcome === 'failure') {
+        publish.mockResolvedValueOnce({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } })
+        controller.dispatch({ type: 'open-cup' })
+        controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+        controller.dispatch({ type: 'cup-publish-completed' })
+        await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+        expect(publish).toHaveBeenCalledTimes(2)
+      }
     } finally { controller.destroy() }
+  })
+
+  it('publishes a weekly championship under its frozen week and announces the reward', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const now = Date.UTC(2026, 11, 1)
+    vi.setSystemTime(now)
+    const week = Date.UTC(2026, 10, 30) / 86400000
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
+    for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    store.save({ checkpoint: cup, bestPlacement: null })
+    const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true }, weeklyReward: 'blue:world-cup-racer' }))
+    const cloud = { snapshot: () => ({ userId: 'account' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race' })
+      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+      expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
+      expect(controller.snapshot().notice).toContain('World Cup racer unlocked')
+    } finally { controller.destroy(); vi.useRealTimers() }
   })
 
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {

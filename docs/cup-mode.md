@@ -2,16 +2,15 @@
 
 ## Player contract
 
-- The Home menu has one **CUP** entry. It opens a builder, not a race.
+- The Home menu has one **CUP** entry. It opens the championship hub, not a race.
 - Add any race-ready saved/official track, move entries up/down, or remove them. Repeats are allowed.
 - A lineup has 0–12 entries while editing; starting requires 1–12 valid tracks.
-- The builder offers an explicit **Load Curated Cup** preset: Playroom Clover for tight turns,
-  Harbor Grid for speed and braking, and the official point-to-point Rally finale. Loading the
-  preset replaces the editable lineup while an unfinished Cup keeps its frozen original lineup.
+- The Curated Cup contains Playroom Clover for tight turns, Harbor Grid for speed and braking,
+  and the official point-to-point Rally finale. Selecting a preset does not replace the custom lineup.
 - A point-to-point Cup round is a single run, as in other race modes; circuit rounds keep their
   existing single-lap Cup format. The four legacy official circuits remain the default lineup.
 - The **last built lineup** is remembered on this device. There is no Cup save-preset library.
-- **Start new Cup** uses the current lineup. An unfinished **Resume Cup** continues with the
+- **Start Cup** uses the selected preset or custom lineup. An unfinished **Resume Cup** continues with the
   original lineup, even if the player has edited the builder after starting.
 - Each solo Cup race retains existing 10/6/4/2 placement scoring; Cup checkpoints and best placement
   are saved. The original four official tracks remain the default/legacy sequence.
@@ -26,9 +25,8 @@ Reduced-motion mode uses the regular race framing.
 - From **Nearby Race → Host Cup** or the Cup builder, the host opens one Nearby room
   using the current ordered lineup. Guests find/join it the usual way.
 - Entering from Nearby makes **Host Nearby Cup** the primary action; entering
-  from Home keeps **Start New Cup** primary. Adding or cancelling a track
-  preserves the entry context, including the Back destination. Solo resume
-  and start remain available as secondary actions when hosting.
+  from Home opens the same dedicated Nearby setup. Adding or cancelling a track
+  preserves the entry context, including the Back destination.
 - The host starts round one once guests join. After all participants finish, **Next Cup Race**
   sends the next track to everyone via the existing reliable prepare/track-transfer lifecycle;
   the room is not dropped between rounds.
@@ -60,7 +58,7 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 ## Global Cup leaderboards (casual v1)
 
 - Classic (four official circuits) and Curated (three official stages), with distinct Easy, Normal and Hard boards. The exact ordered lineup must match; custom and Nearby Cups remain local. Solo Cup uses stock cars. All four cars compete on the same board, with the car shown alongside the result. Points are the existing 10/6/4/2 per round, then lower total race time. Every round must have a measured finish time. Legacy checkpoints without measured times are still resumable but are not publishable.
-- View top 25 and personal best from the Cup builder. Finish Cup is the explicit intent to publish the eligible result under the displayed in-game name. The best result per account/category is retained; slower attempts never overwrite it. A player can remove their own result. No Google subject, email, private track, ghost or inventory is published. This is client-reported, **casual/unverified** competition, not an anti-cheat or reward authority. No reward grants or online submission retries from gameplay.
+- View top 25 and personal best from the dedicated leaderboard browser. Finish Cup is the explicit intent to publish the eligible result under the displayed in-game name. The best result per account/category is retained; slower attempts never overwrite it. A player can remove their own result. No Google subject, email, private track, ghost or inventory is published. This is client-reported, **casual/unverified** competition, not an anti-cheat or reward authority. No reward grants or online submission retries from gameplay.
 - Reuse the existing Cosmos records container, partitioned by a digest of the board and difficulty, with a distinct document kind, deterministic per-account key and optimistic conditional writes. TOP 25 uses a single numeric rankKey; ensure this path is indexed. No new container or feature flag. The board versions must be bumped when competitive course/physics rules materially change; older boards require an archive/withdrawal policy before rollover. Exact global rank outside the top 25 and rotating weekly challenges are follow-up work.
 - Finish Cup persists the completion before attempting online publication. Disconnected or failed publication retains the local completion for retry from Last completed Cup. No historical migration or cross-device checkpoint synchronization.
 

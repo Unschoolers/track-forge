@@ -174,10 +174,12 @@ export class CupFlow {
     const cloud = this.dependencies.cloud
     const owner = cloud?.snapshot()?.userId
     if (!run || !cloud?.publishCupResult || !owner || cloud.requiresReconnect?.() || !this.dependencies.isOnline()) {
+      if (finish) this.dependencies.goHome()
       this.update({ ...this.state, notice: 'Cup saved locally. Connect your account to publish.' })
       return
     }
     if (run.week !== undefined && run.week !== weeklyCupId(Date.now())) {
+      if (finish) this.dependencies.goHome()
       this.update({ ...this.state, notice: 'This weekly Cup has ended. The result remains saved locally.' })
       return
     }
