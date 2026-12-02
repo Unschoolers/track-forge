@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { CloudProgressClient } from '@/application/progression/cloudProgress'
+import { CloudProgressClient, type CloudAccount, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 
 afterEach(() => document.body.replaceChildren())
@@ -60,4 +60,21 @@ it('uses modal buttons with painted primary and secondary fallbacks, and support
   click('welcome-google-sign-in')
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(requestCredential).toHaveBeenCalledTimes(2)
+})
+
+
+it('enables private sync after welcome sign-in and inventory setup, before returning home', async () => {
+  const account: CloudAccount = { userId: 'player', progress: null, trackBackupsAllowed: true }
+  const signIn = vi.fn(async () => account)
+  const initialize = vi.fn(async () => account)
+  const client = { signIn, initialize } as unknown as CloudProgressPort
+  const enable = vi.fn()
+  const close = vi.fn()
+  const root = createAccountWelcomeModal(client, close, enable)
+  document.body.append(root)
+  root.querySelector<HTMLButtonElement>('[data-action="welcome-google-sign-in"]')!.click()
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(initialize).toHaveBeenCalledOnce()
+  expect(enable).toHaveBeenCalledExactlyOnceWith('player')
+  expect(enable).toHaveBeenCalledBefore(close)
 })

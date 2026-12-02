@@ -178,3 +178,38 @@ it('distinguishes a server outage and retries without opening Google again', asy
   expect(google.requestCredential).toHaveBeenCalledOnce()
   expect(google.requestAutomaticCredential).not.toHaveBeenCalled()
 })
+
+
+it('enables private sync for the verified owner in the same explicit Connect action', async () => {
+  const account: CloudAccount = { userId: 'new-player', trackBackupsAllowed: true, personalRecordsAllowed: true, progress: null }
+  let connected: CloudAccount | undefined
+  const signIn = vi.fn(async () => { connected = account; return account })
+  const client = { snapshot: () => connected, signIn, canRestore: () => false } as unknown as CloudProgressPort
+  const enable = vi.fn()
+  const disable = vi.fn()
+  const root = createCloudProgressPanel(client, undefined, undefined, disable, undefined, undefined, undefined, enable)
+  document.body.append(root)
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  expect(root.textContent).toContain('Connecting enables private sync')
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-google-sign-in"]')!.click()
+  await vi.waitFor(() => expect(enable).toHaveBeenCalledExactlyOnceWith('new-player'))
+  expect(signIn).toHaveBeenCalledOnce()
+  expect(disable).toHaveBeenCalledBefore(signIn)
+})
+
+it('does not re-enable opted-out device sync on same-account reconnect', async () => {
+  const account: CloudAccount = { userId: 'returning-player', trackBackupsAllowed: true, progress: null }
+  let connected: CloudAccount | undefined
+  const client = { snapshot: () => connected, requiresReconnect: () => !connected, reconnect: vi.fn(async () => { connected = account; return account }) } as unknown as CloudProgressPort
+  const enable = vi.fn()
+  const sync = vi.fn(async () => 'synced')
+  const root = createCloudProgressPanel(client, undefined, sync, undefined,
+    () => ({ enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0 }),
+    undefined, undefined, enable)
+  document.body.append(root)
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')!.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Connected'))
+  expect(enable).not.toHaveBeenCalled()
+  expect(sync).not.toHaveBeenCalled()
+})

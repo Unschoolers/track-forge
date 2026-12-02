@@ -174,3 +174,21 @@ it('coalesces same-account requests without attaching a different owner or recov
   expect(f.uploadPersonal).not.toHaveBeenCalled()
   expect(sync.enabled()).toBe(false)
 })
+
+
+it('persists verified owner consent before any upload and does not transfer it to another account', async () => {
+  const f = fixture(base)
+  const sync = f.reopen()
+  expect(sync.enabled()).toBe(false)
+  expect(() => sync.enable('other')).toThrow('Cloud account changed')
+  sync.enable('player')
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+  expect(f.reopen().enabled()).toBe(true)
+  await f.reopen().sync()
+  expect(f.uploadPersonal).toHaveBeenCalledOnce()
+  f.changeOwner('other')
+  expect(f.reopen().enabled()).toBe(false)
+  f.changeOwner('player')
+  sync.disable()
+  expect(f.reopen().enabled()).toBe(false)
+})
