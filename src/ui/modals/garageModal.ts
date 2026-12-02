@@ -12,7 +12,7 @@ import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
 import { createGaragePaintPanel } from '@/ui/components/garagePaintPanel'
-import { element, button } from '@/ui/dom'
+import { element, button, createUiSurface } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 
@@ -60,14 +60,14 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     choices.set(car, choice)
     tabs.append(choice)
   }
-  const hero = element('section', 'garage-hero')
+  const hero = createUiSurface('section', 'garage-hero', 'artwork')
   const art = element('div', 'garage-art-slot')
   let artKey = ''
   const title = element('h3', 'garage-car-name')
   const role = element('p', 'garage-car-role')
   const description = element('p', 'garage-car-description')
   hero.append(art, title, role, description)
-  const panel = element('section', 'garage-stat-panel')
+  const panel = createUiSurface('section', 'garage-stat-panel')
   panel.setAttribute('aria-label', 'Player tuning points')
   const heading = element('div', 'garage-budget')
   const count = element('strong', 'garage-budget-count')
@@ -111,11 +111,11 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   outfitTab.hidden = false
   modeTabs.append(performanceTab, paintTab, collectionTab, outfitTab)
   const collectionPanel = element('section', 'garage-collection-panel')
-  const paintPanel = element('section', 'garage-paint-panel')
+  const paintPanel = createUiSurface('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
   const paintContent = element('div')
   paintPanel.append(paintContent)
-  const outfitPanel = element('section', 'garage-paint-panel')
+  const outfitPanel = createUiSurface('section', 'garage-paint-panel')
   outfitPanel.setAttribute('aria-label', 'Racer outfits')
   outfitPanel.hidden = true
   const layout = element('div', 'garage-layout')
@@ -231,7 +231,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const podium = podiumOutfit(selected)
       const unlocked = owned.includes(podium)
       const current = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned)
-      const card = element('section', 'garage-racer-card')
+      const card = createUiSurface('section', 'garage-racer-card', 'artwork')
       card.dataset.car = selected
       card.dataset.locked = String(!unlocked)
       const portrait = element('img', 'garage-racer-art')

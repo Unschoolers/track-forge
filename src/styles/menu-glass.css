@@ -190,3 +190,21 @@
     transition: none !important;
   }
 }
+
+/* Shared surface fallback: an authored group is readable even before optics load,
+   on Low graphics, and when transparency/contrast preferences disable optics. */
+#app [data-ui-surface='glass']:not([data-liquid-glass]) {
+  border: 1px solid #a9c8de40;
+  border-radius: var(--menu-control-rounding);
+  background: var(--menu-static-section-fill, #17222e);
+}
+#app [data-liquid-glass] [data-ui-surface='glass']:not([data-liquid-glass]) {
+  background: rgb(15 28 41 / 24%);
+  border-color: rgb(219 234 254 / 14%);
+}
+/* Generic compact dialogs refract their own static card, never the game canvas. */
+#app .modal-overlay[data-ui-material='glass'][data-menu-material='static']:not(:is(.cup-modal, .options-modal, .results-modal, .race-setup-modal, .track-library-modal, .garage-modal, .quests-modal, .nearby-static-modal, .home-screen)):has([data-liquid-glass]) > .modal-card {
+  background: radial-gradient(ellipse at 15% 8%, #385264, transparent 55%),
+    radial-gradient(ellipse at 94% 88%, #334552, transparent 54%),
+    linear-gradient(150deg, #192631, #111923 52%, #17232e);
+}

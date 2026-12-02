@@ -7,7 +7,7 @@ import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { CUP_DIFFICULTIES, PODIUM_CUP_START, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
 
@@ -104,7 +104,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   if (!view) {
     if (checkpoint) {
-      const progress = element('section', 'cup-progress-card')
+      const progress = createUiSurface('section', 'cup-progress-card')
       const count = cupRoundCount(checkpoint)
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
@@ -155,7 +155,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const editable = view === 'custom' || hosting
   const lineup = view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup)
   if (view === 'weekly' && weekly) {
-    const reward = element('section', 'cup-weekly-reward')
+    const reward = createUiSurface('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
     const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.podiumReward)
     const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
@@ -174,7 +174,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
   if (view === 'weekly') {
-    const facts = element('div', 'cup-weekly-facts')
+    const facts = createUiSurface('div', 'cup-weekly-facts')
     const fact = (icon: keyof typeof cupIconPaths, label: string, detail: string) => {
       const item = element('div', 'cup-weekly-fact')
       item.append(cupIcon(icon), element('strong', '', label), element('small', '', detail))
@@ -206,7 +206,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
   heading.append(element('span', 'cup-lineup-count', editable ? lineup.length + ' of ' + MAX_CUP_ROUNDS + ' rounds' : lineup.length + ' rounds'))
-  const list = element('ol', 'cup-track-list')
+  const list = view === 'weekly' ? createUiSurface('ol', 'cup-track-list') : element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
   if (view === 'weekly') list.classList.add('cup-weekly-lineup')
   lineup.forEach((id, index) => {
@@ -235,7 +235,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   })
   frame.body.append(heading, list)
   if (view === 'weekly') {
-    const ghostLabel = element('div', 'cup-ghost-choice')
+    const ghostLabel = createUiSurface('div', 'cup-ghost-choice')
     const copy = element('span', 'cup-ghost-copy')
     copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
     ghostLabel.append(cupIcon('ghost'), copy)

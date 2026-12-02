@@ -1,7 +1,7 @@
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
-import { button, element } from '@/ui/dom'
+import { button, element, createUiSurface } from '@/ui/dom'
 
 const FRAME_INTERVAL_MS = 32
 const DEFAULT_SPEED = 2
@@ -21,7 +21,7 @@ export function createRaceFlyover(
   ghost: boolean,
   playback: RaceFlyoverPlayback,
 ) {
-  const panel = element('div', 'race-flyover-panel')
+  const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)

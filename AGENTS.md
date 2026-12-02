@@ -9,3 +9,10 @@ Before changing code, read [docs/README.md](docs/README.md), [docs/engineering-g
 - Run the narrowest relevant checks first, then required gates. Do not change expectations, skip a failing test, or silence an error just to make CI green.
 - Include before/after evidence for performance work; do not equate a lower test count with higher quality.
 - Subagents may work in parallel only on separate files/branches with clear ownership. The integrator reviews and tests each slice before merging.
+
+## Mandatory UI material contract
+
+- Read [docs/menu-design-system.md](docs/menu-design-system.md) before any UI change. LiquidGlass.dev is the default, not an optional decoration.
+- Use `createModalFrame` / `createMenuLayout`, `button`, and `createUiSurface` for visual panels and groups. The shared adapter automatically supplies optical glass. Screen CSS owns layout, not a second optical implementation.
+- Explicitly classify non-optical surfaces as artwork, live gameplay, or dense content; explain the exception in the PR. Low quality and accessibility fallback remain mandatory. Never sample the racing canvas or nest lenses.
+- Run `npm run verify:ui -- origin/main` and the relevant component tests. Never bypass or weaken the material gate. For a UI PR, include the affected screens and visual verification status.

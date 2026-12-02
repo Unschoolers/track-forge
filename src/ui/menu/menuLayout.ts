@@ -12,6 +12,7 @@ export interface MenuLayout {
 export function createMenuLayout(backdrop: 'static' | 'live' = 'live'): MenuLayout {
   const root = element('section', 'tf-menu')
   root.dataset.backdrop = backdrop
+  root.dataset.uiMaterial = backdrop === 'static' ? 'glass' : 'live'
   const media = element('div', 'tf-menu-media')
   media.setAttribute('aria-hidden', 'true')
   const header = element('header', 'tf-menu-header')
@@ -21,7 +22,7 @@ export function createMenuLayout(backdrop: 'static' | 'live' = 'live'): MenuLayo
   return { root, media, header, content, actions }
 }
 
-/** One material per functional group; children do not sample the backdrop. */
+/** Layout dock for independent native actions; use createUiSurface for a shared optical group. */
 export function createMenuDock(label: string, material: 'regular' | 'clear' = 'regular'): HTMLElement {
   const dock = element('div', 'tf-menu-dock')
   dock.setAttribute('role', 'group')

@@ -10,7 +10,7 @@ import { DIFFICULTY_IDS } from '@/domain/model'
 import { DIFFICULTY_SPECS } from '@/domain/config'
 import { createToggleRow } from '@/ui/components/toggleRow'
 import { createVolumeRow } from '@/ui/components/volumeRow'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
 import { createTopperSelector } from '@/ui/components/playerTopperPicker'
@@ -86,7 +86,7 @@ export function createOptionsModal(
     tabSections.set(tab, section)
   }
   const profileStart = frame.body.children.length
-  const profile = element('section', 'setup-section')
+  const profile = createUiSurface('section', 'setup-section')
   const nameRow = element('div', 'options-name-row')
   const nameCopy = element('div', 'options-name-copy')
   nameCopy.append(element('h3', 'setup-label', 'Display name'),
@@ -114,7 +114,7 @@ export function createOptionsModal(
   const raceStart = frame.body.children.length
   if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
     const raceSettings = element('section', 'options-race-settings')
-    const difficulty = element('section', 'setup-section')
+    const difficulty = createUiSurface('section', 'setup-section')
     difficulty.append(element('h3', 'setup-label', 'AI DIFFICULTY'))
     const difficultyRow = element('div', 'choice-row')
     for (const id of DIFFICULTY_IDS) {
@@ -185,7 +185,7 @@ export function createOptionsModal(
         }),
     ),
   )
-  const quality = element('section', 'setup-section')
+  const quality = createUiSurface('section', 'setup-section')
   quality.append(element('h3', 'setup-label', 'GRAPHICS QUALITY'))
   const qualityRow = element('div', 'choice-row')
   qualityRow.setAttribute('role', 'group')
@@ -206,7 +206,7 @@ export function createOptionsModal(
   const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'controlSize' | 'pedalMode'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
   ): void => {
-    const section = element('section', 'setup-section')
+    const section = createUiSurface('section', 'setup-section')
     section.append(element('h3', 'setup-label', title))
     const row = element('div', 'choice-row')
     row.setAttribute('role', 'group')
@@ -225,7 +225,7 @@ export function createOptionsModal(
   controlChoices('Steering layout', 'steeringLayout', ['drag', 'buttons'], 'drag')
   controlChoices('Steering hand', 'steeringHand', ['left', 'right'], 'left')
   controlChoices('Control size', 'controlSize', ['standard', 'large'], 'standard')
-  const steering = element('section', 'setup-section')
+  const steering = createUiSurface('section', 'setup-section')
   steering.append(element('h3', 'setup-label', 'Steering sensitivity'))
   const choices = element('div', 'choice-row')
   choices.setAttribute('role', 'group')
@@ -272,7 +272,7 @@ export function createOptionsModal(
       notesTarget = version && hasBuildId && isNewerRelease(version, currentRun, currentAttempt) ? version : null
       notesButton.hidden = notesTarget === null
     }
-    const panel = element('section', 'setup-section options-download-panel')
+    const panel = createUiSurface('section', 'setup-section options-download-panel', 'dense')
     const progress = document.createElement('progress')
     progress.setAttribute('aria-label', 'APK download progress')
     progress.max = 100
@@ -423,7 +423,7 @@ export function createOptionsModal(
       hasBuildId ? `Installed build: ${currentRun}.${currentAttempt}` : 'Installed build: unavailable')
     const status = element('p', 'modal-subtitle', 'Check GitHub Releases for a newer Windows EXE.')
     status.setAttribute('role', 'status')
-    const panel = element('section', 'setup-section options-download-panel')
+    const panel = createUiSurface('section', 'setup-section options-download-panel', 'dense')
     const instructions = element('p', 'modal-subtitle',
       'Portable update: download the new EXE in your browser, close TrackForge, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.')
     const notesButton = createReleaseNotesButton(() => {

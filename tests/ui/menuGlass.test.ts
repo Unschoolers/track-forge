@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
+import { createUiSurface, button as uiButton } from '@/ui/dom'
+import { createModalFrame } from '@/ui/modals/modalFrame'
+import { createMenuDock } from '@/ui/menu/menuLayout'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 
 function setup(quality = 'medium') {
@@ -384,6 +387,81 @@ describe('LiquidGlass.dev menu adapter', () => {
     reduced.media.matches = true
     attachMenuGlass(reduced.root, reduced.screen, load)()
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it('keeps Home dock actions independently lensed instead of wrapping the dock', async () => {
+    const { root, screen, button } = setup()
+    const dock = createMenuDock('Race')
+    const second = uiButton('Another action', 'another-action', vi.fn(), 'tf-menu-action')
+    dock.append(button, second)
+    screen.append(dock)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(dock.querySelectorAll('button > lg-panel')).toHaveLength(2))
+    expect(dock.querySelector(':scope > lg-panel')).toBeNull()
+    cleanup()
+  })
+
+  it('never lenses playback controls or groups inside live flyover content', async () => {
+    const { root } = setup()
+    const screen = createModalFrame('Race setup', '', undefined, 'race-setup-modal').overlay
+    const flyover = createUiSurface('div', 'race-flyover-panel', 'live')
+    const playback = uiButton('Play', 'toggle-race-flyover', vi.fn(), 'race-flyover-toggle')
+    const nested = createUiSurface('div', 'preview-controls')
+    nested.append(playback)
+    flyover.append(document.createElement('canvas'), nested)
+    const start = uiButton('Start', 'start-race', vi.fn(), 'button button-primary')
+    screen.append(flyover, start)
+    root.append(screen)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
+    expect(flyover.querySelector('lg-panel')).toBeNull()
+    expect(playback.dataset.liquidGlass).toBeUndefined()
+    cleanup()
+  })
+
+  it('automatically lenses a new shared modal without registering its class', async () => {
+    const { root } = setup()
+    const frame = createModalFrame('Future dialog', '', vi.fn(), 'future-dialog')
+    const group = createUiSurface('section', 'future-panel')
+    const inner = createUiSurface('div', 'nested-panel')
+    const action = uiButton('Group action', 'group-action', vi.fn())
+    inner.append(action)
+    group.append(inner)
+    const art = createUiSurface('section', 'future-art', 'artwork')
+    const customAction = uiButton('New action', 'future-action', vi.fn(), 'future-action')
+    frame.body.append(group, art, customAction)
+    root.append(frame.overlay)
+    const cleanup = attachMenuGlass(root, frame.overlay, async () => undefined)
+    await vi.waitFor(() => expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(3))
+    expect(group.querySelector(':scope > lg-panel')?.getAttribute('backdrop')).toBe('.modal-overlay[data-ui-material="glass"] > .modal-card')
+    expect(inner.querySelector('lg-panel')).toBeNull()
+    expect(art.querySelector('lg-panel')).toBeNull()
+    expect(customAction.querySelector('lg-panel')).not.toBeNull()
+    const late = createUiSurface('section', 'late-panel')
+    frame.body.append(late)
+    expect(late.querySelector('lg-panel')).toBeNull()
+    late.textContent = 'Loaded content'
+    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    late.replaceChildren(document.createTextNode('Updated content'))
+    await vi.waitFor(() => expect(late.querySelector('lg-panel')).not.toBeNull())
+    late.replaceChildren()
+    await vi.waitFor(() => expect(late.dataset.liquidGlass).toBeUndefined())
+    cleanup()
+    expect(frame.overlay.querySelectorAll('lg-panel')).toHaveLength(0)
+  })
+
+  it('keeps new shared dialog surfaces readable without loading optics on Low', () => {
+    const { root } = setup('low')
+    const frame = createModalFrame('Future dialog', '', undefined)
+    const group = createUiSurface('section', 'future-panel')
+    frame.body.append(group)
+    root.append(frame.overlay)
+    const load = vi.fn(async () => undefined)
+    const cleanup = attachMenuGlass(root, frame.overlay, load)
+    expect(frame.overlay.dataset.menuMaterial).toBe('static')
+    expect(group.dataset.uiSurface).toBe('glass')
+    expect(load).not.toHaveBeenCalled()
+    cleanup()
   })
 
   it('does not mount after navigation disposes a pending module load', async () => {
