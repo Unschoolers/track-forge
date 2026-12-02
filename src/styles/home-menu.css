@@ -298,3 +298,7 @@
 .paint-history-colors { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .paint-history-color { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; }
 .paint-history-color img, .paint-history-color svg { width: 1.45rem; height: 1.45rem; object-fit: contain; }
+
+.tf-menu-media > .home-racer-avatar { position: absolute; right: 0; bottom: 0; width: min(55%, 36rem); height: 92%; object-fit: contain; object-position: right bottom; pointer-events: none; }
+@media (orientation: portrait) { .tf-menu-media > .home-racer-avatar { width: 80%; height: 65%; right: -7%; bottom: 12%; object-position: center bottom; } }
+@media (max-height: 520px) and (orientation: landscape) { .tf-menu-media > .home-racer-avatar { right: 25%; width: 45%; opacity: .7; } }
