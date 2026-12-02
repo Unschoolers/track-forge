@@ -161,7 +161,7 @@ describe('Championship event presentation', () => {
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
 
-  it('requires the featured car with Garage tuning and preserves track order and ghost selection', () => {
+  it('requires the featured car with Garage tuning and preserves track order and fixes the global leader as opponent', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(Date.UTC(2026, 11, 1))
@@ -180,6 +180,8 @@ describe('Championship event presentation', () => {
         .toEqual(['Round 1', 'Round 2', 'Round 3'])
       expect(overlay.querySelector('.cup-ghost-choice input')).toBeNull()
       expect(overlay.querySelector('.cup-ghost-choice')?.textContent).toContain('Global leader ghost')
+      const disconnected = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+      expect(disconnected.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')?.disabled).toBe(true)
       const start = overlay.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')
       expect(start?.disabled).toBe(false)
       start?.click()

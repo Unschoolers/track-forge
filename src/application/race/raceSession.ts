@@ -563,7 +563,7 @@ export class RaceSession implements RaceSessionPort {
       const player = resultState.vehicles.find((vehicle) => vehicle.player)
       if (track && setup && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
           result.outcome === 'finished' && result.playerTime !== null) {
-        const frames = this.recording?.finish(player, resultState.elapsed)
+        const frames = this.recording?.finish(player, result.playerTime)
         if (frames) {
           const splits = this.timing.complete(setup.laps)
           this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,

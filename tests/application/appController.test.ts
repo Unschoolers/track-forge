@@ -109,6 +109,17 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('rejects Weekly Cup entry without a connected Google account', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 10, 30))
+    const { controller, raceSession } = setup()
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000 })
+      expect(raceSession.start).not.toHaveBeenCalled()
+      expect(controller.snapshot().notice).toContain('Connect your Google account')
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
   it('starts a real weekly solo race with the featured car and its garage tuning, fixed grid and no AI', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 10, 30))

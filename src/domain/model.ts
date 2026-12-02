@@ -1,4 +1,3 @@
-import type { CarId } from './carId.js'
 export { CAR_IDS, isCarId, type CarId } from './carId.js'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { SceneryTransform } from '@/domain/track/sceneryTransform'

@@ -117,7 +117,7 @@ export class CupFlow {
       case 'resume-cup': {
         const cup = this.state.cupProgress?.checkpoint
         if (!cup) break
-        if (cup.weeklyId !== undefined && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
+        if (cup.weeklyId !== undefined && cup.rounds.length < cupRoundCount(cup) && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
           this.update({ ...this.state, notice: 'Connect the original Google account in Profile to resume the Weekly Cup.' })
           break
         }
