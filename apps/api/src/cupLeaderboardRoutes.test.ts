@@ -114,15 +114,19 @@ it('retires participation claims and registers only published podium candidates 
   const week = now / 86400000
   vi.setSystemTime(now)
   setup()
-  const weekly = (method: string, id: number, action?: string) => cupLeaderboardHandler({
-    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v1', difficulty: 'hard', week: String(id) }),
-    text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board: 'weekly-v1', week: id, difficulty: 'hard',
+  const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal') => cupLeaderboardHandler({
+    method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
+    text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board, week: id, difficulty,
       car: 'green', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
   expect((await weekly('POST', week - 7, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
+  expect((await weekly('POST', week, 'publish', 'weekly-v2', 'hard')).status).toBe(400)
+  expect((await weekly('POST', week, 'publish', 'weekly-v1', 'hard')).status).toBe(200)
+  expect(registerPodiumCandidate).not.toHaveBeenCalled()
+  expect((await weekly('GET', week)).jsonBody).toMatchObject({ totalPlayers: 0 })
   expect((await weekly('POST', week, 'publish')).status).toBe(200)
-  expect(registerPodiumCandidate).toHaveBeenCalledWith(expect.anything(), '111', week, 'hard')
+  expect(registerPodiumCandidate).toHaveBeenCalledWith(expect.anything(), '111', week, 'normal')
   expect(settlePodium).not.toHaveBeenCalled()
   vi.setSystemTime(now + 7 * 86400000 + 300000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)

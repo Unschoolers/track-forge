@@ -567,7 +567,7 @@ export class DomUiHost implements UiHost {
   }
 
   private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v1')
+    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2')
     modal.querySelector('.modal-body')?.append(panel.element)
     const previous = this.overlayCleanup
     this.overlayCleanup = () => { panel.cleanup(); previous?.() }
@@ -590,7 +590,7 @@ export class DomUiHost implements UiHost {
       status.setAttribute('role', 'status')
       status.textContent = state.cupPublishing ? 'Saving your result online…' :
         archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        wrongAccount ? 'Connect the original account to publish. Your earned reward remains private.' :
+        wrongAccount ? 'Connect the original account to publish your result.' :
         expired ? 'Weekly Cup closed · Result remains saved locally.' :
         archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
         'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'

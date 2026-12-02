@@ -241,7 +241,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const details = element('div', 'garage-racer-details')
       details.append(element('span', 'garage-racer-rarity', 'PODIUM EXCLUSIVE'),
         element('h3', '', spec.name + ' World Cup racer'),
-        element('p', '', unlocked ? 'Unlocked · Cosmetic only' : 'Finish in the worldwide top 3 of a weekly difficulty board.'))
+        element('p', '', unlocked ? 'Unlocked · Cosmetic only' : 'Finish in the worldwide top 3 of the Weekly World Cup.'))
       const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : 'Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
       equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly)
       equip.setAttribute('aria-pressed', String(current === podium))

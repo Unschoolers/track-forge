@@ -6,7 +6,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
-import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
   id: string
@@ -34,11 +34,12 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const board = request.query.get('board')
     const difficulty = request.query.get('difficulty')
     if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
+    if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(400, 'Weekly World Cup has no difficulty categories.')
     const now = Date.now()
     const currentWeek = weeklyCupId(now)
     const rawWeek = request.query.get('week')
     const week = rawWeek === null ? undefined : Number(rawWeek)
-    if (board === 'weekly-v1' ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
+    if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
       throw new HttpError(400, 'Invalid Cup week.')
     const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
     let weeklyReward: string | undefined
@@ -56,13 +57,13 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       const body = await readBody(request)
       if (body.action === 'withdraw') {
         // Freeze closed standings before deleting a result, and preserve an earned podium.
-        if (week !== undefined && week >= PODIUM_CUP_START && week < currentWeek && await read())
+        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek && await read())
           await settlePodium(config, userId, week, difficulty, now)
         try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
       } else if (body.action === 'claim-reward') {
         if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
         if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
-        if (week < PODIUM_CUP_START) throw new HttpError(409, 'Participation rewards have been retired.')
+        if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
         weeklyReward = (await settlePodium(config, userId, week, difficulty, now)) ?? undefined
         if (!weeklyReward) throw new HttpError(409, 'Finish on the weekly podium to unlock a racer.')
       } else {
@@ -70,9 +71,9 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         const name = body.name
         if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
         if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
-        if (board === 'weekly-v1' && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
+        if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
         // Register discovery before publishing so a successful result cannot lose its settlement path.
-        if (week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
+        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
         const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name, car: run.car, ...cupScore(run) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {

@@ -80,7 +80,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
         element('h3', 'cup-progress-title', cupName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
-        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + capitalize(checkpoint.difficulty)))
+        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
       for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
@@ -91,7 +91,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const pending = pendingCupPublications(state.cupProgress).length
     if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
-      const featured = destination('weekly', '3 races · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
+      const featured = destination('weekly', '3 solo time trials · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
       featured.classList.add('cup-featured')
       featured.dataset.featuredCar = weekly.car
       frame.body.append(featured)
@@ -126,10 +126,12 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       portrait, element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
       element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' :
         weekly.week < PODIUM_CUP_START ? 'Podium rewards begin December 7, 2026.' :
-        'Publish a time and finish in the worldwide top 3 on any difficulty board. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
+        'Publish a time and finish in the worldwide top 3. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
     frame.body.append(reward)
   }
-  if (!hosting) {
+  if (view === 'weekly') {
+    frame.body.append(element('p', 'cup-format-note', 'Solo · Stock ' + capitalize(state.preferences.car) + ' car · Fastest combined time wins.'))
+  } else if (!hosting) {
     const heading = element('h3', 'cup-lineup-heading', 'Difficulty')
     heading.append(element('span', 'cup-lineup-count', 'Stock ' + capitalize(state.preferences.car) + ' car'))
     const difficulties = element('div', 'cup-difficulty')

@@ -5,18 +5,19 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
 import { grantCollectibleOutfit } from './progress.js'
-import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, isCupDifficulty, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
+import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; _etag?: string }
 type Final = { id: 'cup-podium-final-v1'; leaderboardId: string; kind: 'cup-podium-final'; cutoff: number | null }
 const candidateId = (week: number, difficulty: Difficulty) => 'cup-podium:' + week + ':' + difficulty
-export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => digest(JSON.stringify(['casual-cup', 'weekly-v1', difficulty, week]))
+export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, difficulty, week]))
 const playerRecord = (board: string, owner: string) => digest(JSON.stringify(['casual-cup-best', board, owner]))
 
 /** Register discovery, not entitlement. A failed or withdrawn publication wins nothing. */
 export async function registerPodiumCandidate(config: ApiConfig, userId: string, week: number, difficulty: Difficulty): Promise<void> {
   if (week < PODIUM_CUP_START) return
+  if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const row: Candidate = { id: candidateId(week, difficulty), userId, kind: 'cup-podium-candidate', week, difficulty, status: 'pending' }
   try { await withCosmosRetry(() => cosmosContainer(config, 'players').items.create(row)) }
   catch (error) { if (!isConflictError(error)) throw error }
@@ -58,6 +59,7 @@ async function finalCutoff(config: ApiConfig, week: number, difficulty: Difficul
 /** The public board is casual/unverified. Only a server-computed closed podium can grant this cosmetic. */
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
+  if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
   const final = await finalCutoff(config, week, difficulty, now)
   const id = playerRecord(final.leaderboardId, userId)
   const records = cosmosContainer(config, 'records')
@@ -81,7 +83,7 @@ export async function reconcilePodiumCandidates(config: ApiConfig, userId: strin
   let recovered = 0
   for (const row of pending.resources) {
     if (row.userId !== userId || row.kind !== 'cup-podium-candidate' || row.status !== 'pending' || !row._etag ||
-      !isWeeklyCupId(row.week) || row.week < PODIUM_CUP_START || !isCupDifficulty(row.difficulty) ||
+      !isWeeklyCupId(row.week) || row.week < PODIUM_CUP_START || row.difficulty !== SOLO_CUP_DIFFICULTY ||
       row.id !== candidateId(row.week, row.difficulty)) throw new Error('Invalid podium candidate.')
     const reward = await settlePodium(config, userId, row.week, row.difficulty, now)
     if (reward) recovered++
