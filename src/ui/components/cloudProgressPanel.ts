@@ -169,9 +169,10 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
           element('p', 'modal-subtitle', 'Queued on device: ' + (data.pendingRewards ?? 'unknown') +
             ' · Pending on server: ' + (rewards ? rewards.pending + (rewards.pendingMore ? '+' : '') : 'not checked')))
         if (rewards) {
-          panel.append(element('p', 'modal-subtitle', rewards.sampled + ' recent entitlements · ' + rewards.recovered + ' recovered in last sync'))
+          panel.append(element('p', 'modal-subtitle', rewards.sampled + ' recent entitlements · ' + rewards.recovered + ' recovered in last sync · ' + rewards.failed + ' failed'))
           for (const reward of rewards.recent.slice(0, 10)) panel.append(element('p', 'modal-subtitle',
-            reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10)))
+            reward.label + ' · ' + reward.status + ' · ' + new Date(reward.recordedAt).toISOString().slice(0, 10) +
+            (reward.lastFailure ? ' · ' + reward.lastFailure + ' (' + reward.attempts + ' attempts)' : '')))
         }
       }
       panel.append(element('p', 'modal-subtitle', 'Export a report to help investigate cloud problems.'))
