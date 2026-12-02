@@ -1021,7 +1021,10 @@ export class AppController {
     const previousNotice = this.state.notice
     this.completePersistence(this.library.delete(id), deleted => {
       if (!deleted) {
-        this.update({ ...this.state, notice: 'Track could not be deleted.' })
+        const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
+        this.update({ ...this.state, notice: conflict
+          ? 'This track changed in another window. Refresh the page before deleting it.'
+          : 'Track could not be deleted.' })
         return
       }
       if (this.state.currentTrack?.id === id) {
@@ -1676,7 +1679,9 @@ export class AppController {
       this.update({
         ...this.state,
         ...(saved ? { ...this.librarySnapshot(), overlay: { type: 'none' } as const } : {}),
-        notice: saved ? 'Track saved.' : 'Save unavailable.',
+        notice: saved ? 'Track saved.' : this.dependencies.trackStore.failureReason?.() === 'track_conflict'
+          ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
+          : 'Save unavailable.',
       })
     })
   }

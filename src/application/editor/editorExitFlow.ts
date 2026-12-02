@@ -11,7 +11,7 @@ interface EditorExitDependencies {
   readonly dispatch: (command: AppCommand) => void
   readonly editorSession: Pick<EditorSession, 'isDirty' | 'save' | 'discardPendingSave'>
   readonly library: Pick<TrackLibraryService, 'select' | 'saveAs'>
-  readonly trackStore: Pick<TrackStore, 'find'>
+  readonly trackStore: Pick<TrackStore, 'find' | 'failureReason'>
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
   readonly creator: () => { readonly id: string; readonly name: string } | undefined
   readonly applyTrackMutation: (result: TrackMutationResult) => void
@@ -65,7 +65,10 @@ export class EditorExitFlow {
     if (choice === 'save') {
       this.dependencies.persist(this.dependencies.editorSession.save(this.state.currentTrack), saved => {
         if (!saved) {
-          this.update({ ...this.state, notice: 'Save unavailable.' })
+          const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
+          this.update({ ...this.state, notice: conflict
+            ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
+            : 'Save unavailable.' })
           return
         }
         this.update({ ...this.state, ...this.dependencies.librarySnapshot(), overlay: { type: 'none' }, notice: null })
