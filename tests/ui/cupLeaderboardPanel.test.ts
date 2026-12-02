@@ -163,7 +163,7 @@ describe('Weekly Cup hero rank', () => {
   it('cancels the read when leaving the hub and ignores late results', async () => {
     const modal = hero()
     let finish: (value: unknown) => void = () => {}
-    const load = vi.fn((_board, _difficulty, _signal, _week) => new Promise(resolve => { finish = resolve }))
+    const load = vi.fn((_board: string, _difficulty: string, _signal: AbortSignal, _week: number) => new Promise(resolve => { finish = resolve }))
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load } as unknown as CloudProgressPort
     const cleanup = attachWeeklyCupHeroRank(modal, cloud)
     cleanup()
