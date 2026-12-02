@@ -234,9 +234,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const card = createUiSurface('section', 'garage-racer-card', 'artwork')
       card.dataset.car = selected
       card.dataset.locked = String(!unlocked)
-      const portrait = element('img', 'garage-racer-art')
+      const portrait = element('img', 'garage-racer-art racer-preview')
       portrait.src = racerArtwork(selected)
-      portrait.alt = spec.name + ' podium racer'
+      portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
       portrait.draggable = false
       const details = element('div', 'garage-racer-details')
       details.append(element('span', 'garage-racer-rarity', 'PODIUM EXCLUSIVE'),

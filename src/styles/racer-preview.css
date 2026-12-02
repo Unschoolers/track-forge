@@ -1,0 +1,16 @@
+/* Static reward artwork only; never blur the live canvas or the glass controls.
+   A common 3:4 box makes the 2:3 Yellow source the same visual height as
+   the other racers on width-constrained screens without stretching it. */
+.racer-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  object-position: center bottom;
+}
+[data-locked='true'] > .racer-preview {
+  filter: blur(9px);
+  opacity: .72;
+}
