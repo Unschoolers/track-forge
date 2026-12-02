@@ -4,7 +4,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider } from '@/application/updates/updateProvider'
 import { isPortableWindows } from '@/infrastructure/updates/windowsPortableUpdate'
 import { NearbyRace } from '@/application/multiplayer/nearbyRace'
-import { consumeIncomingTrack, serializeSharedTrack } from '@/infrastructure/export/trackExport'
+import { consumeIncomingTrack, drainIncomingTrackImports, serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { createAndroidNearby } from '@/infrastructure/multiplayer/androidNearby'
 import { createLanNearby } from '@/infrastructure/multiplayer/lanNearby'
 import { selectNearbyConnection } from '@/infrastructure/multiplayer/selectNearbyConnection'
@@ -268,16 +268,14 @@ if (Capacitor.getPlatform() === 'android') {
     }
 
     try {
-      const incoming = await consumeIncomingTrack()
-      if (!incoming.pending) return
-      if ('content' in incoming) {
-        controller.dispatch({ type: 'import-track', content: incoming.content })
-      } else {
-        controller.dispatch({ type: 'report-track-import-error' })
-      }
+      await drainIncomingTrackImports(
+        consumeIncomingTrack,
+        content => controller.importIncomingTrack(content),
+        reason => controller.reportIncomingTrackError(reason),
+      )
     } catch (error) {
       console.error('Could not read the opened Track Forge file.', error)
-      controller.dispatch({ type: 'report-track-import-error' })
+      await controller.reportIncomingTrackError('read_failed')
     }
   }
 

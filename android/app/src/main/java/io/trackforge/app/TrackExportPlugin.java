@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -187,10 +188,24 @@ public class TrackExportPlugin extends Plugin {
                 Log.e("TrackExport", "Could not read the opened track file.", error);
                 JSObject response = new JSObject();
                 response.put("pending", true);
-                response.put("error", "read_failed");
+                response.put("error", trackImportErrorCode(error));
                 call.resolve(response);
             }
         });
+    }
+
+    static String trackImportErrorCode(Exception error) {
+        if (error instanceof TrackImportTooLargeException) return "too_large";
+        if (error instanceof CharacterCodingException) return "invalid_encoding";
+        return "read_failed";
+    }
+
+    static final class TrackImportTooLargeException extends IOException {
+        TrackImportTooLargeException() { super("Track file exceeds the import size limit."); }
+    }
+
+    static void ensureTrackImportWithinLimit(int currentLength, int incomingLength) throws TrackImportTooLargeException {
+        if (currentLength > MAX_TRACK_IMPORT_CHARS - incomingLength) throw new TrackImportTooLargeException();
     }
 
     private static String readTrackImport(Context context, Uri uri) throws IOException {
@@ -203,9 +218,7 @@ public class TrackExportPlugin extends Plugin {
             char[] buffer = new char[8192];
             int length;
             while ((length = reader.read(buffer)) != -1) {
-                if (content.length() > MAX_TRACK_IMPORT_CHARS - length) {
-                    throw new IOException("Track file exceeds the import size limit.");
-                }
+                ensureTrackImportWithinLimit(content.length(), length);
                 content.append(buffer, 0, length);
             }
             return content.toString();

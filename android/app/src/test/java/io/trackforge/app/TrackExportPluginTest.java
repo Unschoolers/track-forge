@@ -11,6 +11,8 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -101,6 +103,18 @@ public class TrackExportPluginTest {
         File file = TrackExportPlugin.shareFile(context, id, "../../unsafe.trackforge");
         assertEquals("unsafe.trackforge", file.getName());
         assertEquals(id, file.getParentFile().getName());
+    }
+
+    @Test public void classifiesIncomingFileReadFailuresWithoutExposingDetails() {
+        try {
+            TrackExportPlugin.ensureTrackImportWithinLimit(2_000_000, 1);
+            fail("Expected an oversized file to be rejected");
+        } catch (TrackExportPlugin.TrackImportTooLargeException expected) {
+            assertEquals("too_large", TrackExportPlugin.trackImportErrorCode(expected));
+        }
+        assertEquals("too_large", TrackExportPlugin.trackImportErrorCode(new TrackExportPlugin.TrackImportTooLargeException()));
+        assertEquals("invalid_encoding", TrackExportPlugin.trackImportErrorCode(new MalformedInputException(1)));
+        assertEquals("read_failed", TrackExportPlugin.trackImportErrorCode(new IOException("private path")));
     }
 
 }
