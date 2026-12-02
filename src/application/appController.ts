@@ -3,6 +3,7 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
 import { decodeWeeklyRewardSubmission, type RewardIntegrity } from '@/domain/progression/rewards'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { syncRetryAt } from '@/application/progression/cloudSyncRetry'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -1351,8 +1352,8 @@ export class AppController {
         checkAccount()
         this.rewardHistory = { owner: account.userId, integrity }
         recoveredRewards = integrity.recovered
-        if (recoveredRewards) { await cloud.refresh(signal, false); checkAccount() }
-        if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.')
+        if (recoveredRewards || (integrity.inventoryRevision ?? 0) > account.progress.revision) { await cloud.refresh(signal, false); checkAccount() }
+        if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
         if (history?.errorPhase === 'rewards') { history.lastError = null; history.errorPhase = null }
       }
       const sync = this.dependencies.personalSync
