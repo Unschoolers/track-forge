@@ -1,6 +1,7 @@
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
 import { cupRoundCount, cupTrackIds, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
+import { matchesWeeklyCup } from '@/domain/race/cupLeaderboard'
 
 const KEY = 'trackforge-cup-v1'
 const RETIRED_OFFICIAL_TRACKS = new Set([
@@ -23,6 +24,7 @@ function validCup(value: unknown): value is CircuitCup {
   const cup = value as CircuitCup
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
+    (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
     Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
     (cup.rounds.length === cup.index || cup.rounds.length === cup.index + 1) &&
