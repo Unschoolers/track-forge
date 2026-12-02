@@ -238,3 +238,24 @@ it('does not initiate a competing account refresh when a controller owns synchro
   }))
   expect(refresh).not.toHaveBeenCalled()
 })
+
+
+it('shows a retryable scheduled connection rather than asking for Google reconnect after cancelled startup', async () => {
+  const { client, google, transport } = mount('player')
+  google.requestAutomaticCredential.mockResolvedValue('tf1a.durable-token')
+  const abort = new AbortController()
+  transport.mockImplementationOnce(async () => {
+    abort.abort(new Error('Startup deadline'))
+    return Response.json({ userId: 'player', progress: null, authOnly: true })
+  })
+  await expect(client.restore(abort.signal)).rejects.toThrow('Startup deadline')
+  const root = createCloudProgressPanel(client, undefined)
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Connection scheduled')
+  root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')!.click()
+  const retry = root.querySelector<HTMLButtonElement>('[data-action="cloud-reconnect"]')
+  expect(retry?.textContent).toBe('Retry connection')
+  retry?.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain('Connected'))
+  expect(google.requestCredential).not.toHaveBeenCalled()
+  expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+})

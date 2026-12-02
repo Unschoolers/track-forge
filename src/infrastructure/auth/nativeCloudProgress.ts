@@ -46,14 +46,18 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
       await sessions.signOut()
       current()
     }
-    const result = await plugin.requestCredential({ mode })
+    const result = await sessions.observe(mode === 'automatic' ? 'google-automatic' : 'google-interactive', async () => {
+      const value = await plugin.requestCredential({ mode })
+      if (!value.idToken) throw new Error('Google did not return a credential.')
+      return value.idToken
+    })
     current()
-    if (!result.idToken) throw new Error('Google did not return a credential.')
-    const access = await sessions.exchange(result.idToken, owner ?? undefined)
+    const access = await sessions.exchange(result, owner ?? undefined)
     current()
     return access
   }
   return new CloudProgressClient(api, {
+    sessionDiagnostics: () => sessions.diagnostics(),
     requestCredential: () => credential('interactive'),
     requestAutomaticCredential: () => credential('automatic'),
     async clearCredentialState() {

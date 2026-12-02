@@ -15,6 +15,20 @@ export class SessionUnavailable extends Error {
 export class SessionRejected extends Error {
   constructor() { super('Device session expired or revoked. Reconnect in Profile.') }
 }
+export type SessionDiagnosticStage = 'storage-read' | 'storage-write' | 'storage-clear' | 'restore' | 'exchange' | 'refresh' | 'google-automatic' | 'google-interactive'
+export interface SessionDiagnosticEvent {
+  readonly stage: SessionDiagnosticStage
+  readonly category: 'success' | 'missing' | 'rejected' | 'unavailable' | 'failed'
+  readonly status: number | null
+  readonly at: number
+  readonly durationMs: number
+}
+export interface DeviceSessionDiagnostics {
+  readonly mode: 'unknown' | 'legacy' | 'device'
+  readonly accessExpiresAt: number | null
+  readonly lastFailure: SessionDiagnosticEvent | null
+  readonly recent: readonly SessionDiagnosticEvent[]
+}
 interface Rotation {
   nextRefreshToken: string
   nextAccessToken: string
@@ -58,8 +72,43 @@ function decodeAccess(value: unknown, token: string, expected?: string): Access 
 export class DeviceSessionClient {
   private access: Access | undefined
   private serial: Promise<void> = Promise.resolve()
+  private mode: DeviceSessionDiagnostics['mode'] = 'unknown'
+  private recent: SessionDiagnosticEvent[] = []
+  private lastFailure: SessionDiagnosticEvent | null = null
   constructor(private readonly baseUrl: string, private readonly storage: DeviceSessionStorage,
     private readonly fetcher: typeof fetch = fetch, private readonly now = Date.now) {}
+
+  diagnostics(): DeviceSessionDiagnostics {
+    return { mode: this.mode, accessExpiresAt: this.access?.accessExpiresAt ?? null,
+      lastFailure: this.lastFailure, recent: [...this.recent] }
+  }
+
+  /** Only fixed metadata is recorded, never exception messages, credentials or account IDs. */
+  async observe<T>(stage: SessionDiagnosticStage, operation: () => Promise<T>): Promise<T> {
+    const start = this.now()
+    const record = (category: SessionDiagnosticEvent['category'], status: number | null) => {
+      const at = this.now()
+      const event = { stage, category, status, at, durationMs: Math.max(0, at - start) }
+      this.recent = [...this.recent.slice(-23), event]
+      if (category !== 'success' && category !== 'missing') this.lastFailure = event
+    }
+    try {
+      const result = await operation()
+      record(result === undefined && (stage === 'restore' || stage === 'storage-read') ? 'missing' : 'success', null)
+      return result
+    } catch (error) {
+      record(error instanceof SessionRejected ? 'rejected' : error instanceof SessionUnavailable ? 'unavailable' : 'failed',
+        error instanceof SessionRejected ? 401 : error instanceof SessionUnavailable ? error.status : null)
+      throw error
+    }
+  }
+
+  private write(data: string): Promise<void> {
+    return this.observe('storage-write', () => this.storage.write(data))
+  }
+  private clear(): Promise<void> {
+    return this.observe('storage-clear', () => this.storage.clear())
+  }
 
   private run<T>(operation: () => Promise<T>): Promise<T> {
     const pending = this.serial.then(operation)
@@ -68,8 +117,10 @@ export class DeviceSessionClient {
     return pending
   }
   private async load(): Promise<StoredSession | undefined> {
-    const raw = await this.storage.read()
-    return raw === undefined ? undefined : decodeStored(raw)
+    return this.observe('storage-read', async () => {
+      const raw = await this.storage.read()
+      return raw === undefined ? undefined : decodeStored(raw)
+    })
   }
   private async authRequest(route: string, init: RequestInit): Promise<Response> {
     try {
@@ -107,13 +158,15 @@ export class DeviceSessionClient {
     if (!response.ok) throw new SessionUnavailable(response.status, response.headers.get('Retry-After'))
   }
   exchange(google: string, expected?: string): Promise<string> {
-    return this.run(async () => {
+    return this.run(() => this.observe('exchange', async () => {
       const response = await this.post('exchange', expected === undefined ? {} : { expectedUserId: expected }, google)
       // A legacy bearer requires explicit disabled capability or verified old API discovery.
       if (response.status === 404) {
         const body: unknown = await response.json().catch(() => undefined)
-        if (object(body) && body.code === 'sessions_unsupported') return google
-        if (await this.legacyCapability(google, expected)) return google
+        if ((object(body) && body.code === 'sessions_unsupported') || await this.legacyCapability(google, expected)) {
+          this.mode = 'legacy'
+          return google
+        }
       }
       if (response.status === 403) throw new Error('Cloud account changed.')
       this.assertResponse(response)
@@ -121,39 +174,43 @@ export class DeviceSessionClient {
       if (!object(value) || typeof value.accessToken !== 'string' || typeof value.refreshToken !== 'string' ||
           !family(value.accessToken) || family(value.accessToken) !== family(value.refreshToken, REFRESH)) throw new Error('Invalid device session response.')
       const access = decodeAccess(value, value.accessToken, expected)
-      await this.storage.write(JSON.stringify({ userId: access.userId, refreshToken: value.refreshToken }))
+      await this.write(JSON.stringify({ userId: access.userId, refreshToken: value.refreshToken }))
       this.access = access
+      this.mode = 'device'
       return access.accessToken
-    })
+    }))
   }
   restore(owner: string): Promise<string | undefined> {
-    return this.run(async () => {
+    return this.run(() => this.observe('restore', async () => {
       const stored = await this.load()
       if (!stored) return undefined
       if (stored.userId !== owner) throw new Error('Cloud account changed.')
+      this.mode = 'device'
       return (await this.ensureAccess(stored)).accessToken
-    })
+    }))
   }
   private async ensureAccess(stored: StoredSession, force = false): Promise<Access> {
     const id = family(stored.refreshToken, REFRESH)
     if (!force && !stored.pending && this.access?.userId === stored.userId &&
         family(this.access.accessToken) === id && this.access.accessExpiresAt > this.now() + 60_000) return this.access
     this.access = undefined
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const pending = stored.pending ?? { nextRefreshToken: 'tf1r.' + id + '.' + randomSecret(),
-        nextAccessToken: 'tf1a.' + id + '.' + randomSecret() }
-      await this.storage.write(JSON.stringify({ ...stored, pending }))
-      const response = await this.post('refresh', { refreshToken: stored.refreshToken, ...pending })
-      this.assertResponse(response)
-      const access = decodeAccess(await response.json(), pending.nextAccessToken, stored.userId)
-      stored = { userId: stored.userId, refreshToken: pending.nextRefreshToken }
-      await this.storage.write(JSON.stringify(stored))
-      this.access = access
-      if (access.accessExpiresAt > this.now()) return access
-      // A replayed rotation may have committed long before the app restarted.
-      // Its newly confirmed refresh token is usable for one further rotation.
-    }
-    throw new SessionRejected()
+    return this.observe('refresh', async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const pending = stored.pending ?? { nextRefreshToken: 'tf1r.' + id + '.' + randomSecret(),
+          nextAccessToken: 'tf1a.' + id + '.' + randomSecret() }
+        await this.write(JSON.stringify({ ...stored, pending }))
+        const response = await this.post('refresh', { refreshToken: stored.refreshToken, ...pending })
+        this.assertResponse(response)
+        const access = decodeAccess(await response.json(), pending.nextAccessToken, stored.userId)
+        stored = { userId: stored.userId, refreshToken: pending.nextRefreshToken }
+        await this.write(JSON.stringify(stored))
+        this.access = access
+        if (access.accessExpiresAt > this.now()) return access
+        // A replayed rotation may have committed long before the app restarted.
+        // Its newly confirmed refresh token is usable for one further rotation.
+      }
+      throw new SessionRejected()
+    })
   }
   /** Replace a stale access token only with a token from the same family.
    * Renewal is serialized; no Google UI. */
@@ -180,6 +237,7 @@ export class DeviceSessionClient {
       return this.fetcher.call(globalThis, input, { ...init, headers: fresh, redirect: 'error' })
     }
     try {
+      init?.signal?.throwIfAborted()
       const token = await this.tokenFor(presented)
       const response = await send(token)
       const method = (init?.method ?? 'GET').toUpperCase()
@@ -203,15 +261,16 @@ export class DeviceSessionClient {
   signOut(): Promise<void> {
     return this.run(async () => {
       this.access = undefined
+      this.mode = 'unknown'
       let stored: StoredSession | undefined
       try { stored = await this.load() }
       catch (error) {
-        await this.storage.clear()
+        await this.clear()
         throw new Error('Local device session cleared; remote revocation could not be verified.', { cause: error })
       }
       // Local logout must succeed even without connectivity. Report failed
       // server revocation separately; expiry still bounds the remote session.
-      await this.storage.clear()
+      await this.clear()
       if (!stored) return
       let result = await this.post('logout', { refreshToken: stored.pending?.nextRefreshToken ?? stored.refreshToken })
       if (stored.pending && result.status === 401) result = await this.post('logout', { refreshToken: stored.refreshToken })

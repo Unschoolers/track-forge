@@ -75,11 +75,13 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const connected = Boolean(account)
     const reconnect = client.requiresReconnect?.() ?? false
     const syncing = busy || Boolean(info?.busy)
-    const accountFailure = client.connectionDiagnostics?.()?.lastAccountFailure
+    const connection = client.connectionDiagnostics?.()
+    const accountFailure = connection?.lastAccountFailure
+    const restorePending = !connected && connection?.restorePending === true
     const serverUnavailable = !connected && (accountFailure?.status === null || accountFailure?.status === 404 || accountFailure?.status === 429 ||
       (accountFailure?.status ?? 0) >= 500)
     const scheduled = Boolean(info?.startupFollowupPending && info.pendingActivities === 0 && info.lastSuccess != null)
-    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : reconnect ? 'Reconnect required' : !connected
+    const status = syncing ? (connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…') : serverUnavailable ? 'Cloud server temporarily unavailable' : restorePending ? 'Connection scheduled' : reconnect ? 'Reconnect required' : !connected
       ? (failed ? 'Disconnected · Connection failed' : 'Disconnected')
       : failed ? 'Connected · Sync failed'
         : !account?.progress ? 'Connected · Setup required'
@@ -120,7 +122,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
         result = ''
         await client.signOut()
       })
-      if (reconnect && client.reconnect) action(menu, serverUnavailable ? 'Retry connection' : 'Reconnect', 'cloud-reconnect', async () => {
+      if (reconnect && client.reconnect) action(menu, serverUnavailable || restorePending ? 'Retry connection' : 'Reconnect', 'cloud-reconnect', async () => {
         await client.reconnect?.()
         if (syncInfo?.().enabled && syncDevice) result = await syncDevice()
       })
