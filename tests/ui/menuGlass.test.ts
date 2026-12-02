@@ -327,6 +327,37 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
+  it('uses one shared lens per Weekly Cup group while leaving rows, artwork and informational content unfiltered', async () => {
+    const { root } = setup()
+    const screen = document.createElement('div')
+    screen.className = 'cup-modal'
+    screen.dataset.cupView = 'weekly'
+    screen.innerHTML = '<section class="cup-weekly-reward" data-ui-surface="glass"><img class="cup-racer-preview" alt="Racer"></section>' +
+      '<div class="cup-weekly-facts" data-ui-surface="glass">' + '<div class="cup-weekly-fact">Fact</div>'.repeat(3) + '</div>' +
+      '<div class="cup-weekly-lineup-surface" data-ui-surface="glass"><ol class="cup-weekly-lineup">' + '<li class="cup-track-row"><svg class="track-preview"></svg></li>'.repeat(3) + '</ol></div>' +
+      '<div class="cup-ghost-choice" data-ui-surface="dense">Leader ghost</div><button class="cup-destination">Standings</button>' +
+      '<footer><button class="button button-primary">Start</button></footer>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(5))
+    for (const selector of ['.cup-weekly-reward', '.cup-weekly-facts', '.cup-weekly-lineup-surface']) {
+      const group = screen.querySelector<HTMLElement>(selector)
+      expect(group?.dataset.liquidGlassKind).toBe('group')
+      expect(group?.querySelector(':scope > lg-panel')?.getAttribute('backdrop')).toBe('.cup-modal')
+    }
+    expect(screen.querySelector('.cup-weekly-fact lg-panel, .cup-track-row lg-panel, .cup-racer-preview lg-panel, .cup-ghost-choice lg-panel, lg-panel lg-panel')).toBeNull()
+    expect([...screen.querySelectorAll('.cup-weekly-lineup > *')].map(child => child.tagName)).toEqual(['LI', 'LI', 'LI'])
+    expect(screen.querySelector('.cup-destination > lg-panel')).not.toBeNull()
+    expect(screen.querySelector('.button-primary > lg-panel')).not.toBeNull()
+    cleanup()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    root.dataset.graphicsQuality = 'low'
+    const load = vi.fn(async () => undefined)
+    attachMenuGlass(root, screen, load)()
+    expect(load).not.toHaveBeenCalled()
+    expect(screen.querySelectorAll('[data-liquid-glass]')).toHaveLength(0)
+  })
+
   it('keeps closed diagnostics unmounted until opened and preserves Low paint capability', async () => {
     const { root } = setup()
     const screen = document.createElement('div')
