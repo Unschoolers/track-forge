@@ -76,3 +76,7 @@ A new explicit Google connection establishes owner-scoped device sync consent in
 ### Android restoration diagnostics
 
 Native session operations expose a bounded, metadata-only history of storage, Google credential acquisition, exchange, refresh and restoration. The last failure survives successful recovery within the process; no exception text, token, user ID or response body is exported. Device session mode and access expiry are distinct from Google JWT expiry. A cancelled startup inventory read can retain an already acquired same-account device access token without publishing a partial account; the next restore reuses it. Profile distinguishes this paused restoration from a definitive reconnect requirement. Explicit sign-out and account switches still invalidate stale work. Real signed-device verification remains required.
+
+### Lifecycle pause classification
+
+Automatic synchronization pauses on navigation, backgrounding, offline transitions or account changes. Record the last pause phase, timestamp and reason independently of the current error; a deliberate pause must not create an error or overwrite a prior genuine failure. The existing pending-work coordinator resumes at the next eligible home/online/foreground transition. The transport continues to record cancelled requests.
