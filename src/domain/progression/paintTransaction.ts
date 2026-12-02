@@ -7,6 +7,8 @@ export interface PaintTransaction {
   readonly schemaVersion: 1
   readonly sequence: number
   readonly timestamp: number
+  /** Historical eligibility timestamp for a recovered quest; timestamp remains actual delivery. */
+  readonly earnedAt?: number
   readonly type: PaintTransactionType
   readonly sourceId: string
   readonly economyVersion: 1
@@ -28,6 +30,7 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.id !== 'string' || !v.id.startsWith('paint:') ||
       typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence < 1 ||
       typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 || v.timestamp > 8_640_000_000_000_000 ||
+      (v.earnedAt !== undefined && (v.type !== 'quest-reward' || typeof v.earnedAt !== 'number' || !Number.isSafeInteger(v.earnedAt) || v.earnedAt < 0 || v.earnedAt > v.timestamp)) ||
       typeof v.sourceId !== 'string' || !v.sourceId ||
       (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase') ||
       !v.delta || typeof v.delta !== 'object' || Array.isArray(v.delta)) return null
@@ -39,7 +42,7 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
   }
   if (v.type !== 'opening-balance' && !Object.keys(delta).length) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
-    timestamp: v.timestamp, type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
+    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
 
 
