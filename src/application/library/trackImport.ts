@@ -61,6 +61,27 @@ function validSharedTerrain(value: unknown): boolean {
   return true
 }
 
+/** Legacy elevation metadata is accepted only when every crossing can migrate intact. */
+function validLegacyElevations(value: unknown, segmentCount: number): boolean {
+  if (value === undefined) return true
+  if (!Array.isArray(value)) return false
+  const crossings = new Map<string, number>()
+  for (const raw of value) {
+    const elevation = object(raw)
+    if (!elevation) return false
+    const { firstSegment: first, secondSegment: second, upperSegment: upper } = elevation
+    if (typeof first !== 'number' || !Number.isInteger(first) ||
+        typeof second !== 'number' || !Number.isInteger(second)) return false
+    if (first < 0 || second < 0 || first >= segmentCount || second >= segmentCount ||
+        first === second || (upper !== first && upper !== second)) return false
+    const key = first < second ? `${first}:${second}` : `${second}:${first}`
+    const previous = crossings.get(key)
+    if (previous !== undefined && previous !== upper) return false
+    crossings.set(key, upper)
+  }
+  return true
+}
+
 /** Shared-file imports are treated as untrusted; the library supplies a fresh ID. */
 export function parseTrackImport(content: string): TrackImportResult {
   const parsed = parseTrackFile(content)
@@ -144,6 +165,9 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
     return { ok: false, message: 'The creator ghost challenge is invalid or oversized.' }
   }
   const { points, trees } = source
+  if (!validLegacyElevations(source.elevations, Array.isArray(points) ? points.length - 1 : 0)) {
+    return { ok: false, message: 'The shared track has invalid legacy crossing elevations.' }
+  }
   if (creatorChallenge && source.routeKind === 'point-to-point' && creatorChallenge.laps !== 1) {
     return { ok: false, message: 'A point-to-point creator ghost must use a single run.' }
   }
