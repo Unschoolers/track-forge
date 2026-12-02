@@ -411,13 +411,13 @@ async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolea
   }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
   return result.resources.map(row => validateReward(row, userId, row.id));
 }
-export async function inspectRewardIntegrity(config: ApiConfig, userId: string) {
+export async function inspectRewardIntegrity(config: ApiConfig, userId: string, audit = true) {
   const current = await readProgress(config, userId);
   const rows = await rewardRows(config, userId, false);
   const pending = await rewardRows(config, userId, true);
   let missingReceipts = 0;
   let missingOutfits = 0;
-  for (const row of rows.slice(0, 25)) {
+  if (audit) for (const row of rows.slice(0, 25)) {
     if (row.status !== 'granted') continue;
     if (row.spec.source === 'weekly-cup') {
       if (!await readOutfitReceipt(config, row)) missingReceipts++;
@@ -425,7 +425,8 @@ export async function inspectRewardIntegrity(config: ApiConfig, userId: string) 
     } else if (!await readPaintTransaction(config, userId, 'paint:' + row.id.slice('reward:'.length))) missingReceipts++;
   }
   return { sampled: Math.min(rows.length, 25), complete: rows.length <= 25, pending: Math.min(pending.length, 25),
-    pendingMore: pending.length > 25, missingReceipts, missingOutfits,
+    pendingMore: pending.length > 25, audited: audit, missingReceipts: audit ? missingReceipts : null, missingOutfits: audit ? missingOutfits : null,
+    inventoryRevision: current?.revision ?? null,
     currentQuestEntitlements: current ? claimableRewards(current.ledger.daily, 'daily').length + claimableRewards(current.ledger.weekly, 'weekly').length : 0,
     completedSeasonal: current?.seasonalProgress?.filter(event => event.completed).length ?? 0,
     recent: rows.slice(0, 25).map(row => ({ id: row.id, source: row.spec.source, status: row.status,
@@ -440,5 +441,5 @@ export async function reconcileRewardEntitlements(config: ApiConfig, userId: str
   const pending = await rewardRows(config, userId, true);
   let recovered = 0;
   for (const row of pending.slice(0, 25)) { await deliverReward(config, row, now); recovered++; }
-  return { recovered, ...(await inspectRewardIntegrity(config, userId)) };
+  return { recovered, ...(await inspectRewardIntegrity(config, userId, false)) };
 }
