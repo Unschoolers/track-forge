@@ -110,8 +110,7 @@
 
 .garage-layout--racers { grid-template-columns: minmax(0, 1fr); }
 .garage-racer-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); gap: .5rem; align-items: center; border-radius: 1rem; background: radial-gradient(ellipse at 30% 55%, color-mix(in srgb, var(--garage-accent) 24%, transparent), transparent 72%); }
-.garage-racer-art { width: 100%; height: clamp(13rem, 43vh, 24rem); object-fit: contain; object-position: center bottom; }
-.garage-racer-card[data-locked='true'] .garage-racer-art { opacity: .55; }
+.garage-racer-art { max-height: clamp(13rem, 43vh, 24rem); }
 .garage-racer-details { display: grid; gap: .55rem; align-content: center; }
 .garage-racer-details h3, .garage-racer-details p { margin: 0; }
 .garage-racer-details p { font-size: .82rem; }
