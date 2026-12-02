@@ -5,12 +5,15 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
+import { changeProgress } from './repository.js'
+import { createProgress } from './progress.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
+vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (method: string, body?: unknown, difficulty = 'hard') => ({
@@ -72,4 +75,38 @@ it('keeps the best per account, sorts by points then time, isolates difficulty, 
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
+})
+
+
+it('isolates weeks, rejects late publication, and permits idempotent recovery of a participation reward', async () => {
+  vi.useFakeTimers()
+  const now = Date.UTC(2026, 10, 30)
+  vi.setSystemTime(now)
+  const week = now / 86400000
+  const f = setup()
+  let progress = createProgress('111', now)
+  vi.mocked(changeProgress).mockImplementation(async (_config, _user, change) => {
+    progress = change(progress)
+    return progress
+  })
+  const weekly = (method: string, id: number, action?: string) => cupLeaderboardHandler({
+    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v1', difficulty: 'hard', week: String(id) }),
+    text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board: 'weekly-v1', week: id, difficulty: 'hard',
+      car: 'green', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
+  } as unknown as HttpRequest, context)
+  expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
+  vi.mocked(changeProgress).mockRejectedValueOnce(new Error('Inventory temporarily unavailable'))
+  expect((await weekly('POST', week, 'publish')).status).toBe(503)
+  expect(f.rows.size).toBe(1)
+  expect(progress.ownedOutfits).toEqual([])
+  vi.setSystemTime(now + 7 * 86400000)
+  expect((await weekly('POST', week, 'publish')).status).toBe(409)
+  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ entries: [], personalBest: null })
+  expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:world-cup-racer' })
+  expect((await weekly('POST', week, 'claim-reward')).status).toBe(200)
+  expect(progress.ownedOutfits).toEqual(['blue:world-cup-racer'])
+  expect((await weekly('POST', week + 7, 'publish')).jsonBody).toMatchObject({ weeklyReward: 'red:world-cup-racer' })
+  expect(progress.ownedOutfits).toEqual(['blue:world-cup-racer', 'red:world-cup-racer'])
+  expect(f.rows.size).toBe(2)
+  expect((await weekly('GET', week + 14)).status).toBe(400)
 })
