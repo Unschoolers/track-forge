@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { featuredPaintCar } from '@/domain/progression/carPaint'
 import { CUP_BOARDS, CUP_RANKING, weeklyCupBonusCans, cupPerformanceScore, WEEKLY_CUP_START, weeklyCup, weeklyCupId, cupBoardFor, cupScore, decodeCupSubmission, decodeCupLeaderboard } from '@/domain/race/cupLeaderboard'
-import { createCup, createWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
+import { createCup, createWeeklyCup, createSoloWeeklyCup, recordCupResult, retryCupRace, advanceCup, completedCupSubmission, DEFAULT_CUP_TRACK_IDS, CURATED_CUP_TRACK_IDS } from '@/application/race/circuitCup'
 
 it('matches the actual official lineups and excludes custom or reordered cups', () => {
   expect(CUP_BOARDS['classic-v1']).toEqual(DEFAULT_CUP_TRACK_IDS)
@@ -94,4 +94,16 @@ it('defines non-stacking bonus tiers for a future verified weekly board', () => 
   expect([1, 10, 11, 50, 51, 250, 251].map(rank => weeklyCupBonusCans(rank, 1000))).toEqual([20, 20, 10, 10, 5, 5, 0])
   expect(weeklyCupBonusCans(1, 3)).toBe(0)
   expect(() => weeklyCupBonusCans(0, 100)).toThrow()
+})
+
+it('keeps solo weekly results separate and rejects AI categories or incomplete rounds', () => {
+  let cup = createSoloWeeklyCup('blue', WEEKLY_CUP_START)
+  const player = { id: 'player', player: true, car: 'blue' as const, place: 1, finishTime: 25, lap: 1 }
+  expect(recordCupResult(cup, [{ ...player, finishTime: null }])).toBe(cup)
+  expect(recordCupResult(cup, [player, { ...player, id: 'ai-1', player: false }])).toBe(cup)
+  for (let i = 0; i < 3; i++) cup = advanceCup(recordCupResult(cup, [player]))
+  const run = completedCupSubmission(cup)
+  expect(run).toMatchObject({ board: 'weekly-v2', difficulty: 'normal', week: WEEKLY_CUP_START })
+  expect(decodeCupSubmission({ ...run, difficulty: 'hard' })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...run!.rounds.slice(1)] })).toBeUndefined()
 })

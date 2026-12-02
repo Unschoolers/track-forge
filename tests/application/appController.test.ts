@@ -7,7 +7,7 @@ import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progr
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, createSoloWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   CupStore,
@@ -716,13 +716,13 @@ describe('AppController', () => {
   })
 
   it.each([
-    { week: Date.UTC(2026, 10, 30) / 86400000, notice: 'Cup published · Your best is saved online.' },
-    { week: Date.UTC(2026, 11, 7) / 86400000, notice: 'Cup published · Podium rewards are based on final weekly standings.' },
-  ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, notice }) => {
+    { week: Date.UTC(2026, 10, 30) / 86400000, solo: false, notice: 'Cup published · Your best is saved online.' },
+    { week: Date.UTC(2026, 11, 7) / 86400000, solo: true, notice: 'Cup published · Podium rewards are based on final weekly standings.' },
+  ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, solo, notice }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime((week + 1) * 86400000)
     const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-    let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
+    let cup = recordCupResult(solo ? createSoloWeeklyCup('blue', week) : createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
@@ -734,7 +734,7 @@ describe('AppController', () => {
       controller.dispatch({ type: 'resume-cup' })
       controller.dispatch({ type: 'next-cup-race' })
       await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
-      expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
+      expect(publish).toHaveBeenCalledWith(expect.objectContaining({ board: solo ? 'weekly-v2' : 'weekly-v1', week, difficulty: 'normal' }), 'Player', expect.any(AbortSignal))
       expect(controller.snapshot().notice).toBe(notice)
     } finally { controller.destroy(); vi.useRealTimers() }
   })

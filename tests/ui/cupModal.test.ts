@@ -128,5 +128,7 @@ it('shows the featured reward and does not promise a participation collectible',
     expect(reward?.textContent).toContain('Podium exclusive')
     expect(reward?.textContent).toContain('Podium rewards begin December 7, 2026')
     expect(reward?.querySelector('button')).toBeNull()
+    expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
+    expect(overlay.textContent).toContain('Fastest combined time wins')
   } finally { vi.useRealTimers() }
 })

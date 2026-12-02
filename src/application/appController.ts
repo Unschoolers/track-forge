@@ -538,7 +538,7 @@ export class AppController {
         break
       case 'race-best-ghost': {
         const { track, setup } = this.dependencies.raceSession.snapshot()
-        if (this.state.mode === 'race' && track && setup && setup.mode !== 'nearby' &&
+        if (this.state.mode === 'race' && !this.state.cup?.solo && track && setup && setup.mode !== 'nearby' &&
             this.dependencies.raceSession.ghostTime?.(track, setup) != null) {
           this.dependencies.raceSession.start(track, { ...setup, mode: 'ghost' })
           if (!this.state.cup) this.rememberRace()
