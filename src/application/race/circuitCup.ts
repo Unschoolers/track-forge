@@ -1,5 +1,5 @@
 import type { CarId, DifficultyId } from '@/domain/model'
-import { CUP_POINTS, cupBoardFor, decodeCupSubmission, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_POINTS, cupBoardFor, decodeCupSubmission, matchesWeeklyCup, weeklyCup, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { RaceStanding } from '@/application/race/raceSession'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
@@ -14,6 +14,7 @@ export interface CircuitCup {
   readonly rounds: readonly (readonly CupDriver[])[]
   /** Frozen on starting a cup; legacy four-round cups omit this field. */
   readonly trackIds?: readonly string[]
+  readonly weeklyId?: number
 }
 export const MAX_CUP_ROUNDS = 12
 export const DEFAULT_CUP_TRACK_IDS = CUP_CIRCUITS.map(({ track }) => track.id)
@@ -61,6 +62,9 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
   if (!validCupLineup(trackIds) || !trackIds.length) throw new Error('A cup needs 1–12 tracks.')
   return { car, difficulty, index: 0, rounds: [], trackIds: [...trackIds] }
 }
+export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number): CircuitCup {
+  return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week }
+}
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[]): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
   return { ...cup, rounds: [...cup.rounds, standings.map(driver => ({
@@ -71,9 +75,11 @@ export function recordCupResult(cup: CircuitCup, standings: readonly RaceStandin
 }
 /** Legacy checkpoints without measured round times and custom lineups stay local. */
 export function completedCupSubmission(cup: CircuitCup): CupSubmission | undefined {
-  const board = cupBoardFor(cupTrackIds(cup))
+  const board = cup.weeklyId === undefined ? cupBoardFor(cupTrackIds(cup)) :
+    matchesWeeklyCup(cup.weeklyId, cupTrackIds(cup)) ? 'weekly-v1' : undefined
   if (!board || cup.index !== cupRoundCount(cup) - 1 || cup.rounds.length !== cupRoundCount(cup)) return undefined
   return decodeCupSubmission({ board, car: cup.car, difficulty: cup.difficulty,
+    ...(cup.weeklyId === undefined ? {} : { week: cup.weeklyId }),
     rounds: cup.rounds.map(round => {
       const player = round.find(driver => driver.id === 'player')
       return { points: player?.points, timeMs: player?.finishTimeMs }
