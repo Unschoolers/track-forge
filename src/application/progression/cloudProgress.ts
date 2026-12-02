@@ -66,6 +66,7 @@ export interface CloudSyncInfo {
   readonly lastResult: string | null
   readonly pendingActivities: number | null
   readonly startupFollowupPending?: boolean
+  readonly nextRetryAt?: number | null
   readonly phase?: string | null
   readonly errorPhase?: string | null
   readonly phaseDurationsMs?: Readonly<Record<string, number>>
