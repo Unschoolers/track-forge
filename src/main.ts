@@ -141,7 +141,12 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
-  ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), cloudSyncInfo: () => controller.cloudSyncInfo(), subscribeCloudSync: (listener: () => void) => controller.subscribeCloudSync(listener) } : {}),
+  ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), enableDeviceSync: (owner: string) => {
+    if (cloudProgress.snapshot()?.userId !== owner) throw new Error('Account changed.')
+    if (!cloudProgress.snapshot()?.trackBackupsAllowed || !personalSync) return
+    personalSync.enable(owner)
+    controller.requestStartupFollowup()
+  }, cloudSyncInfo: () => controller.cloudSyncInfo(), subscribeCloudSync: (listener: () => void) => controller.subscribeCloudSync(listener) } : {}),
   playVictoryFireworks,
   ...(Capacitor.getPlatform() === 'android' ? { exitApp: () => nativeExit.exit() } : {}),
   nearby,

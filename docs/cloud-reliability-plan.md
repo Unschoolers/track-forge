@@ -68,3 +68,7 @@ Use the existing account-specific manifest, adding pendingWrites maps for track/
 ## Delivery and rollback
 
 Phase 1 is implemented on the existing PR #548 branch to avoid overlapping authentication changes. Subsequent phases use coherent PRs to main. Follow architecture.md, engineering-guidelines.md and change-workflow.md. Use component/domain tests before Playwright; use native and API integration tests at their actual boundaries. Run npm run verify and API/native gates where applicable. Review before merging; no CI bypass. Retain old backend capability during client migration and rollback. Do not modify production settings without deployment review. No physics changes or AI tuning required for this work.
+
+### Connection UX follow-up
+
+A new explicit Google connection establishes owner-scoped device sync consent in the same flow and queues the existing Phase 3 coordinator. Silent restoration/reconnect does not change consent. Existing unconsented installations are not silently migrated, and explicit opt-out remains available. No new persistence schema or API is necessary.

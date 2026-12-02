@@ -57,6 +57,7 @@ interface OptionsNavigation {
   readonly subscribeCloudSync?: ((listener: () => void) => () => void) | undefined
   readonly registerCloudPanelCleanup?: ((cleanup: () => void) => void) | undefined
   readonly disableDeviceSync?: (() => void) | undefined
+  readonly enableDeviceSync?: ((owner: string) => void) | undefined
 }
 
 export function createOptionsModal(
@@ -495,7 +496,7 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, navigation.disableDeviceSync, navigation.cloudSyncInfo, navigation.subscribeCloudSync, navigation.registerCloudPanelCleanup))
+      tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, navigation.disableDeviceSync, navigation.cloudSyncInfo, navigation.subscribeCloudSync, navigation.registerCloudPanelCleanup, navigation.enableDeviceSync))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
     selectedOptionsTab = tab

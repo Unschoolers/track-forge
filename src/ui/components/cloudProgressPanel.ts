@@ -21,7 +21,7 @@ function accountIcon(): SVGSVGElement {
 export function createCloudProgressPanel(client: CloudProgressPort, _local: QuestLedger | undefined,
   syncDevice?: (recoverMissing?: boolean) => Promise<string>, disableDeviceSync?: () => void,
   syncInfo?: () => CloudSyncInfo, subscribeSync?: (listener: () => void) => () => void,
-  registerCleanup?: (cleanup: () => void) => void): HTMLElement {
+  registerCleanup?: (cleanup: () => void) => void, enableDeviceSync?: (owner: string) => void): HTMLElement {
   const root = element('section', 'cloud-account')
   let account: CloudAccount | undefined = client.snapshot()
   let busy = false
@@ -119,16 +119,20 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
         await client.reconnect?.()
         if (syncInfo?.().enabled && syncDevice) result = await syncDevice()
       })
-      if (!connected && !reconnect) action(menu, 'Connect', 'cloud-google-sign-in', async () => {
+      if (!connected && !reconnect) {
+        if (enableDeviceSync) menu.append(element('p', 'modal-subtitle', 'Connecting enables private sync of this device’s tracks, records and ghosts. You can disable automatic sync in Diagnostics.'))
+        action(menu, enableDeviceSync ? 'Connect & sync' : 'Connect', 'cloud-google-sign-in', async () => {
         // Reconnect a remembered account first; do not upload another account's data.
         if (client.canRestore?.()) {
           try { if (await client.restore?.()) return }
           catch (cause) { error = cause instanceof Error ? cause.message : 'Automatic sign-in failed.' }
         }
         disableDeviceSync?.()
-        await client.signIn()
+        const connectedAccount = await client.signIn()
+        if (connectedAccount.trackBackupsAllowed) enableDeviceSync?.(connectedAccount.userId)
         error = ''
-      })
+        })
+      }
       if (connected && !reconnect && (failed || setup)) action(menu, setup ? 'Enable sync' : 'Sync', 'cloud-device-sync', async () => {
         if (setup && !window.confirm('Synchronize this device’s saved tracks, records and ghosts with this Google account?')) return
         if (syncDevice) result = await syncDevice()
