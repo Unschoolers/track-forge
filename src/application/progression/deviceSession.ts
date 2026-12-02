@@ -244,7 +244,7 @@ export class DeviceSessionClient {
       const route = input.slice((this.baseUrl + '/trackforge/').length).split('?')[0]
       // These deployed handlers all authenticate before any side effect.
       // A received 401 is definitive denial, unlike a timeout or lost reply.
-      const safeDeniedWrite = method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync', 'cup-leaderboard'].includes(route ?? '')
+      const safeDeniedWrite = method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync', 'cup-leaderboard', 'rewards', 'rewards/reconcile'].includes(route ?? '')
       if (response.status !== 401 || (method !== 'GET' && !safeDeniedWrite)) return response
       init?.signal?.throwIfAborted()
       const renewed = await this.tokenFor(token, true)
