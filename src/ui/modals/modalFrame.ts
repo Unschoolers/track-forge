@@ -17,6 +17,8 @@ export function createModalFrame(
     'div',
     `modal-overlay${className ? ` ${className}` : ''}`,
   )
+  // The dialog card is a static optical source, even above a live race/editor.
+  overlay.dataset.uiMaterial = 'glass'
   const dialog = element('section', 'modal-card')
   dialog.setAttribute('role', 'dialog')
   dialog.setAttribute('aria-modal', 'true')
