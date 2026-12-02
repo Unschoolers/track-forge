@@ -84,13 +84,13 @@ export function createCup(car: CarId = 'blue', difficulty: DifficultyId = 'norma
 export function createWeeklyCup(car: CarId, difficulty: DifficultyId, week: number, owner?: string): CircuitCup {
   return { ...createCup(car, difficulty, weeklyCup(week).trackIds), weeklyId: week, ...(owner ? { rewardOwner: owner } : {}) }
 }
-export function createSoloWeeklyCup(car: CarId, week: number, owner?: string, showBestGhost = false): CircuitCup {
-  return { ...createWeeklyCup(car, SOLO_CUP_DIFFICULTY, week, owner), solo: true, ...(showBestGhost ? { showBestGhost: true } : {}) }
+export function createSoloWeeklyCup(week: number, owner?: string, showBestGhost = false): CircuitCup {
+  return { ...createWeeklyCup(weeklyCup(week).car, SOLO_CUP_DIFFICULTY, week, owner), solo: true, ...(showBestGhost ? { showBestGhost: true } : {}) }
 }
 export function recordCupResult(cup: CircuitCup, standings: readonly RaceStanding[], completedAt?: number): CircuitCup {
   if (cup.rounds.length > cup.index) return cup
   const player = standings.find(driver => driver.player)
-  if (cup.solo && (standings.length !== 1 || player?.finishTime == null || !Number.isFinite(player.finishTime) || player.finishTime <= 0)) return cup
+  if (cup.solo && (standings.length !== 1 || player?.car !== cup.car || player?.finishTime == null || !Number.isFinite(player.finishTime) || player.finishTime <= 0)) return cup
   const complete = cup.weeklyId !== undefined && cup.index === cupRoundCount(cup) - 1 && player?.finishTime != null && completedAt !== undefined
   return { ...cup, ...(complete && completedAt !== undefined ? { completedAt } : {}), rounds: [...cup.rounds, standings.map(driver => ({
     id: driver.id, label: driver.player ? 'You' : driver.car.toUpperCase(), points: CUP_POINTS[driver.place - 1] ?? 0,

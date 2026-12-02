@@ -93,6 +93,7 @@ export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   if (isWeeklyCupBoard(value.board)) {
     if (value.board === SOLO_WEEKLY_BOARD && value.difficulty !== SOLO_CUP_DIFFICULTY) return undefined
     if (!isWeeklyCupId(week) || value.rounds.length !== weeklyCup(week).trackIds.length) return undefined
+    if (value.board === SOLO_WEEKLY_BOARD && value.car !== weeklyCup(week).car) return undefined
   } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
   const rounds: CupRoundScore[] = []
   for (const round of value.rounds as unknown[]) {

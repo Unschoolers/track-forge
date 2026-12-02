@@ -43,8 +43,8 @@ async function finalCutoff(config: ApiConfig, week: number, difficulty: Difficul
   const existing = await read()
   if (existing) return validate(existing)
   const top = await withCosmosRetry(() => records.items.query<{ timeMs: number }>({
-    query: 'SELECT TOP 3 c.timeMs FROM c WHERE c.kind = @kind ORDER BY c.timeMs ASC',
-    parameters: [{ name: '@kind', value: 'casual-cup-best' }],
+    query: 'SELECT TOP 3 c.timeMs FROM c WHERE c.kind = @kind AND c.car = @car ORDER BY c.timeMs ASC',
+    parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: weeklyCup(week).car }],
   }, { partitionKey: leaderboardId, maxItemCount: 3 }).fetchAll())
   const times = top.resources.map(row => row.timeMs)
   if (times.some(time => !Number.isSafeInteger(time) || time < 1)) throw new Error('Invalid podium time.')
@@ -63,11 +63,11 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const final = await finalCutoff(config, week, difficulty, now)
   const id = playerRecord(final.leaderboardId, userId)
   const records = cosmosContainer(config, 'records')
-  const result = await readOptional(() => records.item(id, final.leaderboardId).read<{ id: string; kind: string; leaderboardId: string; timeMs: number }>())
+  const result = await readOptional(() => records.item(id, final.leaderboardId).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string }>())
   if (!result || final.cutoff === null) return null
   if (result.id !== id || result.kind !== 'casual-cup-best' || result.leaderboardId !== final.leaderboardId ||
     !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid podium result.')
-  if (result.timeMs > final.cutoff) return null
+  if (result.car !== weeklyCup(week).car || result.timeMs > final.cutoff) return null
   const reward = weeklyCup(week).podiumReward
   await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward))
   return reward

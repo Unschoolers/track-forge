@@ -4,6 +4,7 @@ import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { CloudProgressClient, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
+import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
@@ -108,17 +109,17 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
-  it('starts a real weekly solo race with stock settings, fixed grid and no AI even with Hard selected', () => {
+  it('starts a real weekly solo race with the featured car and its garage tuning, fixed grid and no AI', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.UTC(2026, 11, 7))
+    vi.setSystemTime(Date.UTC(2026, 10, 30))
     const { controller, raceSession } = setup(undefined, true)
     try {
-      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, difficulty: 'hard' } })
+      controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red', difficulty: 'hard', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 4 } } } })
       controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 11, 7) / 86400000, showBestGhost: true })
+      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000, showBestGhost: true })
       const race = raceSession.snapshot()
-      expect(race.setup).toMatchObject({ mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], showBestGhost: true })
-      expect(race.setup?.playerTuning).toBeUndefined()
+      expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], showBestGhost: true })
+      expect(race.setup?.playerTuning?.allocation).toMatchObject({ speed: 8, acceleration: 4 })
       expect(race.state?.vehicles).toHaveLength(1)
       expect(race.state?.vehicles[0]?.player).toBe(true)
       expect(controller.snapshot().cup?.solo).toBe(true)
@@ -824,8 +825,8 @@ describe('AppController', () => {
   ])('publishes a weekly championship under its frozen week with the applicable reward message ($week)', async ({ week, solo, notice }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime((week + 1) * 86400000)
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
-    let cup = recordCupResult(solo ? createSoloWeeklyCup('blue', week) : createWeeklyCup('blue', 'normal', week), standings)
+    const standings = [{ id: 'player', car: solo ? weeklyCup(week).car : 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })

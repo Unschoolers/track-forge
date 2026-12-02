@@ -97,7 +97,7 @@ it('defines non-stacking bonus tiers for a future verified weekly board', () => 
 })
 
 it('keeps solo weekly results separate and rejects AI categories or incomplete rounds', () => {
-  let cup = createSoloWeeklyCup('blue', WEEKLY_CUP_START)
+  let cup = createSoloWeeklyCup(WEEKLY_CUP_START)
   const player = { id: 'player', player: true, car: 'blue' as const, place: 1, finishTime: 25, lap: 1 }
   expect(recordCupResult(cup, [{ ...player, finishTime: null }])).toBe(cup)
   expect(recordCupResult(cup, [player, { ...player, id: 'ai-1', player: false }])).toBe(cup)
@@ -105,5 +105,10 @@ it('keeps solo weekly results separate and rejects AI categories or incomplete r
   const run = completedCupSubmission(cup)
   expect(run).toMatchObject({ board: 'weekly-v2', difficulty: 'normal', week: WEEKLY_CUP_START })
   expect(decodeCupSubmission({ ...run, difficulty: 'hard' })).toBeUndefined()
+  expect(decodeCupSubmission({ ...run, car: 'red' })).toBeUndefined()
+  expect(completedCupSubmission({ ...cup, car: 'green' })).toBeUndefined()
+  expect(createSoloWeeklyCup(WEEKLY_CUP_START + 7).car).toBe('red')
+  const next = createSoloWeeklyCup(WEEKLY_CUP_START + 7)
+  expect(recordCupResult(next, [player])).toBe(next)
   expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...run!.rounds.slice(1)] })).toBeUndefined()
 })
