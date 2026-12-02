@@ -121,13 +121,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     if (weekly && actions.startWeekly) {
       const featured = button('', 'cup-select-weekly', () => actions.navigate('weekly'), 'cup-featured')
       featured.dataset.featuredCar = weekly.car
+      featured.dataset.week = String(weekly.week)
       const copy = element('span', 'cup-featured-copy')
       copy.append(element('span', 'cup-eyebrow', 'Featured event'),
         element('strong', 'cup-featured-title', titles.weekly),
         element('span', 'cup-format-note', capitalize(weekly.car) + ' only · ' + weekly.trackIds.length + ' solo time trials · Global competition'),
         element('span', 'cup-featured-prize', weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'))
       const art = element('span', 'cup-featured-art')
-      art.append(cupIcon('weekly'))
+      art.append(cupIcon('weekly'), element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
       const enter = element('span', 'cup-featured-enter', 'Enter World Cup')
       enter.append(element('span', 'cup-chevron', '›'))
       featured.append(copy, art, enter)
