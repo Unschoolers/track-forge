@@ -206,7 +206,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   }
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
   heading.append(element('span', 'cup-lineup-count', editable ? lineup.length + ' of ' + MAX_CUP_ROUNDS + ' rounds' : lineup.length + ' rounds'))
-  const list = view === 'weekly' ? createUiSurface('ol', 'cup-track-list') : element('ol', 'cup-track-list')
+  const list = element('ol', 'cup-track-list')
   list.setAttribute('aria-label', 'Cup track order')
   if (view === 'weekly') list.classList.add('cup-weekly-lineup')
   lineup.forEach((id, index) => {
@@ -233,9 +233,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     }
     list.append(row)
   })
-  frame.body.append(heading, list)
+  frame.body.append(heading)
   if (view === 'weekly') {
-    const ghostLabel = createUiSurface('div', 'cup-ghost-choice')
+    const lineupSurface = createUiSurface('div', 'cup-weekly-lineup-surface')
+    lineupSurface.append(list)
+    frame.body.append(lineupSurface)
+  } else frame.body.append(list)
+  if (view === 'weekly') {
+    const ghostLabel = createUiSurface('div', 'cup-ghost-choice', 'dense')
     const copy = element('span', 'cup-ghost-copy')
     copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
     ghostLabel.append(cupIcon('ghost'), copy)

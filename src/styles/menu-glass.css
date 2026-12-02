@@ -36,7 +36,8 @@
 }
 #app [data-menu-material='static'] :is([data-menu-action-intent='danger'], .button-danger) { background: #302028; border-color: #98606a; color: #ffadb3; }
 @supports (backdrop-filter: blur(2px)) {
-  #app [data-menu-material='static'] :is(.tf-menu-action, .button, .modal-close):not(:where(.track-card *, .cup-track-row *)) { backdrop-filter: var(--menu-static-action-filter); }
+  #app [data-menu-material='static'] :is(.tf-menu-action, .button, .modal-close):not(:where(.track-card *, .cup-track-row *, [data-liquid-glass-kind='group'][data-liquid-glass] *)) { backdrop-filter: var(--menu-static-action-filter); }
+  #app [data-menu-material='static'] [data-liquid-glass-kind='group'][data-liquid-glass] :is(.tf-menu-action, .button, .modal-close) { backdrop-filter: none; }
 }
 /* Settings choices share a light painted rim; only race setup has optical
    choices because it already owns independent action lenses. */

@@ -59,21 +59,30 @@ export function attachMenuGlass(
   let loaded = false
   let lightingCleanup: (() => void) | undefined
   const library = screen.matches('.track-library-modal')
-  const observedCards = new Set<HTMLElement>()
-  const visibleCards = new Set<HTMLElement>()
-  // Limit expensive displacement maps on long scrollable libraries, including
-  // desktop and partially visible rows. The remaining tiles retain their paint.
-  const cardObserver = library && typeof IntersectionObserver !== 'undefined'
+  const observed = new Set<HTMLElement>()
+  const intersecting = new Set<HTMLElement>()
+  // The viewport observer also clips against overflow ancestors. Offscreen
+  // groups and library tiles retain their paint, not an expensive SVG filter.
+  const visibilityObserver = typeof IntersectionObserver !== 'undefined'
     ? new IntersectionObserver(entries => {
         for (const entry of entries) {
-          const card = entry.target as HTMLElement
-          if (!observedCards.has(card)) continue
-          if (entry.isIntersecting) visibleCards.add(card)
-          else visibleCards.delete(card)
+          const surface = entry.target as HTMLElement
+          if (!observed.has(surface)) continue
+          if (entry.isIntersecting) intersecting.add(surface)
+          else intersecting.delete(surface)
         }
         sync()
       })
     : undefined
+
+  const inScrollContainer = (surface: HTMLElement) => {
+    for (let parent = surface.parentElement; parent; parent = parent.parentElement) {
+      const style = window.getComputedStyle(parent)
+      if (/(?:auto|scroll|overlay)/.test([style.overflow, style.overflowX, style.overflowY].join(' '))) return true
+      if (parent === screen) break
+    }
+    return false
+  }
 
   const clear = () => {
     lightingCleanup?.()
@@ -102,21 +111,24 @@ export function attachMenuGlass(
     const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
       .filter(action => visible(action) && !action.closest('.track-card, .cup-track-row') &&
         !groups.some(group => group.contains(action)))
-    const cards = cardObserver ? [...screen.querySelectorAll<HTMLElement>('.track-card')].filter(visible) : []
+    const cards = library && visibilityObserver ? [...screen.querySelectorAll<HTMLElement>('.track-card')].filter(visible) : []
     const cardSet = new Set(cards)
-    for (const card of observedCards) {
-      if (cardSet.has(card)) continue
-      cardObserver?.unobserve(card)
-      observedCards.delete(card)
-      visibleCards.delete(card)
+    const scrollGroups = new Set(groups.filter(inScrollContainer))
+    const targets = new Set([...cards, ...scrollGroups])
+    for (const surface of observed) {
+      if (targets.has(surface)) continue
+      visibilityObserver?.unobserve(surface)
+      observed.delete(surface)
+      intersecting.delete(surface)
     }
-    for (const card of cards) {
-      if (observedCards.has(card)) continue
-      observedCards.add(card)
-      cardObserver?.observe(card)
+    if (visibilityObserver) for (const surface of targets) {
+      if (observed.has(surface)) continue
+      observed.add(surface)
+      visibilityObserver.observe(surface)
     }
-    const opticalCards = cards.filter(card => visibleCards.has(card) && !groups.some(group => group.contains(card))).slice(0, 8)
-    const surfaces = new Set([...groups, ...actions, ...opticalCards])
+    const opticalGroups = groups.filter(group => !scrollGroups.has(group) || intersecting.has(group))
+    const opticalCards = cards.filter(card => intersecting.has(card) && !groups.some(group => group.contains(card))).slice(0, 8)
+    const surfaces = new Set([...opticalGroups, ...actions, ...opticalCards])
     for (const [surface, panel] of panels) {
       if (surfaces.has(surface)) continue
       panel.remove()
@@ -179,9 +191,9 @@ export function attachMenuGlass(
   return () => {
     disposed = true
     observer.disconnect()
-    cardObserver?.disconnect()
-    observedCards.clear()
-    visibleCards.clear()
+    visibilityObserver?.disconnect()
+    observed.clear()
+    intersecting.clear()
     preference.removeEventListener('change', onPreference)
     clear()
   }

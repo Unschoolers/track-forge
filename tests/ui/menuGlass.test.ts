@@ -226,6 +226,45 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
+  it('mounts scrollable groups only while intersecting and keeps their controls paint-only', async () => {
+    const { root } = setup()
+    const screen = document.createElement('div')
+    screen.className = 'options-modal'
+    const scroller = document.createElement('div')
+    scroller.style.overflowY = 'auto'
+    const first = createUiSurface('div', 'first-group')
+    const second = createUiSurface('div', 'second-group')
+    const action = uiButton('Edit', 'edit', vi.fn())
+    first.append(action)
+    second.append(uiButton('Reset', 'reset', vi.fn()))
+    scroller.append(first, second)
+    screen.append(scroller)
+    root.append(screen)
+    let notify: (entries: { target: Element; isIntersecting: boolean }[]) => void = () => { throw new Error('Observer not initialized') }
+    const observe = vi.fn(), unobserve = vi.fn(), disconnect = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: typeof notify) { notify = callback }
+      observe = observe
+      unobserve = unobserve
+      disconnect = disconnect
+    })
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(2))
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+    notify([{ target: first, isIntersecting: true }, { target: second, isIntersecting: false }])
+    expect(first.querySelector(':scope > lg-panel')).not.toBeNull()
+    expect(second.querySelector('lg-panel')).toBeNull()
+    expect(action.querySelector('lg-panel')).toBeNull()
+    notify([{ target: first, isIntersecting: false }, { target: second, isIntersecting: true }])
+    expect(first.dataset.liquidGlass).toBeUndefined()
+    expect(second.querySelector(':scope > lg-panel')).not.toBeNull()
+    second.remove()
+    await vi.waitFor(() => expect(unobserve).toHaveBeenCalledWith(second))
+    expect(second.querySelector('lg-panel')).toBeNull()
+    cleanup()
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
   it('reconciles asynchronous Options actions without remounting existing lenses', async () => {
     const { root } = setup()
     const screen = document.createElement('div')
