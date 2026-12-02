@@ -132,3 +132,59 @@ it('shows the featured reward and does not promise a participation collectible',
     expect(overlay.textContent).toContain('Fastest combined time wins')
   } finally { vi.useRealTimers() }
 })
+
+describe('Championship event presentation', () => {
+  it('promotes the weekly event above the mode grid and retains the existing navigation actions', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 1))
+      const callbacks = actions()
+      const overlay = createCupModal(state([track.id]), callbacks)
+      const body = overlay.querySelector('.modal-body')
+      const featured = body?.querySelector<HTMLButtonElement>('.cup-featured')
+      expect(body?.firstElementChild).toBe(featured)
+      expect(featured?.dataset.featuredCar).toBe('blue')
+      expect(featured?.textContent).toContain('Podium rewards next week')
+      expect(body?.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(4)
+      expect(body?.querySelector('.cup-utility-list [data-action="cup-select-leaderboard"]')).not.toBeNull()
+      featured?.click()
+      expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('weekly')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('keeps unavailable modes out of the hub', () => {
+    const { hostNearby: _hostNearby, startWeekly: _startWeekly, ...callbacks } = actions()
+    const overlay = createCupModal(state([]), callbacks)
+    expect(overlay.querySelector('.cup-featured')).toBeNull()
+    expect(overlay.querySelector('[data-action="cup-select-nearby"]')).toBeNull()
+    expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
+  })
+
+  it('separates the featured reward from the selected stock car and preserves track order and ghost selection', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 1))
+      const initial = state([])
+      const callbacks = actions()
+      const overlay = createCupModal({ ...initial, preferences: { ...initial.preferences, car: 'red' },
+        overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+      expect(overlay.querySelector('.cup-reward-title')?.textContent).toBe('Blue World Cup racer')
+      expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Stock Red')
+      expect(overlay.querySelector('.cup-event-date')?.textContent).toBe('2026-11-30 – 2026-12-06 UTC')
+      expect([...overlay.querySelectorAll('.cup-weekly-lineup .cup-track-name')].map(node => node.textContent))
+        .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
+      expect([...overlay.querySelectorAll('.cup-round-label')].map(node => node.textContent))
+        .toEqual(['Round 1', 'Round 2', 'Round 3'])
+      const ghost = overlay.querySelector<HTMLInputElement>('.cup-ghost-choice input')
+      expect(ghost?.checked).toBe(false)
+      const start = overlay.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')
+      expect(start?.disabled).toBe(false)
+      start?.click()
+      expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000, false)
+      ghost?.click()
+      expect(ghost?.checked).toBe(true)
+      start?.click()
+      expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000, true)
+    } finally { vi.useRealTimers() }
+  })
+})
