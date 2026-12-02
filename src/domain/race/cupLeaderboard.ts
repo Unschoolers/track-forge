@@ -1,5 +1,4 @@
-import type { CarId, DifficultyId } from '../model.js'
-import { isCarId } from '../carId.js'
+import { isCarId, type CarId } from '../carId.js'
 
 /** Fixed, versioned public categories. Bump the version when the courses or race rules change. */
 export const CUP_BOARDS = {
@@ -8,12 +7,13 @@ export const CUP_BOARDS = {
 } as const
 export type CupBoard = keyof typeof CUP_BOARDS
 export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
+type CupDifficulty = typeof CUP_DIFFICULTIES[number]
 export const CUP_POINTS = [10, 6, 4, 2] as const
 const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
   return typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value)
 }
-export function isCupDifficulty(value: unknown): value is DifficultyId {
+export function isCupDifficulty(value: unknown): value is CupDifficulty {
   return CUP_DIFFICULTIES.some(difficulty => difficulty === value)
 }
 export function cupBoardFor(trackIds: readonly string[]): CupBoard | undefined {
@@ -23,7 +23,7 @@ export function cupBoardFor(trackIds: readonly string[]): CupBoard | undefined {
 export interface CupRoundScore { readonly points: number; readonly timeMs: number }
 export interface CupSubmission {
   readonly board: CupBoard
-  readonly difficulty: DifficultyId
+  readonly difficulty: CupDifficulty
   readonly car: CarId
   readonly rounds: readonly CupRoundScore[]
 }
@@ -55,7 +55,7 @@ export function cupScore(submission: CupSubmission) {
 }
 export function validCupName(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= 32 &&
-    !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value)
+    !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)
 }
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
   if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || typeof value.points !== 'number' ||
