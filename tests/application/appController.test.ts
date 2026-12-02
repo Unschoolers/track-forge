@@ -1839,10 +1839,35 @@ describe('startup cloud lifecycle', () => {
       expect(signal?.aborted).toBe(true)
       await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
       expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+      expect(controller.cloudSyncInfo()).toMatchObject({ lastError: null, errorPhase: null, lastPause: { phase: 'library', reason: 'navigation' } })
       controller.dispatch({ type: 'close-overlay' })
       await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
       await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
       expect(controller.cloudSyncInfo().lastError).toBeNull()
+    } finally { controller.destroy() }
+  })
+
+  it('preserves a genuine library error when a later inventory refresh is paused by navigation', async () => {
+    const { controller, sync, cloud, transport } = startupFixture()
+    try {
+      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+      sync.mockRejectedValueOnce(new Error('Backup upload failed'))
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: 'Backup upload failed' }))
+      vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
+      transport.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }))
+      controller.requestStartupFollowup()
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().phase).toBe('account'))
+      controller.dispatch({ type: 'open-options', returnTo: 'home' })
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+      expect(controller.cloudSyncInfo()).toMatchObject({ lastError: 'Backup upload failed', errorPhase: 'library',
+        lastPause: { phase: 'account', reason: 'navigation' }, startupFollowupPending: true })
+      controller.dispatch({ type: 'close-overlay' })
+      await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false }))
+      expect(sync).toHaveBeenCalledTimes(2)
     } finally { controller.destroy() }
   })
 
