@@ -266,6 +266,25 @@ describe('LiquidGlass.dev menu adapter', () => {
     },
   )
 
+  it('uses shared lenses for Cup navigation and visible filter groups, not leaderboard content', async () => {
+    const { root } = setup()
+    const screen = document.createElement('div')
+    screen.className = 'cup-modal'
+    screen.innerHTML = '<button class="cup-featured">World Cup</button><button class="cup-destination">Standings</button><div class="cup-board-choices"><button class="setup-choice">Weekly</button></div><div class="cup-difficulty" hidden><button class="setup-choice">Hard</button></div><ol class="cup-track-list"><li class="cup-track-row">Result</li></ol>'
+    root.append(screen)
+    const cleanup = attachMenuGlass(root, screen, async () => undefined)
+    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
+    expect(screen.querySelector('.cup-featured > lg-panel')).not.toBeNull()
+    expect(screen.querySelector('.cup-destination > lg-panel')).not.toBeNull()
+    expect(screen.querySelector('.cup-board-choices > lg-panel')).not.toBeNull()
+    expect(screen.querySelector('.setup-choice lg-panel, .cup-track-row lg-panel')).toBeNull()
+    const difficulty = screen.querySelector<HTMLElement>('.cup-difficulty')!
+    difficulty.hidden = false
+    await vi.waitFor(() => expect(difficulty.querySelector('lg-panel')).not.toBeNull())
+    cleanup()
+    expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
+  })
+
   it('keeps closed diagnostics unmounted until opened and preserves Low paint capability', async () => {
     const { root } = setup()
     const screen = document.createElement('div')

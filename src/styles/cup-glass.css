@@ -32,7 +32,9 @@
   align-content: start;
   gap: .65rem;
   padding: .75rem 1rem 1rem;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: pan-y;
   overscroll-behavior-y: contain;
 }
 #app .cup-modal .modal-footer { padding: .65rem 1rem max(.85rem, env(safe-area-inset-bottom)); }
@@ -139,13 +141,6 @@
 #app .cup-rank-own { border-color: var(--cup-accent); }
 #app .cup-board-more > summary { cursor: pointer; padding: .65rem 0; }
 
-/* The hub and weekly event size to their content; long content still scrolls
-   inside the modal, with the weekly start action outside the scroll area. */
-#app .cup-modal:is([data-cup-view="hub"], [data-cup-view="weekly"]) .modal-card {
-  height: auto;
-  max-height: min(46rem, 100%);
-  grid-template-rows: auto minmax(0, auto) auto;
-}
 #app .cup-modal .cup-featured, #app .cup-modal .cup-weekly-reward {
   min-width: 0;
   display: grid;
@@ -240,9 +235,19 @@
   #app .cup-mode-grid .cup-destination { padding: .4rem; }
   #app .cup-weekly-lineup .cup-track-row { padding-inline: .2rem; }
 }
-@media (max-height: 420px) {
-  #app .cup-modal:is([data-cup-view="hub"], [data-cup-view="weekly"]) .modal-card { height: 100%; }
-}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .cup-modal :is(.cup-featured, .cup-weekly-reward, .cup-mode-grid .cup-destination, .cup-weekly-fact, .cup-ghost-choice) { background: #17222e; }
+}
+
+/* The shared LiquidGlass.dev adapter owns optics; Cup only sets content layout
+   and the featured event's seasonal tint. Results and racer artwork stay plain. */
+#app .cup-modal[data-menu-material="static"] [data-liquid-glass].cup-featured {
+  --lg-tint: color-mix(in srgb, var(--cup-accent) 18%, #0f1c293d);
+}
+#app .cup-modal[data-menu-material="static"] [data-liquid-glass].cup-destination {
+  --lg-tint: rgb(15 28 41 / 30%);
+}
+#app .cup-modal[data-menu-material="static"] :is(.cup-board-choices, .cup-difficulty)[data-liquid-glass] {
+  padding: .2rem;
+  --lg-tint: rgb(15 28 41 / 24%);
 }

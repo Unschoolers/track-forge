@@ -1,12 +1,12 @@
 import type { DifficultyId } from '@/domain/model'
-import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
-import { isCupMutationAcknowledgement, type CloudProgressPort } from '@/application/progression/cloudProgress'
+import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
-/** Read and manage public boards. CupFlow owns result publication. */
+/** Browse public boards. CupFlow owns result publication. */
 export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, difficulty: DifficultyId,
-  initialBoard: CupBoard = SOLO_WEEKLY_BOARD) {
+  initialBoard: FixedCupBoard | typeof SOLO_WEEKLY_BOARD = SOLO_WEEKLY_BOARD) {
   const root = element('section', 'cup-leaderboard')
   root.append(element('h3', 'cup-lineup-heading', 'Global leaderboard'),
     element('p', 'modal-subtitle', 'Fastest total time wins · Higher Cup Score is better.'))
@@ -27,8 +27,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   const weekNav = element('div', 'cup-track-actions')
   const previousWeek = button('Previous week', 'cup-week-previous', () => { week -= 7; reset() }, 'button cup-secondary-action')
   const nextWeek = button('Next week', 'cup-week-next', () => { week += 7; reset() }, 'button cup-secondary-action')
-  const legacy = button('View legacy results', 'cup-board-legacy-weekly', () => { board = 'weekly-v1'; reset() }, 'button cup-secondary-action')
-  weekNav.append(previousWeek, nextWeek, legacy)
+  weekNav.append(previousWeek, nextWeek)
   const levels = element('div', 'cup-board-choices')
   levels.setAttribute('role', 'group')
   levels.setAttribute('aria-label', 'Cup difficulty')
@@ -54,12 +53,10 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   let active: AbortController | undefined
   let current: CupLeaderboard | undefined
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
-  const load = button('Retry leaderboard', 'cup-board-load', () => { void request('load') }, 'button cup-secondary-action')
-  const withdraw = button('Remove my result', 'cup-board-withdraw', () => { void request('withdraw') }, 'button cup-secondary-action')
+  const load = button('Retry leaderboard', 'cup-board-load', () => { void request() }, 'button cup-secondary-action')
   function controls(busy: boolean) {
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
     load.hidden = busy || !connected || Boolean(current)
-    withdraw.disabled = busy || !connected || !current?.personalBest || !cloud?.withdrawCupResult
     for (const { value, choice } of boardChoices) {
       choice.disabled = busy
       choice.classList.toggle('active', board === value)
@@ -70,7 +67,6 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       choice.classList.toggle('active', level === value)
       choice.setAttribute('aria-pressed', String(level === value))
     }
-    withdraw.hidden = !current?.personalBest
     const weekly = isWeeklyCupBoard(board)
     levels.hidden = board === SOLO_WEEKLY_BOARD
     if (weekly && !isWeeklyCupId(week)) load.disabled = true
@@ -78,11 +74,9 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     weekNav.hidden = !weekly
     previousWeek.disabled = busy || week <= WEEKLY_CUP_START
     nextWeek.disabled = busy || week >= weeklyCupId(Date.now())
-    legacy.hidden = board !== SOLO_WEEKLY_BOARD || !isWeeklyCupId(week)
-    legacy.disabled = busy
     if (weekly && isWeeklyCupId(week)) {
       const info = weeklyCup(week)
-      weeklyLabel.textContent = (board === 'weekly-v1' ? 'Legacy AI Weekly Cup · ' : '') + 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
+      weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
     }
   }
   function render(result: CupLeaderboard) {
@@ -99,14 +93,14 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       return row
     }
     let rank = 0
-    let legacyRank: number | undefined
+    let visibleRank: number | undefined
     for (const [i, entry] of result.entries.entries()) {
       const previous = result.entries[i - 1]
       if (!previous || previous.timeMs !== entry.timeMs) rank = i + 1
-      if (entry.mine) legacyRank = rank
+      if (entry.mine) visibleRank = rank
       ;(i < 3 ? rows : remaining).append(rowFor(entry, rank))
     }
-    const ownRank = result.personalRank ?? legacyRank
+    const ownRank = result.personalRank ?? visibleRank
     personal.hidden = false
     personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
       element('strong', 'cup-rank-number', ownRank === undefined ? '—' : '#' + ownRank.toLocaleString('en-US')))
@@ -126,37 +120,20 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     more.hidden = remaining.childElementCount === 0
     status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
   }
-  async function request(action: 'load' | 'withdraw') {
+  async function request() {
     if (active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
-    if (action === 'withdraw' && !window.confirm('Remove your public best from this Cup leaderboard?')) return
     const selectedBoard = board
     const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level
     const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
     const controller = new AbortController()
     active = controller
-    let mutationAccepted = false
     controls(true)
     status.textContent = 'Loading…'
     try {
-      if (action === 'withdraw') {
-        const result = await cloud.withdrawCupResult?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-        if (!result || controller.signal.aborted) return
-        if (isCupMutationAcknowledgement(result, 'withdraw')) {
-          mutationAccepted = true
-          current = undefined
-          clearStandings()
-          status.textContent = 'Result removed. Refreshing leaderboard…'
-          const refreshed = await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-          if (!controller.signal.aborted && refreshed) render(refreshed)
-        } else render(result)
-      } else {
-        const result = await cloud.cupLeaderboard?.(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-        if (!controller.signal.aborted && result) render(result)
-      }
+      const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
+      if (!controller.signal.aborted && result) render(result)
     } catch (error) {
-      if (!controller.signal.aborted) status.textContent = mutationAccepted
-        ? 'Result removed, but the leaderboard could not refresh. Retry the leaderboard.'
-        : error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
+      if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
     } finally {
       if (active === controller) { active = undefined; controls(false) }
     }
@@ -174,9 +151,9 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     clearStandings()
     status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'
     controls(false)
-    void request('load')
+    void request()
   }
-  root.append(boards, levels, weeklyLabel, weekNav, status, personal, topHeading, rows, nearbyHeading, nearby, more, load, withdraw)
+  root.append(boards, levels, weeklyLabel, weekNav, status, personal, topHeading, rows, nearbyHeading, nearby, more, load)
   reset()
   return { element: root, cleanup: () => { active?.abort() } }
 }
