@@ -3,7 +3,7 @@ import { glassOptics } from '@/ui/menu/glassMaterial'
 
 /** Static artwork is a screen capability, not a per-button allowlist.
  * All standard actions share one policy; the track library also opts its
- * visible selectable tiles in. Other content cards and live canvases stay excluded. */
+ * visible selectable tiles in. Explicit shared groups use one lens; live canvases stay excluded. */
 const standardActions = 'button.tf-menu-action, button.button, button.modal-close, button[data-menu-action-intent]:not(.setup-choice, .track-mini-button, .car-choice, .lighting-toggle)'
 const explicitGlassGroups = '[data-ui-surface="glass"]'
 const menuSurfaces = [
@@ -92,7 +92,10 @@ export function attachMenuGlass(
       lightingCleanup = attachLightingArtwork(lighting, root.dataset.graphicsQuality === 'high')
     }
     const visible = (surface: HTMLElement) => !surface.closest('[hidden], details:not([open])')
-    const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface => visible(surface) && !surface.closest(actionsSelector))
+    const hasContent = (surface: HTMLElement) => [...surface.childNodes].some(node =>
+      node instanceof Element ? !node.matches('lg-panel') : Boolean(node.textContent?.trim()))
+    const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface =>
+      visible(surface) && !surface.closest(actionsSelector) && (!surface.matches(explicitGlassGroups) || hasContent(surface)))
     // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
     const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
     const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]
@@ -121,7 +124,7 @@ export function attachMenuGlass(
       panels.delete(surface)
     }
     for (const surface of surfaces) {
-      if (panels.has(surface)) continue
+      if (panels.get(surface)?.parentElement === surface) continue
       const group = groups.includes(surface)
       const card = cardSet.has(surface)
       const panel = document.createElement('lg-panel')
@@ -161,7 +164,9 @@ export function attachMenuGlass(
   const observer = new MutationObserver(records => {
     if (records.some(record => record.type === 'attributes'
       ? containsControl(record.target)
-      : [...record.addedNodes, ...record.removedNodes].some(containsControl) ||
+      : (record.target instanceof Element && record.target.matches(explicitGlassGroups) &&
+          [...record.addedNodes, ...record.removedNodes].some(node => !(node instanceof Element && node.matches('lg-panel')))) ||
+        [...record.addedNodes, ...record.removedNodes].some(containsControl) ||
         [...record.removedNodes].some(node => node instanceof Element &&
           [...panels.keys()].some(surface => node === surface || node.contains(surface))))) sync()
   })
