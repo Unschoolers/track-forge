@@ -27,7 +27,7 @@ it('accepts an earlier completed weekly Cup privately and uses only the authenti
   const run = { board: 'weekly-v1', week, difficulty: 'hard', car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) }
   const payload = { run, completedAt, userId: '222', outfitId: 'red:other' }
   expect((await rewardHandler('accept')(request(payload), context)).jsonBody).toEqual({ accepted: true })
-  expect(recordWeeklyCupEntitlement).toHaveBeenCalledWith(config, '111', week, now)
+  expect(recordWeeklyCupEntitlement).toHaveBeenCalledWith(config, '111', week, now, completedAt)
   expect((await rewardHandler('accept')(request({ ...payload, completedAt: now }), context)).status).toBe(400)
   expect((await rewardHandler('accept')(request({ ...payload, run: { ...run, rounds: [] } }), context)).status).toBe(400)
   expect(recordWeeklyCupEntitlement).toHaveBeenCalledTimes(1)
