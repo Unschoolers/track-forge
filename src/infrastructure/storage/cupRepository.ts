@@ -1,3 +1,4 @@
+import { decodeWeeklyLeaderGhost, decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CupStore, KeyValueStore } from '@/application/ports/storage'
 import { cupRoundCount, cupTrackIds, completedCupSubmission, cupPublicationKey, DEFAULT_CUP_TRACK_IDS, validCupLineup, type CircuitCup, type CupProgress } from '@/application/race/circuitCup'
 import { isCarId, isDifficultyId } from '@/domain/model'
@@ -27,6 +28,8 @@ function validCup(value: unknown): value is CircuitCup {
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
     (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
     (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
+    (cup.leaderGhost === undefined || (cup.solo === true && cup.weeklyId !== undefined && (cup.leaderGhost === null || Boolean(decodeWeeklyLeaderGhost(cup.leaderGhost, cup.weeklyId))))) &&
+    (cup.roundGhosts === undefined || (cup.solo === true && cup.weeklyId !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, cup.weeklyId!, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs))))) &&
     (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
     (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
     (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&

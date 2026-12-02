@@ -85,6 +85,7 @@ export interface AppSnapshot {
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
   readonly cupPublishing?: boolean
+  readonly weeklyCupLoading?: boolean
   readonly newTimeMedal?: TimeMedal | null
   readonly mode: AppMode
   readonly paused: boolean

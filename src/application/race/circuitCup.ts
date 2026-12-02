@@ -1,3 +1,4 @@
+import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { RaceStanding } from '@/application/race/raceSession'
@@ -17,7 +18,9 @@ export interface CircuitCup {
   readonly weeklyId?: number
   /** Frozen ruleset; absent on legacy AI weekly checkpoints. */
   readonly solo?: true
-  readonly showBestGhost?: true
+  readonly showBestGhost?: true // Legacy checkpoint only.
+  readonly leaderGhost?: WeeklyLeaderGhost | null
+  readonly roundGhosts?: readonly (WeeklyRoundGhost | null)[]
   readonly rewardOwner?: string
   /** Account frozen at start (or first explicit publication for legacy/guest Cups). */
   readonly publicationOwner?: string
@@ -137,7 +140,7 @@ export function cupPublicationOpen(cup: CircuitCup, now = Date.now()): boolean {
 
 export function retryCupRace(cup: CircuitCup): CircuitCup {
   const { completedAt: _completedAt, ...rest } = cup
-  return { ...rest, rounds: cup.rounds.slice(0, cup.index) }
+  return { ...rest, rounds: cup.rounds.slice(0, cup.index), ...(cup.roundGhosts ? { roundGhosts: cup.roundGhosts.slice(0, cup.index) } : {}) }
 }
 export function cupStandings(cup: CircuitCup): CupDriver[] {
   const totals = new Map<string, CupDriver>()

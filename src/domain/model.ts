@@ -68,21 +68,8 @@ export interface TrackStart {
 }
 
 /** A bounded replay attached to an explicitly shared creator time challenge. */
-export interface CreatorGhostChallenge {
-  readonly car: CarId
-  readonly laps: 1 | 2 | 3
-  readonly time: number
-  readonly frames: readonly {
-    readonly t: number
-    readonly x: number
-    readonly y: number
-    readonly angle: number
-    readonly z: number
-    readonly structureRunId: string | null
-    readonly cut?: boolean
-  }[]
-  readonly splits?: readonly number[]
-}
+import type { CreatorGhostChallenge } from './track/creatorGhostChallenge.js'
+export type { CreatorGhostChallenge } from './track/creatorGhostChallenge.js'
 
 export interface Track {
   readonly id: TrackId

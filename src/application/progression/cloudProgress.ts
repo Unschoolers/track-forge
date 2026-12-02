@@ -1,3 +1,4 @@
+import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
@@ -132,7 +133,8 @@ export interface CloudProgressPort {
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
-  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal): Promise<CupMutationResult>
+  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
+  weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
@@ -517,9 +519,21 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.cupBoardRequest(board, difficulty, { method: 'GET' }, signal, week)
   }
 
-  publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal) {
+  weeklyLeaderGhost(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
+    const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
+    return this.accountRequest('cup-leaderboard?' + query, { method: 'GET' }, async response => {
+      const body: unknown = await response.json()
+      if (!object(body) || !('leader' in body)) throw new Error('Weekly ghost response is invalid. Update the API.')
+      if (body.leader === null) return null
+      const leader = decodeWeeklyLeaderGhost(body.leader, week)
+      if (!leader) throw new Error('The leaderboard ghost is invalid.')
+      return leader
+    }, signal)
+  }
+
+  publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]) {
     return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name }) }, signal, run.week, 'publish')
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
   }
 
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {

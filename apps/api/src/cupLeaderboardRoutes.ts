@@ -1,3 +1,4 @@
+import { decodeWeeklySubmissionGhosts, decodeWeeklyLeaderGhost, MAX_WEEKLY_GHOST_JSON, type WeeklyRoundGhost } from '../../../src/domain/race/weeklyCupGhost.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
@@ -18,6 +19,7 @@ interface CupRecord {
   points: number
   timeMs: number
   rankKey: number
+  ghosts?: readonly WeeklyRoundGhost[]
   _etag?: string
 }
 function entry(row: CupRecord, id: string): CupBoardEntry {
@@ -60,8 +62,19 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         return row
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
     }
+    if (request.method === 'GET' && request.query.get('response') === 'leader-ghost') {
+      if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
+      const top = await withCosmosRetry(() => container.items.query<CupRecord>({
+        query: 'SELECT TOP 1 c.name, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
+      }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
+      const row = top.resources[0]
+      const leader = row?.ghosts ? decodeWeeklyLeaderGhost({ name: row.name, timeMs: row.timeMs, rounds: row.ghosts }, week) : null
+      if (row?.ghosts && !leader) throw new Error('Invalid stored leader replay.')
+      return response(200, { leader }, origin)
+    }
     if (request.method === 'POST') {
-      const body = await readBody(request)
+      const body = await readBody(request, board === SOLO_WEEKLY_BOARD ? MAX_WEEKLY_GHOST_JSON + 16384 : 16384)
       if (body.action === 'withdraw') {
         mutationAction = 'withdraw'
         // Freeze closed standings before deleting a result, and preserve an earned podium.
@@ -81,14 +94,16 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
         if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
         if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
+        const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run)
+        if (body.ghosts !== undefined && !ghosts) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
         // Register discovery before publishing so a successful result cannot lose its settlement path.
         if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
         const registeredName = await cupPlayerName(config, userId, name)
-        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name: registeredName, car: run.car, ...cupScore(run) }
+        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
           const previous = await read()
-          if (eligible(previous) && previous.timeMs <= candidate.timeMs) { saved = true; break }
+          if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) { saved = true; break }
           try {
             if (previous) {
               if (!previous._etag) throw new Error('Cup record missing ETag.')
