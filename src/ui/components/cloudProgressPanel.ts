@@ -59,6 +59,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
       connection: client.connectionDiagnostics?.() ?? null,
       startupFollowupPending: info?.startupFollowupPending ?? false,
+      lastPause: info?.lastPause ?? null,
       phase: info?.phase ?? null, errorPhase: info?.errorPhase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
       lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
       lastError: redact(error || info?.lastError || (client.connectionDiagnostics?.()?.lastAccountFailure
