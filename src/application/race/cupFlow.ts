@@ -21,6 +21,8 @@ interface CupFlowDependencies {
   readonly nearby: NearbyRace | undefined
   readonly raceSession: Pick<RaceSessionPort, 'start'>
   readonly geometry: TrackGeometryService
+  readonly rewardOwner?: () => string | undefined
+  readonly queueWeeklyReward?: (cup: CircuitCup) => void
 }
 
 /** Owns Cup commands, lineup validation, round launch and persistence.
@@ -77,7 +79,7 @@ export class CupFlow {
         break
       }
       case 'start-cup': {
-        if (this.state.overlay.type !== 'cup') break
+        if (this.state.overlay.type !== 'cup' || !this.preserveReward(this.state.cupProgress?.checkpoint)) break
         const ids = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
         if (!this.validateCupTracks(ids)) break
         this.preCupTrack = this.state.currentTrack
@@ -85,7 +87,7 @@ export class CupFlow {
         break
       }
       case 'start-weekly-cup': {
-        if (this.state.overlay.type !== 'cup') break
+        if (this.state.overlay.type !== 'cup' || !this.preserveReward(this.state.cupProgress?.checkpoint)) break
         if (!isWeeklyCupId(command.week) || command.week !== weeklyCupId(Date.now())) {
           this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
           break
@@ -93,7 +95,7 @@ export class CupFlow {
         const weekly = weeklyCup(command.week)
         if (!this.validateCupTracks(weekly.trackIds)) break
         this.preCupTrack = this.state.currentTrack
-        this.launchCupRace(createWeeklyCup(this.state.preferences.car, this.state.preferences.difficulty, command.week))
+        this.launchCupRace(createWeeklyCup(this.state.preferences.car, this.state.preferences.difficulty, command.week, this.dependencies.rewardOwner?.()))
         break
       }
       case 'host-nearby-cup': {
@@ -121,6 +123,7 @@ export class CupFlow {
       case 'next-cup-race':
         if (this.state.cup && (this.state.overlay.type === 'results' || this.state.overlay.type === 'cup-final')) {
           if (this.state.cup.index === cupRoundCount(this.state.cup) - 1) {
+            if (!this.preserveReward(this.state.cup)) break
             const placement = cupStandings(this.state.cup).findIndex((driver) => driver.id === 'player') + 1
             const previous = this.state.cupProgress?.bestPlacement ?? null
             const progress = { checkpoint: null, bestPlacement: placement > 0 ? Math.min(previous ?? placement, placement) : previous, lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
@@ -135,6 +138,19 @@ export class CupFlow {
     }
   }
 
+  private rewardError(cup: CircuitCup | null | undefined): string | null {
+    if (!cup) return null
+    try { this.dependencies.queueWeeklyReward?.(cup); return null }
+    catch (error) { return error instanceof Error ? error.message : 'Could not preserve the weekly reward.' }
+  }
+
+  private preserveReward(cup: CircuitCup | null | undefined): boolean {
+    const notice = this.rewardError(cup)
+    if (!notice) return true
+    this.update({ ...this.state, notice })
+    return false
+  }
+
   private saveCupProgress(progress: CupProgress): string | null {
     return this.dependencies.cupStore?.save(progress) === false
       ? 'Cup progress could not be saved on this device.'
@@ -144,7 +160,9 @@ export class CupFlow {
   persistCup(checkpoint: CircuitCup): { progress: CupProgress; notice: string | null } {
     const progress = { checkpoint, bestPlacement: this.state.cupProgress?.bestPlacement ?? null,
       lineup: this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS }
-    return { progress, notice: this.saveCupProgress(progress) }
+    const rewardError = this.rewardError(checkpoint)
+    const saveError = this.saveCupProgress(progress)
+    return { progress, notice: rewardError ?? saveError }
   }
 
   setCupLineup(lineup: readonly string[]): void {

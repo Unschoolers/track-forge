@@ -1,6 +1,9 @@
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PersonalSync } from '@/application/progression/personalSync'
+import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
+import { decodeWeeklyRewardSubmission, type RewardIntegrity } from '@/domain/progression/rewards'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { syncRetryAt } from '@/application/progression/cloudSyncRetry'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -15,7 +18,7 @@ import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
 import { decideTrackSelection } from '@/application/race/trackSelectionPolicy'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import { DEFAULT_CUP_TRACK_IDS, recordCupResult, retryCupRace } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, completedCupSubmission, recordCupResult, retryCupRace, type CircuitCup } from '@/application/race/circuitCup'
 import type {
   CupStore,
   LastRace,
@@ -62,6 +65,7 @@ export interface AppControllerDependencies {
   readonly cupStore?: CupStore
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
+  readonly cloudRewardQueue?: CloudRewardQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
@@ -111,6 +115,7 @@ export class AppController {
   private cloudForeground = true
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
+  private rewardHistory: { owner: string; integrity: RewardIntegrity } | undefined
   private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
@@ -179,6 +184,8 @@ export class AppController {
       tracks: () => this.library.list(),
       librarySnapshot: () => this.librarySnapshot(),
       goHome: () => this.dispatch({ type: 'go-home' }),
+      rewardOwner: () => this.cloudOwner(),
+      queueWeeklyReward: cup => this.queueWeeklyReward(cup),
       cupStore: dependencies.cupStore,
       nearby: dependencies.nearby,
       raceSession: dependencies.raceSession,
@@ -249,7 +256,7 @@ export class AppController {
         const { cup } = this.state
         const { standings } = snapshot.result
         if (cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
-          const updated = recordCupResult(retryCupRace(cup), standings)
+          const updated = recordCupResult(retryCupRace(cup), standings, cup.completedAt ?? this.now())
           const { progress, notice } = this.cupFlow.persistCup(updated)
           this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
         }
@@ -265,7 +272,7 @@ export class AppController {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
       }
-      const cup = this.state.cup ? recordCupResult(this.state.cup, snapshot.result.standings) : null
+      const cup = this.state.cup ? recordCupResult(this.state.cup, snapshot.result.standings, this.now()) : null
       const scores = this.scoresForTracks(this.state.tracks)
       const track = this.state.currentTrack
       const previousMedal = track ? timeMedal(track, this.state.scoresByTrack[track.id] ?? []) : null
@@ -1249,13 +1256,23 @@ export class AppController {
     this.cloudSyncEvents.publish()
   }
 
+  private queueWeeklyReward(cup: CircuitCup): void {
+    if (!cup.rewardOwner || cup.completedAt === undefined || !this.dependencies.cloudRewardQueue) return
+    const submission = decodeWeeklyRewardSubmission({ run: completedCupSubmission(cup), completedAt: cup.completedAt })
+    if (submission) this.dependencies.cloudRewardQueue.enqueue(cup.rewardOwner, submission)
+  }
+
   cloudSyncInfo(): CloudSyncInfo {
     const cloud = this.dependencies.cloudProgress
     const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.()
     const history = owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
     let pendingActivities: number | null = null
+    let pendingRewards: number | null = null
     let queueError: string | null = null
-    try { if (owner) pendingActivities = this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null }
+    try { if (owner) {
+      pendingActivities = this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null
+      pendingRewards = this.dependencies.cloudRewardQueue?.pendingCount(owner) ?? null
+    } }
     catch (error) { queueError = error instanceof Error ? error.message : 'Pending activity storage unavailable.' }
     return {
       enabled: this.dependencies.personalSync?.enabled() ?? false,
@@ -1265,6 +1282,8 @@ export class AppController {
       lastError: queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
       lastResult: history?.lastResult ?? null,
       pendingActivities,
+      pendingRewards,
+      rewardIntegrity: this.rewardHistory?.owner === owner ? this.rewardHistory?.integrity ?? null : null,
       startupFollowupPending: this.startupFollowupPending && this.followupOwner === owner,
       nextRetryAt: this.followupOwner === owner ? this.followupRetryAt : null,
       phase: history?.phase ?? null,
@@ -1320,6 +1339,23 @@ export class AppController {
       })
       checkAccount()
       if (history?.errorPhase === 'quests') { history.lastError = null; history.errorPhase = null }
+      let recoveredRewards = 0
+      if (account.progress && cloud.reconcileRewards && (explicit || this.canRunAutomaticSync())) {
+        phase('rewards')
+        report?.(.35, 'Recovering earned rewards')
+        // A completed checkpoint is a second durable source if the outbox write failed.
+        const checkpoint = this.state.cupProgress?.checkpoint
+        if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
+        await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
+        checkAccount()
+        const integrity = await cloud.reconcileRewards(signal)
+        checkAccount()
+        this.rewardHistory = { owner: account.userId, integrity }
+        recoveredRewards = integrity.recovered
+        if (recoveredRewards || (integrity.inventoryRevision ?? 0) > account.progress.revision) { await cloud.refresh(signal, false); checkAccount() }
+        if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
+        if (history?.errorPhase === 'rewards') { history.lastError = null; history.errorPhase = null }
+      }
       const sync = this.dependencies.personalSync
       let result = 'Cloud inventory and activities synchronized.'
       const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
@@ -1350,6 +1386,7 @@ export class AppController {
           return this.personalSyncNotice
         }
       } else if (fullSync && history) { history.lastError = null; history.errorPhase = null }
+      if (recoveredRewards) result += ' · ' + recoveredRewards + ' earned reward(s) recovered.'
       if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
       if (history && fullSync) {
         history.lastResult = result
@@ -1747,7 +1784,7 @@ export class AppController {
     this.events.publish({ type: 'state-changed', snapshot: normalized })
     if (this.startupFollowupPending && normalized.mode === 'home' && normalized.overlay.type === 'none') {
       queueMicrotask(() => this.drainStartupFollowup())
-    } else if (enteringHome && this.usesCloudProgress() && (this.dependencies.cloudActivityQueue || this.dependencies.personalSync)) {
+    } else if (enteringHome && this.usesCloudProgress() && (this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync)) {
       queueMicrotask(() => { if (!this.destroyed) this.requestStartupFollowup() })
     }
   }

@@ -53,7 +53,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions): HTM
     const startWeekly = actions.startWeekly
     frame.body.append(element('h3', 'cup-lineup-heading', 'Weekly World Cup'),
       element('p', 'modal-subtitle', weekly.trackIds.map(id => tracks.find(track => track.id === id)?.name ?? id).join(' → ')),
-      element('p', 'cup-format-note', 'Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · Monday 00:00 UTC. Publish a finish to unlock the ' + weekly.car + ' World Cup racer collectible.'),
+      element('p', 'cup-format-note', 'Resets ' + new Date(weekly.endsAt).toISOString().slice(0, 10) + ' · Monday 00:00 UTC. Finish while connected or with a remembered account to earn the ' + weekly.car + ' World Cup racer collectible.'),
       button('START WEEKLY CUP', 'start-weekly-cup', () => startWeekly(weekly.week), 'button cup-secondary-action'))
   }
   frame.body.append(lineupHeading, list)

@@ -24,6 +24,7 @@ import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferenc
 import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
+import { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
@@ -119,7 +120,7 @@ const controller = new AppController({
   nearby,
   cupStore: new BrowserCupRepository(storage),
   isOnline: () => navigator.onLine,
-  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
+  ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage), cloudRewardQueue: new CloudRewardQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
   scoreStore,
