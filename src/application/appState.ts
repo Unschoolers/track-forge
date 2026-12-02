@@ -166,6 +166,7 @@ export type AppCommand =
   | { readonly type: 'cup-move-track'; readonly index: number; readonly direction: -1 | 1 }
   | { readonly type: 'host-nearby-cup' }
   | { readonly type: 'start-cup' }
+  | { readonly type: 'start-weekly-cup'; readonly week: number }
   | { readonly type: 'resume-cup' }
   | { readonly type: 'next-cup-race' }
   | { readonly type: 'pause-race' }
