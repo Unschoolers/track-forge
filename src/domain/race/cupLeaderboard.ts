@@ -33,6 +33,7 @@ export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean 
 export const CUP_DIFFICULTIES = ['easy', 'normal', 'hard'] as const
 type CupDifficulty = typeof CUP_DIFFICULTIES[number]
 export const CUP_POINTS = [10, 6, 4, 2] as const
+export const CUP_RANKING = 'time-v1' as const
 const MAX_ROUND_MS = 3_600_000
 export function isCupBoard(value: unknown): value is CupBoard {
   return value === 'weekly-v1' || (typeof value === 'string' && Object.hasOwn(CUP_BOARDS, value))
@@ -59,7 +60,7 @@ export interface CupBoardEntry {
   readonly timeMs: number
   readonly mine: boolean
 }
-export interface CupLeaderboard { readonly entries: readonly CupBoardEntry[]; readonly personalBest: CupBoardEntry | null; readonly weeklyReward?: string }
+export interface CupLeaderboard { readonly entries: readonly CupBoardEntry[]; readonly personalBest: CupBoardEntry | null; readonly weeklyReward?: string; readonly ranking?: typeof CUP_RANKING }
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
 export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
@@ -76,10 +77,15 @@ export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   }
   return { board: value.board, difficulty: value.difficulty, car: value.car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
 }
+/** Display score only: rank and personal-best replacement use exact elapsed milliseconds. */
+export function cupPerformanceScore(timeMs: number): number {
+  if (!Number.isSafeInteger(timeMs) || timeMs <= 0) throw new Error('Invalid Cup elapsed time.')
+  return Math.floor(1_000_000_000 / timeMs)
+}
 export function cupScore(submission: CupSubmission) {
   const points = submission.rounds.reduce((sum, round) => sum + round.points, 0)
   const timeMs = submission.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-  // Single numeric index: greater points always win, then lower elapsed time.
+  // Keep the historic key for rollback compatibility; never use it for the new ranking.
   return { points, timeMs, rankKey: (40 - points) * (4 * MAX_ROUND_MS + 1) + timeMs }
 }
 export function validCupName(value: unknown): value is string {
@@ -103,5 +109,7 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
   if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):world-cup-racer$/.test(value.weeklyReward))) return undefined
-  return { entries, personalBest, ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}) }
+  if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
+  return { entries, personalBest, ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
+    ...(value.ranking === CUP_RANKING ? { ranking: CUP_RANKING } : {}) }
 }

@@ -6,7 +6,7 @@ import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
 import { recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement } from './repository.js'
-import { weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
+import { CUP_RANKING, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -29,8 +29,11 @@ function setup() {
   let version = 0
   const key = (id: string, pk: string) => pk + ':' + id
   const save = (row: Row) => rows.set(key(row.id, row.leaderboardId), { ...row, _etag: String(++version) })
-  const query = vi.fn((_query: unknown, options: { partitionKey: string }) => ({
-    fetchAll: async () => ({ resources: [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best').sort((a, b) => a.rankKey - b.rankKey).slice(0, 25) }),
+  const query = vi.fn((spec: { query: string }, options: { partitionKey: string }) => ({
+    fetchAll: async () => {
+      if (!spec.query.includes('ORDER BY c.timeMs ASC')) throw new Error('Expected elapsed-time index')
+      return { resources: [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best').sort((a, b) => a.timeMs - b.timeMs).slice(0, 25) }
+    },
   }))
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { query, create: async (row: Row) => {
@@ -58,25 +61,47 @@ it('requires authentication before reading or writing Cup records', async () => 
   expect((await f.publish('Racer', 10, 10000)).status).toBe(401)
   expect(cosmosContainer).not.toHaveBeenCalled()
 })
-it('keeps the best per account, sorts by points then time, isolates difficulty, and supports withdrawal', async () => {
+it('keeps the fastest per account regardless of placement points, isolates difficulty, and supports withdrawal', async () => {
   const f = setup()
   expect((await f.publish('First', 10, 20000)).status).toBe(200)
   await f.publish('Slower', 10, 30000)
   expect(f.rows.size).toBe(1)
-  await f.publish('First', 10, 18000)
+  await f.publish('First', 6, 18000)
+  await f.publish('Slower with more points', 10, 19000)
   vi.mocked(gameUser).mockResolvedValue('222')
   await f.publish('Second', 6, 10000)
   await f.publish('Easy', 10, 10000, 'easy')
   const result = await f.read()
-  expect(result.jsonBody).toEqual({ entries: [
-    { name: 'First', car: 'red', points: 30, timeMs: 54000, mine: false },
+  expect(result.jsonBody).toEqual({ ranking: CUP_RANKING, entries: [
     { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true },
+    { name: 'First', car: 'red', points: 18, timeMs: 54000, mine: false },
   ], personalBest: { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true } })
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
 })
 
+
+it('migrates old points-ranked records without rewriting them and preserves exact millisecond ordering', async () => {
+  const f = setup()
+  // Seed the same document shape and points-first key written by the old API.
+  await f.publish('Old champion', 10, 30000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Old runner-up', 6, 20000)
+  const before = [...f.rows.entries()]
+  const result = await f.read()
+  expect(result.jsonBody).toMatchObject({ ranking: CUP_RANKING, entries: [
+    { name: 'Old runner-up', timeMs: 60000 },
+    { name: 'Old champion', timeMs: 90000 },
+  ] })
+  expect([...f.rows.entries()]).toEqual(before)
+  // Same displayed score (16,666) but the 1ms improvement must still win.
+  const row = [...f.rows.values()].find(r => r.name === 'Old runner-up')!
+  row.timeMs = 60001
+  row.rankKey += 1
+  await f.publish('Faster by one millisecond', 2, 20000)
+  expect((await f.read()).jsonBody).toMatchObject({ personalBest: { name: 'Faster by one millisecond', timeMs: 60000 } })
+})
 
 it('isolates weeks, rejects late publication, and permits idempotent recovery of a participation reward', async () => {
   vi.useFakeTimers()
@@ -106,7 +131,7 @@ it('isolates weeks, rejects late publication, and permits idempotent recovery of
   expect(earned.has(week)).toBe(true)
   vi.setSystemTime(now + 7 * 86400000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)
-  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ entries: [], personalBest: null })
+  expect((await weekly('GET', week + 7)).jsonBody).toEqual({ ranking: CUP_RANKING, entries: [], personalBest: null })
   expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
   expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:world-cup-racer' })
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(200)
