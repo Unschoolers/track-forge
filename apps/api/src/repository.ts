@@ -277,7 +277,8 @@ type RewardSpec =
   | { readonly source: 'quest'; readonly period: QuestPeriod; readonly periodId: number; readonly reward: QuestReward; readonly earnedAt: number };
 interface RewardEntitlement {
   id: string; userId: string; kind: 'reward-entitlement'; schemaVersion: 1;
-  spec: RewardSpec; recordedAt: number; status: 'pending' | 'granted'; grantedAt?: number; ttl: -1; _etag?: string;
+  spec: RewardSpec; recordedAt: number; status: 'pending' | 'granted'; grantedAt?: number;
+  attempts?: number; lastAttemptAt?: number; lastFailure?: 'conflict' | 'unavailable'; ttl: -1; _etag?: string;
 }
 interface OutfitReceipt {
   id: string; userId: string; kind: 'reward-grant'; entitlementId: string; outfitId: string; grantedAt: number; ttl: -1;
@@ -290,6 +291,9 @@ function validateReward(row: RewardEntitlement, userId: string, id: string): Rew
   if (row.kind !== 'reward-entitlement' || row.schemaVersion !== 1 || row.userId !== userId || row.id !== id ||
       !row._etag || !Number.isSafeInteger(row.recordedAt) || row.recordedAt < 0 ||
       (row.status !== 'pending' && row.status !== 'granted') ||
+      (row.attempts !== undefined && (!Number.isSafeInteger(row.attempts) || row.attempts < 0)) ||
+      (row.lastAttemptAt !== undefined && (!Number.isSafeInteger(row.lastAttemptAt) || row.lastAttemptAt < 0)) ||
+      (row.lastFailure !== undefined && row.lastFailure !== 'conflict' && row.lastFailure !== 'unavailable') ||
       (row.status === 'granted' && (!Number.isSafeInteger(row.grantedAt) || row.grantedAt! < row.recordedAt)) ||
       !spec || (spec.source === 'weekly-cup' ? !isWeeklyCupId(spec.week) || weeklyCup(spec.week).reward !== spec.outfitId
         : spec.source !== 'quest' || (spec.period !== 'daily' && spec.period !== 'weekly') ||
@@ -309,7 +313,7 @@ async function ensureReward(config: ApiConfig, userId: string, spec: RewardSpec,
   const existing = await readReward(config, userId, id);
   if (existing) return existing;
   const row: RewardEntitlement = { id, userId, kind: 'reward-entitlement', schemaVersion: 1,
-    spec, recordedAt: now, status: 'pending', ttl: -1 };
+    spec, recordedAt: now, status: 'pending', attempts: 0, lastAttemptAt: 0, ttl: -1 };
   try { await container(config).items.create(row); }
   catch (error) { if (!isConflictError(error)) throw error; }
   const saved = await readReward(config, userId, id);
@@ -387,25 +391,42 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
     const latest = await readReward(config, row.userId, row.id);
     if (!latest) throw new Error('Reward entitlement disappeared.');
     if (latest.status === 'granted') return;
-    const { _etag, ...document } = latest;
+    const { _etag, lastFailure: _lastFailure, ...document } = latest;
     try {
-      await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt) },
+      await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt),
+        attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now },
         { accessCondition: { type: 'IfMatch', condition: _etag! } });
       return;
     } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
   }
   throw new HttpError(409, 'Reward status changed; retry.');
 }
+async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, now: number, error: unknown): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const latest = await readReward(config, row.userId, row.id);
+    if (!latest) throw new Error('Reward entitlement disappeared.');
+    if (latest.status === 'granted') return;
+    const { _etag, ...document } = latest;
+    try {
+      await container(config).item(row.id, row.userId).replace({ ...document, attempts: (latest.attempts ?? 0) + 1,
+        lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' },
+        { accessCondition: { type: 'IfMatch', condition: _etag! } });
+      return;
+    } catch (cause) { if (!isPreconditionFailedError(cause)) throw cause; }
+  }
+  throw new HttpError(409, 'Reward failure status changed; retry.');
+}
 export async function deliverWeeklyCupEntitlement(config: ApiConfig, userId: string, week: number, now: number): Promise<string | null> {
   const row = await readReward(config, userId, 'reward:cup:' + week);
   if (!row) return null;
-  await deliverReward(config, row, now);
+  try { await deliverReward(config, row, now); }
+  catch (error) { await recordRewardFailure(config, row, now, error); throw error; }
   return weeklyCup(week).reward;
 }
 async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolean): Promise<RewardEntitlement[]> {
   const result = await withCosmosRetry(() => container(config).items.query<RewardEntitlement>({
     query: 'SELECT TOP 26 * FROM c WHERE c.kind = @kind AND c.userId = @user' +
-      (pendingOnly ? ' AND c.status = @status ORDER BY c.recordedAt ASC' : ' ORDER BY c.recordedAt DESC'),
+      (pendingOnly ? ' AND c.status = @status ORDER BY c.lastAttemptAt ASC' : ' ORDER BY c.recordedAt DESC'),
     parameters: [{ name: '@kind', value: 'reward-entitlement' }, { name: '@user', value: userId },
       ...(pendingOnly ? [{ name: '@status', value: 'pending' }] : [])],
   }, { partitionKey: userId, maxItemCount: 26 }).fetchAll());
@@ -424,13 +445,15 @@ export async function inspectRewardIntegrity(config: ApiConfig, userId: string, 
       if (!current?.ownedOutfits.includes(row.spec.outfitId)) missingOutfits++;
     } else if (!await readPaintTransaction(config, userId, 'paint:' + row.id.slice('reward:'.length))) missingReceipts++;
   }
+  if (audit && current) missingOutfits += current.seasonalProgress?.filter(event => event.completed && event.rewardOutfitId && !current.ownedOutfits.includes(event.rewardOutfitId)).length ?? 0;
   return { sampled: Math.min(rows.length, 25), complete: rows.length <= 25, pending: Math.min(pending.length, 25),
     pendingMore: pending.length > 25, audited: audit, missingReceipts: audit ? missingReceipts : null, missingOutfits: audit ? missingOutfits : null,
     inventoryRevision: current?.revision ?? null,
     currentQuestEntitlements: current ? claimableRewards(current.ledger.daily, 'daily').length + claimableRewards(current.ledger.weekly, 'weekly').length : 0,
     completedSeasonal: current?.seasonalProgress?.filter(event => event.completed).length ?? 0,
     recent: rows.slice(0, 25).map(row => ({ id: row.id, source: row.spec.source, status: row.status,
-      recordedAt: row.recordedAt, grantedAt: row.grantedAt ?? null,
+      recordedAt: row.recordedAt, grantedAt: row.grantedAt ?? null, attempts: row.attempts ?? 0,
+      lastFailure: row.lastFailure ?? null,
       label: row.spec.source === 'weekly-cup' ? row.spec.outfitId : row.spec.period + ' ' + row.spec.reward })),
   };
 }
@@ -439,7 +462,10 @@ export async function reconcileRewardEntitlements(config: ApiConfig, userId: str
   if (!current) throw new HttpError(409, 'Initialize your inventory first.');
   await preserveExpiredQuestRewards(config, current, now);
   const pending = await rewardRows(config, userId, true);
-  let recovered = 0;
-  for (const row of pending.slice(0, 25)) { await deliverReward(config, row, now); recovered++; }
-  return { recovered, ...(await inspectRewardIntegrity(config, userId, false)) };
+  let recovered = 0, failed = 0;
+  for (const row of pending.slice(0, 25)) {
+    try { await deliverReward(config, row, now); recovered++; }
+    catch (error) { await recordRewardFailure(config, row, now, error); failed++; }
+  }
+  return { recovered, failed, ...(await inspectRewardIntegrity(config, userId, false)) };
 }
