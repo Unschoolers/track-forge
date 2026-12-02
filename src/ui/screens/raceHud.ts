@@ -421,13 +421,14 @@ export function createRaceHud(
     raceBanner.classList.toggle('visible', showBanner)
     if ((!racing || now >= bannerUntil) && raceBanner.textContent) raceBanner.replaceChildren()
     lastLap = telemetry.lap
-    const ghostRace = (snapshot.setup?.mode === 'ghost' || snapshot.setup?.showBestGhost) && snapshot.ghostTime !== undefined
+    const ghostRace = (snapshot.setup?.mode === 'ghost' || snapshot.setup?.showBestGhost || snapshot.setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
     const openRoute = telemetry.routeKind === 'point-to-point'
     const timeTrial = snapshot.setup?.mode === 'time-trial'
-    positionValue.textContent = nearby && !telemetry.positionKnown ? 'LIVE' : timeTrial ? 'SOLO' : ghostRace
+    positionValue.textContent = nearby && !telemetry.positionKnown ? 'LIVE' : ghostRace
       ? formatRaceTime(snapshot.ghostTime ?? 0)
+      : timeTrial ? 'SOLO'
       : `${telemetry.position}/${Math.max(telemetry.position, telemetry.vehicleCount)}`
-    positionLabel.textContent = nearby ? 'NEARBY' : timeTrial ? 'TIME TRIAL' : ghostRace ? 'GHOST TARGET' : 'POSITION'
+    positionLabel.textContent = nearby ? 'NEARBY' : ghostRace ? (snapshot.setup?.weeklyGhostName ?? 'GHOST TARGET') : timeTrial ? 'TIME TRIAL' : 'POSITION'
     lapValue.textContent = openRoute ? `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * 100)}%` : `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`
     timeValue.textContent = formatRaceTime(telemetry.elapsed)
     const bestLap = telemetry.bestLapTime

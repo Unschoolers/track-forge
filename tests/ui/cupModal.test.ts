@@ -161,14 +161,14 @@ describe('Championship event presentation', () => {
     expect(overlay.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(3)
   })
 
-  it('requires the featured car with Garage tuning and preserves track order and ghost selection', () => {
+  it('requires the featured car with Garage tuning and preserves track order and fixes the global leader as opponent', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(Date.UTC(2026, 11, 1))
       const initial = state([])
       const callbacks = actions()
       const overlay = createCupModal({ ...initial, preferences: { ...initial.preferences, car: 'red' },
-        overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+        overlay: { type: 'cup', view: 'weekly' } }, callbacks, undefined, { account: { userId: '123', progress: null } })
       expect(overlay.querySelector('.cup-reward-title')?.textContent).toBe('Blue World Cup racer')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Blue only')
       expect(overlay.querySelector('.cup-weekly-facts')?.textContent).toContain('Garage tuning allowed')
@@ -178,16 +178,14 @@ describe('Championship event presentation', () => {
         .toEqual(['Harbor Grid', 'Canyon Run', 'Playroom Clover'])
       expect([...overlay.querySelectorAll('.cup-round-label')].map(node => node.textContent))
         .toEqual(['Round 1', 'Round 2', 'Round 3'])
-      const ghost = overlay.querySelector<HTMLInputElement>('.cup-ghost-choice input')
-      expect(ghost?.checked).toBe(false)
+      expect(overlay.querySelector('.cup-ghost-choice input')).toBeNull()
+      expect(overlay.querySelector('.cup-ghost-choice')?.textContent).toContain('Global leader ghost')
+      const disconnected = createCupModal({ ...initial, overlay: { type: 'cup', view: 'weekly' } }, callbacks)
+      expect(disconnected.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')?.disabled).toBe(true)
       const start = overlay.querySelector<HTMLButtonElement>('[data-action="start-weekly-cup"]')
       expect(start?.disabled).toBe(false)
       start?.click()
-      expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000, false)
-      ghost?.click()
-      expect(ghost?.checked).toBe(true)
-      start?.click()
-      expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000, true)
+      expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000)
       overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-leaderboard"]')?.click()
       expect(callbacks.navigate).toHaveBeenLastCalledWith('leaderboard')
     } finally { vi.useRealTimers() }

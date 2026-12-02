@@ -1,4 +1,20 @@
-import { isCarId, type CreatorGhostChallenge } from '@/domain/model'
+import { isCarId, type CarId } from '../carId.js'
+
+export interface CreatorGhostChallenge {
+  readonly car: CarId
+  readonly laps: 1 | 2 | 3
+  readonly time: number
+  readonly frames: readonly {
+    readonly t: number
+    readonly x: number
+    readonly y: number
+    readonly angle: number
+    readonly z: number
+    readonly structureRunId: string | null
+    readonly cut?: boolean
+  }[]
+  readonly splits?: readonly number[]
+}
 
 export const MAX_CREATOR_GHOST_FRAMES = 3_000
 export const MAX_CREATOR_GHOST_SPLITS = 1_200

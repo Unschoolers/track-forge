@@ -25,9 +25,9 @@ export function response(status: number, body?: unknown, origin?: string): HttpR
   }
 }
 
-export async function readBody(request: HttpRequest): Promise<Record<string, unknown>> {
+export async function readBody(request: HttpRequest, maxLength = 16384): Promise<Record<string, unknown>> {
   const raw = await request.text()
-  if (raw.length > 16384) throw new HttpError(413, 'Request too large.')
+  if (raw.length > maxLength) throw new HttpError(413, 'Request too large.')
   let body: unknown
   try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid JSON.') }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new HttpError(400, 'Expected an object.')

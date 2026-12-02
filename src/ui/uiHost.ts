@@ -742,11 +742,12 @@ export class DomUiHost implements UiHost {
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
-          startWeekly: (week, showBestGhost) => this.controller.dispatch({ type: 'start-weekly-cup', week, ...(showBestGhost ? { showBestGhost } : {}) }),
+          startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
         }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
           rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
+          reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
           integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
         if (state.overlay.view === 'completed') this.appendPendingCupResults(modal, state)
         return state.overlay.view === 'leaderboard' ? this.attachCupLeaderboard(modal, state) : modal

@@ -57,6 +57,9 @@ export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-pra
 
 export interface RaceSetup {
   readonly showBestGhost?: boolean
+  /** Explicit remote opponent; null never falls back to a local personal best. */
+  readonly weeklyGhost?: GhostRun | null
+  readonly weeklyGhostName?: string
   readonly playerTuning?: PlayerTuning
   readonly lighting?: LightingMode
   readonly car: CarId
@@ -256,6 +259,7 @@ export class RaceSession implements RaceSessionPort {
     const boostPractice = setup.mode === 'boost-practice'
     const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
     this.bestGhost = nearby || boostPractice ? null
+      : setup.weeklyGhost !== undefined ? setup.weeklyGhost
       : challenge ? (challenge.laps === setup.laps ? challenge : null)
         : this.dependencies.ghostStore?.load(track, setup) ?? null
     const resolved = { ...setup, lighting: setup.lighting ?? track.lighting, mode: setup.mode === 'ghost' && !this.bestGhost ? (routeKind === 'point-to-point' ? 'time-trial' as const : 'normal' as const) : setup.mode ?? 'normal' }
@@ -274,7 +278,7 @@ export class RaceSession implements RaceSessionPort {
     })
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
     this.timing = new LapTiming(
-      (setup.mode === 'ghost' || setup.showBestGhost) && this.bestGhost?.splits?.length === setup.laps * gatesPerLap
+      (setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null) && this.bestGhost?.splits?.length === setup.laps * gatesPerLap
         ? this.bestGhost.splits : undefined,
       gatesPerLap,
     )
@@ -559,7 +563,7 @@ export class RaceSession implements RaceSessionPort {
       const player = resultState.vehicles.find((vehicle) => vehicle.player)
       if (track && setup && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
           result.outcome === 'finished' && result.playerTime !== null) {
-        const frames = this.recording?.finish(player, resultState.elapsed)
+        const frames = this.recording?.finish(player, result.playerTime)
         if (frames) {
           const splits = this.timing.complete(setup.laps)
           this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
@@ -701,8 +705,8 @@ export class RaceSession implements RaceSessionPort {
       state,
       standings,
       result,
-      ghost: (setup?.mode === 'ghost' || setup?.showBestGhost) && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null,
-      ...((setup?.mode === 'ghost' || setup?.showBestGhost) && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
+      ghost: (setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null) && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null,
+      ...((setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null) && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
       telemetry: {
         routeKind: normalizeRouteKind(track?.routeKind),
         routeProgress: player ? Math.max(0, Math.min(1, raceProgress(player, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind)) / Math.max(1, state.path.points.length - 1))) : 0,

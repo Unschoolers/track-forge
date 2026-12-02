@@ -1,3 +1,4 @@
+import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
@@ -279,7 +280,15 @@ export class AppController {
         this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
       }
-      const cup = this.state.cup ? recordCupResult(this.state.cup, snapshot.result.standings, this.now()) : null
+      let cup = this.state.cup ? recordCupResult(this.state.cup, snapshot.result.standings, this.now()) : null
+      if (cup?.solo && cup.weeklyId !== undefined && cup.rounds.length === cup.index + 1 && snapshot.track && snapshot.setup) {
+        const track = snapshot.track
+        const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
+        const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay },
+          cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs)
+        const rounds = [...(cup.roundGhosts ?? Array.from({ length: cup.index }, () => null))].slice(0, cup.index)
+        cup = { ...cup, roundGhosts: [...rounds, ghost ?? null] }
+      }
       const scores = this.scoresForTracks(this.state.tracks)
       const track = this.state.currentTrack
       const previousMedal = track ? timeMedal(track, this.state.scoresByTrack[track.id] ?? []) : null

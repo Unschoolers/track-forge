@@ -21,7 +21,7 @@ export interface CupMenuActions {
   readonly removeTrack: (index: number) => void
   readonly moveTrack: (index: number, direction: -1 | 1) => void
   readonly start: () => void
-  readonly startWeekly?: (week: number, showBestGhost?: boolean) => void
+  readonly startWeekly?: (week: number) => void
   readonly resume: () => void
   readonly hostNearby?: () => void
 }
@@ -68,7 +68,7 @@ function cupName(ids: readonly string[], weeklyId?: number): string {
   return board === 'classic-v1' ? titles.classic : board === 'curated-v1' ? titles.curated : titles.custom
 }
 
-export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined }): HTMLElement {
+export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
   const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
   const frame = createModalFrame(view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
@@ -172,8 +172,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     reward.append(dateRange, copy, portrait)
     frame.body.append(reward)
   }
-  const ghostChoice = element('input')
-  ghostChoice.type = 'checkbox'
+  const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
   if (view === 'weekly') {
     const facts = element('div', 'cup-weekly-facts')
     const fact = (icon: keyof typeof cupIconPaths, label: string, detail: string) => {
@@ -236,12 +235,13 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   })
   frame.body.append(heading, list)
   if (view === 'weekly') {
-    const ghostLabel = element('label', 'cup-ghost-choice')
+    const ghostLabel = element('div', 'cup-ghost-choice')
     const copy = element('span', 'cup-ghost-copy')
-    copy.append(element('strong', '', 'Personal-best ghost'), element('small', '', 'Show if available'))
-    ghostChoice.setAttribute('aria-label', 'Show personal-best ghost (if available)')
-    ghostLabel.append(cupIcon('ghost'), copy, ghostChoice)
+    copy.append(element('strong', '', 'Global leader ghost'), element('small', '', 'Race the current #1 player. Solo until a leader replay is available.'))
+    ghostLabel.append(cupIcon('ghost'), copy)
     frame.body.append(ghostLabel, destination('leaderboard', 'Global standings'))
+    if (!connected) frame.body.append(element('p', 'cup-format-note', 'Connect your Google account in Profile to enter the Weekly Cup.'))
+    if (state.notice) frame.body.append(element('p', 'cup-format-note', state.notice))
   }
   if (editable) {
     const add = button('+ Add track', 'cup-add-track', actions.addTrack, 'button')
@@ -253,9 +253,9 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const start = hosting && actions.hostNearby
     ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
     : view === 'weekly' && weekly && actions.startWeekly
-      ? button('Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week, ghostChoice.checked), 'button button-primary')
+      ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
       : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
-  start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly))
+  start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
   frame.footer.append(start)
   return frame.overlay
 }

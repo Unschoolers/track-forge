@@ -109,16 +109,29 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
-  it('starts a real weekly solo race with the featured car and its garage tuning, fixed grid and no AI', () => {
+  it('rejects Weekly Cup entry without a connected Google account', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 10, 30))
-    const { controller, raceSession } = setup(undefined, true)
+    const { controller, raceSession } = setup()
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000 })
+      expect(raceSession.start).not.toHaveBeenCalled()
+      expect(controller.snapshot().notice).toContain('Connect your Google account')
+    } finally { controller.destroy(); vi.useRealTimers() }
+  })
+  it('starts a real weekly solo race with the featured car and its garage tuning, fixed grid and no AI', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 10, 30))
+    const cloud = { snapshot: () => ({ userId: '123', progress: null }), weeklyLeaderGhost: async () => null } as unknown as CloudProgressPort
+    const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
     try {
       controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red', difficulty: 'hard', playerBuilds: { ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 4 } } } })
       controller.dispatch({ type: 'open-cup' })
       controller.dispatch({ type: 'start-weekly-cup', week: Date.UTC(2026, 10, 30) / 86400000, showBestGhost: true })
+      await vi.waitFor(() => expect(controller.snapshot().cup?.solo).toBe(true))
       const race = raceSession.snapshot()
-      expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], showBestGhost: true })
+      expect(race.setup).toMatchObject({ car: 'blue', mode: 'time-trial', difficulty: 'normal', laps: 1, gridPositions: [0, 1, 2, 3], weeklyGhost: null })
       expect(race.setup?.playerTuning?.allocation).toMatchObject({ speed: 8, acceleration: 4 })
       expect(race.state?.vehicles).toHaveLength(1)
       expect(race.state?.vehicles[0]?.player).toBe(true)
