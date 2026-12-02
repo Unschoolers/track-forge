@@ -251,7 +251,7 @@ export class CupFlow {
       // Repeating the server request is safe because it only retains the account's best.
       if (!error) this.update({ ...this.state, cupProgress: saved })
       notice = error ? 'Result accepted online, but local confirmation could not be saved. Retry from Completed Cups.' :
-        run.week !== undefined ? 'Cup published · Weekly reward unlocks after the season ends.' : 'Cup published · Your best is saved online.'
+        run.week !== undefined ? 'Cup published · Podium rewards are based on final weekly standings.' : 'Cup published · Your best is saved online.'
     } catch (error) {
       if (controller.signal.aborted) return
       notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')

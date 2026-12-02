@@ -1,11 +1,12 @@
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, completedCupSubmission, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import { racerArtwork } from '@/presentation/racerArtwork'
+import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { CUP_DIFFICULTIES, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, PODIUM_CUP_START, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
@@ -90,7 +91,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const pending = pendingCupPublications(state.cupProgress).length
     if (completed || pending) frame.body.append(destination('completed', pending ? pending + ' pending publication' + (pending === 1 ? '' : 's') : state.cupProgress?.lastCompletedPublished ? 'Latest result · Published' : 'Latest result · Saved locally', '✓'))
     if (weekly && actions.startWeekly) {
-      const featured = destination('weekly', '3 races · ' + capitalize(weekly.car) + ' racer reward', '★', weekly.trackIds)
+      const featured = destination('weekly', '3 races · ' + (weekly.week >= PODIUM_CUP_START ? 'Top 3 racer reward' : 'Podium rewards next week'), '★', weekly.trackIds)
       featured.classList.add('cup-featured')
       featured.dataset.featuredCar = weekly.car
       frame.body.append(featured)
@@ -116,16 +117,16 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   if (view === 'weekly' && weekly) {
     const reward = element('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
-    const owner = rewardContext?.account?.userId ?? rewardContext?.rememberedOwner
-    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.reward)
-    const earned = Boolean(owner && (rewardContext?.integrity?.recent.some(entry => entry.id === 'reward:cup:' + weekly.week) ||
-      [checkpoint, state.cupProgress?.lastCompleted,
-        ...pendingCupPublications(state.cupProgress)].some(cup => cup?.rewardOwner === owner && cup.weeklyId === weekly.week &&
-          cup.completedAt !== undefined && cup.completedAt >= weekly.startsAt && cup.completedAt < weekly.endsAt && Boolean(completedCupSubmission(cup)))))
+    const owned = rewardContext?.account?.progress?.ownedOutfits.includes(weekly.podiumReward)
     const closes = new Date(weekly.endsAt).toISOString().slice(0, 10) + ' (00:00 UTC)'
-    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : earned ? 'Earned · Awaiting season close' : 'Weekly reward'),
-      element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' : earned ? 'Unlocks automatically after ' + closes : 'Finish all 3 races with a connected or remembered account. Unlocks automatically after ' + closes))
+    const portrait = element('img', 'cup-racer-preview')
+    portrait.src = racerArtwork(weekly.car)
+    portrait.alt = capitalize(weekly.car) + ' podium racer'
+    reward.append(element('span', 'cup-eyebrow', owned ? 'Already collected' : 'Podium exclusive'),
+      portrait, element('strong', '', capitalize(weekly.car) + ' World Cup racer'),
+      element('p', 'cup-format-note', owned ? 'Available in Garage → Racers.' :
+        weekly.week < PODIUM_CUP_START ? 'Podium rewards begin December 7, 2026.' :
+        'Publish a time and finish in the worldwide top 3 on any difficulty board. Unlocks automatically after ' + closes + '. Exact-time ties share placement.'))
     frame.body.append(reward)
   }
   if (!hosting) {

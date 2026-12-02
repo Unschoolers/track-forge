@@ -94,6 +94,15 @@ try {
     const outcome = await runStartupCloudSync(game.syncStartupCloud, (fraction, phase) => report(45 + fraction * 30, phase))
     if (outcome !== 'complete') report(75, 'Account connection deferred')
   }
+  const racer = game.startupRacerArtwork()
+  if (racer) {
+    const avatar = document.createElement('img')
+    avatar.className = 'title-racer-avatar'
+    avatar.src = racer
+    avatar.alt = ''
+    avatar.draggable = false
+    title.prepend(avatar)
+  }
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
   disposeReveal = attachTitleReveal(title)
