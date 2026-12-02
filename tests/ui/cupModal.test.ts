@@ -185,6 +185,8 @@ describe('Championship event presentation', () => {
       expect(ghost?.checked).toBe(true)
       start?.click()
       expect(callbacks.startWeekly).toHaveBeenLastCalledWith(Date.UTC(2026, 10, 30) / 86400000, true)
+      overlay.querySelector<HTMLButtonElement>('[data-action="cup-select-leaderboard"]')?.click()
+      expect(callbacks.navigate).toHaveBeenLastCalledWith('leaderboard')
     } finally { vi.useRealTimers() }
   })
 })
