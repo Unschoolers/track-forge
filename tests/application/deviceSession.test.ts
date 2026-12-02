@@ -145,3 +145,23 @@ it('keeps a rejected refresh from replaying a denied mutation, and preserves Ret
   expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(401)
   expect(calls('/claim')).toHaveLength(1)
 })
+
+
+it('retains redacted native and refresh failures after recovery', async () => {
+  const { create, transport, storage } = fixture()
+  await create().exchange('google-secret', '123')
+  const reopened = create()
+  transport.mockResolvedValueOnce(new Response(null, { status: 503 }))
+  await expect(reopened.restore('123')).rejects.toBeInstanceOf(SessionUnavailable)
+  expect(reopened.diagnostics().recent).toContainEqual(expect.objectContaining({ stage: 'refresh', category: 'unavailable', status: 503 }))
+  await reopened.restore('123')
+  expect(reopened.diagnostics()).toMatchObject({ mode: 'device', accessExpiresAt: 3600000,
+    lastFailure: { category: 'unavailable', status: 503 } })
+  const exported = JSON.stringify(reopened.diagnostics())
+  expect(exported).not.toContain('tf1')
+  expect(exported).not.toContain('google-secret')
+  vi.spyOn(storage, 'read').mockRejectedValueOnce(new Error('private native message'))
+  await expect(reopened.restore('123')).rejects.toThrow('private native message')
+  expect(reopened.diagnostics().recent).toContainEqual(expect.objectContaining({ stage: 'storage-read', category: 'failed' }))
+  expect(JSON.stringify(reopened.diagnostics())).not.toContain('private native message')
+})
