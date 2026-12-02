@@ -272,7 +272,7 @@ export function createOptionsModal(
       notesTarget = version && hasBuildId && isNewerRelease(version, currentRun, currentAttempt) ? version : null
       notesButton.hidden = notesTarget === null
     }
-    const panel = createUiSurface('section', 'setup-section options-download-panel')
+    const panel = createUiSurface('section', 'setup-section options-download-panel', 'dense')
     const progress = document.createElement('progress')
     progress.setAttribute('aria-label', 'APK download progress')
     progress.max = 100
@@ -423,7 +423,7 @@ export function createOptionsModal(
       hasBuildId ? `Installed build: ${currentRun}.${currentAttempt}` : 'Installed build: unavailable')
     const status = element('p', 'modal-subtitle', 'Check GitHub Releases for a newer Windows EXE.')
     status.setAttribute('role', 'status')
-    const panel = createUiSurface('section', 'setup-section options-download-panel')
+    const panel = createUiSurface('section', 'setup-section options-download-panel', 'dense')
     const instructions = element('p', 'modal-subtitle',
       'Portable update: download the new EXE in your browser, close TrackForge, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.')
     const notesButton = createReleaseNotesButton(() => {
