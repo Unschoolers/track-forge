@@ -71,6 +71,7 @@ export interface CloudSyncInfo {
   readonly phase?: string | null
   readonly errorPhase?: string | null
   readonly phaseDurationsMs?: Readonly<Record<string, number>>
+  readonly lastPause?: { readonly at: number; readonly phase: string | null; readonly reason: 'background' | 'offline' | 'navigation' | 'account' } | null
 }
 
 export interface CloudConnectionDiagnostics {
