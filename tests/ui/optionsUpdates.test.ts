@@ -351,20 +351,29 @@ it('shows the saved profile name as text with an accessible edit icon', () => {
   expect(editPlayerName).toHaveBeenCalledOnce()
 })
 
-it('lets an offline player preview, reveal and replay a sample card from Profile', () => {
-  const overlay = showDownloadedUpdate()
-  const action = (name: string) => overlay.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
-  action('options-tab-profile')?.click()
-  expect(action('racer-reveal-preview')?.textContent).toBe('Preview cards')
-  action('racer-reveal-preview')?.click()
-  expect(overlay.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
-  action('racer-reveal-flip')?.click()
-  expect(overlay.querySelector('.racer-reveal')?.textContent).toContain('Legendary · World #3 (sample)')
-  action('racer-reveal-flip')?.click()
-  expect(overlay.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
-  action('racer-reveal-skip')?.click()
-  expect(overlay.querySelector('.racer-reveal-card')?.getAttribute('data-instant')).toBe('true')
-  action('racer-reveal-close')?.click()
-  expect(overlay.querySelector('.racer-reveal')).toBeNull()
-  expect(document.activeElement).toBe(action('racer-reveal-preview'))
+it('keeps debug card previews and manual track backups out of Profile even for a connected account', () => {
+  native.current.mockReset().mockResolvedValue({ state: 'none' })
+  const cloudProgress = new CloudProgressClient('https://game.example/api', {
+    requestCredential: vi.fn(async () => 'token'), clearCredentialState: vi.fn(async () => undefined),
+  }, vi.fn<typeof fetch>(), true)
+  vi.spyOn(cloudProgress, 'snapshot').mockReturnValue({
+    userId: 'owner', trackBackupsAllowed: true,
+  } as NonNullable<ReturnType<CloudProgressClient['snapshot']>>)
+  const backup = vi.spyOn(cloudProgress, 'backupTrack')
+  const list = vi.spyOn(cloudProgress, 'listTrackBackups')
+  const modal = createOptionsModal({
+    overlay: { type: 'options', returnTo: 'home' },
+    preferences: { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+    tracks: [],
+  } as unknown as AppSnapshot, {
+    close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
+  }, { cloudProgress })
+  modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')!.click()
+  expect(modal.querySelector('[data-action="cloud-account-menu"]')).not.toBeNull()
+  expect(modal.querySelector('[data-action="edit-player-name"]')).not.toBeNull()
+  expect(modal.querySelector('[data-action="racer-reveal-preview"]')).toBeNull()
+  expect(modal.querySelector('[data-action^="cloud-track-"]')).toBeNull()
+  expect(modal.textContent).not.toContain('Private track backups')
+  expect(backup).not.toHaveBeenCalled()
+  expect(list).not.toHaveBeenCalled()
 })

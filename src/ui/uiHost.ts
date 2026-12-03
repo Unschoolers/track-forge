@@ -1,6 +1,7 @@
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
+import { createRacerReveal } from '@/ui/components/racerReveal'
 import type { PaintReward } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -370,6 +371,10 @@ export class DomUiHost implements UiHost {
     }
     this.syncNotices(state, previous)
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
+    // Preserve the in-progress flip through inventory refreshes for the same award.
+    if (previous?.overlay.type === 'racer-reward' && state.overlay.type === 'racer-reward' &&
+        previous.overlay.owner === state.overlay.owner && previous.overlay.week === state.overlay.week &&
+        this.root.querySelector('.racer-reward-modal')) return
     // Paint commits refresh the wallet without rebuilding local performance edits.
     if (previous?.overlay.type === 'garage' && state.overlay.type === 'garage' &&
         previous.overlay.returnTo === state.overlay.returnTo && previous.mode === state.mode &&
@@ -663,6 +668,17 @@ export class DomUiHost implements UiHost {
           ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
           registerCleanup: cleanup => { this.overlayCleanup = cleanup },
         }, state.notice, state.quests, state.overlay.showCards)
+      case 'racer-reward': {
+        const { week } = state.overlay
+        const award = state.quests?.racerCards?.find(card => card.week === week)
+        if (!award) return undefined
+        const frame = createModalFrame('Racer card earned', 'Weekly World Cup results', close, 'racer-reward-modal')
+        frame.body.append(createRacerReveal(award.car, () => {
+          this.controller.dispatch({ type: 'racer-card-revealed', week })
+          close()
+        }, award, undefined, true))
+        return frame.overlay
+      }
       case 'quests':
         if (this.paintReceipt?.length) {
           const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
@@ -947,7 +963,6 @@ export class DomUiHost implements UiHost {
           registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
           disableDeviceSync: this.runtime.disableDeviceSync,
           enableDeviceSync: this.runtime.enableDeviceSync,
-          importTrackBackup: content => this.controller.dispatch({ type: 'import-track', content, preserveUi: true }),
         })
       case 'pause': {
         const nearby = this.runtime.nearby

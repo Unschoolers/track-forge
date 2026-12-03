@@ -111,6 +111,7 @@ export class AppController {
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
   private cloudBusy = false
+  private readonly presentedRacerCards = new Set<string>()
   private startupFollowupPending = false
   private followupOwner: string | undefined
   private followupReuseFresh = true
@@ -1961,6 +1962,20 @@ export class AppController {
     normalized = { ...normalized, quests,
       ...(!quests && normalized.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
       ...(completed ? { questCompletion: { count: newlyReady } } : {}) }
+    // Only a confirmed cloud award can open the reveal, and never during play or another dialog.
+    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
+    if (normalized.overlay.type === 'racer-reward' && owner !== normalized.overlay.owner) {
+      normalized = { ...normalized, overlay: { type: 'none' } }
+    }
+    if (normalized.mode === 'home' && normalized.overlay.type === 'none' && this.cloudForeground &&
+        owner && quests && !quests.readOnly && !quests.error) {
+      const pending = quests.racerCards?.filter(card => !card.revealed &&
+        !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
+      if (pending) {
+        this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
+        normalized = { ...normalized, overlay: { type: 'racer-reward', owner, week: pending.week } }
+      }
+    }
     this.state = normalized
     if (!this.canRunAutomaticSync()) this.pauseAutomaticSync()
     if (leavingRace) this.dependencies.raceSession.stop()

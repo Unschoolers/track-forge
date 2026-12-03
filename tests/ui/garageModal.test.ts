@@ -5,6 +5,7 @@ import { createPaintInventory } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
+import { createRacerReveal } from '@/ui/components/racerReveal'
 import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
@@ -191,4 +192,29 @@ it('reveals an earned Legendary card and keeps the best rank with repeat Cup his
   expect(modal.querySelector('.racer-reveal-front img')?.getAttribute('src')).toContain('legendary.webp')
   action('racer-reveal-equip')?.click()
   expect(outfit).toHaveBeenCalledWith(car, id, week)
+})
+
+
+it('automatically flips an earned card after mounting, without acknowledging it before Continue', () => {
+  const frames: FrameRequestCallback[] = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback))
+  const close = vi.fn()
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const reveal = createRacerReveal(car, close, { week, car, rank: 3, entrants: 100, revealed: false }, undefined, true)
+  document.body.append(reveal)
+  try {
+    const card = reveal.querySelector('.racer-reveal-card')
+    expect(card?.getAttribute('data-revealed')).toBe('false')
+    frames.shift()!(0)
+    frames.shift()!(16)
+    expect(card?.getAttribute('data-revealed')).toBe('true')
+    expect(card?.getAttribute('data-instant')).toBe('false')
+    expect(close).not.toHaveBeenCalled()
+    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')!.click()
+    expect(close).toHaveBeenCalledOnce()
+  } finally {
+    reveal.remove()
+    raf.mockRestore()
+  }
 })

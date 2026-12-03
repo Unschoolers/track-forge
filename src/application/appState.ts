@@ -54,6 +54,7 @@ export type OptionsOverlay = {
 export type AppOverlay =
   | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup'; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
+  | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
   | { readonly type: 'app-exit' }
