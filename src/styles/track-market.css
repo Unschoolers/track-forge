@@ -1,0 +1,23 @@
+/* Community destinations use the existing static artwork and Liquid Glass
+ * adapter. Cards are the only repeated optical surfaces, capped by the library. */
+.nearby-race-modal [data-action='nearby-market'] { display: grid; justify-items: start; gap: .25rem; text-align: left; }
+.market-entry-caption { font-size: .8rem; font-weight: 500; color: var(--menu-muted); }
+.track-market-modal .modal-body { display: grid; align-content: start; gap: .75rem; }
+.market-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .35rem; border-radius: 1.2rem; background: rgb(17 24 32 / 62%); }
+.market-sort, .market-votes { display: flex; align-items: center; gap: .2rem; }
+.market-sort .setup-choice, .market-votes .setup-choice { min-width: 44px; min-height: 44px; }
+.market-list { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.track-market-modal .market-card { display: grid; min-height: 0; padding: .85rem; gap: .6rem; }
+.market-track-details { display: grid; gap: .2rem; min-width: 0; }
+.market-track-title { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.market-track-author, .market-track-meta { margin: 0; color: var(--menu-muted); font-size: .78rem; overflow-wrap: anywhere; }
+.market-track-actions { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.market-votes .market-vote { padding: 0; font-size: 1.25rem; }
+.market-score { min-width: 2.25rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 750; }
+.market-status { margin: 0; overflow-wrap: anywhere; }
+.market-status:empty { display: none; }
+.track-publication-modal .modal-body { display: grid; gap: .75rem; }
+.market-publication-info { display: grid; gap: .6rem; padding: 1rem; border-radius: 1rem; background: rgb(17 24 32 / 72%); }
+.market-publication-info p { margin: 0; }
+.market-requirement { color: var(--menu-accent); font-size: .9rem; }
+.track-market-modal [hidden], .track-publication-modal [hidden] { display: none !important; }
