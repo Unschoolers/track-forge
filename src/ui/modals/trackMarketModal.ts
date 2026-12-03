@@ -5,6 +5,7 @@ import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
+import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from './modalFrame'
 import { createTrackCardCopy, createTrackPreview } from './trackPreview'
@@ -46,6 +47,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let busy = false
   let sort: PublicTrackSort = 'top'
   let cursor: string | undefined
+  let searchQuery = ''
   const items: PublicTrackListing[] = []
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true
   const run = (operation: () => Promise<void>) => {
@@ -57,7 +59,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       .finally(() => { busy = false; if (current()) render() })
   }
   const load = async (next?: string) => {
-    const page = await client.listPublicTracks!(next, sort)
+    const page = await client.listPublicTracks!(next, sort, searchQuery)
     if (!current()) throw new Error('Account or screen changed.')
     if (!next) items.length = 0
     for (const item of page.items) {
@@ -66,7 +68,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       else items[index] = item
     }
     cursor = page.cursor
-    status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Load more to continue.' : 'No public tracks yet.'
+    status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Load more to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
   }
   const changeSort = (next: PublicTrackSort) => {
     if (busy || sort === next) return
@@ -80,9 +82,66 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   tabs.append(top, latest)
   const refresh = createMenuAction('Refresh', 'market-list', () => run(() => load()))
   const more = createMenuAction('Load more', 'market-more', () => run(() => load(cursor)))
-  toolbar.append(tabs, refresh)
+  const search = element('input', 'track-library-search')
+  search.type = 'search'
+  search.id = 'market-search'
+  search.dataset.action = 'market-search-input'
+  search.placeholder = 'Search circuits or creators'
+  search.setAttribute('aria-label', 'Search public tracks')
+  search.maxLength = 128
+  search.hidden = true
+  const applySearch = () => {
+    if (busy || !current()) return
+    const next = search.value.trim()
+    if (searchQuery === next) return
+    searchQuery = next
+    cursor = undefined
+    items.length = 0
+    run(() => load())
+  }
+  const searchToggle = iconAction('Search circuits', 'search', 'market-search-toggle', () => {
+    if (busy) return
+    search.hidden = !search.hidden
+    updateSearchToggle()
+    if (!search.hidden) search.focus()
+    else {
+      search.value = ''
+      applySearch()
+      searchToggle.focus()
+    }
+  }, 'track-library-search-toggle')
+  const updateSearchToggle = () => {
+    const label = search.hidden ? 'Search circuits' : 'Close search'
+    searchToggle.setAttribute('aria-expanded', String(!search.hidden))
+    searchRow.hidden = search.hidden
+    searchToggle.setAttribute('aria-label', label)
+    searchToggle.title = label
+  }
+  searchToggle.setAttribute('aria-controls', search.id)
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      applySearch()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      searchToggle.click()
+    }
+  })
+  search.addEventListener('search', applySearch)
+  search.addEventListener('change', applySearch)
+  const searchSubmit = createMenuAction('Search', 'market-search-submit', applySearch)
+  searchSubmit.classList.add('market-search-submit')
+  const searchRow = element('div', 'market-search-row')
+  searchRow.append(search, searchSubmit)
+  updateSearchToggle()
+  toolbar.append(tabs, refresh, searchToggle, searchRow)
   frame.body.append(toolbar, status, list, more)
   function render(): void {
+    search.disabled = busy
+    searchToggle.disabled = busy
+    searchSubmit.disabled = busy
+    searchRow.hidden = search.hidden
     for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
       control.classList.toggle('active', sort === key)
       control.setAttribute('aria-pressed', String(sort === key))
@@ -126,14 +185,20 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         }
         votes.append(control)
       }
+      actions.append(votes)
+      if (!item.isOwner) {
       const download = createMenuAction('Download', 'market-download-' + item.trackId, () => run(async () => {
         const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
+        if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
         importCopy(downloaded.content)
         status.textContent = 'Importing a read-only copy…'
       }))
       download.disabled = busy
-      actions.append(votes, download)
+      actions.append(download)
+      } else {
+        actions.append(element('span', 'market-owned-label', 'In your collection'))
+      }
       row.append(details, actions)
       list.append(row)
     }
