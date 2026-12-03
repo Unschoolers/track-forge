@@ -1,7 +1,7 @@
-// Spread neighboring tests across shards instead of assigning contiguous blocks.
+// Balance shards using measured durations; discovery still includes new tests.
 // Playwright discovers the tests, so additions are included automatically.
 import { execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { planBrowserShard } from './shardPlan.mjs'
 
 const [shardText, totalText, output] = process.argv.slice(2)
@@ -17,6 +17,7 @@ const discovery = JSON.parse(execFileSync(process.execPath, [
   'node_modules/playwright/cli.js', 'test', '--config=playwright.mobile.config.mjs',
   '--list', '--reporter=json',
 ], { encoding: 'utf8' }))
-const { selected, total: testCount } = planBrowserShard(discovery.suites, shard, total)
+const { durationsMs } = JSON.parse(readFileSync(new URL('./shard-timings.json', import.meta.url), 'utf8'))
+const { selected, total: testCount, estimatedMs } = planBrowserShard(discovery.suites, shard, total, durationsMs)
 writeFileSync(output, `${selected.join('\n')}\n`)
-console.log(`Selected ${selected.length} of ${testCount} tests for shard ${shard}/${total}`)
+console.log(`Selected ${selected.length} of ${testCount} tests for shard ${shard}/${total} (estimated ${Math.round(estimatedMs / 1000)}s)`)
