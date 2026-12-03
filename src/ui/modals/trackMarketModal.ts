@@ -48,6 +48,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let sort: PublicTrackSort = 'top'
   let cursor: string | undefined
   let searchQuery = ''
+  let pageIndex = 0
+  let pageStarts: (string | undefined)[] = [undefined]
   const items: PublicTrackListing[] = []
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true
   const run = (operation: () => Promise<void>) => {
@@ -61,27 +63,45 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const load = async (next?: string) => {
     const page = await client.listPublicTracks!(next, sort, searchQuery)
     if (!current()) throw new Error('Account or screen changed.')
-    if (!next) items.length = 0
-    for (const item of page.items) {
-      const index = items.findIndex(existing => existing.trackId === item.trackId)
-      if (index < 0) items.push(item)
-      else items[index] = item
-    }
+    items.splice(0, items.length, ...page.items)
     cursor = page.cursor
-    status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Load more to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
+    status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Tap Next to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
   }
   const changeSort = (next: PublicTrackSort) => {
     if (busy || sort === next) return
     sort = next
     cursor = undefined
+    pageIndex = 0
+    pageStarts = [undefined]
     items.length = 0
     run(() => load())
   }
   const top = button('Top', 'market-sort-top', () => changeSort('top'), 'setup-choice')
   const latest = button('New', 'market-sort-new', () => changeSort('new'), 'setup-choice')
   tabs.append(top, latest)
-  const refresh = createMenuAction('Refresh', 'market-list', () => run(() => load()))
-  const more = createMenuAction('Load more', 'market-more', () => run(() => load(cursor)))
+  const refresh = createMenuAction('Refresh', 'market-list', () => run(async () => {
+    await load()
+    pageIndex = 0
+    pageStarts = [undefined]
+  }))
+  const pageLabel = element('span', 'market-page-label')
+  const previous = createMenuAction('Previous', 'market-previous', () => run(async () => {
+    if (pageIndex === 0) return
+    await load(pageStarts[pageIndex - 1])
+    pageIndex--
+    frame.body.scrollTop = 0
+  }))
+  const more = createMenuAction('Next', 'market-more', () => run(async () => {
+    if (!cursor) return
+    const next = cursor
+    await load(next)
+    pageStarts = [...pageStarts.slice(0, pageIndex + 1), next]
+    pageIndex++
+    frame.body.scrollTop = 0
+  }))
+  const pagination = createUiSurface('nav', 'market-pagination')
+  pagination.setAttribute('aria-label', 'Marketplace pages')
+  pagination.append(previous, pageLabel, more)
   const search = element('input', 'track-library-search')
   search.type = 'search'
   search.id = 'market-search'
@@ -136,7 +156,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   searchRow.append(search, searchSubmit)
   updateSearchToggle()
   toolbar.append(tabs, refresh, searchToggle, searchRow)
-  frame.body.append(toolbar, status, list, more)
+  frame.body.append(toolbar, status, list, pagination)
   function render(): void {
     search.disabled = busy
     searchToggle.disabled = busy
@@ -148,8 +168,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       control.disabled = busy
     }
     refresh.disabled = busy
-    more.hidden = !cursor
-    more.disabled = busy
+    pagination.hidden = pageIndex === 0 && !cursor
+    previous.disabled = busy || pageIndex === 0
+    more.disabled = busy || !cursor
+    pageLabel.textContent = 'Page ' + (pageIndex + 1)
     list.replaceChildren()
     for (const item of items) {
       const row = createUiSurface('article', 'track-card market-card')
@@ -171,7 +193,11 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
           if (index >= 0) items[index] = updated
           // Top is server-ranked, not a client sort of a partially loaded page.
-          if (sort === 'top') await load()
+          if (sort === 'top') {
+            await load()
+            pageIndex = 0
+            pageStarts = [undefined]
+          }
           else status.textContent = ''
         }), 'setup-choice market-vote')
         control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
