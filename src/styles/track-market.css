@@ -6,14 +6,22 @@
 .market-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .35rem; border-radius: 1.2rem; background: rgb(17 24 32 / 62%); }
 .market-sort, .market-votes { display: flex; align-items: center; gap: .2rem; }
 .market-sort .setup-choice, .market-votes .setup-choice { min-width: 44px; min-height: 44px; }
-.market-list { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
-.track-market-modal .market-card { display: grid; min-height: 0; padding: .85rem; gap: .6rem; }
-.market-track-details { display: grid; gap: .2rem; min-width: 0; }
+.track-market-modal .market-card { display: grid; grid-template-rows: 1fr auto; min-height: 0; gap: .2rem; }
+.track-market-modal .market-card-content { cursor: default; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; padding: .65rem .35rem .2rem; }
+.track-market-modal .market-card-content .track-card-copy { align-content: start; }
+.track-market-modal .market-preview-unavailable { display: grid; place-items: center; text-align: center; font-size: .7rem; color: var(--menu-muted); }
+.track-market-modal .market-track-actions { padding: .25rem .35rem .5rem; }
+.track-market-modal .market-track-actions .tf-menu-action { width: 100%; min-width: 0; padding-inline: .25rem; }
+.track-market-modal .market-votes { justify-content: center; width: 100%; gap: 0; }
+.track-market-modal .market-score { min-width: 0; flex: 1; }
+@media (max-width: 380px) {
+  .track-market-modal .market-votes .setup-choice { padding-inline: 0; }
+  .track-market-modal .market-card-content { padding-top: .4rem; }
+}
 .market-track-title { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
-.market-track-author, .market-track-meta { margin: 0; color: var(--menu-muted); font-size: .78rem; overflow-wrap: anywhere; }
 .market-track-actions { display: flex; justify-content: space-between; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .market-votes .market-vote { padding: 0; font-size: 1.25rem; }
-.market-score { min-width: 2.25rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 750; }
+.market-score { text-align: center; font-variant-numeric: tabular-nums; font-weight: 750; }
 .market-status { margin: 0; overflow-wrap: anywhere; }
 .market-status:empty { display: none; }
 .track-publication-modal .modal-body { display: grid; gap: .75rem; }
