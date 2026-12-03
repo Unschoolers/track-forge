@@ -1,3 +1,4 @@
+import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
 import { getConfig } from './config.js'
@@ -18,10 +19,11 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         const userId = await verifyGoogleUser(request, config.googleClientId)
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(403, 'Cloud account changed.')
+        await requireAccountNotDeleting(config, userId)
         return response(200, await issueSession(store, userId), origin)
       }
       const body = await readBody(request)
-      if (action === 'refresh') return response(200, await rotateSession(store, body), origin)
+      if (action === 'refresh') return response(200, await rotateSession(store, body, Date.now(), userId => requireAccountNotDeleting(config, userId)), origin)
       await revokeSession(store, body.refreshToken)
       return response(204, undefined, origin)
     } catch (error) {

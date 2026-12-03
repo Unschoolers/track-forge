@@ -6,7 +6,7 @@ import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { readProgress, initializeProgress, changeProgress, checkPlayersConnectivity, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions } from './repository.js'
 
-vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./repository.js', () => ({

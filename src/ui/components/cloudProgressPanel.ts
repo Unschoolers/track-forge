@@ -27,6 +27,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   let busy = false
   let error = ''
   let result = ''
+  let deletionStatus = ''
   let menuOpen = false
   let diagnosticsOpen = false
   let disposed = false
@@ -117,12 +118,25 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
       control.disabled = syncing
       parent.append(control)
     }
+    if (deletionStatus) {
+      const message = element('p', 'modal-subtitle', deletionStatus)
+      message.setAttribute('role', 'status')
+      root.append(message)
+    }
     if (menuOpen) {
       const menu = element('div', 'cloud-account-actions')
       if (connected) action(menu, 'Disconnect', 'cloud-sign-out', async () => {
         disableDeviceSync?.()
         result = ''
         await client.signOut()
+      })
+      if (account?.accountDeletionAllowed && client.requestAccountDeletion) action(menu, 'Request account deletion', 'cloud-delete-account', async () => {
+        if (!window.confirm('Permanently delete your Track Forge cloud progress, rewards, synced data and leaderboard entries? Your Google account and device-only saves are not deleted.')) return
+        await client.requestAccountDeletion?.()
+        disableDeviceSync?.()
+        deletionStatus = 'Account deletion requested.'
+        try { await client.signOut() }
+        catch { deletionStatus += ' Sign out on this device before using cloud features again.' }
       })
       if (reconnect && client.reconnect) action(menu, serverUnavailable || restorePending ? 'Retry connection' : 'Reconnect', 'cloud-reconnect', async () => {
         await client.reconnect?.()
