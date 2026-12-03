@@ -1,0 +1,124 @@
+import type { Container, ItemDefinition } from '@azure/cosmos'
+import { COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '../../../src/domain/community/publicContentPolicy.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+import { HttpError } from './http.js'
+import { digest, isDigest } from './trackBackup.js'
+
+const blockId = 'public-content-blocks-v1'
+const registry = 'public-content-suspensions-v1'
+const maxBlocks = 200
+const quotaId = 'public-content-report-quota-v1'
+const maxReportsPerDay = 20
+type Quota = { id: string; userId: string; day: number; count: number; _etag?: string }
+type ReviewAction = 'dismissed' | 'track-hidden' | 'creator-suspended'
+export type ReportInput = { kind: CommunityReportKind; reason: CommunityReportReason; revision: string }
+export type Report = ReportInput & {
+  id: string; userId: string; trackId: string; creatorKey: string; createdAt: number;
+  type: 'public-content-report'; review: 'pending' | ReviewAction; requestedReview?: ReviewAction; _etag?: string
+}
+type BlockList = { id: string; userId: string; kind: 'public-content-blocks'; creators: BlockedCreator[]; _etag?: string }
+export function creatorSafetyKey(userId: string): string {
+  return digest(JSON.stringify(['public-content-creator-v1', userId]))
+}
+export function reportSubmission(body: Record<string, unknown>): ReportInput {
+  const { kind, reason, revision } = body
+  const validReason = COMMUNITY_REPORT_REASONS.find(([code]) => code === reason)?.[0]
+  if (Object.keys(body).length !== 3 || (kind !== 'track' && kind !== 'creator') || !validReason || !isDigest(revision)) {
+    throw new HttpError(400, 'Invalid community report.')
+  }
+  return { kind, reason: validReason, revision }
+}
+
+export interface PublicContentSafety {
+  blocked(userId: string): Promise<readonly BlockedCreator[]>
+  suspended(creatorKey: string): Promise<boolean>
+  setBlock(userId: string, creator: BlockedCreator | string): Promise<void>
+  report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void>
+}
+async function read<T extends ItemDefinition>(container: Container, id: string, partition: string): Promise<T | undefined> {
+  try { return (await withCosmosRetry(() => container.item(id, partition).read<T>())).resource }
+  catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+}
+export function cosmosPublicContentSafety(config: ApiConfig) {
+  const players = cosmosContainer(config, 'players')
+  const readBlocks = (userId: string) => read<BlockList>(players, blockId, userId)
+  return {
+    async blocked(userId: string): Promise<readonly BlockedCreator[]> {
+      return (await readBlocks(userId))?.creators ?? []
+    },
+    async suspended(creatorKey: string): Promise<boolean> {
+      return Boolean(await read(players, creatorKey, registry))
+    },
+    async setBlock(userId: string, creator: BlockedCreator | string): Promise<void> {
+      const key = typeof creator === 'string' ? creator : creator.key
+      if (!isDigest(key)) throw new HttpError(400, 'Invalid creator.')
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const current = await readBlocks(userId)
+        const next = (current?.creators ?? []).filter(entry => entry.key !== key)
+        if (typeof creator !== 'string') next.push(creator)
+        if (next.length > maxBlocks) throw new HttpError(409, 'You have reached the blocked creator limit.')
+        if (!current && !next.length) return
+        const row: BlockList = { id: blockId, userId, kind: 'public-content-blocks', creators: next }
+        try {
+          if (current?._etag) await withCosmosRetry(() => players.item(blockId, userId).replace(row, { accessCondition: { type: 'IfMatch', condition: current._etag! } }))
+          else await withCosmosRetry(() => players.items.create(row))
+          return
+        } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
+      }
+      throw new HttpError(409, 'Blocked creators changed. Retry.')
+    },
+    async report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void> {
+      const id = digest(JSON.stringify(['public-content-report', input.kind, trackId, input.revision]))
+      const row: Report = { id, userId, trackId, creatorKey, ...input, createdAt: now, type: 'public-content-report', review: 'pending' }
+      const day = Math.floor(now / 86_400_000)
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (await read<Report>(players, id, userId)) return
+        const quota = await read<Quota>(players, quotaId, userId)
+        const count = quota?.day === day ? quota.count : 0
+        if (count >= maxReportsPerDay) throw new HttpError(429, 'Daily reporting limit reached. Try again tomorrow.')
+        const resourceBody: Quota = { id: quotaId, userId, day, count: count + 1 }
+        const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody }
+          : { operationType: 'Create' as const, resourceBody }
+        try {
+          const batch = await withCosmosRetry(() => players.items.batch([{ operationType: 'Create' as const, resourceBody: row }, update], userId))
+          const statuses = batch.result?.map(item => item.statusCode) ?? []
+          if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return
+          if (!statuses.some(code => code === 409 || code === 412)) throw new Error('Community report transaction failed.')
+        } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
+      }
+      throw new HttpError(409, 'Reports changed. Retry.')
+    },
+    async pending(): Promise<readonly Report[]> {
+      const result = await withCosmosRetry(() => players.items.query<Report>({
+        query: 'SELECT TOP 50 * FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
+        parameters: [{ name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' }],
+      }, { maxItemCount: 50 }).fetchAll())
+      return result.resources
+    },
+    async byId(userId: string, id: string): Promise<Report | undefined> {
+      const row = await read<Report>(players, id, userId)
+      return row?.type === 'public-content-report' ? row : undefined
+    },
+    async reviewState(report: Report, patch: { review: Report['review']; requestedReview?: ReviewAction }): Promise<void> {
+      if (!report._etag) throw new Error('Missing report concurrency token.')
+      const { requestedReview: previous, ...base } = report
+      void previous
+      try {
+        await withCosmosRetry(() => players.item(report.id, report.userId).replace({ ...base, ...patch }, {
+          accessCondition: { type: 'IfMatch', condition: report._etag! },
+        }))
+      } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Report changed. Refresh the queue.'); throw error }
+    },
+    async suspend(creatorKey: string): Promise<void> {
+      try {
+        await withCosmosRetry(() => players.items.create({ id: creatorKey, userId: registry, kind: 'public-content-suspension' }))
+      } catch (error) { if (!isConflictError(error)) throw error }
+    },
+    async unsuspend(creatorKey: string): Promise<void> {
+      try { await withCosmosRetry(() => players.item(creatorKey, registry).delete()) }
+      catch (error) { if (!isNotFoundError(error)) throw error }
+    },
+  }
+}

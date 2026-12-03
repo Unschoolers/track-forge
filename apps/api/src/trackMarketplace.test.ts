@@ -3,6 +3,7 @@ import { digest } from './trackBackup.js'
 import type { Container } from '@azure/cosmos'
 import { HttpError } from './http.js'
 import { TrackMarketplace, publicTrackId, publicTrackVoteScore, listPublicTrackRows, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
+import { creatorSafetyKey } from './publicContentSafety.js'
 import { encodeContent } from './compressedContent.js'
 
 vi.mock('./publicationValidation.js', () => ({ validatePublication: vi.fn() }))
@@ -159,4 +160,37 @@ it('pages a simulated 10,000-track ranked catalog without fetching the entire ca
   expect(second.rows[0]?.trackId).toBe('25')
   expect(query).toHaveBeenCalledTimes(2)
   expect(query.mock.calls[1]?.[1]).toEqual({ maxItemCount: 25, continuationToken: '25' })
+})
+
+it('enforces creator blocks on listing, direct downloads and votes without affecting other viewers', async () => {
+  const { marketplace, store, rows } = fixture()
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit',
+    signatureVerified: true, signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
+  const listing = await marketplace.publish('111', 'local-1', content, 10, 'Trusted Name')
+  const blocked = new Map<string, { key: string; name: string }[]>()
+  const report = vi.fn(async () => {})
+  const vote = vi.fn(store.vote)
+  const suspended = new Set<string>()
+  const filtered = new TrackMarketplace({ ...store, vote }, validatePublication, {
+    blocked: async viewer => blocked.get(viewer) ?? [],
+    suspended: async creator => suspended.has(creator),
+    setBlock: async (viewer, creator) => { if (typeof creator !== 'string') blocked.set(viewer, [creator]) },
+    report,
+  })
+  await filtered.blockCreator('222', listing.trackId)
+  await expect(filtered.list('222')).resolves.toEqual({ items: [] })
+  await expect(filtered.download('222', listing.trackId)).rejects.toMatchObject({ status: 404 })
+  await expect(filtered.vote('222', listing.trackId, listing.revision, 1)).rejects.toMatchObject({ status: 404 })
+  expect(vote).not.toHaveBeenCalled()
+  await expect(filtered.download('333', listing.trackId)).resolves.toHaveProperty('content', content)
+  await expect(filtered.report('333', listing.trackId, { kind: 'track', reason: 'spam', revision: 'd'.repeat(64) }, 30)).rejects.toMatchObject({ status: 409 })
+  await filtered.report('333', listing.trackId, { kind: 'track', reason: 'spam', revision: listing.revision }, 30)
+  expect(report).toHaveBeenCalledWith('333', listing.trackId, creatorSafetyKey('111'), { kind: 'track', reason: 'spam', revision: listing.revision }, 30)
+  suspended.add(creatorSafetyKey('111'))
+  await expect(filtered.list('333')).resolves.toEqual({ items: [] })
+  await expect(filtered.publish('111', 'local-1', content, 20, 'Trusted Name')).rejects.toMatchObject({ status: 403 })
+  suspended.clear()
+  const row = rows.get(listing.trackId)!
+  rows.set(listing.trackId, { ...row, moderated: true })
+  await expect(filtered.download('333', listing.trackId)).rejects.toMatchObject({ status: 404 })
 })

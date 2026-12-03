@@ -36,3 +36,11 @@
 .market-pagination { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .35rem; align-items: center; padding: .3rem; border-radius: 1rem; }
 .market-pagination .tf-menu-action { min-width: 0; padding-inline: .35rem; min-height: 44px; }
 .market-page-label { color: var(--menu-muted); font-size: .78rem; white-space: nowrap; }
+
+.market-safety-actions, .market-safety-panel { display: grid; gap: .4rem; }
+.market-safety-actions { width: 100%; min-width: 0; }
+.market-safety-panel { padding: .6rem; }
+.market-safety-panel h3, .market-safety-panel p { margin: 0; }
+.market-report-reason { max-width: 100%; min-height: 44px; }
+.market-policy-acceptance { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
+.market-policy-check { inline-size: 1.25rem; block-size: 1.25rem; flex-shrink: 0; }

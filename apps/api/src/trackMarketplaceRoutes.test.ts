@@ -1,11 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { HttpError } from './http.js'
-import { marketplaceHandler } from './trackMarketplaceRoutes.js'
+import { communityReviewHandler, marketplaceHandler } from './trackMarketplaceRoutes.js'
 import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { registeredPlayerName } from './playerNames.js'
+import { cosmosPublicContentSafety } from './publicContentSafety.js'
+import { app } from '@azure/functions'
+vi.mock('./publicContentSafety.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./publicContentSafety.js')>()
+  return { ...actual, cosmosPublicContentSafety: vi.fn(() => ({ blocked: vi.fn(async () => []), suspended: vi.fn(async () => false), setBlock: vi.fn(), report: vi.fn() })) }
+})
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
@@ -16,6 +22,7 @@ vi.mock('./trackMarketplace.js', async importOriginal => {
 })
 vi.mock('./playerNames.js', () => ({ registeredPlayerName: vi.fn() }))
 vi.mock('./publicationValidation.js', () => ({ validatePublication: vi.fn(async () => ({ valid: true, signatureVerified: true, creatorGhostVerified: true })) }))
+const operatorRoute = vi.mocked(app.http).mock.calls.find(([name]) => name === 'trackForgeCommunityReview')?.[1]
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
@@ -43,7 +50,7 @@ it('uses verified auth identity rather than body userId and returns owned status
     revision: (await import('./trackBackup.js')).digest(raw), name: 'Harbor', author: 'Account Name', authorVerified: false, publishedAt: 1, payload: { encoding: 'gzip-base64-v1', data: '', bytes: 1 } }
   const publish = vi.fn(async (_user: string, _trackId: string, _content: string, _author: string, _verified: boolean, _now: number) => row)
   vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish, list: vi.fn(), read: vi.fn(), readVote: vi.fn(), vote: vi.fn(), unpublish: vi.fn() })
-  const body = JSON.stringify({ userId: 'spoofed-subject', localTrackId: 'local-1', content: raw })
+  const body = JSON.stringify({ userId: 'spoofed-subject', localTrackId: 'local-1', content: raw, policyVersion: '2026-12-03' })
   const result = await marketplaceHandler('publish')(request('POST', body), context)
   expect(result.status).toBe(200)
   expect(publish).toHaveBeenCalledWith('verified-subject', 'local-1', expect.any(String), expect.any(String), expect.any(Boolean), expect.any(Number), undefined)
@@ -77,11 +84,55 @@ it('accepts absolute vote values only from the authenticated account', async () 
   const vote = vi.fn(async () => ({ id: 'published' as const, trackId, revision, name: 'Harbor', author: 'Creator', authorVerified: true,
     userId: 'owner', localTrackId: 'local', kind: 'public-track' as const, publishedAt: 1, score: 1,
     payload: { encoding: 'gzip-base64-v1' as const, data: '', bytes: 1 } }))
-  vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: vi.fn(), readVote: vi.fn(), unpublish: vi.fn(), vote })
+  vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: async () => ({ id: 'published', trackId, revision, name: 'Harbor', author: 'Creator', authorVerified: true, userId: 'owner', localTrackId: 'local', kind: 'public-track', publishedAt: 1, payload: { encoding: 'gzip-base64-v1', data: '', bytes: 1 } }), readVote: vi.fn(), unpublish: vi.fn(), vote })
   const result = await marketplaceHandler('vote')(request('POST', JSON.stringify({ userId: 'spoofed', revision, value: 1 }), { trackId }), context)
   expect(result.status).toBe(200)
   expect(vote).toHaveBeenCalledWith('voter', trackId, revision, 1)
   expect(result.jsonBody).toMatchObject({ score: 1, myVote: 1 })
   expect((await marketplaceHandler('vote')(request('POST', JSON.stringify({ revision, value: 100 }), { trackId }), context)).status).toBe(400)
   expect(vote).toHaveBeenCalledTimes(1)
+})
+
+it('registers an operator-only review route and reports a server-owned author', async () => {
+  expect(operatorRoute)
+    .toMatchObject({ authLevel: 'function', handler: communityReviewHandler })
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const trackId = 'a'.repeat(64), revision = 'b'.repeat(64)
+  const row = { id: 'published' as const, trackId, revision, name: 'Harbor', author: 'Creator', authorVerified: true,
+    userId: '456', localTrackId: 'local', kind: 'public-track' as const, publishedAt: 1,
+    payload: { encoding: 'gzip-base64-v1' as const, data: '', bytes: 1 } }
+  const safety = cosmosPublicContentSafety(config)
+  vi.mocked(cosmosPublicContentSafety).mockReturnValueOnce(safety)
+  vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: async () => row, readVote: vi.fn(), unpublish: vi.fn(), vote: vi.fn() })
+  const result = await marketplaceHandler('report')(request('POST', JSON.stringify({ kind: 'creator', revision, reason: 'spam' }), { trackId }), context)
+  expect(result.status).toBe(204)
+  expect(safety.report).toHaveBeenCalledWith('123', trackId, expect.stringMatching(/^[a-f0-9]{64}$/), { kind: 'creator', revision, reason: 'spam' }, expect.any(Number))
+})
+
+it('reserves a moderation decision before attempting a takedown, and releases it if the revision changed', async () => {
+  vi.mocked(getConfig).mockReturnValue(config)
+  const trackId = 'a'.repeat(64), revision = 'b'.repeat(64), reportId = 'c'.repeat(64)
+  type Report = import('./publicContentSafety.js').Report
+  let row: Report = {
+    id: reportId, userId: '123', trackId, revision, creatorKey: 'd'.repeat(64), createdAt: 1,
+    type: 'public-content-report', kind: 'track', reason: 'spam', review: 'pending', _etag: 'initial',
+  }
+  const state = vi.fn(async (_old: Report, patch: Pick<Report, 'review' | 'requestedReview'>) => {
+    const { requestedReview: _previous, ...base } = row
+    row = { ...base, ...patch, _etag: String(state.mock.calls.length) }
+  })
+  const safety = { ...cosmosPublicContentSafety(config), reviewState: state, byId: async () => row }
+  vi.mocked(cosmosPublicContentSafety).mockReturnValue(safety)
+  const hide = vi.fn(async () => {
+    expect(row.requestedReview).toBe('track-hidden')
+    throw new HttpError(409, 'Publication changed.')
+  })
+  vi.mocked(cosmosTrackMarketplace).mockReturnValue({ publish: vi.fn(), list: vi.fn(), read: vi.fn(), readVote: vi.fn(), unpublish: vi.fn(), vote: vi.fn(), hide })
+  const result = await communityReviewHandler(request('POST', JSON.stringify({ reporter: '123', reportId, action: 'track-hidden' })), context)
+  expect(result.status).toBe(409)
+  expect(hide).toHaveBeenCalledWith(trackId, revision)
+  expect(row.requestedReview).toBeUndefined()
+  expect(row.review).toBe('pending')
 })
