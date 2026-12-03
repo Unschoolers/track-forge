@@ -624,3 +624,16 @@ it('reuses a durable same-account credential when startup inventory loading is c
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   expect(client.connectionDiagnostics().restorePending).toBeUndefined()
 })
+
+it('forgets a deleted cloud account when its remembered device session cannot renew', async () => {
+  const google = identity()
+  const remembered = { read: () => 'player', write: () => true, clear: vi.fn(() => true) }
+  const { SessionUnavailable } = await import('@/application/progression/deviceSession')
+  const client = new CloudProgressClient('https://game.example/api', {
+    ...google,
+    requestAutomaticCredential: async () => { throw new SessionUnavailable(410) },
+  }, async () => reply(), false, remembered)
+  await expect(client.restore()).rejects.toThrow('being deleted')
+  expect(remembered.clear).toHaveBeenCalledOnce()
+  expect(google.clearCredentialState).toHaveBeenCalledOnce()
+})

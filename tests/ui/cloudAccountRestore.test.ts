@@ -259,3 +259,34 @@ it('shows a retryable scheduled connection rather than asking for Google reconne
   expect(google.requestCredential).not.toHaveBeenCalled()
   expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
 })
+
+it('requires confirmation before requesting deletion, reports acceptance, and disconnects device sync', async () => {
+  let current: CloudAccount | undefined = { userId: 'player', progress: null, accountDeletionAllowed: true }
+  const requestAccountDeletion = vi.fn(async () => undefined)
+  const signOut = vi.fn(async () => { current = undefined })
+  const disable = vi.fn()
+  const client = { snapshot: () => current, requestAccountDeletion, signOut } as unknown as CloudProgressPort
+  const root = createCloudProgressPanel(client, undefined, undefined, disable, () => ({
+    enabled: false, busy: false, lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null, pendingActivities: 0,
+  }))
+  const click = (id: string) => root.querySelector<HTMLButtonElement>('[data-action="' + id + '"]')!.click()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  try {
+    click('cloud-account-menu')
+    click('cloud-delete-account')
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="cloud-account-menu"]')?.disabled).toBe(false))
+    expect(requestAccountDeletion).not.toHaveBeenCalled()
+    click('cloud-account-menu')
+    click('cloud-delete-account')
+    await vi.waitFor(() => expect(root.textContent).toContain('Account deletion requested.'))
+    expect(requestAccountDeletion).toHaveBeenCalledOnce()
+    expect(disable).toHaveBeenCalledOnce()
+    expect(signOut).toHaveBeenCalledOnce()
+  } finally { confirm.mockRestore() }
+})
+
+it('does not show an unsupported account deletion action', () => {
+  const { root, control } = connectedPanel()
+  control('cloud-account-menu')!.click()
+  expect(root.querySelector('[data-action="cloud-delete-account"]')).toBeNull()
+})

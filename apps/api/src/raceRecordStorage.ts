@@ -1,3 +1,4 @@
+import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import type { ApiConfig } from './config.js'
@@ -50,5 +51,6 @@ export function rankedRecords(config: ApiConfig): RankedRecords {
 /** Internal verifier integration only. No route invokes this function yet. */
 export async function commitVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
   if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
+  await requireAccountNotDeleting(config, race.userId)
   return rankedRecords(config).commit(race, now)
 }

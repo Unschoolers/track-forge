@@ -89,7 +89,8 @@ export async function sessionUser(store: SessionStore, token: string, now = Date
 }
 /** Client persists the proposed secrets BEFORE sending. Identical retry after a lost response
  * is safe; a different rotation using a spent token is denied. All secrets are hashed at rest. */
-export async function rotateSession(store: SessionStore, body: Record<string, unknown>, now = Date.now()) {
+export async function rotateSession(store: SessionStore, body: Record<string, unknown>, now = Date.now(),
+  beforeRotate?: (userId: string) => Promise<void>) {
   const old = parse(body.refreshToken, 'r')
   const next = parse(body.nextRefreshToken, 'r')
   const access = parse(body.nextAccessToken, 'a')
@@ -98,9 +99,11 @@ export async function rotateSession(store: SessionStore, body: Record<string, un
   const oldHash = hash(old.secret), nextHash = hash(next.secret), accessHash = hash(access.secret)
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = valid(await store.read(old.id), old.id, now)
-    if (row.previousRefreshHash && equal(row.previousRefreshHash, oldHash) &&
-        equal(row.refreshHash, nextHash) && equal(row.accessHash, accessHash)) return reply(row)
-    if (!equal(row.refreshHash, oldHash)) return unauthorized()
+    const repeated = row.previousRefreshHash && equal(row.previousRefreshHash, oldHash) &&
+      equal(row.refreshHash, nextHash) && equal(row.accessHash, accessHash)
+    if (!repeated && !equal(row.refreshHash, oldHash)) return unauthorized()
+    await beforeRotate?.(row.userId)
+    if (repeated) return reply(row)
     const updated: DeviceSession = { id: row.id, kind: row.kind, userId: row.userId, refreshHash: nextHash,
       previousRefreshHash: oldHash, previousAccessHash: row.accessHash, previousAccessExpiresAt: row.accessExpiresAt,
       accessHash, accessExpiresAt: Math.min(now + ACCESS_MS, row.expiresAt),

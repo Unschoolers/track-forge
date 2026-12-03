@@ -3,18 +3,24 @@ import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from './http.js'
 import { getConfig } from './config.js'
 import { sessionStore, sessionUser } from './deviceSessions.js'
+import { accountDeletionEnabled, requireAccountNotDeleting } from './accountDeletionStore.js'
 
 const google = new OAuth2Client()
 const issuers = ['accounts.google.com', 'https://accounts.google.com']
 
 /** Google public certificates are cached by the SDK. Never send the bearer to tokeninfo or log it. */
-export async function gameUser(request: HttpRequest, clientId: string): Promise<string> {
+export async function gameUser(request: HttpRequest, clientId: string, options?: { allowDeletionPending?: boolean }): Promise<string> {
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (token?.startsWith('tf1a.')) {
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(503, 'Device sessions temporarily unavailable.')
-    return sessionUser(sessionStore(getConfig()), token)
+    const config = getConfig()
+    const userId = await sessionUser(sessionStore(config), token)
+    if (!options?.allowDeletionPending) await requireAccountNotDeleting(config, userId)
+    return userId
   }
-  return verifyGoogleUser(request, clientId)
+  const userId = await verifyGoogleUser(request, clientId)
+  if (!options?.allowDeletionPending && accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
+  return userId
 }
 
 export async function verifyGoogleUser(request: HttpRequest, clientId: string): Promise<string> {

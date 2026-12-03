@@ -1,0 +1,72 @@
+import { randomBytes } from 'node:crypto'
+import { app, type HttpRequest, type InvocationContext, type Timer } from '@azure/functions'
+import { gameUser, verifyGoogleUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
+import { accountDeletionEnabled, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
+import { purgeAccountData } from './accountPurge.js'
+
+function websiteOrigin(): string | undefined {
+  const value = process.env.TRACKFORGE_ACCOUNT_DELETION_WEB_ORIGIN
+  if (!value) return undefined
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || value !== url.origin) throw new Error('Invalid account deletion web origin.')
+  return url.origin
+}
+
+export async function accountDeletionHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    if (!accountDeletionEnabled()) return response(503, { error: 'Account deletion temporarily unavailable.' })
+    const web = websiteOrigin()
+    const isWeb = Boolean(web && request.headers.get('origin') === web)
+    origin = isWeb ? web : allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    const config = getConfig()
+    if (request.method === 'GET') {
+      if (!web) return response(503, { error: 'The public account deletion page is not configured.' })
+      const nonce = randomBytes(18).toString('base64url')
+      const body = deletionPage(config.googleClientId, nonce)
+      return { status: 200, body, headers: {
+        'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8',
+        'Referrer-Policy': 'strict-origin-when-cross-origin', 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; " +
+          "script-src 'nonce-" + nonce + "' https://accounts.google.com/gsi/client; " +
+          "style-src 'nonce-" + nonce + "' https://accounts.google.com/gsi/style; " +
+          "frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/;",
+      } }
+    }
+    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const userId = isWeb
+      ? await verifyGoogleUser(request, config.googleClientId)
+      : await gameUser(request, config.googleClientId, { allowDeletionPending: true })
+    if (!parseDeletionRequest(await readBody(request, 256))) throw new HttpError(400, 'Explicit account deletion confirmation required.')
+    await requestAccountDeletion(config, userId)
+    return response(202, { accepted: true }, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Track Forge account deletion request failed', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Account deletion temporarily unavailable.' }, origin)
+  }
+}
+
+export async function processAccountDeletions(_timer: Timer, context: InvocationContext) {
+  if (!accountDeletionEnabled()) return
+  const config = getConfig()
+  for (const job of await readyAccountDeletions(config, Date.now())) {
+    try {
+      // Review any late-committed writes on the release pass as well. The
+      // request's write fence remains in place until both sweeps succeed.
+      await purgeAccountData(config, job.userId)
+      await finishAccountDeletion(config, job, Date.now())
+    } catch (error) {
+      context.error('Track Forge account deletion processing failed', error instanceof Error ? error.name : 'Unknown error')
+      try { await retryAccountDeletion(config, job, Date.now()) }
+      catch { context.error('Track Forge account deletion retry could not be scheduled') }
+    }
+  }
+}
+app.http('trackForgeAccountDeletion', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/account-deletion', handler: accountDeletionHandler })
+app.timer('trackForgeAccountDeletionSweep', { schedule: '0 */5 * * * *', handler: processAccountDeletions })

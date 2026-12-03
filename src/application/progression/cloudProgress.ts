@@ -24,6 +24,7 @@ export interface CloudAccount {
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
+  readonly accountDeletionAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
   readonly progress: CloudProgress | null
@@ -131,6 +132,7 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  requestAccountDeletion?(): Promise<void>
   reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
@@ -337,6 +339,10 @@ export class CloudProgressClient implements CloudProgressPort {
       return account
     } catch (error) {
       if (generation === this.generation) {
+        if (error instanceof SessionUnavailable && error.status === 410) {
+          await this.signOut().catch(() => undefined)
+          throw new Error('This Track Forge account is being deleted.', { cause: error })
+        }
         if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
@@ -492,6 +498,14 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.accountRequest((personal ? '' : 'tracks/') + path, init, decode, signal)
   }
 
+  async requestAccountDeletion(): Promise<void> {
+    await this.accountRequest('account-deletion', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }) }, async response => {
+      const result: unknown = await response.json()
+      if (response.status !== 202 || !object(result) || result.accepted !== true) throw new Error('Invalid deletion acknowledgement.')
+    })
+  }
+
   async submitWeeklyReward(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void> {
     await this.accountRequest('rewards', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(submission) }, async response => {
@@ -603,6 +617,10 @@ export class CloudProgressClient implements CloudProgressPort {
       if (generation !== this.generation) throw new Error('Account changed.')
       if (!(error instanceof CloudHttpError)) throw error
       if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
+      if (error.status === 410) {
+        await this.signOut().catch(() => undefined)
+        throw new Error('This Track Forge account is being deleted.', { cause: error })
+      }
       if (error.category === 'authentication') {
         this.token = undefined
         this.userId = undefined
@@ -672,6 +690,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.userId = userId
     this.account = { userId, progress,
       ...(transaction ? { transaction } : {}),
+      ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
       ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
       ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
