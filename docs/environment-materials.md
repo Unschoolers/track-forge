@@ -31,6 +31,15 @@ Race diagnostics record canvas backing dimensions, CSS dimensions and device
 pixel ratio to distinguish source detail from display upscaling. High-DPI
 canvas changes require separate camera, input and physical GPU validation.
 
+### Editor canvas density
+
+The editor uses a bounded, editor-specific backing ratio: Low is 1×, Medium is
+up to 1.5×, and High is up to 2× device pixels. This keeps Medium and High
+visibly distinct on high-DPI phones without letting device pixel ratio grow
+canvas fill cost without a cap. Camera and pointer coordinates remain in the
+logical CSS-pixel viewport. The cap bounds pixel work; Android frame pacing and
+memory still require device measurements.
+
 ### Multi-level hill presentation
 
 The hill mesh groups canonical height samples by their nominal terrace. A flat
