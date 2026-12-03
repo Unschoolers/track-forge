@@ -147,3 +147,26 @@ it('searches across the public catalog by creator and clears the search on close
   await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', ''))
   await vi.waitFor(() => expect(root.querySelectorAll('.track-card')).toHaveLength(2))
 })
+
+it('replaces page tiles rather than accumulating thousands of cards', async () => {
+  const { client } = fixture()
+  const listPublicTracks = vi.fn(async (cursor?: string) => {
+    const start = Number(cursor ?? 0)
+    return { items: Array.from({ length: 25 }, (_, i) => ({
+      ...other, trackId: String(start + i).padStart(64, '0'), name: 'Circuit ' + (start + i),
+    })), cursor: start + 25 < 10_000 ? String(start + 25) : undefined }
+  })
+  const root = createTrackMarketModal({ ...client, listPublicTracks }, vi.fn(), vi.fn())
+  document.body.append(root)
+  await vi.waitFor(() => expect(control(root, 'market-more').disabled).toBe(false))
+  expect(root.querySelectorAll('.track-card')).toHaveLength(25)
+  control(root, 'market-more').click()
+  await vi.waitFor(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 2'))
+  expect(root.querySelectorAll('.track-card')).toHaveLength(25)
+  expect(root.querySelector('.track-card-name')?.textContent).toBe('Circuit 25')
+  expect(listPublicTracks).toHaveBeenLastCalledWith('25', 'top', '')
+  control(root, 'market-previous').click()
+  await vi.waitFor(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 1'))
+  expect(root.querySelectorAll('.track-card')).toHaveLength(25)
+  expect(root.querySelector('.track-card-name')?.textContent).toBe('Circuit 0')
+})
