@@ -116,6 +116,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (searchQuery === next) return
     searchQuery = next
     cursor = undefined
+    pageIndex = 0
+    pageStarts = [undefined]
     items.length = 0
     run(() => load())
   }
