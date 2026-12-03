@@ -39,8 +39,9 @@ function desktopIdentity(): NativeGoogleIdentity | undefined {
 /** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
   const android = Capacitor.getPlatform() === 'android'
-  const plugin = android ? androidPlugin : desktopIdentity()
-  if (!plugin) return undefined
+  const identity = android ? androidPlugin : desktopIdentity()
+  if (!identity) return undefined
+  const plugin: NativeGoogleIdentity = identity
   const api = 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api'
   const sessions = new DeviceSessionClient(api, {
     read: async () => (await plugin.readSession()).data,
