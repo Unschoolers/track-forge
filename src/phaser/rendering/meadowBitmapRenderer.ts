@@ -471,7 +471,8 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   let water: BitmapTileRenderer | undefined
   let hill: BitmapTileRenderer | undefined
   let previousHillInfluence: string | undefined
-  let roadLayers: BitmapTileRenderer[] = []
+  let roadLayers = new Map<string, BitmapTileRenderer>()
+  let roadLayersSuspended = false
   let previousTerrain: TerrainMap | undefined
   let previousEnvironment: TrackEnvironmentId | undefined
   let previousNight: boolean | undefined
@@ -482,8 +483,9 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   let destroyed = false
 
   const destroyRoadLayers = () => {
-    for (const renderer of roadLayers) renderer.destroy()
-    roadLayers = []
+    for (const renderer of roadLayers.values()) renderer.destroy()
+    roadLayers.clear()
+    roadLayersSuspended = false
   }
   const destroy = () => {
     if (destroyed) return
@@ -498,7 +500,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   }
   scene.events.once('shutdown', destroy)
   const renderers = (): readonly BitmapTileRenderer[] => [
-    ...(water ? [water] : []), ...(hill ? [hill] : []), ...roadLayers,
+    ...(water ? [water] : []), ...(hill ? [hill] : []), ...roadLayers.values(),
   ]
   return {
     update(geometry, terrain, hillInfluence, gestureActive, night, environment) {
@@ -522,11 +524,12 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
         hill = undefined
         previousHillInfluence = undefined
       }
-      destroyRoadLayers()
       // Preserve the committed hill bitmap during an unrelated live gesture.
       // If slope influence changes, hide that pass until commit so stale hill
       // shading cannot cover the updated vector geometry.
       if (gestureActive) {
+        for (const renderer of roadLayers.values()) renderer.setSuspended(true)
+        roadLayersSuspended = roadLayers.size > 0
         if (hill && previousHillInfluence !== hillInfluence) hill.setSuspended(true)
         return
       }
@@ -549,14 +552,26 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       }
       hill?.setSuspended(false)
       const layers = createEditorRoadBitmapLayers(geometry, night, environment, shadowMode)
-      if (!layers) return
-      roadLayers = [
-        new BitmapTileRenderer(scene, scheduler, layers.road, ROAD_BITMAP_DEPTH, 0),
-        ...(layers.bridgeApproach ? [new BitmapTileRenderer(scene, scheduler, layers.bridgeApproach, BRIDGE_APPROACH_BITMAP_DEPTH, 2)] : []),
-        ...(layers.bridgeDeck ? [new BitmapTileRenderer(scene, scheduler, layers.bridgeDeck, BRIDGE_DECK_BITMAP_DEPTH, 3)] : []),
-      ]
+      const next = new Map<string, BitmapTileRenderer>()
+      const reconcile = (key: string, tiles: BitmapTiles | undefined, depth: number, order: number): void => {
+        if (!tiles) return
+        const renderer = roadLayers.get(key) ?? new BitmapTileRenderer(scene, scheduler, tiles, depth, order)
+        renderer.replaceTiles(tiles)
+        renderer.setSuspended(false)
+        next.set(key, renderer)
+      }
+      if (layers) {
+        reconcile('road', layers.road, ROAD_BITMAP_DEPTH, 0)
+        reconcile('bridge-approach', layers.bridgeApproach, BRIDGE_APPROACH_BITMAP_DEPTH, 2)
+        reconcile('bridge-deck', layers.bridgeDeck, BRIDGE_DECK_BITMAP_DEPTH, 3)
+      }
+      for (const [key, renderer] of roadLayers) {
+        if (!next.has(key)) renderer.destroy()
+      }
+      roadLayers = next
+      roadLayersSuspended = false
     },
-    hasRoadLayers: () => roadLayers.length > 0,
+    hasRoadLayers: () => roadLayers.size > 0 && !roadLayersSuspended,
     render(view, bounds) {
       for (const renderer of renderers()) renderer.render(view, bounds)
     },
