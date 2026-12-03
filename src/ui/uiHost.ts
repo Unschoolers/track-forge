@@ -723,7 +723,7 @@ export class DomUiHost implements UiHost {
       case 'nearby': {
         const nearby = this.runtime.nearby
         if (!nearby) {
-          const frame = createModalFrame('Multiplayer & Community', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
+          const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
           const tracks = element('section', 'nearby-entry-section')
           tracks.setAttribute('aria-label', 'Tracks')
           tracks.append(element('h3', 'setup-label', 'TRACKS'),

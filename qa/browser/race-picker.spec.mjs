@@ -502,7 +502,7 @@ test('nearby entry uses the shared glass actions in its body and footer', async 
     root.replaceChildren(modal)
     attachMenuGlass(root, modal)
   })
-  const dialog = page.getByRole('dialog', { name: 'Multiplayer & Community' })
+  const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
   for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
     const control = dialog.locator(`[data-action="${action}"]`)
     await expect(control).toHaveAttribute('data-liquid-glass', '')

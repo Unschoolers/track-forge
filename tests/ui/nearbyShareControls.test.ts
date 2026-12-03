@@ -158,7 +158,7 @@ describe('Nearby sharing and rematch controls', () => {
         saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
         downloadDiagnostics: vi.fn(async () => true),
       })
-      expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Multiplayer & Community')
+      expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Multiplayer')
       const groups = [...modal.querySelectorAll('.nearby-entry-section')]
       expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Tracks', 'Race'])
       expect(groups.map(group => [...group.querySelectorAll('button')].map(control => control.dataset.action))).toEqual([

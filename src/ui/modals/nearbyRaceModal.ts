@@ -42,7 +42,7 @@ export function createNearbyRaceModal(
   const snapshot = nearby.snapshot()
   const { phase, purpose, room, track, lighting, incomingTrack, sharedCount, shareStatus, players, canStart, rooms, error } = snapshot
   const cup = snapshot.cup
-  const frame = createModalFrame(phase === 'idle' ? 'Multiplayer & Community' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
+  const frame = createModalFrame(phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
     phase === 'idle' ? 'Race with friends or discover tracks' : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
     actions.close, phase === 'lobby'
       ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
