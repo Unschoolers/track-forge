@@ -302,12 +302,16 @@ export async function listPublicTrackRows(container: Container, cursor: string |
       query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
       parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
     }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
-    let page
-    try { page = await iterator.fetchNext() }
-    catch (cause) { throw new Error('Public catalog query failed in ' + sort + ' phase ' + phase, { cause }) }
-    // The Cosmos JS legacy fetch path can expose undefined resources for
-    // an empty page. Do not confuse an empty page with a query failure.
-    const rows = page.resources ?? []
+    // The SDK can expose an intermediate empty page without a resume token.
+    // Keep the iterator alive until it yields a resumable page or is exhausted.
+    // Never read another nonempty page in the same request.
+    let page = await iterator.fetchNext()
+    let rows = page.resources ?? []
+    for (let emptyPages = 0; !rows.length && !page.continuationToken && iterator.hasMoreResults(); emptyPages++) {
+      if (emptyPages >= 32) throw new Error('Catalog iterator did not produce a resumable page.')
+      page = await iterator.fetchNext()
+      rows = page.resources ?? []
+    }
     if (!Array.isArray(rows)) throw new Error('Invalid Cosmos catalog page.')
     if (sort === 'new') return { rows, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
     if (page.continuationToken) return { rows, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
