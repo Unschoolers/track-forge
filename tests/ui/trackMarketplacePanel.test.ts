@@ -132,7 +132,10 @@ it('blocks publishing incomplete tracks or missing ghosts, without blocking unpu
 
 it('searches across the public catalog by creator and clears the search on close', async () => {
   const { root, cloud } = browse()
-  await vi.waitFor(() => expect(control(root, 'market-search-toggle').disabled).toBe(false))
+  await vi.waitFor(() => {
+    expect(root.querySelectorAll('.track-card')).toHaveLength(2)
+    expect(control(root, 'market-search-toggle').disabled).toBe(false)
+  })
   control(root, 'market-search-toggle').click()
   const input = root.querySelector<HTMLInputElement>('[data-action="market-search-input"]')
   if (!input) throw new Error('Missing market search input')
@@ -154,7 +157,7 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
     const start = Number(cursor ?? 0)
     return { items: Array.from({ length: 25 }, (_, i) => ({
       ...other, trackId: String(start + i).padStart(64, '0'), name: 'Circuit ' + (start + i),
-    })), cursor: start + 25 < 10_000 ? String(start + 25) : undefined }
+    })), ...(start + 25 < 10_000 ? { cursor: String(start + 25) } : {}) }
   })
   const root = createTrackMarketModal({ ...client, listPublicTracks }, vi.fn(), vi.fn())
   document.body.append(root)
