@@ -1,5 +1,6 @@
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
@@ -87,6 +88,7 @@ export interface PublicTrackListing {
   readonly isOwner: boolean
   readonly score: number
   readonly myVote: PublicTrackVote
+  readonly preview?: TrackCatalogPreview
 }
 export interface PublicTrackPage {
   readonly items: readonly PublicTrackListing[]
@@ -839,8 +841,9 @@ function decodePublicTrack(value: unknown): PublicTrackListing {
   const score = value.score ?? 0
   const myVote = value.myVote ?? 0
   if (typeof score !== 'number' || !Number.isSafeInteger(score) || (myVote !== -1 && myVote !== 0 && myVote !== 1)) throw new Error('Invalid public vote data.')
+  const preview = decodeCatalogPreview(value.preview)
   return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
-    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote }
+    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}) }
 }
 function decodePersonalItem(value: unknown): PersonalSyncItem {
   if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||
