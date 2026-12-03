@@ -20,6 +20,12 @@
 .nearby-static-modal .setup-choice { min-width: min(7rem, 100%); overflow-wrap: anywhere; }
 .nearby-static-modal .setup-label { font-family: system-ui, sans-serif; letter-spacing: .02em; text-transform: none; }
 
+.nearby-entry-section { display: grid; align-content: start; gap: .5rem; min-width: 0; }
+.nearby-entry-section + .nearby-entry-section { border-top: 1px solid var(--color-line); padding-top: .75rem; }
+.nearby-entry-connection { display: grid; gap: .35rem; min-width: 0; }
+.nearby-entry-host-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.nearby-entry-host-actions .button { min-width: 0; padding-inline: .5rem; }
+
 @media (max-width: 600px) {
   .nearby-static-modal .modal-card {
     width: min(34rem, 100%);

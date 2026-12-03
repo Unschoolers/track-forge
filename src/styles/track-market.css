@@ -1,7 +1,5 @@
 /* Community destinations use the existing static artwork and Liquid Glass
  * adapter. Cards are the only repeated optical surfaces, capped by the library. */
-.nearby-race-modal [data-action='nearby-market'] { display: grid; justify-items: start; gap: .25rem; text-align: left; }
-.market-entry-caption { font-size: .8rem; font-weight: 500; color: var(--menu-muted); }
 .track-market-modal .modal-body { display: grid; align-content: start; gap: .75rem; }
 .market-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: .3rem; padding: .35rem; border-radius: 1.2rem; background: rgb(17 24 32 / 62%); }
 .market-search-row { grid-column: 1 / -1; display: flex; align-items: center; gap: .35rem; }

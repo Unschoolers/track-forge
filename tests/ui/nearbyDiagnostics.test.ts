@@ -41,7 +41,7 @@ it('offers a diagnostic download after Nearby hosting fails and allows retrying 
   nearby.destroy()
 })
 
-it('keeps the entry menu free of car and topper details', () => {
+it('keeps the entry menu free of diagnostics, car and topper details', () => {
   const transport: NearbyTransport = {
     subscribe: () => () => undefined,
     host: vi.fn(), scan: vi.fn(), connect: vi.fn(), respond: vi.fn(),
@@ -56,6 +56,8 @@ it('keeps the entry menu free of car and topper details', () => {
   for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
     expect(modal.querySelector(`button.button[data-action="${action}"]`)).not.toBeNull()
   }
+  expect(modal.querySelector('[data-action="nearby-download-diagnostics"]')).toBeNull()
+  expect(modal.textContent).not.toContain('Diagnostics')
   expect(modal.textContent).not.toContain('Your topper')
   expect(modal.textContent).not.toContain('Options → Profile')
   expect(modal.querySelector('.car-picker')).toBeNull()

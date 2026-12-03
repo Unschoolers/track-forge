@@ -723,9 +723,12 @@ export class DomUiHost implements UiHost {
       case 'nearby': {
         const nearby = this.runtime.nearby
         if (!nearby) {
-          const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
-          frame.body.append(button('Track marketplace', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
-          frame.body.append(element('p', 'modal-subtitle', 'Nearby racing is unavailable on this device.'))
+          const frame = createModalFrame('Multiplayer & Community', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
+          const tracks = element('section', 'nearby-entry-section')
+          tracks.setAttribute('aria-label', 'Tracks')
+          tracks.append(element('h3', 'setup-label', 'TRACKS'),
+            button('MARKETPLACE', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
+          frame.body.append(tracks, element('p', 'modal-subtitle', 'Nearby racing and track transfers are unavailable on this device.'))
           frame.footer.append(button('Back', 'nearby-back', close))
           return frame.overlay
         }
