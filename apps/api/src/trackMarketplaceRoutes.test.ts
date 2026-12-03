@@ -46,7 +46,7 @@ it('uses verified auth identity rather than body userId and returns owned status
   const body = JSON.stringify({ userId: 'spoofed-subject', localTrackId: 'local-1', content: raw })
   const result = await marketplaceHandler('publish')(request('POST', body), context)
   expect(result.status).toBe(200)
-  expect(publish).toHaveBeenCalledWith('verified-subject', 'local-1', expect.any(String), expect.any(String), expect.any(Boolean), expect.any(Number))
+  expect(publish).toHaveBeenCalledWith('verified-subject', 'local-1', expect.any(String), expect.any(String), expect.any(Boolean), expect.any(Number), undefined)
   expect((result.jsonBody as { isOwner: boolean }).isOwner).toBe(true)
 })
 
