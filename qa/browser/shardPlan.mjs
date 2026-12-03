@@ -1,5 +1,5 @@
 /** A pure, deterministic contract for the browser QA runner's --test-list. */
-export function planBrowserShard(suites, shard, total) {
+export function planBrowserShard(suites, shard, total, durationsMs = {}) {
   if (!Number.isInteger(shard) || !Number.isInteger(total) ||
       shard < 1 || shard > total) {
     throw new Error('Invalid browser QA shard index or count')
@@ -21,7 +21,24 @@ export function planBrowserShard(suites, shard, total) {
   if (new Set(tests).size !== tests.length) {
     throw new Error('Test titles must be unique within each file')
   }
-  const selected = tests.filter((_, index) => index % total === shard - 1)
+  // Largest estimated jobs first, then assign to the least-loaded shard.
+  // Unknown/new tests receive a typical browser-test duration, never a skip.
+  const weighted = tests.map((name, index) => {
+    const duration = durationsMs[name] ?? 12_000
+    if (!Number.isFinite(duration) || duration <= 0) {
+      throw new Error(`Invalid duration for browser test: ${name}`)
+    }
+    return { name, index, duration }
+  }).sort((a, b) => b.duration - a.duration || a.index - b.index)
+  const loads = Array(total).fill(0)
+  const assignments = new Map()
+  for (const { name, duration } of weighted) {
+    const target = loads.indexOf(Math.min(...loads))
+    assignments.set(name, target)
+    loads[target] += duration
+  }
+  // Keep discovery order within each shard and select every test exactly once.
+  const selected = tests.filter(name => assignments.get(name) === shard - 1)
   if (!selected.length) throw new Error(`Shard ${shard}/${total} has no tests`)
-  return { selected, total: tests.length }
+  return { selected, total: tests.length, estimatedMs: loads[shard - 1] }
 }
