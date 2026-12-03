@@ -64,8 +64,12 @@ export async function purgeAccountData(config: ApiConfig, userId: string): Promi
     await deleteOwned(records, row, row.leaderboardId)
   }
   for (const row of await readOwner(tracks, userId)) {
-    if (row.userId !== userId || !isDigest(row.trackId) || !isDigest(row.id) ||
-        (row.kind !== 'private-track-revision' && (row.kind !== 'personal-sync' || row.trackId !== syncPartition))) throw new Error('Invalid account track.')
+    if (row.userId !== userId || !isDigest(row.trackId) ||
+        (row.kind === 'public-track'
+          ? row.id !== 'published'
+          : !isDigest(row.id) && (row.kind !== 'personal-sync' || row.trackId !== syncPartition)) ||
+        (row.kind !== 'private-track-revision' && row.kind !== 'public-track' &&
+          (row.kind !== 'personal-sync' || row.trackId !== syncPartition))) throw new Error('Invalid account track.')
     await deleteOwned(tracks, row, row.trackId)
   }
   for (const row of await readOwner(ghosts, userId, syncPartition)) {

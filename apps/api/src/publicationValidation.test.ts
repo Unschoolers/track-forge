@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
+import { digest } from './trackBackup.js'
+import { encodeContent } from './compressedContent.js'
+import { TrackMarketplace, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
 
 const compiled = new URL('../dist/apps/api/src/publicationValidation.js', import.meta.url).href
 const source = (name: string) => new URL('../../../tests/fixtures/' + name, import.meta.url)
@@ -16,5 +19,50 @@ it('validates an actual exported race track with the same bundled game codec', a
   const parsed = JSON.parse(raw)
   const content = parsed.format === 'trackforge-track' ? raw : JSON.stringify({ format: 'trackforge-track', formatVersion: 1, track: parsed })
   const result = await validatePublication(content)
-  expect(result).toMatchObject({ valid: true, publishable: false })
+  expect(result).toMatchObject({ valid: true, publishable: false, creatorGhostVerified: false })
+})
+
+it('requires full race readiness and a valid signed creator ghost for marketplace publishing', async () => {
+  const { validatePublication } = await import(compiled)
+  const { parseTrackImport } = await import('../../../src/application/library/trackImport.js')
+  const { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } = await import('../../../src/application/library/trackSignature.js')
+  const raw = await readFile(source('desertSandAi.trackforge.json'), 'utf8')
+  const parsed = parseTrackImport(raw)
+  expect(parsed.ok).toBe(true)
+  if (!parsed.ok) return
+  const keys = await createTrackSigningKey()
+  const original = await serializeSignedTrack(parsed.track, async () => keys)
+  const ghost = { car: 'blue', laps: 2, time: 1, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+  ] }
+  const reply = await serializeSignedTrackReply(original, ghost, async () => keys)
+  expect(await validatePublication(reply)).toMatchObject({ valid: true, creatorGhostVerified: true, signedReply: true })
+  expect(await validatePublication(JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
+    track: { id: 'unfinished', name: 'Unfinished', points: [], trees: [] } }))).toMatchObject({ valid: false })
+  const malformedGhost = JSON.parse(reply)
+  malformedGhost.creatorChallenge.frames[1].t = 0
+  expect(await validatePublication(JSON.stringify(malformedGhost))).toMatchObject({ valid: false })
+
+  const sourceTrack = JSON.parse(raw).track
+  const signedTrack = await serializeSignedTrack({ ...sourceTrack, creatorChallenge: ghost }, async () => keys)
+  const store: TrackMarketplaceStore = {
+    async publish(userId, localTrackId, content, author, authorVerified, now) {
+      const row: PublicTrackRow = { id: 'published', trackId: digest(JSON.stringify(['public-track-v1', userId, localTrackId])),
+        userId, localTrackId, kind: 'public-track', revision: digest(content), name: sourceTrack.name, author, authorVerified,
+        publishedAt: now, payload: encodeContent(content, 6_000_000) }
+      return row
+    },
+    async unpublish() {}, async list() { return { rows: [] } }, async read() { return null },
+  }
+  const marketplace = new TrackMarketplace(store, validatePublication)
+  expect(await marketplace.publish('verified-user', sourceTrack.id, signedTrack, 10)).toMatchObject({
+    name: sourceTrack.name, author: sourceTrack.creator.name, authorVerified: false, isOwner: true,
+  })
+
+  const pointRoute = { ...parsed.track, id: 'point-track', name: 'Point route', routeKind: 'point-to-point',
+    points: [{ x: 0, y: 0, surface: 'street' }, { x: 1500, y: 0, surface: 'street' }], recoveryCheckpoints: [0.5] }
+  const pointGhost = { ...ghost, laps: 1 }
+  const signedPointRoute = await serializeSignedTrack({ ...pointRoute, creatorChallenge: pointGhost }, async () => keys)
+  expect(await validatePublication(signedPointRoute)).toMatchObject({ valid: true, routeKind: 'point-to-point', creatorGhostVerified: true })
 })

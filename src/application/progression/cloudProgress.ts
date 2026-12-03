@@ -74,6 +74,22 @@ export interface CloudTrackPage {
   readonly cursor?: string
 }
 
+/** Public marketplace metadata returned by the authenticated track catalog. */
+export interface PublicTrackListing {
+  readonly trackId: string
+  /** SHA-256 digest of the exact UTF-8 content payload. */
+  readonly revision: string
+  readonly name: string
+  readonly author: string
+  readonly publishedAt: number
+  readonly isOwner: boolean
+}
+export interface PublicTrackPage {
+  readonly items: readonly PublicTrackListing[]
+  readonly cursor?: string
+}
+export interface DownloadedPublicTrack extends PublicTrackListing { readonly content: string }
+
 export interface CasualActivity {
   readonly id: string
   readonly occurredAt: number
@@ -132,6 +148,10 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  publishPublicTrack?(localTrackId: string, content: string): Promise<PublicTrackListing>
+  unpublishPublicTrack?(trackId: string): Promise<void>
+  listPublicTracks?(cursor?: string): Promise<PublicTrackPage>
+  downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
   requestAccountDeletion?(): Promise<void>
   reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
@@ -467,6 +487,56 @@ export class CloudProgressClient implements CloudProgressPort {
       return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
   }
+
+  async publishPublicTrack(localTrackId: string, content: string): Promise<PublicTrackListing> {
+    if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    validatePublicTrackContent(content)
+    const generation = this.generation
+    const owner = this.account?.userId
+    const expectedRevision = await personalHash(content)
+    if (generation !== this.generation || this.account?.userId !== owner) throw new Error('Account changed.')
+    return this.accountRequest('tracks/public', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ localTrackId, content }) }, async response => {
+      const listing = decodePublicTrack(await response.json())
+      if (listing.revision !== expectedRevision) throw new Error('Published track checksum does not match.')
+      return listing
+    })
+  }
+
+  async unpublishPublicTrack(trackId: string): Promise<void> {
+    if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
+    await this.accountRequest('tracks/public/' + encodeURIComponent(trackId), { method: 'DELETE' }, async response => {
+      if (response.status !== 204 && response.status !== 200) throw new Error('Invalid unpublish acknowledgement.')
+      if (response.status === 200) {
+        const body: unknown = await response.json()
+        if (!object(body) || body.accepted !== true) throw new Error('Invalid unpublish acknowledgement.')
+      }
+    })
+  }
+
+  async listPublicTracks(cursor?: string): Promise<PublicTrackPage> {
+    if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
+    const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    return this.accountRequest('tracks/public' + query, { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
+          (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
+      return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+    })
+  }
+
+  async downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> {
+    if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
+    return this.accountRequest('tracks/public/' + encodeURIComponent(trackId), { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      const listing = decodePublicTrack(value)
+      if (!object(value) || listing.trackId !== trackId || typeof value.content !== 'string' ||
+          value.content.length > 2_000_000 || await personalHash(value.content) !== listing.revision) {
+        throw new Error('Public track checksum does not match.')
+      }
+      return { ...listing, content: value.content }
+    })
+  }
   async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
     return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
@@ -727,6 +797,18 @@ function object(value: unknown): value is Record<string, unknown> {
 export async function personalHash(content: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+function validatePublicTrackContent(content: string): void {
+  if (typeof content !== 'string' || !content.trim() || content.length > 2_000_000) throw new Error('Invalid public track content.')
+}
+function decodePublicTrack(value: unknown): PublicTrackListing {
+  if (!object(value) || !isDigest(value.trackId) || !isDigest(value.revision) ||
+      typeof value.name !== 'string' || !value.name.trim() || value.name.length > 128 ||
+      typeof value.author !== 'string' || !value.author.trim() || value.author.length > 64 ||
+      typeof value.publishedAt !== 'number' || !Number.isSafeInteger(value.publishedAt) || value.publishedAt < 0 ||
+      typeof value.isOwner !== 'boolean') throw new Error('Invalid public track listing.')
+  return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
+    publishedAt: value.publishedAt, isOwner: value.isOwner }
 }
 function decodePersonalItem(value: unknown): PersonalSyncItem {
   if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||

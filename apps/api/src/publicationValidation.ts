@@ -2,7 +2,7 @@ import { digest } from './trackBackup.js'
 
 export type PublicationValidation =
   | { readonly valid: false; readonly reason: string }
-  | { readonly valid: true; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean }
+  | { readonly valid: true; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean }
 
 interface ValidatorModule {
   validateTrack(content: string): Promise<PublicationValidation>

@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { Preferences } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
@@ -404,6 +405,29 @@ describe('modal application flows', () => {
     expect(document.activeElement).toBe(toggle)
   })
 
+  it('quick filters all, personal and downloaded tracks in race selection', () => {
+    const local = { ...ready, id: asTrackId('personal-track'), name: 'Personal Circuit', origin: 'local' as const }
+    const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const }
+    const seeded = { ...ready, id: asTrackId('official-library-test'), name: 'Official Circuit', origin: 'seeded' as const }
+    const initial = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [local, downloaded, seeded] }
+    const { root } = setup(initial)
+    const allCount = root.querySelectorAll('.track-card').length
+    expect(allCount).toBeGreaterThan(3)
+
+    root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.click()
+    expect(root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(root.querySelectorAll('.track-card')).toHaveLength(1)
+    expect(root.querySelector('[data-action="select-race-personal-track"]')).not.toBeNull()
+
+    root.querySelector<HTMLButtonElement>('[data-action="library-filter-downloaded"]')?.click()
+    expect(root.querySelectorAll('.track-card')).toHaveLength(1)
+    expect(root.querySelector('[data-action="select-race-downloaded-track"]')?.getAttribute('aria-label')).toBe('Race Downloaded Circuit')
+    expect(root.textContent).toContain('Shared original · read-only')
+
+    root.querySelector<HTMLButtonElement>('[data-action="library-filter-all"]')?.click()
+    expect(root.querySelectorAll('.track-card')).toHaveLength(allCount)
+  })
+
   it('restores active search on return from race setup and resets it on a new visit', () => {
     const restoreScrollBehavior = clampDetachedScrollTopForTest()
     const initial = state({ type: 'track-library', purpose: 'race' })
@@ -467,6 +491,7 @@ describe('modal application flows', () => {
     document.body.append(root)
     try {
       root.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.click()
+      root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.click()
       root.querySelector<HTMLButtonElement>('[data-action="library-search-toggle"]')?.click()
       const search = root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
       if (!search) throw new Error('Missing track search')
@@ -481,6 +506,7 @@ describe('modal application flows', () => {
       expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.value).toBe('Alex')
       expect(root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')?.hidden).toBe(false)
       expect(root.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed')).toBe('true')
+      expect(root.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed')).toBe('true')
       expect(root.querySelectorAll('.track-card')).toHaveLength(1)
       expect(root.querySelector('[data-action="select-edit-ready"]')).not.toBeNull()
       expect(root.querySelector<HTMLElement>('.track-library-modal .modal-body')?.scrollTop).toBe(115)
@@ -773,4 +799,29 @@ it('exposes only the unified Share action for personal tracks', () => {
   modal.querySelector<HTMLButtonElement>('[data-action="share-my-track"]')?.click()
   expect(share).toHaveBeenCalledWith(personal)
   expect(menu?.open).toBe(false)
+})
+
+it('shows the public market in the edit library only when public track capabilities are available', () => {
+  const actions = {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }
+  const cloud = {
+    snapshot: () => ({ userId: '123', trackBackupsAllowed: true }),
+    listPublicTracks: vi.fn(async () => ({ items: [] })),
+    publishPublicTrack: vi.fn(async () => ({})),
+    unpublishPublicTrack: vi.fn(async () => {}),
+    downloadPublicTrack: vi.fn(async () => ({ content: '' })),
+  }
+  const library = { ...state({ type: 'track-library', purpose: 'edit' }), tracks: [ready] }
+  const edit = createTrackLibraryModal(library, actions, new TrackGeometryService(), undefined,
+    cloud as unknown as CloudProgressPort, () => undefined)
+  expect(edit.querySelector('[data-action="market-list"]')).not.toBeNull()
+
+  const race = createTrackLibraryModal({ ...library, overlay: { type: 'track-library', purpose: 'race' } }, actions,
+    new TrackGeometryService(), undefined, cloud as unknown as CloudProgressPort, () => undefined)
+  expect(race.querySelector('[data-action="market-list"]')).toBeNull()
+
+  const signedOut = createTrackLibraryModal(library, actions, new TrackGeometryService())
+  expect(signedOut.textContent).toContain('Sign in to browse and publish public tracks.')
 })

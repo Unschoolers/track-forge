@@ -1,23 +1,26 @@
 import { parseSharedTrackImport } from '@/application/library/trackImport'
-import { roadControlLength, MAX_ROAD_CONTROL_LENGTH } from '@/domain/track/roadLength'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
-import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
-import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
+import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
+import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, roadPointsForPreview } from '@/domain/track/roadLength'
 
 /** Same import codec and signature verifier as the game. No author claims. */
 export async function validateTrack(content: string) {
   const parsed = await parseSharedTrackImport(content)
   if (!parsed.ok) return { valid: false as const, reason: parsed.message }
   const track = parsed.track
-  // Import may permit a draft or recoverable prefix; publication cannot.
-  if (track.points.length < EDITOR_LIMITS.minimumPoints || roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
-    return { valid: false as const, reason: 'Track is incomplete or exceeds the road work limit.' }
+  // Bound authored work before path construction. The game geometry service
+  // builds from this same preview point selection.
+  if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
+    return { valid: false as const, reason: 'Track road exceeds the race work limit.' }
   }
-  const road = buildRoadPath(track.points, EMPTY_TERRAIN, 100_000, track.routeKind)
-  if (!Number.isFinite(road.totalLength) || road.totalLength < EDITOR_LIMITS.minimumTrackLength ||
-      (track.routeKind !== 'point-to-point' && !road.closed)) {
-    return { valid: false as const, reason: 'Track is not a complete race route.' }
-  }
+  const points = roadPointsForPreview(track)
+  if (!points.length && track.points.length) return { valid: false as const, reason: 'Track is not a complete race route.' }
+  // Use the same full readiness contract as race setup, including route-kind
+  // rules, checkpoints, jumps and all decoded track data.
+  const road = buildRoadPath(points, track.terrain, 100_000, track.routeKind)
+  const readiness = validateRaceReadyTrack(track, road.totalLength, road)
+  if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, name: track.name, routeKind: track.routeKind ?? 'circuit',
-    signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource) }
+    signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
+    creatorGhostVerified: Boolean(track.creatorChallenge) }
 }

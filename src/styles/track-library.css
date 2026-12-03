@@ -215,6 +215,8 @@
   .track-library-modal .modal-footer { padding: .65rem 1rem .8rem; }
 }
 @media (max-width: 380px) {
+  .track-library-modal .track-library-toolbar { grid-template-columns: minmax(0, 1fr) 44px; }
+  .track-library-modal .track-library-filter { grid-column: 1 / -1; flex-wrap: wrap; }
   .track-library-modal .track-card-select { padding: 3.15rem .3rem .3rem; }
   .track-library-modal .track-card-copy { padding: .35rem; }
   .track-library-modal .track-library-filter-button { padding-inline: .35rem; font-size: .75rem; }

@@ -18,7 +18,7 @@ export function response(status: number, body?: unknown, origin?: string): HttpR
     headers: {
       'Cache-Control': 'no-store',
       'Content-Type': 'application/json; charset=utf-8',
-      ...(origin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      ...(origin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Authorization, Content-Type', Vary: 'Origin' } : {}),
     },
     ...(body === undefined ? {} : { jsonBody: body }),

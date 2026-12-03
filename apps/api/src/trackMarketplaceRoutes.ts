@@ -1,0 +1,54 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, response } from './http.js'
+import { registeredPlayerName } from './playerNames.js'
+import { cosmosTrackMarketplace } from './trackMarketplace.js'
+import { TrackMarketplace } from './trackMarketplace.js'
+import { MAX_TRACK_BYTES } from './trackBackup.js'
+
+export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'unpublish') {
+  return async (request: HttpRequest, context: InvocationContext) => {
+    let origin: string | undefined
+    try {
+      origin = allowedOrigin(request)
+      if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+      const config = getConfig()
+      const userId = await gameUser(request, config.googleClientId)
+      const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config))
+      if (action === 'list') {
+        if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+        const cursor = request.query.get('cursor') ?? undefined
+        if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
+        return response(200, await marketplace.list(userId, cursor), origin)
+      }
+      if (action === 'download') {
+        if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+        return response(200, await marketplace.download(userId, request.params.trackId ?? ''), origin)
+      }
+      if (action === 'unpublish') {
+        if (request.method !== 'DELETE') throw new HttpError(405, 'Method not allowed.')
+        await marketplace.unpublish(userId, request.params.trackId ?? '')
+        return response(204, undefined, origin)
+      }
+      if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+      const raw = await request.text()
+      if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + 4096) throw new HttpError(413, 'Track is too large.')
+      let body: { localTrackId?: unknown; content?: unknown }
+      try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid publishing request.') }
+      if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > 256 ||
+          typeof body.content !== 'string' || !body.content) throw new HttpError(400, 'Invalid publishing request.')
+      const author = await registeredPlayerName(config, userId)
+      const published = await marketplace.publish(userId, body.localTrackId, body.content, Date.now(), author)
+      return response(200, published, origin)
+    } catch (error) {
+      if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+      context.error('Public track marketplace request failed', error instanceof Error ? error.name : 'Unknown error')
+      return response(503, { error: 'Public track marketplace unavailable.' }, origin)
+    }
+  }
+}
+
+app.http('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })
+app.http('trackForgePublicTrack', { methods: ['GET', 'DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}', handler: (request, context) => marketplaceHandler(request.method === 'DELETE' ? 'unpublish' : 'download')(request, context) })
