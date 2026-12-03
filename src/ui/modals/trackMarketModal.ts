@@ -93,7 +93,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     more.disabled = busy
     list.replaceChildren()
     for (const item of items) {
-      const row = createUiSurface('article', 'track-card market-card', 'dense')
+      const row = createUiSurface('article', 'track-card market-card')
       const details = createUiSurface('div', 'track-card-select market-card-content', 'dense')
       const preview = item.preview ? createTrackPreview(item.preview, undefined, item.preview.environmentId)
         : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
