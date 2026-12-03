@@ -1,5 +1,5 @@
 import type { CarId } from '@/domain/carId'
-import { RACER_CARD_RARITIES, racerCardRarity, type RacerCardAward, type RacerCardRarity } from '@/domain/progression/racerCards'
+import { racerCardRarity, type RacerCardAward, type RacerCardRarity } from '@/domain/progression/racerCards'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_SPECS } from '@/domain/config'
 import { racerArtwork } from '@/presentation/racerArtwork'
@@ -12,23 +12,11 @@ export function racerCardWeek(week: number): string {
   return format(cup.startsAt) + ' – ' + format(cup.endsAt - 1)
 }
 
-export function createRacerReveal(car: CarId, close: () => void, award?: RacerCardAward,
-  equip?: () => void): HTMLElement {
+export function createRacerReveal(car: CarId, close: () => void, award: RacerCardAward,
+  equip?: () => void, autoReveal = false): HTMLElement {
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
-  root.setAttribute('aria-label', award ? 'Weekly Cup card' : 'Sample card reveal')
-  const tier = element('select')
-  const picker = element('label', 'setup-label', 'Sample rarity')
-  if (!award) {
-    for (const rarity of RACER_CARD_RARITIES) {
-      const option = element('option', undefined, rarity)
-      option.value = rarity
-      tier.append(option)
-    }
-    tier.value = 'Legendary'
-    picker.append(tier)
-  }
-  const rarity = () => award ? racerCardRarity(award.rank, award.entrants) :
-    RACER_CARD_RARITIES.find(option => option === tier.value) ?? 'Legendary'
+  root.setAttribute('aria-label', 'Weekly Cup card')
+  const rarity = racerCardRarity(award.rank, award.entrants)
   const stage = element('div', 'racer-reveal-stage')
   const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
   const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
@@ -66,18 +54,16 @@ export function createRacerReveal(car: CarId, close: () => void, award?: RacerCa
     card.dataset.rarity = selected
     art.src = racerArtwork(car, selected)
     caption.textContent = selected
-    badge.textContent = 'World #' + (award?.rank ?? 3)
+    badge.textContent = 'World #' + award.rank
   }
 
   function reveal(skip = false): void {
-    if (!award && card.dataset.revealed === 'true' && !skip) { reset(); return }
     card.dataset.instant = String(skip)
     card.dataset.revealed = 'true'
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    status.textContent = CAR_SPECS[car].name + ' Racer · ' + rarity() + ' · World #' + (award?.rank ?? 3) +
-      (award ? ' · ' + racerCardWeek(award.week) : ' (sample)')
-    flip.textContent = award ? 'Continue' : 'Replay'
+    status.textContent = CAR_SPECS[car].name + ' Racer · ' + rarity + ' · World #' + award.rank + ' · ' + racerCardWeek(award.week)
+    flip.textContent = 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
     if (skip) flip.focus()
@@ -89,26 +75,26 @@ export function createRacerReveal(car: CarId, close: () => void, award?: RacerCa
     delete card.dataset.inspecting
     front.setAttribute('aria-hidden', 'true')
     back.setAttribute('aria-hidden', 'false')
-    renderArt(rarity())
-    status.textContent = award ? 'Weekly Cup complete' : 'Preview only'
+    renderArt(rarity)
+    status.textContent = 'Weekly Cup complete'
     flip.textContent = 'Tap to reveal'
     skipButton.hidden = false
     equipButton.hidden = true
   }
 
   const flip = createMenuAction('Tap to reveal', 'racer-reveal-flip', () => {
-    if (award && card.dataset.revealed === 'true') close()
+    if (card.dataset.revealed === 'true') close()
     else reveal()
   }, 'primary')
   const skipButton = createMenuAction('Skip', 'racer-reveal-skip', () => reveal(true))
   const equipButton = createMenuAction('Equip', 'racer-reveal-equip', () => equip?.())
   const actions = element('div', 'racer-reveal-actions')
   actions.append(flip, skipButton, equipButton)
-  if (!award) actions.append(createMenuAction('Back to profile', 'racer-reveal-close', close))
-  tier.addEventListener('change', reset)
-  if (!award) root.append(picker)
   root.append(stage, status, actions)
   reset()
-  if (award?.revealed) reveal(true)
+  if (award.revealed) reveal(true)
+  else if (autoReveal) requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (root.isConnected && card.dataset.revealed !== 'true') reveal()
+  }))
   return root
 }
