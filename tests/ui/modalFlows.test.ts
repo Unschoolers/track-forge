@@ -314,11 +314,15 @@ describe('modal application flows', () => {
     const { root, port } = setup(state({ type: 'track-library', purpose: 'edit' }))
     const card = root.querySelector('.track-card')
     const actions = card?.querySelectorAll<HTMLButtonElement>('.track-icon-action')
-    expect([...actions ?? []].map(action => action.textContent)).toEqual(['SHARE', 'DELETE'])
+    expect([...actions ?? []].map(action => action.textContent)).toEqual(['SHARE', 'Publish', 'DELETE'])
     for (const action of actions ?? []) {
       expect(action.querySelector('svg path')).not.toBeNull()
       expect(action.getAttribute('aria-label')).toBeTruthy()
     }
+    const publish = card?.querySelector<HTMLButtonElement>('[data-action="publish-incomplete"]')
+    expect(publish).not.toBeNull()
+    publish?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-publication', track: incomplete })
     const select = card?.querySelector('.track-card-select')
     expect(select?.children[0]?.classList.contains('track-preview')).toBe(true)
     expect(select?.children[1]?.classList.contains('track-card-copy')).toBe(true)
