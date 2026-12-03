@@ -40,6 +40,21 @@ function showDownloadedUpdate() {
   return overlay
 }
 
+describe('Play Store distribution', () => {
+  it('never exposes a GitHub APK update or restores an APK download', () => {
+    native.current.mockReset().mockResolvedValue({ state: 'none' })
+    vi.stubEnv('VITE_TRACKFORGE_UPDATE_CHANNEL', 'play')
+    try {
+      const overlay = showDownloadedUpdate()
+      expect(overlay.querySelector('[data-action="options-tab-updates"]')).toBeNull()
+      expect(overlay.querySelector('[data-action="download-update"]')).toBeNull()
+      expect(native.current).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('home update shortcut', () => {
   it('opens the Updates tab directly with a verified release ready to download', async () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })

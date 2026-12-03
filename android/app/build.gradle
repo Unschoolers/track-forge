@@ -37,13 +37,18 @@ android {
             }
         }
     }
+    buildFeatures {
+        buildConfig true
+    }
     buildTypes {
         debug {
+            buildConfigField "boolean", "PLAY_DISTRIBUTION", "false"
             if (System.getenv("CI") == "true") {
                 signingConfig null
             }
         }
         release {
+            buildConfigField "boolean", "PLAY_DISTRIBUTION", "true"
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

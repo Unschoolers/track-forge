@@ -19,7 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TrackExportPlugin.class);
         registerPlugin(NearbyRacePlugin.class);
         registerPlugin(LanRacePlugin.class);
-        registerPlugin(TrackForgeUpdatesPlugin.class);
+        if (!BuildConfig.PLAY_DISTRIBUTION) registerPlugin(TrackForgeUpdatesPlugin.class);
         registerPlugin(TrackForgeAppPlugin.class);
         registerPlugin(TrackForgeGoogleIdentityPlugin.class);
         TrackExportPlugin.captureIncomingTrackIntent(getIntent());
