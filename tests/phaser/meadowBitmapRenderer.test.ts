@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { BitmapTileRenderer, BitmapTileUploadScheduler, createMeadowBitmapRenderer, selectAheadTiles, type UploadRequest, type BitmapWorkObserver } from '@/phaser/rendering/meadowBitmapRenderer'
 
+import { CoarseTerrainBitmapTiles, COARSE_SOURCE_TILES_PER_FRAME, type BakeableBitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
 import * as bitmapLayers from '@/presentation/environments/meadowBitmapTiles'
 import { buildTrackGeometry, type TrackGeometry } from '@/domain/track/trackGeometry'
 import * as bitmapArt from '@/presentation/environments/meadowBitmapArt'
@@ -18,20 +19,90 @@ const view = {
 }
 
 describe('editor terrain zoom', () => {
-  it('keeps hill and water materials at distant zoom while they fit the tile budget', () => {
+  it('keeps hill and water textures in a bounded coarse window beyond the detailed tile budget', () => {
     const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({} as bitmapArt.EnvironmentBitmapArt)
     try {
       const geometry = buildTrackGeometry({ routeKind: 'point-to-point',
         points: [{ x: 0, y: 320, surface: 'street' }, { x: 240, y: 320, surface: 'street' }],
-        terrain: { cellSize: 32, cells: [{ column: 0, row: 0, kind: 'hill' }, { column: 5, row: 0, kind: 'water' }] },
+        terrain: { cellSize: 32, cells: Array.from({ length: 100 }, (_, index) => ({
+          column: (index % 10) * 8, row: Math.floor(index / 10) * 8,
+          kind: index % 2 ? 'water' as const : 'hill' as const,
+        })) },
       })
-      const bounds = { left: -512, top: -512, right: 512, bottom: 512 }
+      const bounds = { left: -512, top: -512, right: 3200, bottom: 3200 }
       for (const source of [bitmapLayers.createEditorHillBitmapTiles(geometry, false, 'grass', 24),
         bitmapLayers.createEditorWaterBitmapTiles(geometry, false, 'grass', 24)]) {
         if (!source) throw new Error('Missing terrain tile source')
-        expect(source.visible({ ...view, zoom: 0.1 }, bounds).length).toBeGreaterThan(0)
+        expect(source.all().length).toBeGreaterThan(24)
+        const visible = source.visible({ ...view, zoom: 0.1 }, bounds)
+        expect(visible.length).toBeGreaterThan(0)
+        expect(visible.length).toBeLessThanOrEqual(24)
+        expect(visible.some(tile => (tile.worldSize ?? GROUND_TILE_SIZE) > GROUND_TILE_SIZE)).toBe(true)
       }
     } finally { art.mockRestore() }
+  })
+})
+
+describe('coarse terrain tile composition', () => {
+  it('terminates for a tiny budget when source tiles straddle both world axes', () => {
+    const source: BakeableBitmapTiles = {
+      all: () => [-1, 0].flatMap(y => [-1, 0].map(x => ({ x, y, variant: 0 }))),
+      visible: () => [],
+      image: () => ({} as HTMLCanvasElement),
+      bake: () => ({} as HTMLCanvasElement),
+      tileContentKey: key => key,
+    }
+    const tiles = new CoarseTerrainBitmapTiles(source, 1)
+    expect(tiles.visible({ ...view, zoom: 0.01 }, { left: -512, top: -512, right: 512, bottom: 512 })).toEqual([])
+  })
+
+  it('keeps current-window subtile mappings when prefetch queries another LOD', () => {
+    const sourceTiles = Array.from({ length: 64 }, (_, index) => ({ x: index % 8, y: Math.floor(index / 8), variant: 0 }))
+    const baked: string[] = []
+    const source: BakeableBitmapTiles = {
+      all: () => sourceTiles,
+      visible: () => [],
+      image: () => ({} as HTMLCanvasElement),
+      bake: tile => { baked.push(`${tile.x}:${tile.y}`); return {} as HTMLCanvasElement },
+      tileContentKey: key => key,
+    }
+    const drawImage = vi.fn()
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage }) }) })
+    try {
+      const tiles = new CoarseTerrainBitmapTiles(source, 4)
+      const current = tiles.visible({ ...view, zoom: 0.1 }, { left: 0, top: 0, right: 511, bottom: 511 })
+      const prefetch = tiles.visible({ ...view, zoom: 0.1 }, { left: -512, top: -512, right: 2047, bottom: 2047 })
+      expect(current[0]?.worldSize).toBe(512)
+      expect(prefetch.some(tile => tile.worldSize === 1024)).toBe(true)
+      if (!current[0]) throw new Error('Missing current coarse terrain tile')
+      tiles.image(current[0])
+      expect(baked).toEqual(['0:0', '1:0', '0:1', '1:1'])
+      expect(drawImage).toHaveBeenCalledTimes(4)
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('preserves all terrain while spreading large coarse composition across bounded steps', () => {
+    const sourceTiles = Array.from({ length: 1024 }, (_, index) => ({ x: index, y: 0, variant: 0 }))
+    const bake = vi.fn(() => ({} as HTMLCanvasElement))
+    const drawImage = vi.fn()
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage }) }) })
+    try {
+      const tiles = new CoarseTerrainBitmapTiles({
+        all: () => sourceTiles, visible: () => [], image: () => ({} as HTMLCanvasElement), bake,
+        tileContentKey: key => key,
+      }, 1)
+      const [coarse] = tiles.visible({ ...view, zoom: 0.001 }, { left: 0, top: -1, right: 1024 * GROUND_TILE_SIZE, bottom: 1 })
+      if (!coarse) throw new Error('Missing large coarse terrain tile')
+      tiles.image(coarse)
+      expect(bake).toHaveBeenCalledTimes(COARSE_SOURCE_TILES_PER_FRAME)
+      expect(tiles.isPrepared(coarse)).toBe(false)
+      while (!tiles.isPrepared(coarse)) {
+        const previousCalls = bake.mock.calls.length
+        tiles.image(coarse)
+        expect(bake.mock.calls.length - previousCalls).toBeLessThanOrEqual(COARSE_SOURCE_TILES_PER_FRAME)
+      }
+      expect(bake).toHaveBeenCalledTimes(sourceTiles.length)
+    } finally { vi.unstubAllGlobals() }
   })
 })
 
@@ -178,9 +249,63 @@ describe('BitmapTileUploadScheduler', () => {
     frame()
     expect([...terrain.resident]).toEqual(['2:0'])
   })
+
+  it('keeps a multi-frame preparation hidden until its final chunk is ready', () => {
+    const { scheduler, makeOwner, frame } = schedulerFixture()
+    const terrain = makeOwner(1)
+    let chunksRemaining = 2
+    terrain.owner.prepare.mockImplementation(() => {
+      chunksRemaining--
+      return {} as HTMLCanvasElement
+    })
+    Object.assign(terrain.owner, { isPrepared: () => chunksRemaining <= 0 })
+    scheduler.replace(terrain.owner, [terrain.request(0, 0)])
+    frame()
+    expect(terrain.owner.upload).not.toHaveBeenCalled()
+    frame()
+    expect(terrain.owner.upload).not.toHaveBeenCalled()
+    frame()
+    expect(terrain.owner.upload).toHaveBeenCalledTimes(1)
+    scheduler.destroy()
+  })
 })
 
 describe('BitmapTileRenderer', () => {
+  it('invalidates zoom LOD and replaces pending old-resolution work', () => {
+    const { scheduler, scene, frame } = schedulerFixture()
+    const uploaded: string[] = []
+    Object.assign(scene, {
+      textures: { addCanvas: (key: string) => { uploaded.push(key); return {} }, remove: () => undefined },
+      add: {
+        image: () => {
+          const image = {
+            setOrigin: () => image, setDepth: () => image, setVisible: () => image,
+            setDisplaySize: () => image, destroy: () => undefined,
+          }
+          return image
+        },
+      },
+    })
+    const tiles = {
+      visible: vi.fn((currentView: typeof view) => [{
+        x: 0, y: 0, variant: 0, worldSize: currentView.zoom < 0.18 ? 512 : 256,
+      }]),
+      image: vi.fn(() => ({} as HTMLCanvasElement)),
+    }
+    const renderer = new BitmapTileRenderer(scene, scheduler, tiles, 0, 1, 4, true)
+    const bounds = { left: 0, top: 0, right: 511, bottom: 511 }
+    renderer.render({ ...view, zoom: 0.3 }, bounds)
+    frame() // Prepare the detailed tile, but leave it pending upload.
+    renderer.render({ ...view, zoom: 0.1 }, bounds)
+    expect(tiles.visible).toHaveBeenCalledTimes(4)
+    frame()
+    frame()
+    expect(uploaded).toHaveLength(1)
+    expect(uploaded[0]).toContain(':0:0:512')
+    renderer.destroy()
+    scheduler.destroy()
+  })
+
   it('reveals the entire editor terrain window only after all required tiles are resident', () => {
     const { scheduler, scene, frame } = schedulerFixture()
     const images: { visible: boolean }[] = []

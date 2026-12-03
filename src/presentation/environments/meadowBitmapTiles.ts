@@ -25,6 +25,8 @@ const keyFor = (tile: Pick<GroundTile, 'x' | 'y'>) => `${tile.x}:${tile.y}`
 export interface BitmapTiles {
   visible(view: GroundViewport, bounds?: WorldBounds): readonly GroundTile[]
   image(tile: GroundTile): HTMLCanvasElement
+  /** Coarse terrain may need several bounded frames before its image is complete. */
+  isPrepared?(tile: GroundTile): boolean
   /** Exact painter input identity, available for static terrain tile reconciliation. */
   tileContentKey?(key: string): string | undefined
 }
@@ -33,6 +35,135 @@ export interface BakeableBitmapTiles extends BitmapTiles {
   all(): readonly GroundTile[]
   bake(tile: GroundTile, resolution: number): HTMLCanvasElement
 }
+
+export const MAX_COARSE_TERRAIN_FACTOR = 1 << 20
+export const COARSE_SOURCE_TILES_PER_FRAME = 64
+
+export function terrainZoomBand(view: GroundViewport): number {
+  const zoom = Math.min(view.zoom, view.minimumZoom ?? view.zoom)
+  if (!Number.isFinite(zoom) || zoom <= 0) return 0
+  return Math.max(0, Math.ceil(Math.log2(0.18 / zoom)))
+}
+
+/** Downsample editor terrain into larger world tiles once the detailed tile
+ * window exceeds its fixed budget. The output remains one 256px canvas per
+ * coarse tile; source canvases are baked temporarily at matching low density. */
+export class CoarseTerrainBitmapTiles implements BakeableBitmapTiles {
+  private readonly cache = new Map<string, ReturnType<typeof createArtCanvas>>()
+  private content = new Map<string, string>()
+  private readonly sourceGroups = new Map<string, readonly GroundTile[]>()
+  private readonly progress = new Map<string, number>()
+
+  constructor(private readonly source: BakeableBitmapTiles, private readonly limit: number) {}
+
+  all(): readonly GroundTile[] { return this.source.all() }
+
+  visible(view: GroundViewport, bounds = groundViewportBounds(view)): readonly GroundTile[] {
+    if (this.limit <= 0) return []
+    const sourceTiles = this.source.all()
+    const intersects = (tile: GroundTile): boolean => {
+      const left = tile.x * TILE, top = tile.y * TILE
+      return left + TILE >= bounds.left && left <= bounds.right && top + TILE >= bounds.top && top <= bounds.bottom
+    }
+    const inView = sourceTiles.filter(intersects)
+    if (inView.length === 0) { this.content = new Map(); return [] }
+    let factor = Math.min(MAX_COARSE_TERRAIN_FACTOR, 2 ** terrainZoomBand(view))
+    let grouped = group(inView, factor)
+    while (grouped.size > this.limit && factor < MAX_COARSE_TERRAIN_FACTOR) {
+      factor = Math.min(MAX_COARSE_TERRAIN_FACTOR, factor * 2)
+      grouped = group(inView, factor)
+    }
+    if (grouped.size > this.limit) return []
+    const size = TILE * factor
+    const result = [...grouped.keys()].map(key => {
+      const [x, y] = key.split(':').map(Number)
+      if (x === undefined || y === undefined) throw new Error('Invalid coarse terrain tile key')
+      return { x, y, variant: 0, worldSize: size }
+    })
+    const visibleKeys = new Set(grouped.keys())
+    const completeGroups = group(sourceTiles, factor)
+    const cacheLimit = Math.max(1, this.limit * 3 + 16)
+    for (const [key, tiles] of completeGroups) {
+      if (!visibleKeys.has(key)) continue
+      const coarse = coarseKey(key, size)
+      this.content.delete(coarse)
+      this.content.set(coarse, tiles.map(tile => this.source.tileContentKey?.(keyFor(tile)) ?? keyFor(tile)).join('|'))
+      this.sourceGroups.delete(coarse)
+      this.sourceGroups.set(coarse, tiles)
+      while (this.sourceGroups.size > cacheLimit) {
+        const oldest = this.sourceGroups.keys().next().value
+        if (oldest === undefined) break
+        this.sourceGroups.delete(oldest)
+        this.content.delete(oldest)
+      }
+    }
+    return result
+  }
+
+  tileContentKey(key: string): string | undefined { return this.content.get(key) ?? this.source.tileContentKey?.(key) }
+
+  isPrepared(tile: GroundTile): boolean {
+    return !this.progress.has(coarseKey(`${tile.x}:${tile.y}`, tile.worldSize ?? TILE))
+  }
+
+  image(tile: GroundTile): HTMLCanvasElement {
+    const size = tile.worldSize ?? TILE
+    const key = coarseKey(`${tile.x}:${tile.y}`, size)
+    let canvas = this.cache.get(key)
+    if (canvas) {
+      this.cache.delete(key)
+      this.cache.set(key, canvas)
+    } else {
+      canvas = createArtCanvas(TILE)
+      this.cache.set(key, canvas)
+      this.progress.set(key, 0)
+    }
+    const factor = Math.max(1, Math.round(size / TILE))
+    const pixels = Math.max(1, Math.floor(TILE / factor))
+    const sourceTiles = this.sourceGroups.get(key)
+    if (!sourceTiles) throw new Error(`Missing coarse terrain source group: ${key}`)
+    const start = this.progress.get(key)
+    if (start !== undefined) {
+      const end = Math.min(sourceTiles.length, start + COARSE_SOURCE_TILES_PER_FRAME)
+      for (let index = start; index < end; index++) {
+        const sourceTile = sourceTiles[index]
+        if (!sourceTile) continue
+        const x = sourceTile.x - tile.x * factor
+        const y = sourceTile.y - tile.y * factor
+        const image = this.source.bake(sourceTile, pixels)
+        canvas.context.drawImage(image, x * TILE / factor, y * TILE / factor, TILE / factor, TILE / factor)
+      }
+      if (end >= sourceTiles.length) this.progress.delete(key)
+      else this.progress.set(key, end)
+    }
+    if (this.cache.size > this.limit) {
+      const oldest = this.cache.keys().next().value
+      if (oldest !== undefined) {
+        this.cache.delete(oldest)
+        this.progress.delete(oldest)
+      }
+    }
+    return canvas.canvas
+  }
+
+  bake(tile: GroundTile, resolution: number): HTMLCanvasElement {
+    if (resolution === TILE) return this.image(tile)
+    throw new RangeError('Coarse terrain tiles only bake at their fixed atlas size')
+  }
+}
+
+function group(tiles: readonly GroundTile[], factor: number): Map<string, GroundTile[]> {
+  const result = new Map<string, GroundTile[]>()
+  for (const tile of tiles) {
+    const key = `${Math.floor(tile.x / factor)}:${Math.floor(tile.y / factor)}`
+    const existing = result.get(key)
+    if (existing) existing.push(tile)
+    else result.set(key, [tile])
+  }
+  return result
+}
+
+function coarseKey(key: string, size: number): string { return `${key}:${size}` }
 
 /** Index static geometry into world tiles; each short quad or bank segment
  * belongs only to the tiles it intersects. Preserve original paint order. */
@@ -618,12 +749,12 @@ function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?
 // road/bridge passes and the hill pass (whose slope does depend on roads).
 export function createEditorWaterBitmapTiles(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, limit: number): BakeableBitmapTiles | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
-  return art ? terrainTiles(geometry, art, undefined, 'water', limit, undefined, 0) : undefined
+  return art ? new CoarseTerrainBitmapTiles(terrainTiles(geometry, art, undefined, 'water', limit, undefined, 0), limit) : undefined
 }
 
 export function createEditorHillBitmapTiles(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, limit: number, regionalCache?: RegionalTerrainMeshCache): BakeableBitmapTiles | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
-  return art ? terrainTiles(geometry, art, undefined, 'hill', limit, regionalCache, 0) : undefined
+  return art ? new CoarseTerrainBitmapTiles(terrainTiles(geometry, art, undefined, 'hill', limit, regionalCache, 0), limit) : undefined
 }
 
 export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode): Omit<EnvironmentBitmapLayers, 'terrain'> | undefined {

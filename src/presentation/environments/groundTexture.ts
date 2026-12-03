@@ -14,6 +14,8 @@ export interface GroundTile {
   readonly x: number
   readonly y: number
   readonly variant: number
+  /** Optional coarse world-space tile size used by editor terrain overview. */
+  readonly worldSize?: number
 }
 
 export interface WorldBounds {
