@@ -1,3 +1,4 @@
+import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
 import { isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
@@ -20,6 +21,7 @@ export interface PlayerProgress {
   activityIds: string[];
   seasonalProgress?: SeasonalProgress[];
   paintSequence?: number;
+  racerCards?: RacerCardAward[];
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -86,8 +88,12 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
     throw new HttpError(400, "Outfit is not owned for this car.");
   }
-  if (equippedOutfit(current.equippedOutfits, body.car, current.ownedOutfits) === body.outfitId) return current;
-  return { ...current, equippedOutfits: { ...current.equippedOutfits, [body.car]: body.outfitId } };
+  const selected = equippedOutfit(current.equippedOutfits, body.car, current.ownedOutfits) === body.outfitId
+    ? current : { ...current, equippedOutfits: { ...current.equippedOutfits, [body.car]: body.outfitId } };
+  if (body.revealWeek === undefined) return selected;
+  const card = current.racerCards?.find(award => award.week === body.revealWeek);
+  if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(404, "Racer card unavailable.");
+  return acknowledgeRacerCard(selected, { week: card.week });
 }
 
 /** Internal only: callers must authorize a server-selected collectible.
@@ -97,6 +103,20 @@ export function grantCollectibleOutfit(current: PlayerProgress, id: string): Pla
   if (current.ownedOutfits.includes(id)) return current;
   if (current.ownedOutfits.length >= MAX_COLLECTIBLE_OUTFITS) throw new HttpError(409, "Outfit storage limit reached.");
   return { ...current, ownedOutfits: [...current.ownedOutfits, id] };
+}
+
+export function grantRacerCard(current: PlayerProgress, award: RacerCardAward): PlayerProgress {
+  if (current.racerCards?.some(card => card.week === award.week)) return current;
+  if ((current.racerCards?.length ?? 0) >= 4096) throw new HttpError(409, "Card history limit reached.");
+  return { ...grantCollectibleOutfit(current, awardOutfit(award)), racerCards: [...(current.racerCards ?? []), award] };
+}
+
+export function acknowledgeRacerCard(current: PlayerProgress, body: unknown): PlayerProgress {
+  if (!object(body) || !current.racerCards?.some(card => card.week === body.week)) {
+    throw new HttpError(404, "Racer card unavailable.");
+  }
+  if (current.racerCards.some(card => card.week === body.week && card.revealed)) return current;
+  return { ...current, racerCards: current.racerCards.map(card => card.week === body.week ? { ...card, revealed: true } : card) };
 }
 
 /** Existing verified seasonal/purchase callers retain their original boundary. */
@@ -116,5 +136,5 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 export function publicProgress(current: PlayerProgress) {
   return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
-    legacyImported: current.legacyImported };
+    legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}) };
 }

@@ -1,3 +1,5 @@
+import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
+import { createRacerReveal, racerCardWeek } from '@/ui/components/racerReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
@@ -31,11 +33,11 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void },
-  notice: string | null = null, initialPaint?: QuestSnapshot): HTMLElement {
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void },
+  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false): HTMLElement {
   const frame = createModalFrame('Garage', 'Customize your car', actions.close, 'garage-modal')
   let paintSnapshot = initialPaint
-  let activeTab: GarageTab = 'performance'
+  let activeTab: GarageTab = showCards ? 'outfits' : 'performance'
   let history: ReturnType<typeof createPaintHistory> | undefined
   function clearHistory(): void { history?.dispose(); history = undefined }
   actions.registerCleanup?.(clearHistory)
@@ -227,6 +229,33 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))
     outfitPanel.hidden = activeTab !== 'outfits'
     if (activeTab === 'outfits') {
+      const awards = paintSnapshot?.racerCards ?? []
+      const selectedAwards = awards.filter(award => award.car === selected)
+      const unopened = awards.filter(award => !award.revealed).sort((a, b) => a.week - b.week)
+      const groups = new Map<string, RacerCardAward[]>()
+      for (const award of selectedAwards) {
+        const id = awardOutfit(award)
+        const history = groups.get(id) ?? []
+        history.push(award)
+        groups.set(id, history)
+      }
+      function openCard(award: RacerCardAward, trigger: HTMLButtonElement): void {
+        const id = awardOutfit(award)
+        const finish = () => {
+          update()
+          outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
+          if (!award.revealed) actions.revealCard?.(award.week)
+        }
+        const canEquip = actions.outfit && !paintSnapshot?.readOnly &&
+          paintSnapshot?.equippedOutfits?.[award.car] !== id
+        const reveal = createRacerReveal(award.car, finish, award, canEquip ? () => {
+          actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
+          update()
+        } : undefined)
+        outfitPanel.replaceChildren(reveal)
+        reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+      }
+
       const owned = paintSnapshot?.ownedOutfits ?? []
       const podium = podiumOutfit(selected)
       const unlocked = owned.includes(podium)
@@ -249,7 +278,38 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       details.append(equip)
       card.append(portrait, details)
       outfitPanel.replaceChildren(element('h3', 'setup-label', 'Racer collection · ' + CAR_IDS.filter(car => owned.includes(podiumOutfit(car))).length + '/4'), card)
-      for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium)) {
+      if (unopened[0]) {
+        const next = unopened[0]
+        const reveal = createMenuAction('Reveal new card · ' + unopened.length, 'garage-reveal-racer', () => openCard(next, reveal), 'primary')
+        outfitPanel.prepend(reveal)
+      }
+      if (groups.size) {
+        const collection = createUiSurface('section', 'racer-collection', 'artwork')
+        collection.append(element('h3', 'setup-label', 'Season 1 cards'))
+        for (const [id, history] of groups) {
+          history.sort((a, b) => a.rank - b.rank || b.week - a.week)
+          const best = history[0]
+          if (!best) continue
+          const label = racerCardRarity(best.rank, best.entrants) + ' · World #' + best.rank + (current === id ? ' · Equipped' : '')
+          const inspect = createMenuAction(label, 'garage-inspect-' + id, () => openCard(best, inspect))
+          const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
+          const mini = element('img', 'racer-collection-art')
+          mini.alt = ''
+          mini.loading = 'lazy'
+          mini.src = racerArtwork(best.car, racerCardRarity(best.rank, best.entrants))
+          tile.dataset.rarity = racerCardRarity(best.rank, best.entrants)
+          tile.append(mini, inspect)
+          const log = element('details')
+          log.append(element('summary', undefined, 'Cup history · ' + history.length))
+          const list = element('ul')
+          for (const award of history) list.append(element('li', undefined, 'World #' + award.rank + ' · ' + racerCardWeek(award.week)))
+          log.append(list)
+          tile.append(log)
+          collection.append(tile)
+        }
+        outfitPanel.append(collection)
+      }
+      for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && !groups.has(id))) {
         const equipped = current === outfitId
         const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]!
         const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))

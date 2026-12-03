@@ -112,7 +112,7 @@ describe('Championship menu', () => {
   })
 })
 
-it('shows the featured reward and does not promise a participation collectible', () => {
+it('shows the Season 1 card artwork and start date before awards begin', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     const now = Date.UTC(2026, 11, 1)
@@ -126,9 +126,9 @@ it('shows the featured reward and does not promise a participation collectible',
     const reward = overlay.querySelector<HTMLElement>('.cup-weekly-reward')
     expect(reward?.dataset.featuredCar).toBe('blue')
     expect(reward?.hasAttribute('data-locked')).toBe(false)
-    expect(reward?.querySelector(':scope > .racer-preview')?.getAttribute('alt')).toBe('Blue podium racer')
-    expect(reward?.textContent).toContain('Podium exclusive')
-    expect(reward?.textContent).toContain('Podium rewards begin December 7, 2026')
+    expect(reward?.querySelector(':scope > .racer-preview')?.getAttribute('alt')).toBe('Blue racer card')
+    expect(reward?.textContent).toContain('Season 1 cards')
+    expect(reward?.textContent).toContain('Card rewards begin December 7, 2026')
     expect(reward?.querySelector('button')).toBeNull()
     expect(overlay.querySelector('[aria-label="Cup race difficulty"]')).toBeNull()
     expect(overlay.textContent).toContain('Fastest combined time wins')
@@ -146,7 +146,7 @@ describe('Championship event presentation', () => {
       const featured = body?.querySelector<HTMLButtonElement>('.cup-featured')
       expect(body?.firstElementChild).toBe(featured)
       expect(featured?.dataset.featuredCar).toBe('blue')
-      expect(featured?.textContent).toContain('Podium rewards next week')
+      expect(featured?.textContent).toContain('Racer cards next week')
       expect(featured?.textContent).toContain('Blue only')
       expect(body?.querySelectorAll('.cup-mode-grid .cup-destination')).toHaveLength(4)
       expect(body?.querySelector('.cup-utility-list [data-action="cup-select-leaderboard"]')).not.toBeNull()

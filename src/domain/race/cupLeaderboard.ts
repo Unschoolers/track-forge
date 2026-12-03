@@ -135,7 +135,7 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   }
   const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
-  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward))) return undefined
+  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward))) return undefined
   if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
   const total = value.totalPlayers
   const rank = value.personalRank

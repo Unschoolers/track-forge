@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintInventory } from '@/domain/progression/carPaint'
 import { newQuestLedger } from '@/domain/progression/quests'
+import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
+import { awardOutfit } from '@/domain/progression/racerCards'
 import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
@@ -168,4 +170,25 @@ it('reveals the color once when a visible locked racer becomes owned', () => {
   expect(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-blue:podium-racer"]')?.disabled).toBe(false)
   refreshGarageModal(modal, owned, null)
   expect(modal.querySelector('.racer-preview--unlocked')).toBeNull()
+})
+
+it('reveals an earned Legendary card and keeps the best rank with repeat Cup history', () => {
+  const week = PODIUM_CUP_START
+  const car = weeklyCup(week).car
+  const first = { week, car, rank: 3, entrants: 100, revealed: false }
+  const best = { ...first, week: week + 28, rank: 1, revealed: true }
+  const id = awardOutfit(first)
+  const outfit = vi.fn()
+  const modal = createGarageModal(undefined, car, { close: vi.fn(), save: vi.fn(), outfit }, null,
+    { ledger: newQuestLedger(0), error: null, ownedOutfits: [id], racerCards: [first, best] }, true)
+  const action = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
+  expect(action('garage-inspect-' + id)?.textContent).toContain('World #1')
+  expect(modal.querySelector('.racer-collection details')?.textContent).toContain('World #3')
+  action('garage-reveal-racer')?.click()
+  expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-revealed')).toBe('false')
+  action('racer-reveal-flip')?.click()
+  expect(modal.querySelector('.racer-card-rank')?.textContent).toBe('World #3')
+  expect(modal.querySelector('.racer-reveal-front img')?.getAttribute('src')).toContain('legendary.webp')
+  action('racer-reveal-equip')?.click()
+  expect(outfit).toHaveBeenCalledWith(car, id, week)
 })

@@ -1,6 +1,8 @@
+import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js';
+import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { describe, expect, it } from "vitest";
 import { createPaintInventory } from "../../../src/domain/progression/carPaint.js";
-import { createProgress, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "./progress.js";
+import { createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "./progress.js";
 
 const now = Date.UTC(2026, 10, 29, 12);
 describe("Track Forge cloud progression", () => {
@@ -71,4 +73,19 @@ it("rejects stale or missing cosmetic revisions", () => {
   expect(() => requireRevision(current, { expectedRevision: 2 })).toThrow("refresh");
   expect(() => requireRevision(current, {})).toThrow("revision");
   expect(() => requireRevision(current, { expectedRevision: 3 })).not.toThrow();
+});
+
+it("keeps each Cup result, deduplicates settlement and saves reveal with equip", () => {
+  const week = PODIUM_CUP_START;
+  const award: RacerCardAward = { week, car: weeklyCup(week).car, rank: 3, entrants: 100, revealed: false };
+  const id = awardOutfit(award);
+  const first = grantRacerCard(createProgress("player", now), award);
+  expect(grantRacerCard(first, { ...award, rank: 1 })).toBe(first);
+  expect(() => equipOutfit(first, { car: award.car, outfitId: id, revealWeek: week + 7 })).toThrow("Racer card unavailable");
+  const equipped = equipOutfit(first, { car: award.car, outfitId: id, revealWeek: week });
+  expect(publicProgress(equipped)).toMatchObject({ equippedOutfits: { [award.car]: id }, racerCards: [{ ...award, revealed: true }] });
+  expect(acknowledgeRacerCard(equipped, { week })).toBe(equipped);
+  const later = grantRacerCard(equipped, { ...award, week: week + 28, rank: 1 });
+  expect(publicProgress(later).racerCards?.map(card => card.rank)).toEqual([3, 1]);
+  expect(later.ownedOutfits).toEqual([id]);
 });
