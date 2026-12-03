@@ -87,7 +87,7 @@ From the November 30, 2026 Blue Cup, a published eligible finish earns one card 
 
 The private inventory records one award per Cup week. It keeps the world rank and field size independently of rank changes on the public board. A closed withdrawal removes the name and replay from the board but retains the time and car so other awards can still use the same standings. A pre-close withdrawal removes the result as before.
 
-The Weekly Cup links to Garage → Racers. Reveal an earned card, equip it, or inspect it later. Repeat awards add to the card history and the best result appears on the card in the collection. Existing podium outfits remain available. The Profile preview uses sample data and never changes inventory.
+The Weekly Cup links to Garage → Racers. Reveal an earned card, equip it, or inspect it later. Repeat awards add to the card history and the best result appears on the card in the collection. Existing podium outfits remain available. After the server settles a closed Weekly Cup and the next successful cloud inventory sync returns an unopened card, the foreground home screen automatically opens and animates the oldest pending award. It never interrupts a race or another dialog. Continue acknowledges the actual award; dismissal leaves it available in Garage → Racers. No sample cards are exposed in Profile.
 
 ## Weekly featured-car eligibility
 
