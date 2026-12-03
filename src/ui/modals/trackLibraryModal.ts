@@ -10,7 +10,7 @@ import { validateTrack } from '@/domain/track/trackValidation'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
-import { createTrackPreview } from '@/ui/modals/trackPreview'
+import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
@@ -59,13 +59,6 @@ export function restoreTrackLibraryViewState(modal: HTMLElement, state: TrackLib
 // Built-in tracks are immutable; reuse identity collections on each library redraw.
 const OFFICIAL_TRACKS = OFFICIAL_COURSES.map(({ track }) => track)
 const OFFICIAL_TRACK_IDS = new Set(OFFICIAL_TRACKS.map(track => track.id))
-
-const ENVIRONMENT_NAMES = {
-  grass: 'Grass',
-  cityscape: 'City',
-  desert: 'Desert',
-  'kids-room': "Kids' Room",
-} as const
 
 /** Favorites float above recently edited tracks without changing persisted edit dates. */
 export function orderLibraryTracks(tracks: readonly Track[], favoriteIds: readonly string[] = []): readonly Track[] {
@@ -191,16 +184,7 @@ export function createTrackLibraryModal(
     select.disabled = race && !validation.ready
 
     const preview = createTrackPreview(path, track.points[0], track.environmentId)
-    const copy = element('span', 'track-card-copy')
-    copy.append(element('strong', 'track-card-name', track.name))
-    const creator = element('span', 'track-card-creator')
-    const environment = normalizeTrackEnvironmentId(track.environmentId)
-    const dot = element('span', 'track-environment-dot')
-    dot.dataset.environment = environment
-    dot.setAttribute('title', ENVIRONMENT_NAMES[environment])
-    dot.setAttribute('aria-label', `${ENVIRONMENT_NAMES[environment]} environment`)
-    creator.append(dot, element('span', 'track-creator-name', track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator')))
-    copy.append(creator)
+    const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
     if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
     if (!validation.ready) {
       const status = element('span', 'track-card-unavailable',
