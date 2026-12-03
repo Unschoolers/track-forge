@@ -3,7 +3,7 @@ import type Phaser from 'phaser'
 import type { TerrainMap } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { BITMAP_TILE_LIMIT, createEditorHillBitmapTiles, createEditorRoadBitmapLayers, createEditorWaterBitmapTiles, type BitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
+import { BITMAP_TILE_LIMIT, createEditorHillBitmapTiles, createEditorRoadBitmapLayers, createEditorWaterBitmapTiles, terrainZoomBand, type BitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
 import { GROUND_TILE_SIZE, groundViewportBounds, type GroundTile, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import type { TrackShadowMode } from './lighting'
@@ -32,6 +32,7 @@ interface BitmapTileUploadOwner {
   wants(key: string): boolean
   prepare(tile: GroundTile): HTMLCanvasElement
   upload(tile: GroundTile, key: string, canvas: HTMLCanvasElement): void
+  isPrepared?(tile: GroundTile): boolean
 }
 
 export interface BitmapWorkSample {
@@ -102,7 +103,12 @@ export class BitmapTileUploadScheduler {
   warmVisible(): void {
     if (this.destroyed) return
     for (let next = this.bestRequest(); next?.priority === 0; next = this.bestRequest()) {
-      const canvas = this.takePrepared(next) ?? next.owner.prepare(next.tile)
+      let canvas = this.takePrepared(next)
+      if (!canvas || next.owner.isPrepared?.(next.tile) === false) canvas = next.owner.prepare(next.tile)
+      if (next.owner.isPrepared?.(next.tile) === false) {
+        this.prepared = { request: next, canvas }
+        break
+      }
       this.requests.delete(this.requestId(next))
       next.owner.upload(next.tile, next.key, canvas)
     }
@@ -150,6 +156,10 @@ export class BitmapTileUploadScheduler {
     const next = live && live.owner.wants(live.key) && live.priority <= best.priority ? live : best
     const canvas = this.takePrepared(next)
     if (canvas) {
+      if (next.owner.isPrepared?.(next.tile) === false) {
+        this.prepared = { request: next, canvas: this.measure(next, 'prepare', () => next.owner.prepare(next.tile)) }
+        return
+      }
       this.requests.delete(this.requestId(next))
       this.measure(next, 'upload', () => next.owner.upload(next.tile, next.key, canvas))
     } else {
@@ -179,8 +189,11 @@ function compareRequests(left: UploadRequest, right: UploadRequest): number {
 }
 
 function tileKey(tile: Pick<GroundTile, 'x' | 'y'>): string {
-  return `${tile.x}:${tile.y}`
+  const size = 'worldSize' in tile ? tile.worldSize : undefined
+  return size === undefined ? `${tile.x}:${tile.y}` : `${tile.x}:${tile.y}:${size}`
 }
+
+function tileWorldSize(tile: GroundTile): number { return tile.worldSize ?? GROUND_TILE_SIZE }
 
 function expanded(bounds: WorldBounds): WorldBounds {
   const margin = GROUND_TILE_SIZE * PREFETCH_GUTTER_TILES
@@ -207,8 +220,9 @@ export function selectAheadTiles(
   return candidates
     .filter(tile => !currentKeys.has(tileKey(tile)))
     .map(tile => {
-      const dx = tile.x * GROUND_TILE_SIZE + GROUND_TILE_SIZE / 2 - view.centerX
-      const dy = tile.y * GROUND_TILE_SIZE + GROUND_TILE_SIZE / 2 - view.centerY
+      const size = tileWorldSize(tile)
+      const dx = tile.x * size + size / 2 - view.centerX
+      const dy = tile.y * size + size / 2 - view.centerY
       return { tile, forward: dx * forwardX + dy * forwardY, lateral: Math.abs(dx * forwardY - dy * forwardX) }
     })
     .filter(candidate => candidate.forward > 0)
@@ -251,7 +265,8 @@ export class BitmapTileRenderer {
     // Directional priorities only need refreshing at meaningful camera changes.
     const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
     const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
-    const selection = `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${heading}:${center}`
+    const zoomBand = this.coherentWindow ? terrainZoomBand(view) : ''
+    const selection = `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${zoomBand}:${heading}:${center}`
     if (selection === this.selectionSignature) return
     this.selectionSignature = selection
     const currentTiles = this.tiles.visible(view, window)
@@ -262,10 +277,10 @@ export class BitmapTileRenderer {
       this.tileLimit - currentTiles.length,
     ))
     const currentKeys = new Set(currentTiles.map(tileKey))
-    const distance = (tile: GroundTile): number => Math.hypot(
-      (tile.x + 0.5) * GROUND_TILE_SIZE - view.centerX,
-      (tile.y + 0.5) * GROUND_TILE_SIZE - view.centerY,
-    )
+    const distance = (tile: GroundTile): number => {
+      const size = tileWorldSize(tile)
+      return Math.hypot((tile.x + 0.5) * size - view.centerX, (tile.y + 0.5) * size - view.centerY)
+    }
     const prefetched = this.coherentWindow
       ? prefetchTiles.filter(tile => !currentKeys.has(tileKey(tile)))
         .sort((left, right) => distance(left) - distance(right) || left.y - right.y || left.x - right.x)
@@ -297,8 +312,9 @@ export class BitmapTileRenderer {
     const addRequest = (tile: GroundTile, priority: number) => {
       const key = tileKey(tile)
       if (this.images.has(key)) return
-      const dx = tile.x * GROUND_TILE_SIZE + GROUND_TILE_SIZE / 2 - view.centerX
-      const dy = tile.y * GROUND_TILE_SIZE + GROUND_TILE_SIZE / 2 - view.centerY
+      const size = tileWorldSize(tile)
+      const dx = tile.x * size + size / 2 - view.centerX
+      const dy = tile.y * size + size / 2 - view.centerY
       requests.push({
         owner: this,
         tile,
@@ -371,6 +387,8 @@ export class BitmapTileRenderer {
     return this.tiles.image(tile)
   }
 
+  isPrepared(tile: GroundTile): boolean { return this.tiles.isPrepared?.(tile) ?? true }
+
   upload(tile: GroundTile, key: string, canvas: HTMLCanvasElement): void {
     if (!this.wants(key)) return
     this.ensureCapacity()
@@ -379,8 +397,10 @@ export class BitmapTileRenderer {
     const registered = this.scene.textures.addCanvas(texture, canvas)
     if (!registered) throw new Error('Could not register Meadow bitmap tile')
     try {
-      const image = this.scene.add.image(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE, texture)
+      const size = tileWorldSize(tile)
+      const image = this.scene.add.image(tile.x * size, tile.y * size, texture)
         .setOrigin(0).setDepth(this.depth).setVisible(!this.coherentWindow && this.current.has(key))
+      if (size !== GROUND_TILE_SIZE) image.setDisplaySize(size, size)
       this.touch(key, { image, texture, lastUsed: ++this.clock })
       if (this.current.has(key)) this.visibleResident++
       if (this.coherentWindow && this.current.has(key) && this.visibleResident === this.current.size) {
