@@ -2001,6 +2001,29 @@ describe('cloud gameplay inventory', () => {
     return { cloud, transport, quests, save, localLedger }
   }
 
+  it('presents a settled unrevealed racer card only on the idle home screen', async () => {
+    const { cloud, quests } = cloudFixture()
+    const account = await cloud.signIn()
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
+    try {
+      controller.dispatch({ type: 'open-options', returnTo: 'home' })
+      const week = Date.UTC(2026, 10, 30) / 86400000
+      vi.spyOn(cloud, 'snapshot').mockReturnValue({
+        ...account, progress: { ...account.progress!, racerCards: [
+          { week, car: 'blue', rank: 3, entrants: 100, revealed: false },
+        ] },
+      })
+      controller.connectivityChanged(false)
+      expect(controller.snapshot().overlay.type).toBe('options')
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'racer-reward', owner: account.userId, week })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay.type).toBe('none')
+      controller.connectivityChanged(false)
+      expect(controller.snapshot().overlay.type).toBe('none')
+    } finally { controller.destroy() }
+  })
+
   it('uses the cloud wallet in Garage and Quests, then disables rewards on explicit sign-out', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
