@@ -91,6 +91,13 @@ export class TrackMarketplace {
     if (row.revision !== digest(content)) throw new Error('Published track revision mismatch.')
     return listing(row, userId)
   }
+  async findOwned(userId: string, localTrackId: string): Promise<PublicTrackPage> {
+    if (!localTrackId.trim() || localTrackId.length > 128) throw new HttpError(400, 'Invalid local track ID.')
+    const row = await this.store.read(publicTrackId(userId, localTrackId))
+    if (!row) return { items: [] }
+    if (row.userId !== userId || row.localTrackId !== localTrackId) throw new Error('Invalid public track owner.')
+    return { items: [listing(row, userId)] }
+  }
   async unpublish(userId: string, trackId: string): Promise<void> {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
