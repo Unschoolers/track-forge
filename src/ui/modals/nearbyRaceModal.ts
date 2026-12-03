@@ -5,7 +5,7 @@ import type { RaceResult } from '@/application/race/raceSession'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 import { CAR_SPECS } from '@/domain/config'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
@@ -42,8 +42,8 @@ export function createNearbyRaceModal(
   const snapshot = nearby.snapshot()
   const { phase, purpose, room, track, lighting, incomingTrack, sharedCount, shareStatus, players, canStart, rooms, error } = snapshot
   const cup = snapshot.cup
-  const frame = createModalFrame(phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
-    phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
+  const frame = createModalFrame(phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
+    phase === 'idle' ? 'Race with friends or discover tracks' : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
     actions.close, phase === 'lobby'
       ? 'nearby-race-modal nearby-static-modal nearby-lobby-modal race-preparation-modal'
       : 'nearby-race-modal nearby-static-modal')
@@ -54,16 +54,26 @@ export function createNearbyRaceModal(
     frame.body.append(message)
   }
   switch (phase) {
-    case 'idle':
-      if (actions.openMarket) {
-        const market = button('Track marketplace', 'nearby-market', actions.openMarket, 'button')
-        market.append(element('span', 'market-entry-caption', 'Discover and download community circuits'))
-        frame.body.append(market)
-      }
+    case 'idle': {
+      // Layout-only groups keep independent Liquid Glass action lenses.
+      const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
+      tracks.setAttribute('aria-label', 'Tracks')
+      tracks.append(
+        element('h3', 'setup-label', 'TRACKS'),
+        button('RECEIVE NEARBY', 'nearby-receive-track', actions.scanTracks, 'button'),
+      )
+      if (actions.openMarket) tracks.append(button('MARKETPLACE', 'nearby-market', actions.openMarket, 'button'))
+
+      const race = createUiSurface('section', 'nearby-entry-section', 'dense')
+      race.setAttribute('aria-label', 'Race')
+      race.append(element('h3', 'setup-label', 'RACE'),
+        element('p', 'modal-subtitle', `Local multiplayer · Up to ${MAX_PLAYERS} players`))
       if (connections) {
-        const section = element('section', 'setup-section')
-        section.append(element('h3', 'setup-label', 'CONNECTION'))
+        const section = element('div', 'nearby-entry-connection')
+        section.append(element('h4', 'setup-label', 'NEARBY CONNECTION'))
         const choices = element('div', 'choice-row')
+        choices.setAttribute('role', 'group')
+        choices.setAttribute('aria-label', 'Connection for races and nearby track transfers')
         const message = element('p', 'modal-subtitle')
         const updateChoice = () => {
           const selected = connections.current()
@@ -83,15 +93,17 @@ export function createNearbyRaceModal(
         }
         section.append(choices, message)
         updateChoice()
-        frame.body.append(section)
+        race.append(section)
       }
-      frame.body.append(
-        button('CHOOSE TRACK TO HOST', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'),
+      const hostActions = element('div', 'nearby-entry-host-actions')
+      hostActions.append(
+        button('HOST RACE', 'nearby-choose-track', actions.chooseTrack, 'button button-primary'),
         button('HOST CUP', 'nearby-host-cup', actions.configureCup, 'button'),
-        button('FIND A RACE', 'nearby-scan', actions.scan, 'button'),
-        button('RECEIVE TRACK', 'nearby-receive-track', actions.scanTracks, 'button'),
       )
+      race.append(hostActions, button('FIND A RACE', 'nearby-scan', actions.scan, 'button'))
+      frame.body.append(tracks, race)
       break
+    }
     case 'opening':
       frame.body.append(element('p', 'modal-subtitle', 'Opening nearby room…'))
       break
@@ -195,11 +207,11 @@ export function createNearbyRaceModal(
       frame.body.append(element('p', 'modal-subtitle', 'Loading everyone into the race…'))
       break
   }
-  if (phase === 'idle' || phase === 'lobby') {
+  if (phase === 'lobby' || (phase === 'idle' && error)) {
     const details = element('details', phase === 'lobby' ? 'nearby-lobby-diagnostics' : undefined)
     details.append(element('summary', 'modal-subtitle', 'Diagnostics'), createDiagnosticsControl(actions.downloadDiagnostics))
     frame.body.append(details)
-  } else frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
+  } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
   frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
   return frame.overlay
 }

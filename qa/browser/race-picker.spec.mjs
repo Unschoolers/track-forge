@@ -502,7 +502,7 @@ test('nearby entry uses the shared glass actions in its body and footer', async 
     root.replaceChildren(modal)
     attachMenuGlass(root, modal)
   })
-  const dialog = page.getByRole('dialog', { name: 'Nearby Race' })
+  const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
   for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
     const control = dialog.locator(`[data-action="${action}"]`)
     await expect(control).toHaveAttribute('data-liquid-glass', '')
@@ -519,7 +519,7 @@ test('nearby entry uses the shared glass actions in its body and footer', async 
   await lan.click()
   await expect(lan).toHaveAttribute('aria-pressed', 'true')
   await expect(android).toHaveAttribute('aria-pressed', 'false')
-  await expect(dialog.locator('[data-action="nearby-download-diagnostics"] lg-panel')).toHaveCount(0)
+  await expect(dialog.locator('[data-action="nearby-download-diagnostics"]')).toHaveCount(0)
   await testInfo.attach('nearby-entry-glass', { body: await dialog.screenshot(), contentType: 'image/png' })
 })
 

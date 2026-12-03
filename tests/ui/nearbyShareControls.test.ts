@@ -145,27 +145,40 @@ describe('Nearby sharing and rematch controls', () => {
     }
   })
 
-  it('offers track receiving without hiding the existing race actions', () => {
+  it('separates track discovery from race actions and preserves their callbacks', () => {
     const nearby = new NearbyRace(transport, () => true)
     const scanTracks = vi.fn()
     const chooseTrack = vi.fn()
     const configureCup = vi.fn()
+    const scan = vi.fn()
+    const openMarket = vi.fn()
     try {
       const modal = createNearbyRaceModal(nearby, {
-        close: vi.fn(), chooseTrack, configureCup, scan: vi.fn(), scanTracks,
+        close: vi.fn(), chooseTrack, configureCup, scan, scanTracks, openMarket,
         saveTrack: vi.fn(), declineTrack: vi.fn(), connectByIp: vi.fn(),
         downloadDiagnostics: vi.fn(async () => true),
       })
+      expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Multiplayer')
+      const groups = [...modal.querySelectorAll('.nearby-entry-section')]
+      expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Tracks', 'Race'])
+      expect(groups.map(group => group.getAttribute('data-ui-surface'))).toEqual(['dense', 'dense'])
+      expect(groups.map(group => [...group.querySelectorAll('button')].map(control => control.dataset.action))).toEqual([
+        ['nearby-receive-track', 'nearby-market'],
+        ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan'],
+      ])
       const host = modal.querySelector<HTMLButtonElement>('[data-action="nearby-choose-track"]')
-      expect(host?.textContent).toBe('CHOOSE TRACK TO HOST')
+      expect(host?.textContent).toBe('HOST RACE')
       expect(host?.classList.contains('button-primary')).toBe(true)
       host?.click()
       expect(chooseTrack).toHaveBeenCalledOnce()
       modal.querySelector<HTMLButtonElement>('[data-action="nearby-host-cup"]')?.click()
       expect(configureCup).toHaveBeenCalledOnce()
-      expect(modal.querySelector('[data-action="nearby-scan"]')).not.toBeNull()
+      modal.querySelector<HTMLButtonElement>('[data-action="nearby-scan"]')?.click()
+      expect(scan).toHaveBeenCalledOnce()
       modal.querySelector<HTMLButtonElement>('[data-action="nearby-receive-track"]')?.click()
       expect(scanTracks).toHaveBeenCalledOnce()
+      modal.querySelector<HTMLButtonElement>('[data-action="nearby-market"]')?.click()
+      expect(openMarket).toHaveBeenCalledOnce()
     } finally {
       nearby.destroy()
     }
