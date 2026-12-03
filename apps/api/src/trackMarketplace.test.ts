@@ -108,7 +108,7 @@ it('persists only the validated route thumbnail in public listing metadata', asy
 })
 
 it('parameterizes creator/track search before paging in each ranking phase', async () => {
-  const query = vi.fn(() => ({ fetchNext: async () => ({ resources: [] }) }))
+  const query = vi.fn(() => ({ hasMoreResults: () => false, fetchNext: async () => ({ resources: [] }) }))
   const container = { items: { query } } as unknown as Container
   await expect(listPublicTrackRows(container, undefined, 'top', "Alex's track")).resolves.toEqual({ rows: [] })
   expect(query).toHaveBeenCalledTimes(3)
@@ -118,4 +118,45 @@ it('parameterizes creator/track search before paging in each ranking phase', asy
       parameters: [{ name: '@kind', value: 'public-track' }, { name: '@search', value: "Alex's track" }],
     }, { maxItemCount: 25 }])
   }
+})
+
+it('handles undefined results in empty ranking phases and returns the neutral tracks', async () => {
+  const neutral = [{ trackId: 'neutral', name: 'Harbor' }]
+  const query = vi.fn()
+    .mockReturnValueOnce({ hasMoreResults: () => false, fetchNext: async () => ({ resources: undefined }) })
+    .mockReturnValueOnce({ hasMoreResults: () => false, fetchNext: async () => ({ resources: neutral }) })
+  const container = { items: { query } } as unknown as Container
+  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows: neutral, cursor: JSON.stringify({ phase: 2 }) })
+  expect(query).toHaveBeenCalledTimes(2)
+})
+
+it('resumes through empty interim pages without skipping tracks', async () => {
+  const rows = [{ trackId: 'positive' }]
+  const fetchNext = vi.fn().mockResolvedValueOnce({ resources: undefined }).mockResolvedValueOnce({ resources: rows, continuationToken: 'next' })
+  const query = vi.fn(() => ({ hasMoreResults: () => true, fetchNext }))
+  const container = { items: { query } } as unknown as Container
+  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows, cursor: JSON.stringify({ phase: 0, token: 'next' }) })
+  expect(fetchNext).toHaveBeenCalledTimes(2)
+})
+
+it('pages a simulated 10,000-track ranked catalog without fetching the entire catalog', async () => {
+  const total = 10_000
+  const query = vi.fn((_spec: unknown, options: { maxItemCount: number; continuationToken?: string }) => ({
+    hasMoreResults: () => true,
+    fetchNext: async () => {
+      const start = Number(options.continuationToken ?? 0)
+      const end = Math.min(start + options.maxItemCount, total)
+      return { resources: Array.from({ length: end - start }, (_, i) => ({ trackId: String(start + i), score: total - start - i })),
+        continuationToken: end < total ? String(end) : undefined }
+    },
+  }))
+  const container = { items: { query } } as unknown as Container
+  const first = await listPublicTrackRows(container, undefined, 'top')
+  expect(first.rows).toHaveLength(25)
+  expect(query).toHaveBeenCalledTimes(1)
+  const second = await listPublicTrackRows(container, first.cursor, 'top')
+  expect(second.rows).toHaveLength(25)
+  expect(second.rows[0]?.trackId).toBe('25')
+  expect(query).toHaveBeenCalledTimes(2)
+  expect(query.mock.calls[1]?.[1]).toEqual({ maxItemCount: 25, continuationToken: '25' })
 })
