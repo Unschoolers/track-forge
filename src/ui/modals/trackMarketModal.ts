@@ -7,6 +7,7 @@ import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createModalFrame } from './modalFrame'
+import { createTrackCardCopy, createTrackPreview } from './trackPreview'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Track marketplace is unavailable.'
@@ -40,7 +41,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const tabs = element('div', 'market-sort')
   tabs.setAttribute('role', 'group')
   tabs.setAttribute('aria-label', 'Sort public tracks')
-  const list = element('div', 'market-list')
+  const list = element('div', 'track-list market-list')
   list.setAttribute('aria-label', 'Public tracks')
   let busy = false
   let sort: PublicTrackSort = 'top'
@@ -93,9 +94,12 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     list.replaceChildren()
     for (const item of items) {
       const row = createUiSurface('article', 'track-card market-card', 'dense')
-      const details = element('div', 'market-track-details')
-      details.append(element('h3', 'market-track-title', item.name), element('p', 'market-track-author', 'By ' + item.author),
-        element('p', 'market-track-meta', item.isOwner ? 'Your publication' : 'Creator ghost · Read-only'))
+      const details = element('div', 'track-card-select market-card-content')
+      const preview = item.preview ? createTrackPreview(item.preview, undefined, item.preview.environmentId)
+        : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
+      const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
+      copy.append(element('span', 'track-card-creator', item.isOwner ? 'Your publication' : 'Creator ghost · Read-only'))
+      details.append(preview, copy)
       const actions = element('div', 'market-track-actions')
       const votes = element('div', 'market-votes')
       votes.setAttribute('role', 'group')
