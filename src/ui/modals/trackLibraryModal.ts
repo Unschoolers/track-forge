@@ -236,7 +236,7 @@ export function createTrackLibraryModal(
         const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; actions.share(track) })
         share.setAttribute('aria-label', `Share ${track.name}`)
         menu.append(share)
-        if (!readOnly && actions.publish) {
+        if (!readOnly && (!race || racePicker) && actions.publish) {
           const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; actions.publish?.(track) })
           publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
           menu.append(publish)
