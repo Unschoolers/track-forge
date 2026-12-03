@@ -27,9 +27,9 @@ it('lists validated listings and downloads only content matching the advertised 
   fetcher.mockResolvedValueOnce(Response.json({ items: [await listing()], cursor: 'next' }))
   await expect(client.listPublicTracks('previous')).resolves.toMatchObject({ items: [{ trackId: digestId }], cursor: 'next' })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?cursor=previous', expect.anything())
-  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), content }))
+  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), isOwner: false, content }))
   await expect(client.downloadPublicTrack(digestId)).resolves.toMatchObject({ content })
-  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), content: 'tampered' }))
+  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), isOwner: false, content: 'tampered' }))
   await expect(client.downloadPublicTrack(digestId)).rejects.toThrow('checksum')
 })
 
@@ -74,4 +74,15 @@ it('validates bounded catalog previews without downloading track content', async
   await expect(client.listPublicTracks()).resolves.toMatchObject({ items: [{ preview }] })
   fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), preview: { ...preview, points: [{ x: 0, y: 0 }, { x: 1001, y: 0 }] } }] }))
   await expect(client.listPublicTracks()).rejects.toThrow('Invalid catalog preview point')
+})
+
+it('passes search and sort to the API and rejects owned download responses', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => account())
+  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
+  await client.signIn()
+  fetcher.mockResolvedValueOnce(Response.json({ items: [] }))
+  await client.listPublicTracks(undefined, 'top', 'Harbor & Alex')
+  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?sort=top&q=Harbor+%26+Alex', expect.anything())
+  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), content }))
+  await expect(client.downloadPublicTrack(digestId)).rejects.toThrow('own publication')
 })
