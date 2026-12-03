@@ -19,6 +19,8 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config))
       if (action === 'list') {
         if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+        const localTrackId = request.query.get('localTrackId')
+        if (localTrackId !== null) return response(200, await marketplace.findOwned(userId, localTrackId), origin)
         const cursor = request.query.get('cursor') ?? undefined
         if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
         return response(200, await marketplace.list(userId, cursor), origin)
