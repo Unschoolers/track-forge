@@ -1,3 +1,4 @@
+import type { RacerCardAward } from '@/domain/progression/racerCards'
 import { paintTotal, selectCarPaint, type PaintChoice } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, type QuestClaim, type QuestEvent, type QuestLedger, type QuestKind } from '@/domain/progression/quests'
@@ -14,6 +15,7 @@ export interface QuestSnapshot {
   readonly source?: 'cloud'
   readonly readOnly?: boolean
   readonly unavailable?: boolean
+  readonly racerCards?: readonly RacerCardAward[]
   readonly ownedOutfits?: readonly string[]
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
 }

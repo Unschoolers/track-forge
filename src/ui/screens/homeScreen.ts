@@ -1,4 +1,4 @@
-import { equippedRacerArtwork } from '@/presentation/racerArtwork'
+import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
@@ -45,6 +45,8 @@ export function createHomeScreen(
   title.append(element('span', 'home-brand-track', 'TRACK'), element('span', 'home-brand-accent', 'FORGE'))
   const brand = element('div', 'home-brand')
   brand.append(eyebrow, title)
+  const rank = equippedRacerRank(state.preferences.car, state.quests)
+  if (rank) brand.append(element('span', 'home-eyebrow', 'Racer card · World #' + rank))
   header.append(brand)
   if (actions.quests && state.quests) {
     header.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))

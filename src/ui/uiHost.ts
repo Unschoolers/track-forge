@@ -642,10 +642,11 @@ export class DomUiHost implements UiHost {
         return createGarageModal(state.overlay.draft ?? state.preferences.playerBuilds, state.overlay.car ?? state.preferences.car, {
           close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
           paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
-          outfit: (car, outfitId) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId }),
+          outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
+          revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
           ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
           registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-        }, state.notice, state.quests)
+        }, state.notice, state.quests, state.overlay.showCards)
       case 'quests':
         if (this.paintReceipt?.length) {
           const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
@@ -742,6 +743,7 @@ export class DomUiHost implements UiHost {
           removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
           moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
           start: () => this.controller.dispatch({ type: 'start-cup' }),
+          racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
           startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
           resume: () => this.controller.dispatch({ type: 'resume-cup' }),
           ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),

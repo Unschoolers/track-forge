@@ -52,7 +52,7 @@ export type OptionsOverlay = {
 }
 
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup'; readonly draft?: PlayerBuilds; readonly car?: CarId }
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup'; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
@@ -144,7 +144,9 @@ export type AppCommand =
   | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
-  | { readonly type: 'select-cloud-outfit'; readonly car: CarId; readonly outfitId: string }
+  | { readonly type: 'open-racer-cards' }
+  | { readonly type: 'racer-card-revealed'; readonly week: number }
+  | { readonly type: 'select-cloud-outfit'; readonly car: CarId; readonly outfitId: string; readonly revealWeek?: number }
   | { readonly type: 'go-home' }
   | { readonly type: 'open-app-exit' }
   | { readonly type: 'open-editor' }

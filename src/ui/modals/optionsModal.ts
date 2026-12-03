@@ -1,3 +1,4 @@
+import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { createRacerReveal } from '@/ui/components/racerReveal'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -99,6 +100,15 @@ export function createOptionsModal(
   const pencil = optionsTabIcon('profile')
   pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
   edit.append(pencil)
+  const avatar = equippedRacerArtwork(state.preferences.car ?? 'blue', state.quests)
+  if (avatar) {
+    const portrait = element('img', 'racer-profile-icon')
+    portrait.src = avatar
+    portrait.alt = 'Equipped racer'
+    nameCopy.prepend(portrait)
+    const rank = equippedRacerRank(state.preferences.car ?? 'blue', state.quests)
+    if (rank) nameCopy.append(element('span', 'modal-subtitle', 'Racer card · World #' + rank))
+  }
   nameRow.append(nameCopy, edit)
   const preview = createMenuAction('Preview cards', 'racer-reveal-preview', () => {
     preview.hidden = true

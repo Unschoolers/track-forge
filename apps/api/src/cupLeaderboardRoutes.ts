@@ -7,7 +7,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { cupPlayerName } from './playerNames.js'
-import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
+import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 
 interface CupRecord {
@@ -57,9 +57,10 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     const item = container.item(id, leaderboardId)
     const read = async () => {
       try {
-        const row = (await withCosmosRetry(() => item.read<CupRecord>())).resource ?? null
+        const row = (await withCosmosRetry(() => item.read<Omit<CupRecord, 'kind'> & { kind: string }>())).resource ?? null
+        if (row?.kind === WITHDRAWN_CUP_RANK) return null
         if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
-        return row
+        return row as CupRecord | null
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
     }
     if (request.method === 'GET' && request.query.get('response') === 'leader-ghost') {
@@ -77,17 +78,26 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       const body = await readBody(request, board === SOLO_WEEKLY_BOARD ? MAX_WEEKLY_GHOST_JSON + 16384 : 16384)
       if (body.action === 'withdraw') {
         mutationAction = 'withdraw'
-        // Freeze closed standings before deleting a result, and preserve an earned podium.
-        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek && await read())
-          await settlePodium(config, userId, week, difficulty, now)
-        try { await item.delete() } catch (error) { if (!isNotFoundError(error)) throw error }
+        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek) {
+          const previous = await read()
+          if (previous) {
+            await settlePodium(config, userId, week, difficulty, now)
+            await item.replace({ id, leaderboardId, kind: WITHDRAWN_CUP_RANK, car: previous.car, timeMs: previous.timeMs },
+              { accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
+          }
+        } else {
+          try {
+            const previous = await read()
+            if (previous) await item.delete({ accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
+          } catch (error) { if (!isNotFoundError(error)) throw error }
+        }
       } else if (body.action === 'claim-reward') {
         mutationAction = 'claim-reward'
         if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
         if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
         if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
         weeklyReward = (await settlePodium(config, userId, week, difficulty, now)) ?? undefined
-        if (!weeklyReward) throw new HttpError(409, 'Finish on the weekly podium to unlock a racer.')
+        if (!weeklyReward) throw new HttpError(409, 'Publish a valid Weekly Cup finish to earn a racer card.')
       } else {
         const run = decodeCupSubmission(body.run)
         const name = body.name
@@ -103,6 +113,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         let saved = false
         for (let attempt = 0; attempt < 4; attempt++) {
           const previous = await read()
+          if (isWeeklyCupBoard(board) && week !== weeklyCupId(Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
           if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) { saved = true; break }
           try {
             if (previous) {

@@ -147,7 +147,9 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     }
     const rowFor = (entry: CupBoardEntry, rank: number) => {
       const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
-      row.append(element('span', 'cup-track-name', rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
+      const initial = element('span', 'cup-leaderboard-avatar', Array.from(entry.name.trim())[0]?.toLocaleUpperCase() ?? '?')
+      initial.setAttribute('aria-hidden', 'true')
+      row.append(initial, element('span', 'cup-track-name', rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
         element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
       return row
     }

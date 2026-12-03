@@ -13,7 +13,7 @@ vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./playerNames.js', () => ({ cupPlayerName: async (_config: unknown, _owner: string, name: string) => name }))
-vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodium: vi.fn() }))
+vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodium: vi.fn(), WITHDRAWN_CUP_RANK: 'casual-cup-withdrawn-rank' }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -159,13 +159,15 @@ it('retires participation claims and registers only published podium candidates 
   const now = Date.UTC(2026, 11, 7)
   const week = now / 86400000
   vi.setSystemTime(now)
-  setup()
+  const f = setup()
   const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal') => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
     text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board, week: id, difficulty,
       car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
-  expect((await weekly('POST', week - 7, 'claim-reward')).status).toBe(409)
+  vi.mocked(settlePodium).mockResolvedValueOnce('blue:podium-racer')
+  expect((await weekly('POST', week - 7, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:podium-racer' })
+  vi.mocked(settlePodium).mockClear()
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'publish', 'weekly-v2', 'hard')).status).toBe(400)
   expect((await weekly('POST', week, 'publish', 'weekly-v1', 'hard')).status).toBe(200)
@@ -180,6 +182,11 @@ it('retires participation claims and registers only published podium candidates 
   expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'red:podium-racer' })
   expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
   expect(settlePodium).toHaveBeenCalledTimes(2)
+  const marker = [...f.rows.values()].find(row => row.kind === 'casual-cup-withdrawn-rank')
+  expect(marker).toMatchObject({ car: 'red', timeMs: 60000 })
+  expect(marker).not.toHaveProperty('name')
+  expect(marker).not.toHaveProperty('ghosts')
+  expect((await weekly('GET', week)).jsonBody).toMatchObject({ personalBest: null, totalPlayers: 0 })
 })
 
 it('returns exact rank outside the top 25 and shares rank for exact ties', async () => {

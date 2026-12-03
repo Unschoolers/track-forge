@@ -175,3 +175,14 @@ describe('Weekly Cup hero rank', () => {
     expect(modal.textContent).not.toContain('#1')
   })
 })
+
+it('shows a circular name initial in leaderboard rows', async () => {
+  const entry = { name: 'Émile', car: 'blue' as const, points: 30, timeMs: 80000, mine: false }
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
+    ranking: CUP_RANKING, entries: [entry], personalBest: null,
+  })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal')
+  await vi.waitFor(() => expect(panel.element.querySelector('.cup-leaderboard-avatar')?.textContent).toBe('É'))
+  expect(panel.element.querySelector('.cup-leaderboard-avatar')?.getAttribute('aria-hidden')).toBe('true')
+  panel.cleanup()
+})

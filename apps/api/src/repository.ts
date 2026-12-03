@@ -1,3 +1,4 @@
+import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
@@ -35,6 +36,10 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
       throw new Error("Invalid Track Forge progress document.");
     }
     if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+    if (resource.racerCards !== undefined) {
+      const cards = decodeRacerCardAwards(resource.racerCards);
+      if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
+    }
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -225,6 +230,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
 }
 

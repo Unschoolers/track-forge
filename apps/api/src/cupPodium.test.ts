@@ -1,14 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit } from './progress.js'
-import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition } from './cupPodium.js'
+import { grantCollectibleOutfit, grantRacerCard } from './progress.js'
+import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { digest } from './trackBackup.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
-vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn() }))
+vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn() }))
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const week = PODIUM_CUP_START
 const close = weeklyCup(week).endsAt + 300000
@@ -17,6 +17,7 @@ type Row = Record<string, unknown> & { id: string; kind: string; userId?: string
 const records = new Map<string, Row>()
 const players = new Map<string, Row>()
 const grants = new Set<string>()
+const awards = new Map<string, Parameters<typeof grantRacerCard>[1]>()
 const key = (partition: string, id: string) => partition + ':' + id
 function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
   const id = digest(JSON.stringify(['casual-cup-best', board, owner]))
@@ -25,7 +26,7 @@ function addResult(owner: string, timeMs: number, car = weeklyCup(week).car) {
 }
 beforeEach(() => {
   vi.resetAllMocks()
-  records.clear(); players.clear(); grants.clear()
+  records.clear(); players.clear(); grants.clear(); awards.clear()
   vi.mocked(cosmosContainer).mockImplementation((_config, name) => {
     const rows = name === 'records' ? records : players
     return {
@@ -43,7 +44,9 @@ beforeEach(() => {
           fetchAll: async () => {
             const candidates = [...rows.values()].filter(row => (row.leaderboardId ?? row.userId) === options.partitionKey)
             return { resources: name === 'records'
-              ? candidates.filter(row => row.kind === 'casual-cup-best' && row.car === spec.parameters.find(param => param.name === '@car')?.value).sort((a, b) => Number(a.timeMs) - Number(b.timeMs)).slice(0, 3)
+              ? [candidates.filter(row => ['casual-cup-best', WITHDRAWN_CUP_RANK].includes(row.kind) &&
+                row.car === spec.parameters.find(param => param.name === '@car')?.value &&
+                Number(row.timeMs) < Number(spec.parameters.find(param => param.name === '@time')?.value ?? Infinity)).length]
               : candidates.filter(row => row.kind === 'cup-podium-candidate' && row.status === 'pending' &&
                 Number(row.week) <= Number(spec.parameters.find(param => param.name === '@closed')?.value)).slice(0, 25) }
           },
@@ -51,12 +54,13 @@ beforeEach(() => {
       },
     } as unknown as ReturnType<typeof cosmosContainer>
   })
+  vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); return progress })
   vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(progress.userId + ':' + id); return progress })
   vi.mocked(changeProgress).mockImplementation(async (_config, owner, fn) => fn({ userId: owner } as Parameters<typeof fn>[0]))
 })
 
-it('awards only closed podium ranks including exact ties and never promotes fourth after withdrawal', async () => {
-  addResult('wrong-car', 50, 'blue')
+it('settles all finishers with ties and retains ranks after closed withdrawal', async () => {
+  addResult('wrong-car', 50, 'red')
   const first = addResult('first', 100)
   addResult('second', 200)
   addResult('third', 300)
@@ -66,10 +70,12 @@ it('awards only closed podium ranks including exact ties and never promotes four
   await expect(settlePodium(config, 'first', week, 'normal', close - 1)).rejects.toThrow('finalized')
   expect(grants.size).toBe(0)
   expect(await settlePodium(config, 'first', week, 'normal', close)).toBe(reward)
-  records.delete(key(board, first))
+  records.set(key(board, first), { id: first, leaderboardId: board, car: weeklyCup(week).car, timeMs: 100, kind: WITHDRAWN_CUP_RANK })
   expect(await settlePodium(config, 'third', week, 'normal', close)).toBe(reward)
   expect(await settlePodium(config, 'tied', week, 'normal', close)).toBe(reward)
-  expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBeNull()
+  expect(await settlePodium(config, 'fourth', week, 'normal', close)).toBe(weeklyCup(week).car + ':s1-common')
+  expect(awards.get('tied')).toMatchObject({ rank: 3, entrants: 5, revealed: false })
+  expect(awards.get('fourth')).toMatchObject({ rank: 5, entrants: 5 })
   expect(await settlePodium(config, 'wrong-car', week, 'normal', close)).toBeNull()
   expect(await settlePodium(config, 'missing', week, 'normal', close)).toBeNull()
   expect([...grants]).toEqual(['first:' + reward, 'third:' + reward, 'tied:' + reward])
@@ -85,4 +91,17 @@ it('reconciles a registered candidate once, and never grants for completion with
   expect(await reconcilePodiumCandidates(config, 'winner', close)).toBe(0)
   expect(await reconcilePodiumCandidates(config, 'missing', close)).toBe(0)
   expect(grants.size).toBe(1)
+})
+
+it('discovers an already-published first Blue Cup result without requiring a new race', async () => {
+  addResult('returning-player', 100)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close - 1)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(1)
+  expect(awards.get('returning-player')).toMatchObject({ week, car: 'blue', rank: 1, revealed: false })
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(0)
+})
+
+it('does not create a candidate for players without a published Blue Cup result', async () => {
+  expect(await reconcilePodiumCandidates(config, 'no-result', close)).toBe(0)
+  expect(players.size).toBe(0)
 })

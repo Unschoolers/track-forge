@@ -13,12 +13,12 @@ import { getConfig } from './config.js'
 import { checkItemConnectivity, itemConnectivityContainers } from './itemConnectivity.js'
 import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
-import { claimReward, decodeQuestClaim, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
+import { acknowledgeRacerCard, claimReward, decodeQuestClaim, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity' | 'paint-history'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal'
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -51,6 +51,8 @@ export function handler(action: Action) {
         } else if (action === 'activity') {
           if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
           progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
+        } else if (action === 'card-reveal') {
+          progress = (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress
         } else if (action === 'claim') {
           const claim = decodeQuestClaim(body)
           const result = await changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
@@ -78,7 +80,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal'] as const) {
   app.http('trackForge' + action, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),

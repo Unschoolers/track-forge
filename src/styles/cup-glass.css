@@ -257,3 +257,18 @@
   background: rgb(15 28 41 / 24%);
   border-color: rgb(219 234 254 / 14%);
 }
+
+/* Initials are leaderboard artwork, not an additional glass surface. */
+#app .cup-leaderboard .cup-leaderboard-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: #31475d;
+  color: #f5f8fc;
+  font: 700 .85rem/1 var(--menu-control-font);
+}
+#app .cup-leaderboard .cup-track-name { min-width: 0; overflow-wrap: anywhere; }
+#app .cup-leaderboard .cup-lineup-count { text-align: right; }

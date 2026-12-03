@@ -1,15 +1,15 @@
+import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { HttpError } from './http.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit } from './progress.js'
+import { grantCollectibleOutfit, grantRacerCard } from './progress.js'
 import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; _etag?: string }
-type Final = { id: 'cup-podium-final-v1'; leaderboardId: string; kind: 'cup-podium-final'; cutoff: number | null }
 const candidateId = (week: number, difficulty: Difficulty) => 'cup-podium:' + week + ':' + difficulty
 export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, difficulty, week]))
 const playerRecord = (board: string, owner: string) => digest(JSON.stringify(['casual-cup-best', board, owner]))
@@ -28,54 +28,63 @@ async function readOptional<T>(read: () => Promise<{ resource?: T }>): Promise<T
   catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
 
-/** Freeze the third-place exact time, including ties. No public names or account subjects in the snapshot. */
-async function finalCutoff(config: ApiConfig, week: number, difficulty: Difficulty, now: number): Promise<Final> {
-  if (now < weeklyCup(week).endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Podium standings are being finalized. Try again shortly.')
-  const leaderboardId = weeklyBoardPartition(week, difficulty)
-  const records = cosmosContainer(config, 'records')
-  const item = records.item('cup-podium-final-v1', leaderboardId)
-  const read = () => readOptional(() => item.read<Final>())
-  const validate = (row: Final) => {
-    if (row.kind !== 'cup-podium-final' || row.id !== 'cup-podium-final-v1' || row.leaderboardId !== leaderboardId ||
-      (row.cutoff !== null && (!Number.isSafeInteger(row.cutoff) || row.cutoff < 1))) throw new Error('Invalid finalized podium.')
-    return row
-  }
-  const existing = await read()
-  if (existing) return validate(existing)
-  const top = await withCosmosRetry(() => records.items.query<{ timeMs: number }>({
-    query: 'SELECT TOP 3 c.timeMs FROM c WHERE c.kind = @kind AND c.car = @car ORDER BY c.timeMs ASC',
-    parameters: [{ name: '@kind', value: 'casual-cup-best' }, { name: '@car', value: weeklyCup(week).car }],
-  }, { partitionKey: leaderboardId, maxItemCount: 3 }).fetchAll())
-  const times = top.resources.map(row => row.timeMs)
-  if (times.some(time => !Number.isSafeInteger(time) || time < 1)) throw new Error('Invalid podium time.')
-  const snapshot: Final = { id: 'cup-podium-final-v1', leaderboardId, kind: 'cup-podium-final', cutoff: times.at(-1) ?? null }
-  try { await withCosmosRetry(() => records.items.create(snapshot)); return snapshot }
-  catch (error) { if (!isConflictError(error)) throw error }
-  const winner = await read()
-  if (!winner) throw new Error('Final podium not readable.')
-  return validate(winner)
-}
+export const WITHDRAWN_CUP_RANK = 'casual-cup-withdrawn-rank'
 
-/** The public board is casual/unverified. Only a server-computed closed podium can grant this cosmetic. */
+/** Closed withdrawals retain only the facts used to settle all finishers. */
 export async function settlePodium(config: ApiConfig, userId: string, week: number, difficulty: Difficulty, now: number): Promise<string | null> {
   if (week < PODIUM_CUP_START) return null
   if (difficulty !== SOLO_CUP_DIFFICULTY) throw new Error('Invalid solo podium category.')
-  const final = await finalCutoff(config, week, difficulty, now)
-  const id = playerRecord(final.leaderboardId, userId)
+  const cup = weeklyCup(week)
+  if (now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS) throw new HttpError(409, 'Weekly standings are being finalized. Try again shortly.')
+  const board = weeklyBoardPartition(week, difficulty)
+  const id = playerRecord(board, userId)
   const records = cosmosContainer(config, 'records')
-  const result = await readOptional(() => records.item(id, final.leaderboardId).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string }>())
-  if (!result || final.cutoff === null) return null
-  if (result.id !== id || result.kind !== 'casual-cup-best' || result.leaderboardId !== final.leaderboardId ||
-    !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid podium result.')
-  if (result.car !== weeklyCup(week).car || result.timeMs > final.cutoff) return null
-  const reward = weeklyCup(week).podiumReward
-  await changeProgress(config, userId, current => grantCollectibleOutfit(current, reward))
-  return reward
+  const result = await readOptional(() => records.item(id, board).read<{ id: string; kind: string; leaderboardId: string; timeMs: number; car?: string }>())
+  if (!result) return null
+  if (result.id !== id || !['casual-cup-best', WITHDRAWN_CUP_RANK].includes(result.kind) ||
+      result.leaderboardId !== board || !Number.isSafeInteger(result.timeMs) || result.timeMs < 1) throw new Error('Invalid Cup result.')
+  if (result.car !== cup.car) return null
+  const count = async (faster: boolean) => {
+    const response = await withCosmosRetry(() => records.items.query<number>({
+      query: 'SELECT VALUE COUNT(1) FROM c WHERE (c.kind = @live OR c.kind = @withdrawn) AND c.car = @car' +
+        (faster ? ' AND c.timeMs < @time' : ''),
+      parameters: [{ name: '@live', value: 'casual-cup-best' }, { name: '@withdrawn', value: WITHDRAWN_CUP_RANK },
+        { name: '@car', value: cup.car }, ...(faster ? [{ name: '@time', value: result.timeMs }] : [])],
+    }, { partitionKey: board }).fetchAll())
+    const total = response.resources[0]
+    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
+    return total
+  }
+  const [entrants, faster] = await Promise.all([count(false), count(true)])
+  const rank = faster + 1
+  if (rank > entrants) throw new Error('Invalid Cup placement.')
+  const award: RacerCardAward = { car: cup.car, week, rank, entrants, revealed: false }
+  await changeProgress(config, userId, current => {
+    const next = grantRacerCard(current, award)
+    return rank <= 3 ? grantCollectibleOutfit(next, cup.podiumReward) : next
+  })
+  return rank <= 3 ? cup.podiumReward : awardOutfit(award)
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
   const players = cosmosContainer(config, 'players')
   const closedBefore = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86_400_000) - 7
+  // The first Cup existed before candidate registration shipped. Discover the
+  // authenticated player's existing result once, then use normal reconciliation.
+  if (closedBefore >= PODIUM_CUP_START) {
+    const firstId = candidateId(PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+    const existing = await readOptional(() => players.item(firstId, userId).read<Candidate>())
+    if (!existing) {
+      const board = weeklyBoardPartition(PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+      const resultId = playerRecord(board, userId)
+      const result = await readOptional(() => cosmosContainer(config, 'records').item(resultId, board)
+        .read<{ id: string; leaderboardId: string; kind: string; car?: string }>())
+      if (result && result.id === resultId && result.leaderboardId === board &&
+          result.kind === 'casual-cup-best' && result.car === weeklyCup(PODIUM_CUP_START).car) {
+        await registerPodiumCandidate(config, userId, PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+      }
+    }
+  }
   const pending = await withCosmosRetry(() => players.items.query<Candidate>({
     query: 'SELECT TOP 25 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',
     parameters: [{ name: '@kind', value: 'cup-podium-candidate' }, { name: '@status', value: 'pending' }, { name: '@closed', value: closedBefore }],

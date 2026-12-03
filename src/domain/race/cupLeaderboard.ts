@@ -15,7 +15,7 @@ export const SOLO_WEEKLY_BOARD = 'weekly-v2' as const
 export const SOLO_CUP_DIFFICULTY = 'normal' as const
 export function isWeeklyCupBoard(board: CupBoard): board is 'weekly-v1' | 'weekly-v2' { return board === 'weekly-v1' || board === SOLO_WEEKLY_BOARD }
 export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / 86_400_000
-export const PODIUM_CUP_START = WEEKLY_CUP_START + 7
+export const PODIUM_CUP_START = WEEKLY_CUP_START
 const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
@@ -135,7 +135,7 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   }
   const personalBest = value.personalBest === null ? null : decodeEntry(value.personalBest)
   if (personalBest === undefined || (personalBest && !personalBest.mine)) return undefined
-  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward))) return undefined
+  if (value.weeklyReward !== undefined && (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward))) return undefined
   if (value.ranking !== undefined && value.ranking !== CUP_RANKING) return undefined
   const total = value.totalPlayers
   const rank = value.personalRank

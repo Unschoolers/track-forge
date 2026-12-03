@@ -1,3 +1,4 @@
+import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
@@ -12,6 +13,7 @@ import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestCl
 
 export interface CloudProgress {
   readonly ledger: QuestLedger
+  readonly racerCards?: readonly RacerCardAward[]
   readonly ownedOutfits: readonly string[]
   readonly equippedOutfits: OutfitSelection
   readonly revision: number
@@ -39,7 +41,7 @@ export type CupMutationResult = CupLeaderboard | CupMutationAcknowledgement
 export function decodeCupMutationAcknowledgement(value: unknown, action: CupMutationAction): CupMutationAcknowledgement | undefined {
   if (!object(value) || value.accepted !== true || value.action !== action) return undefined
   if (action === 'claim-reward') {
-    if (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer)$/.test(value.weeklyReward)) return undefined
+    if (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward)) return undefined
     return { accepted: true, action, weeklyReward: value.weeklyReward }
   }
   return value.weeklyReward === undefined ? { accepted: true, action } : undefined
@@ -157,7 +159,8 @@ export interface CloudProgressPort {
   signIn(): Promise<CloudAccount>
   refresh(signal?: AbortSignal, allowCredentialRequest?: boolean): Promise<CloudAccount>
   initialize(legacy?: QuestLedger): Promise<CloudAccount>
-  equipOutfit(car: CarId, outfitId: string): Promise<CloudAccount>
+  acknowledgeRacerCard?(week: number): Promise<CloudAccount>
+  equipOutfit(car: CarId, outfitId: string, revealWeek?: number): Promise<CloudAccount>
   snapshot(): CloudAccount | undefined
   claim(claim: QuestClaim): Promise<CloudAccount>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
@@ -413,8 +416,9 @@ export class CloudProgressClient implements CloudProgressPort {
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
   }
-  async equipOutfit(car: CarId, outfitId: string) {
-    return this.request('outfit', { car, outfitId, expectedRevision: this.revision() })
+  acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
+  async equipOutfit(car: CarId, outfitId: string, revealWeek?: number) {
+    return this.request('outfit', { car, outfitId, expectedRevision: this.revision(), ...(revealWeek === undefined ? {} : { revealWeek }) })
   }
   async backupTrack(content: string): Promise<CloudTrackRevision> {
     if (content.length > 2_000_000) throw new Error('Track backup is too large.')
@@ -748,7 +752,11 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
       !validPeriod(ledger.daily, 'daily') || !validPeriod(ledger.weekly, 'weekly')) return undefined
   if (ledger.paintGarage !== undefined && !decodePaintGarage(ledger.paintGarage)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
-  return { ledger: ledger as unknown as QuestLedger, ownedOutfits: value.ownedOutfits,
+  const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
+  const ownedOutfits: string[] = value.ownedOutfits
+  if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
+  return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+    ...(cards.length ? { racerCards: cards } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
     revision: value.revision, legacyImported: value.legacyImported }
 }

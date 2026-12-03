@@ -479,9 +479,22 @@ export class AppController {
           this.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
         }
         break
+      case 'open-racer-cards':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
+          this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', showCards: true }, notice: null })
+          this.runCloudMutation(async cloud => {
+            if (!cloud.snapshot()?.progress) return
+            await cloud.reconcileRewards?.()
+            await cloud.refresh(undefined, false)
+          }, true)
+        }
+        break
+      case 'racer-card-revealed':
+        this.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
+        return
       case 'select-cloud-outfit':
         if (this.state.overlay.type === 'garage' && this.economyAvailable()) {
-          this.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId) })
+          this.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
         }
         break
       case 'select-quest-period':
@@ -1159,7 +1172,7 @@ export class AppController {
   private closeOverlay(): void {
     const overlay = this.state.overlay
     if (overlay.type === 'garage') {
-      this.update({ ...this.state, overlay: overlay.returnTo === 'race-setup' ? { type: 'race-setup' } : { type: 'none' }, notice: null })
+      this.update({ ...this.state, overlay: overlay.returnTo === 'race-setup' ? { type: 'race-setup' } : overlay.returnTo === 'cup' ? { type: 'cup', view: 'weekly' } : { type: 'none' }, notice: null })
       return
     }
     if (overlay.type === 'editor-exit') {
@@ -1390,6 +1403,7 @@ export class AppController {
     if (!progress) return undefined
     return { source: 'cloud', ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
+      ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
   }
 
