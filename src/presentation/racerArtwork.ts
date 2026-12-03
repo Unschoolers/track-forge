@@ -1,7 +1,7 @@
-import blue from '@/assets/avatars/blue.webp'
-import red from '@/assets/avatars/red.webp'
-import green from '@/assets/avatars/green.webp'
-import yellow from '@/assets/avatars/yellow.webp'
+import blue from '@/assets/avatars/s1-blue.webp'
+import red from '@/assets/avatars/s1-red.webp'
+import green from '@/assets/avatars/s1-green.webp'
+import yellow from '@/assets/avatars/s1-yellow.webp'
 import type { CarId } from '@/domain/carId'
 import { equippedOutfit, podiumOutfit, type OutfitSelection } from '@/domain/progression/outfits'
 

@@ -1,9 +1,10 @@
+import { personalHash } from '@/application/progression/cloudProgress'
 import type { AppSnapshot } from '@/application/appState'
 import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 
-export function createPlayerNameModal(state: AppSnapshot, submit: (name: string) => void, close?: () => void): HTMLElement {
+export function createPlayerNameModal(state: AppSnapshot, submit: (name: string) => void, close?: () => void, accountId?: string): HTMLElement {
   const editing = state.overlay.type === 'player-name' && state.overlay.returnTo !== undefined
   const frame = createModalFrame(
     editing ? 'Change player name' : 'Choose your player name',
@@ -36,6 +37,21 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
   form.addEventListener('submit', (event) => { event.preventDefault(); submitName() })
   form.append(label, input, error)
   frame.body.append(form)
+  if (editing && accountId) {
+    const idLabel = element('label', 'name-label', 'Track Forge Player ID')
+    const id = element('input', 'name-input')
+    id.id = 'trackforge-player-id'
+    idLabel.htmlFor = id.id
+    id.readOnly = true
+    id.placeholder = 'Loading…'
+    id.addEventListener('focus', () => id.select())
+    form.append(idLabel, id)
+    void personalHash('trackforge:player-reference:v1:' + accountId).then(hash => {
+      id.value = 'TF-' + hash.slice(0, 24).toUpperCase()
+      if (document.activeElement === id) id.select()
+    }).catch(() => { id.placeholder = 'Player ID unavailable' })
+  }
+  if (editing && !accountId) frame.body.append(element('p', 'modal-subtitle', 'Connect your account in Profile to see your Track Forge Player ID.'))
   if (!editing) frame.body.append(element('p', 'modal-subtitle', 'Your saved tracks have been assigned to your player profile. Built-in tracks remain credited to Track Forge.'))
   const save = button(saving ? 'Checking name…' : editing ? 'Save name' : 'LET\'S RACE', 'confirm-player-name', submitName, 'button button-primary')
   save.disabled = saving

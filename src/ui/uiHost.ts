@@ -826,7 +826,7 @@ export class DomUiHost implements UiHost {
         }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
-          this.controller.dispatch({ type: 'set-player-name', name }), close)
+          this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
       case 'track-name':
         return createNameModal(state, {
           close,
