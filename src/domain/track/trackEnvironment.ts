@@ -1,8 +1,8 @@
 import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import type { Vector2 } from '@/domain/model'
 
-export type TrackEnvironmentId = 'grass' | 'cityscape' | 'desert' | 'kids-room'
-export const DEFAULT_TRACK_ENVIRONMENT_ID: TrackEnvironmentId = 'grass'
+import type { TrackEnvironmentId } from './trackEnvironmentId.js'
+export { DEFAULT_TRACK_ENVIRONMENT_ID, normalizeTrackEnvironmentId, type TrackEnvironmentId } from './trackEnvironmentId.js'
 
 export const SCENERY_KINDS_BY_ENVIRONMENT = {
   grass: ['grass-shrub', 'grass-wildflowers', 'grass-boulder', 'grass-log'],
@@ -14,10 +14,6 @@ export const SCENERY_KINDS_BY_ENVIRONMENT = {
 export type SceneryPropKind = (typeof SCENERY_KINDS_BY_ENVIRONMENT)[TrackEnvironmentId][number]
 export interface SceneryProp extends Vector2, SceneryTransform { readonly kind: SceneryPropKind }
 export const MAX_SCENERY_PROPS = 256
-
-export function normalizeTrackEnvironmentId(value: unknown): TrackEnvironmentId {
-  return value === 'cityscape' || value === 'desert' || value === 'kids-room' ? value : DEFAULT_TRACK_ENVIRONMENT_ID
-}
 
 export function sceneryKindBelongsToEnvironment(kind: SceneryPropKind, environmentId: TrackEnvironmentId): boolean {
   return (SCENERY_KINDS_BY_ENVIRONMENT[environmentId] as readonly string[]).includes(kind)
