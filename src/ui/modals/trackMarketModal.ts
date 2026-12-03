@@ -35,6 +35,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     frame.body.append(status)
     return frame.overlay
   }
+  const marketClient = client
   const toolbar = createUiSurface('div', 'market-toolbar')
   const tabs = element('div', 'market-sort')
   tabs.setAttribute('role', 'group')
@@ -102,7 +103,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       for (const [label, value] of [['↑', 1], ['↓', -1]] as const) {
         const control = button(label, 'market-vote-' + (value === 1 ? 'up-' : 'down-') + item.trackId, () => run(async () => {
           const next: PublicTrackVote = item.myVote === value ? 0 : value
-          const updated = await client.votePublicTrack!(item.trackId, item.revision, next)
+          const updated = await marketClient.votePublicTrack!(item.trackId, item.revision, next)
           if (!current()) throw new Error('Account or screen changed.')
           const index = items.findIndex(candidate => candidate.trackId === updated.trackId)
           if (index >= 0) items[index] = updated
@@ -113,7 +114,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         control.setAttribute('aria-label', (value === 1 ? 'Upvote ' : 'Downvote ') + item.name)
         control.setAttribute('aria-pressed', String(item.myVote === value))
         control.classList.toggle('active', item.myVote === value)
-        control.disabled = busy || item.isOwner || !client.votePublicTrack
+        control.disabled = busy || item.isOwner || !marketClient.votePublicTrack
         if (value === -1) {
           const score = element('span', 'market-score', String(item.score))
           score.setAttribute('aria-label', 'Score ' + item.score)
@@ -122,7 +123,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         votes.append(control)
       }
       const download = createMenuAction('Download', 'market-download-' + item.trackId, () => run(async () => {
-        const downloaded = await client.downloadPublicTrack!(item.trackId)
+        const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         importCopy(downloaded.content)
         status.textContent = 'Importing a read-only copy…'
