@@ -302,10 +302,16 @@ export async function listPublicTrackRows(container: Container, cursor: string |
       query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
       parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
     }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
-    const page = await iterator.fetchNext()
-    if (sort === 'new') return { rows: page.resources, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
-    if (page.continuationToken) return { rows: page.resources, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
-    if (page.resources.length) return { rows: page.resources, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
+    let page
+    try { page = await iterator.fetchNext() }
+    catch (cause) { throw new Error('Public catalog query failed in ' + sort + ' phase ' + phase, { cause }) }
+    // The Cosmos JS legacy fetch path can expose undefined resources for
+    // an empty page. Do not confuse an empty page with a query failure.
+    const rows = page.resources ?? []
+    if (!Array.isArray(rows)) throw new Error('Invalid Cosmos catalog page.')
+    if (sort === 'new') return { rows, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
+    if (page.continuationToken) return { rows, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
+    if (rows.length) return { rows, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
     token = undefined
   }
   return { rows: [] }
