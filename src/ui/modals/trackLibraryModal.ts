@@ -7,7 +7,7 @@ import { timeMedal } from '@/application/race/raceRecords'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
@@ -176,7 +176,7 @@ export function createTrackLibraryModal(
     const readOnly = isSharedTrack(track)
     const path = geometry.get(track).path
     const validation = validateTrack(track, path.totalLength)
-    const card = element('article', `track-card${race ? '' : ' edit'}${track.id === state.currentTrack?.id ? ' selected' : ''}`)
+    const card = createUiSurface('article', `track-card${race ? '' : ' edit'}${track.id === state.currentTrack?.id ? ' selected' : ''}`)
     const select = button('', race ? `select-race-${track.id}` : `select-edit-${track.id}`,
       () => race ? actions.selectForRace(track.id) : actions.selectForEdit(track.id), 'track-card-select')
     const action = race ? cupSelection ? 'Add' : nearbyHosting ? 'Host' : 'Race' : readOnly ? 'View' : 'Edit'
