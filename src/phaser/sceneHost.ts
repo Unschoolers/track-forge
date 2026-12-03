@@ -43,7 +43,9 @@ export class PhaserSceneHost implements SceneHost {
     const modeChanged = this.mode !== mode
     this.mode = mode
     if (!this.game) {
-      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, 1)
+      this.racePixelRatio = mode === 'race' || mode === 'editor'
+        ? graphicsPixelRatio(this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio) : 1
+      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.racePixelRatio)
       this.game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: this.parent,
@@ -52,7 +54,7 @@ export class PhaserSceneHost implements SceneHost {
         backgroundColor: '#2d7344',
         scene: [
           new BootScene(),
-          new EditorScene(this.controller, this.geometry),
+          new EditorScene(this.controller, this.geometry, () => this.racePixelRatio),
           new RaceScene(
             this.controller,
             this.raceSession,
@@ -101,7 +103,7 @@ export class PhaserSceneHost implements SceneHost {
     this.raceTrackId = trackId
     this.raceRunId = race?.runId
     if (modeChanged || sceneChanged) {
-      this.racePixelRatio = mode === 'race'
+      this.racePixelRatio = mode === 'race' || mode === 'editor'
         ? graphicsPixelRatio(this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
         : 1
       this.resizeCanvas()

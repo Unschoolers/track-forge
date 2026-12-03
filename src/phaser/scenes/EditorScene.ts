@@ -118,6 +118,7 @@ export class EditorScene extends Phaser.Scene {
   constructor(
     private readonly controller: SceneControllerPort,
     private readonly geometry: TrackGeometryService,
+    private readonly pixelRatio: () => number = () => 1,
   ) {
     super({ key: 'EditorScene' })
   }
@@ -245,7 +246,7 @@ export class EditorScene extends Phaser.Scene {
     return {
       x: camera.scrollX + camera.width / 2,
       y: camera.scrollY + camera.height / 2,
-      zoom: camera.zoom,
+      zoom: this.editorCamera.zoom,
     }
   }
 
@@ -500,7 +501,7 @@ export class EditorScene extends Phaser.Scene {
     const propPreview = prop && rotation
       ? { index: rotation.target.index, position: prop, rotation: rotation.rotation }
       : preview?.type === 'prop' ? preview : undefined
-    this.environmentSceneryRenderer?.render({ centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2, width: camera.width, height: camera.height, zoom: camera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
+    this.environmentSceneryRenderer?.render({ centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
     if (!renderTreesLayer || !this.sceneryGraphics) return
     this.sceneryRotationRenderPending = false
     this.sceneryGraphics.clear()
@@ -524,9 +525,9 @@ export class EditorScene extends Phaser.Scene {
       {
         centerX: camera.scrollX + camera.width / 2,
         centerY: camera.scrollY + camera.height / 2,
-        width: camera.width,
-        height: camera.height,
-        zoom: camera.zoom,
+        width: camera.width / this.pixelRatio(),
+        height: camera.height / this.pixelRatio(),
+        zoom: this.editorCamera.zoom,
         rotation: 0,
       },
       this.currentSnapshot.currentTrack?.lighting === 'night',
@@ -541,9 +542,9 @@ export class EditorScene extends Phaser.Scene {
     const night = snapshot.currentTrack?.lighting === 'night'
     this.gridGraphics.clear()
     if (snapshot.editorUi.grid) {
-      const halfWidth = this.cameras.main.width / (2 * this.editorCamera.zoom)
+      const halfWidth = this.viewport().width / (2 * this.editorCamera.zoom)
       const halfHeight =
-        this.cameras.main.height / (2 * this.editorCamera.zoom)
+        this.viewport().height / (2 * this.editorCamera.zoom)
       renderEditorGrid(
         this.gridGraphics,
         {
@@ -714,15 +715,15 @@ export class EditorScene extends Phaser.Scene {
   private pointerSample(event: PointerEvent): PointerSample {
     return {
       id: event.pointerId,
-      x: this.scale.transformX(event.pageX),
-      y: this.scale.transformY(event.pageY),
+      x: this.scale.transformX(event.pageX) / this.pixelRatio(),
+      y: this.scale.transformY(event.pageY) / this.pixelRatio(),
     }
   }
 
   private viewport(): EditorViewport {
     return {
-      width: Math.max(1, this.cameras.main.width),
-      height: Math.max(1, this.cameras.main.height),
+      width: Math.max(1, this.cameras.main.width / this.pixelRatio()),
+      height: Math.max(1, this.cameras.main.height / this.pixelRatio()),
     }
   }
 
@@ -751,7 +752,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private applyCamera(): void {
-    this.cameras.main.setZoom(this.editorCamera.zoom)
+    this.cameras.main.setZoom(this.editorCamera.zoom * this.pixelRatio())
     this.cameras.main.centerOn(this.editorCamera.x, this.editorCamera.y)
   }
 
