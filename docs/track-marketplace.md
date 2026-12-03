@@ -34,3 +34,5 @@ Public discovery reuses the Track Garage's two-column grid, track-card identity,
 ## Search and ownership
 
 The marketplace supports server-side case-insensitive substring search by circuit name or author (`q`, up to 128 characters), before pagination in both New and Top. Changing search or sort starts a new page sequence. Own publications remain visible with their vote totals, but downloading them is forbidden by the API and omitted from the UI. Top retains the indexed ranking phases; production query diagnostics include the operation, status, substatus and activity ID without logging credentials, search text or user data.
+
+Both sort modes and search use at most 25 metadata rows per page. Top advances through positive, neutral (including legacy missing scores) and negative phases using Cosmos continuation tokens. Empty SDK pages are resumed without treating a genuine query exception as success. The client replaces the previous page's tiles rather than accumulating the entire catalog in the DOM; Previous/Next keep only cursor history. A ranking refresh after voting restarts at page one. No full catalog scan.
