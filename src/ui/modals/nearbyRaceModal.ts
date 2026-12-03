@@ -5,7 +5,7 @@ import type { RaceResult } from '@/application/race/raceSession'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 import { CAR_SPECS } from '@/domain/config'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime, ordinalSuffix } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 import { createTopperMarker } from '@/ui/components/playerTopperPicker'
@@ -55,7 +55,8 @@ export function createNearbyRaceModal(
   }
   switch (phase) {
     case 'idle': {
-      const tracks = element('section', 'nearby-entry-section')
+      // Layout-only groups keep independent Liquid Glass action lenses.
+      const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
       tracks.setAttribute('aria-label', 'Tracks')
       tracks.append(
         element('h3', 'setup-label', 'TRACKS'),
@@ -63,7 +64,7 @@ export function createNearbyRaceModal(
       )
       if (actions.openMarket) tracks.append(button('MARKETPLACE', 'nearby-market', actions.openMarket, 'button'))
 
-      const race = element('section', 'nearby-entry-section')
+      const race = createUiSurface('section', 'nearby-entry-section', 'dense')
       race.setAttribute('aria-label', 'Race')
       race.append(element('h3', 'setup-label', 'RACE'),
         element('p', 'modal-subtitle', `Local multiplayer · Up to ${MAX_PLAYERS} players`))

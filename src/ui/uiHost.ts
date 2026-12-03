@@ -40,7 +40,7 @@ import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createNameModal } from '@/ui/modals/nameModal'
@@ -724,7 +724,7 @@ export class DomUiHost implements UiHost {
         const nearby = this.runtime.nearby
         if (!nearby) {
           const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
-          const tracks = element('section', 'nearby-entry-section')
+          const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
           tracks.setAttribute('aria-label', 'Tracks')
           tracks.append(element('h3', 'setup-label', 'TRACKS'),
             button('MARKETPLACE', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
