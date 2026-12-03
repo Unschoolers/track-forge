@@ -3,7 +3,7 @@ import {
   TERRAIN_LIMITS,
   WORLD_ELEVATION,
 } from '@/domain/config'
-import type { TerrainMap, Vector2 } from '@/domain/model'
+import type { TerrainCell, TerrainMap, Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { TerrainPreview } from '@/phaser/input/editorInput'
 
@@ -104,6 +104,48 @@ function containsCell(
   )
 }
 
+function terrainCellBucketKey(column: number, row: number): string {
+  return `${bucketCoordinate(column)}:${bucketCoordinate(row)}`
+}
+
+function terrainBuckets(
+  terrain: TerrainMap,
+): ReadonlyMap<string, readonly TerrainCell[]> {
+  const buckets = new Map<string, TerrainCell[]>()
+  for (const cell of terrain.cells) {
+    const key = terrainCellBucketKey(cell.column, cell.row)
+    const bucket = buckets.get(key)
+    if (bucket) bucket.push(cell)
+    else buckets.set(key, [cell])
+  }
+  return buckets
+}
+
+function cellsWithinBounds(
+  buckets: ReadonlyMap<string, readonly TerrainCell[]>,
+  bounds: TerrainPreviewBounds,
+): TerrainCell[] {
+  const cells: TerrainCell[] = []
+  for (
+    let row = bucketCoordinate(bounds.minimumRow);
+    row <= bucketCoordinate(bounds.maximumRow);
+    row += 1
+  ) {
+    for (
+      let column = bucketCoordinate(bounds.minimumColumn);
+      column <= bucketCoordinate(bounds.maximumColumn);
+      column += 1
+    ) {
+      for (const cell of buckets.get(`${column}:${row}`) ?? []) {
+        if (containsCell(bounds, cell)) cells.push(cell)
+      }
+    }
+  }
+  return cells.sort((left, right) =>
+    left.row - right.row || left.column - right.column,
+  )
+}
+
 /**
  * Builds a small set of candidate terrain windows around only the cells added
  * by the latest preview revision. The complete stroke remains on the preview
@@ -134,6 +176,10 @@ export function buildTerrainPreviewRegions(
   }
   const cursorColumn = preview.position.x / WORLD_ELEVATION.cellSize
   const cursorRow = preview.position.y / WORLD_ELEVATION.cellSize
+  // Index the complete candidate once, then gather only the spatial buckets
+  // overlapped by each bounded impact region. Filtering the full map once per
+  // region made a large terrain stroke scale with cells × regions.
+  const spatialBuckets = terrainBuckets(preview.terrain)
   return [...buckets.values()]
     .sort((left, right) => {
       const leftDistance = Math.hypot(
@@ -162,9 +208,7 @@ export function buildTerrainPreviewRegions(
         terrainBounds,
         terrain: {
           cellSize: WORLD_ELEVATION.cellSize,
-          cells: preview.terrain.cells.filter((cell) =>
-            containsCell(terrainBounds, cell),
-          ),
+          cells: cellsWithinBounds(spatialBuckets, terrainBounds),
         },
       }
     })

@@ -77,6 +77,27 @@ describe('terrain editor impact preview', () => {
     ).toBeLessThan(cells.length)
   })
 
+  it('returns the same sorted terrain cells from spatial buckets as a full scan', () => {
+    const cells = Array.from({ length: TERRAIN_LIMITS.maximumCells }, (_, index) => ({
+      column: (index % 200) * 2 - 170,
+      row: Math.floor(index / 200) * 2 - 35,
+    }))
+    const dirtyCells = cells.filter((_, index) => index % 71 === 0)
+    const candidate = preview(cells, dirtyCells)
+
+    for (const region of buildTerrainPreviewRegions(candidate)) {
+      expect(region.terrain.cells).toEqual(
+        candidate.terrain.cells.filter(
+          (cell) =>
+            cell.column >= region.terrainBounds.minimumColumn &&
+            cell.column <= region.terrainBounds.maximumColumn &&
+            cell.row >= region.terrainBounds.minimumRow &&
+            cell.row <= region.terrainBounds.maximumRow,
+        ),
+      )
+    }
+  })
+
   it('derives changed road-grade segments from canonical candidate geometry', () => {
     const service = new TrackGeometryService()
     const points = [
