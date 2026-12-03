@@ -5,7 +5,7 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/c
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { decodeCupLeaderboard, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { decodeCupLeaderboard, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
@@ -33,6 +33,7 @@ export interface CloudAccount {
   readonly transaction?: PaintTransaction
 }
 
+export interface CupBoardContext { readonly board: CupBoard; readonly difficulty: DifficultyId; readonly week?: number }
 export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
 export interface CupMutationAcknowledgement {
   readonly accepted: true
@@ -170,6 +171,8 @@ export interface CloudProgressPort {
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
+    action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
@@ -688,9 +691,17 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+  async moderateCupEntry(board: CupBoardContext, target: CupEntryModeration,
+    action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void> {
+    if (!isDigest(target.entryId) || !isDigest(target.revision)) throw new Error('Invalid Cup entry.')
+    const query = new URLSearchParams({ board: board.board, difficulty: board.difficulty, ...(board.week === undefined ? {} : { week: String(board.week) }) })
+    await this.communityAction('cup-leaderboard?' + query, 'POST', { ...target, action: action.type,
+      ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
+  }
+
   publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]) {
     return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
   }
 
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {

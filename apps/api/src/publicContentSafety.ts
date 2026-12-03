@@ -12,8 +12,8 @@ const maxBlocks = 200
 const quotaId = 'public-content-report-quota-v1'
 const maxReportsPerDay = 20
 type Quota = { id: string; userId: string; day: number; count: number; _etag?: string }
-type ReviewAction = 'dismissed' | 'track-hidden' | 'creator-suspended'
-export type ReportInput = { kind: CommunityReportKind; reason: CommunityReportReason; revision: string }
+type ReviewAction = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
+export type ReportInput = { kind: CommunityReportKind; reason: CommunityReportReason; revision: string; cupBoardId?: string; cupLegacy?: true }
 export type Report = ReportInput & {
   id: string; userId: string; trackId: string; creatorKey: string; createdAt: number;
   type: 'public-content-report'; review: 'pending' | ReviewAction; requestedReview?: ReviewAction; _etag?: string
@@ -22,13 +22,13 @@ type BlockList = { id: string; userId: string; kind: 'public-content-blocks'; cr
 export function creatorSafetyKey(userId: string): string {
   return digest(JSON.stringify(['public-content-creator-v1', userId]))
 }
-export function reportSubmission(body: Record<string, unknown>): ReportInput {
+export function reportSubmission(body: Record<string, unknown>, surface: 'track' | 'cup-entry' = 'track'): ReportInput {
   const { kind, reason, revision } = body
   const validReason = COMMUNITY_REPORT_REASONS.find(([code]) => code === reason)?.[0]
-  if (Object.keys(body).length !== 3 || (kind !== 'track' && kind !== 'creator') || !validReason || !isDigest(revision)) {
+  if (Object.keys(body).length !== 3 || (kind !== surface && kind !== 'creator') || !validReason || !isDigest(revision)) {
     throw new HttpError(400, 'Invalid community report.')
   }
-  return { kind, reason: validReason, revision }
+  return { kind: kind === 'creator' ? 'creator' : surface, reason: validReason, revision }
 }
 
 export interface PublicContentSafety {
@@ -51,6 +51,14 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
     async suspended(creatorKey: string): Promise<boolean> {
       return Boolean(await read(players, creatorKey, registry))
     },
+    async suspendedAmong(keys: readonly string[]): Promise<ReadonlySet<string>> {
+      if (!keys.length) return new Set()
+      const result = await withCosmosRetry(() => players.items.query<string>({
+        query: 'SELECT VALUE c.id FROM c WHERE c.kind = @kind AND ARRAY_CONTAINS(@keys, c.id)',
+        parameters: [{ name: '@kind', value: 'public-content-suspension' }, { name: '@keys', value: keys }],
+      }, { partitionKey: registry }).fetchAll())
+      return new Set(result.resources)
+    },
     async setBlock(userId: string, creator: BlockedCreator | string): Promise<void> {
       const key = typeof creator === 'string' ? creator : creator.key
       if (!isDigest(key)) throw new HttpError(400, 'Invalid creator.')
@@ -70,7 +78,7 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
       throw new HttpError(409, 'Blocked creators changed. Retry.')
     },
     async report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void> {
-      const id = digest(JSON.stringify(['public-content-report', input.kind, trackId, input.revision]))
+      const id = digest(JSON.stringify(['public-content-report', input.kind, trackId, input.revision, ...(input.cupBoardId ? [input.cupBoardId] : [])]))
       const row: Report = { id, userId, trackId, creatorKey, ...input, createdAt: now, type: 'public-content-report', review: 'pending' }
       const day = Math.floor(now / 86_400_000)
       for (let attempt = 0; attempt < 4; attempt++) {

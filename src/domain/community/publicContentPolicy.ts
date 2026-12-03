@@ -9,5 +9,5 @@ export const COMMUNITY_REPORT_REASONS = [
   ['other', 'Other rule violation'],
 ] as const
 export type CommunityReportReason = typeof COMMUNITY_REPORT_REASONS[number][0]
-export type CommunityReportKind = 'track' | 'creator'
+export type CommunityReportKind = 'track' | 'creator' | 'cup-entry'
 export interface BlockedCreator { readonly key: string; readonly name: string }

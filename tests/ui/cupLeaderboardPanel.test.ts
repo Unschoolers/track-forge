@@ -186,3 +186,28 @@ it('shows a circular name initial in leaderboard rows', async () => {
   expect(panel.element.querySelector('.cup-leaderboard-avatar')?.getAttribute('aria-hidden')).toBe('true')
   panel.cleanup()
 })
+
+it('opens the Cup report controls and reloads after a server-side block', async () => {
+  const target = { entryId: 'a'.repeat(64), revision: 'b'.repeat(64) }
+  const row = { name: 'Public Racer', car: 'red' as const, points: 30, timeMs: 80000, mine: false, moderation: target }
+  const load = vi.fn()
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, entries: [row], personalBest: null })
+    .mockResolvedValueOnce({ ranking: CUP_RANKING, entries: [{ ...row, name: 'Hidden racer', moderation: undefined }], personalBest: null })
+  const moderateCupEntry = vi.fn(async () => {})
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, moderateCupEntry } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
+  const click = (action: string) => panel.element.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')?.click()
+  try {
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Public Racer'))
+    click('cup-moderate-entry')
+    click('cup-report-send')
+    await vi.waitFor(() => expect(moderateCupEntry).toHaveBeenCalledWith({ board: 'curated-v1', difficulty: 'hard' }, target,
+      { type: 'report', kind: 'cup-entry', reason: 'harassment' }))
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Report sent'))
+    click('cup-moderate-entry')
+    click('cup-block-racer')
+    await vi.waitFor(() => expect(panel.element.textContent).toContain('Hidden racer'))
+    expect(moderateCupEntry).toHaveBeenLastCalledWith({ board: 'curated-v1', difficulty: 'hard' }, target, { type: 'block' })
+    expect(panel.element.querySelector('[data-action="cup-moderate-entry"]')).toBeNull()
+  } finally { panel.cleanup() }
+})
