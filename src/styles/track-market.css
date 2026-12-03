@@ -34,3 +34,7 @@
 .market-publication-info p { margin: 0; }
 .market-requirement { color: var(--menu-accent); font-size: .9rem; }
 .track-market-modal [hidden], .track-publication-modal [hidden] { display: none !important; }
+
+.market-pagination { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: .35rem; align-items: center; padding: .3rem; border-radius: 1rem; }
+.market-pagination .tf-menu-action { min-width: 0; padding-inline: .35rem; min-height: 44px; }
+.market-page-label { color: var(--menu-muted); font-size: .78rem; white-space: nowrap; }
