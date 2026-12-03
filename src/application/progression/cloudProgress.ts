@@ -148,6 +148,7 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
   listPublicTracks?(cursor?: string): Promise<PublicTrackPage>
@@ -486,6 +487,18 @@ export class CloudProgressClient implements CloudProgressPort {
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
       return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
+  }
+
+  async findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> {
+    if (!localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    return this.accountRequest('tracks/public?' + new URLSearchParams({ localTrackId }), { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 1) throw new Error('Invalid publication status.')
+      if (!value.items.length) return null
+      const listing = decodePublicTrack(value.items[0])
+      if (!listing.isOwner) throw new Error('Invalid publication owner.')
+      return listing
+    })
   }
 
   async publishPublicTrack(localTrackId: string, content: string): Promise<PublicTrackListing> {
