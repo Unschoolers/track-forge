@@ -1,12 +1,40 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ROAD_GEOMETRY } from '@/domain/config'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { buildRoadRibbonQuads } from '@/presentation/environments/roadRibbonQuads'
 import { indexBitmapItems, roadBitmapTransform } from '@/presentation/environments/meadowBitmapTiles'
 import { buildRoadTextureStrip, ROAD_TEXTURE_VARIANTS, roadTextureRepeat, ROAD_TEXTURE_SIZE, ROAD_TEXTURE_SURFACES, validateRoadAtlasDimensions } from '@/presentation/environments/roadTextureVariants'
+import * as bitmapArt from '@/presentation/environments/meadowBitmapArt'
+import { createEditorRoadBitmapLayers } from '@/presentation/environments/meadowBitmapTiles'
 
 describe('Meadow bitmap geometry', () => {
+  it('invalidates unchanged road tiles when a closed edit changes canonical texture repeat', () => {
+    const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({} as bitmapArt.EnvironmentBitmapArt)
+    const makeGeometry = (farX: number) => buildTrackGeometry({
+      routeKind: 'circuit',
+      points: [
+        { x: 0, y: 0, surface: 'street' },
+        { x: 240, y: 0, surface: 'street' },
+        { x: farX, y: 240, surface: 'street' },
+        { x: 0, y: 240, surface: 'street' },
+      ],
+      terrain: EMPTY_TERRAIN,
+    })
+    try {
+      const before = createEditorRoadBitmapLayers(makeGeometry(240), false, 'grass', 'local-ground')
+      const after = createEditorRoadBitmapLayers(makeGeometry(360), false, 'grass', 'local-ground')
+      if (!before || !after) throw new Error('Expected editor road bitmap layers')
+      const stableTile = before.road.all().find(tile => tile.x === 0 && tile.y === 0)
+      if (!stableTile) throw new Error('Expected road coverage in the initial tile')
+      const key = `${stableTile.x}:${stableTile.y}`
+      expect(after.road.all().some(tile => `${tile.x}:${tile.y}` === key)).toBe(true)
+      expect(after.road.tileContentKey?.(key)).not.toBe(before.road.tileContentKey?.(key))
+    } finally {
+      art.mockRestore()
+    }
+  })
+
   it('indexes an overlapping item in all relevant world tiles in paint order', () => {
     const items = [
       [{ x: -4, y: -6 }, { x: 6, y: 8 }],

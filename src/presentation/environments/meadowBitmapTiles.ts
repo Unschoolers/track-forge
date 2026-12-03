@@ -67,11 +67,12 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
   constructor(private readonly index: ReadonlyMap<string, readonly T[]>,
     private readonly paint: (context: CanvasRenderingContext2D, items: readonly T[], tile: GroundTile) => void,
     private readonly limit: number = BITMAP_TILE_LIMIT,
-    private readonly minimumZoom = 0.18) {}
+    private readonly minimumZoom = 0.18,
+    private readonly painterKey = '') {}
 
   tileContentKey(key: string): string | undefined {
     const items = this.index.get(key)
-    return items ? JSON.stringify(items) : undefined
+    return items ? `${this.painterKey}:${JSON.stringify(items)}` : undefined
   }
 
   all(): readonly GroundTile[] {
@@ -189,7 +190,7 @@ interface RacePaintTheme {
 
 /** Race tiles own the shoulders and opaque base too, including pixels
  * between antialiased texture quads. Editor tiles remain overlays. */
-function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme): BakeableBitmapTiles {
+function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, painterKey = ''): BakeableBitmapTiles {
   const quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   const index = indexBitmapItems(quads, quad => theme ? quad.edge : quad.road, theme ? 32 : 0)
   const repeat = roadTextureRepeat(geometry.path.totalLength, geometry.path.closed)
@@ -212,7 +213,7 @@ function roadTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: R
     }
     const paint = roadPatternPainter(context, art, repeat)
     for (const quad of items) paint(quad)
-  })
+  }, BITMAP_TILE_LIMIT, 0.18, `road:${painterKey}:${repeat}`)
 }
 
 /** Only the deck surface, markings and rails need a bitmap overlay.
@@ -274,7 +275,7 @@ function bridgeTiles(primitives: readonly BridgePrimitive[], geometry: TrackGeom
       }
       paintBridgeCanvas(context, bridgePaintCommands(p, environment, night, true))
     }
-  })
+  }, BITMAP_TILE_LIMIT, 0.18, `bridge:${environment}:${night}:${approach}:${complete}:${repeat}`)
 }
 
 type BankSegment = { readonly start: Vector2; readonly end: Vector2 }
@@ -630,7 +631,7 @@ export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boo
   if (!art) return undefined
   const bridge = buildBridgePresentation(geometry, shadowMode)
   return {
-    road: roadTiles(geometry, art),
+    road: roadTiles(geometry, art, undefined, `${environment}:${night}`),
     bridgeApproach: bridgeTiles(bridge, geometry, art, environment, night, true),
     bridgeDeck: bridgeTiles(bridge, geometry, art, environment, night, false),
   }

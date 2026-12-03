@@ -333,6 +333,68 @@ describe('BitmapTileRenderer', () => {
 })
 
 describe('editor water cache lifecycle', () => {
+  it('reuses unchanged road textures after an edit and refreshes only changed tile content', () => {
+    const { scene, scheduler } = schedulerFixture()
+    scheduler.destroy()
+    const uploaded = vi.fn(() => ({}))
+    const registered = new Set<string>()
+    const removed: string[] = []
+    Object.assign(scene, {
+      events: { once: vi.fn(), off: vi.fn() },
+      textures: {
+        addCanvas: (key: string) => { registered.add(key); uploaded(); return {} },
+        remove: (key: string) => { registered.delete(key); removed.push(key) },
+      },
+      add: {
+        image: () => {
+          const image = {
+            visible: true,
+            setOrigin: () => image,
+            setDepth: () => image,
+            setVisible: (visible: boolean) => { image.visible = visible; return image },
+            destroy: vi.fn(),
+          }
+          return image
+        },
+      },
+    })
+    const source = (rightKey: string) => ({
+      visible: () => [{ x: 0, y: 0, variant: 0 }, { x: 1, y: 0, variant: 0 }],
+      image: vi.fn(() => ({} as HTMLCanvasElement)),
+      all: () => [{ x: 0, y: 0, variant: 0 }, { x: 1, y: 0, variant: 0 }],
+      bake: () => ({} as HTMLCanvasElement),
+      tileContentKey: (key: string) => key === '0:0' ? 'unchanged' : rightKey,
+    })
+    const first = source('before edit')
+    const edited = source('after edit')
+    const createRoad = vi.spyOn(bitmapLayers, 'createEditorRoadBitmapLayers')
+      .mockReturnValueOnce({ road: first, bridgeApproach: undefined, bridgeDeck: undefined })
+      .mockReturnValue({ road: edited, bridgeApproach: undefined, bridgeDeck: undefined })
+    const renderer = createMeadowBitmapRenderer(scene)
+    try {
+      const terrain: TerrainMap = { cellSize: 32, cells: [] }
+      const geometry = () => ({} as TrackGeometry)
+      renderer.update(geometry(), terrain, '', false, false, 'grass')
+      renderer.render(view)
+      renderer.warmVisible()
+      expect(uploaded).toHaveBeenCalledTimes(2)
+      const stableTexture = [...registered].find(key => key.endsWith(':0:0'))
+      expect(stableTexture).toBeDefined()
+
+      renderer.update(geometry(), terrain, '', false, false, 'grass')
+      expect(removed).toHaveLength(1)
+      expect(removed[0]).toMatch(/:1:0$/)
+      expect(registered.has(stableTexture ?? '')).toBe(true)
+      renderer.render(view)
+      renderer.warmVisible()
+      expect(uploaded).toHaveBeenCalledTimes(3)
+      expect(registered.has(stableTexture ?? '')).toBe(true)
+    } finally {
+      renderer.destroy()
+      createRoad.mockRestore()
+    }
+  })
+
   it.each(['grass', 'desert', 'cityscape', 'kids-room'] as const)('retains unchanged terrain across road edits in %s', (environment) => {
     const { scene, scheduler } = schedulerFixture()
     scheduler.destroy()
