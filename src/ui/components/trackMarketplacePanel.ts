@@ -4,14 +4,14 @@ import type { TrackValidationResult } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
-import { element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** Public listings are separate from private backups and import via the normal shared-track flow. */
 export function createTrackMarketplacePanel(client: CloudProgressPort, tracks: readonly Track[],
   importCopy: (content: string) => void, getGhost: (track: Track) => CreatorGhostChallenge | undefined,
   validateRace: (track: Track) => TrackValidationResult): HTMLElement {
-  const root = element('section', 'quest-view')
+  const root = createUiSurface('section', 'quest-view')
   const owner = client.snapshot()?.userId
   const publishable = tracks.filter(track => !isSeededTrack(track) && !isSharedTrack(track))
   const details = element('details')
