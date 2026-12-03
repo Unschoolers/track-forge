@@ -1,4 +1,4 @@
-import type { TrackEnvironmentId } from './trackEnvironment.js'
+import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from './trackEnvironmentId.js'
 
 export const MAX_CATALOG_PREVIEW_POINTS = 128
 const PREVIEW_EXTENT = 1000
@@ -7,10 +7,6 @@ export type TrackCatalogPreview = {
   points: Point[]
   closed: boolean
   environmentId: TrackEnvironmentId
-}
-
-function environment(value: unknown): TrackEnvironmentId {
-  return value === 'cityscape' || value === 'desert' || value === 'kids-room' ? value : 'grass'
 }
 
 /** Bounded, aspect-preserving thumbnail of the validated road centerline.
@@ -34,7 +30,7 @@ export function createCatalogPreview(path: { points: readonly Point[]; closed: b
     sampled.push({ x: Math.round((point.x - minX) / extent * PREVIEW_EXTENT),
       y: Math.round((point.y - minY) / extent * PREVIEW_EXTENT) })
   }
-  return { points: sampled, closed, environmentId: environment(environmentId) }
+  return { points: sampled, closed, environmentId: normalizeTrackEnvironmentId(environmentId) }
 }
 
 /** Validate the small optional projection at the API boundary. Missing metadata
@@ -44,7 +40,7 @@ export function decodeCatalogPreview(value: unknown): TrackCatalogPreview | unde
   if (!value || typeof value !== 'object') throw new Error('Invalid catalog preview.')
   const raw = value as Record<string, unknown>
   if (typeof raw.closed !== 'boolean' || typeof raw.environmentId !== 'string' ||
-      environment(raw.environmentId) !== raw.environmentId ||
+      normalizeTrackEnvironmentId(raw.environmentId) !== raw.environmentId ||
       !Array.isArray(raw.points) || raw.points.length < (raw.closed ? 3 : 2) ||
       raw.points.length > MAX_CATALOG_PREVIEW_POINTS) throw new Error('Invalid catalog preview.')
   const points = raw.points.map((point: unknown) => {
@@ -54,5 +50,5 @@ export function decodeCatalogPreview(value: unknown): TrackCatalogPreview | unde
         x < 0 || y < 0 || x > PREVIEW_EXTENT || y > PREVIEW_EXTENT) throw new Error('Invalid catalog preview point.')
     return { x, y }
   })
-  return { points, closed: raw.closed, environmentId: environment(raw.environmentId) }
+  return { points, closed: raw.closed, environmentId: normalizeTrackEnvironmentId(raw.environmentId) }
 }
