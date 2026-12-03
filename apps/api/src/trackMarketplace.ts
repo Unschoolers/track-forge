@@ -251,7 +251,7 @@ async function changePublicTrackVote(container: Container, userId: string, track
     const next = row && previous !== value ? { ...row, score: publicTrackVoteScore(row.score ?? 0, previous, value), voteEpoch: epoch } : undefined
     try {
       const operations = [operation, ...(next ? [{ operationType: 'Replace' as const, id: 'published',
-        ifMatch: row!._etag!, resourceBody: next }] : [])]
+        ifMatch: row!._etag!, resourceBody: { ...next, payload: { ...next.payload } } }] : [])]
       const result = await container.items.batch(operations, trackId)
       const statuses = result.result?.map(item => item.statusCode) ?? []
       if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null
