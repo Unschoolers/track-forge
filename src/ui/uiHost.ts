@@ -421,7 +421,7 @@ export class DomUiHost implements UiHost {
       screen = createHomeScreen(state, {
             edit: () => openLibrary('edit'),
             race: () => openLibrary('race'),
-            nearby: this.runtime.nearby ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
+            nearby: this.runtime.nearby || this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
@@ -722,7 +722,13 @@ export class DomUiHost implements UiHost {
       }
       case 'nearby': {
         const nearby = this.runtime.nearby
-        if (!nearby) return undefined
+        if (!nearby) {
+          const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
+          frame.body.append(button('Track marketplace', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
+          frame.body.append(element('p', 'modal-subtitle', 'Nearby racing is unavailable on this device.'))
+          frame.footer.append(button('Back', 'nearby-back', close))
+          return frame.overlay
+        }
         if (state.overlay.confirmLeave) return createNearbyLeaveConfirmation(nearby.snapshot().role, {
           stay: close,
           leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
