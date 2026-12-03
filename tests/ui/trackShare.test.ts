@@ -38,3 +38,17 @@ it('rejects sharing a system-owned seeded circuit before opening the platform sh
   await expect(shareTrack(seeded)).rejects.toThrow('Built-in tracks cannot be shared.')
   expect(openShare).not.toHaveBeenCalled()
 })
+
+it('keeps the creator ghost and author in the signed shared track', async () => {
+  const creatorChallenge = { car: 'blue' as const, laps: 1 as const, time: 1, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 1, x: 4, y: 3, angle: 0, z: 0, structureRunId: null },
+  ] }
+  let payload: ShareData | undefined
+  vi.stubGlobal('navigator', { canShare: () => true, share: async (data: ShareData) => { payload = data } })
+  const authored = { ...track, creator: { id: 'creator-123', name: 'Julien' } }
+  expect(await shareTrack(authored, undefined, creatorChallenge)).toBe(true)
+  const content = await payload?.files?.[0]?.text()
+  const imported = await parseSharedTrackImport(content ?? '')
+  expect(imported).toMatchObject({ ok: true, track: { creator: authored.creator, creatorChallenge } })
+})

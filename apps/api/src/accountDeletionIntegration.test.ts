@@ -116,6 +116,8 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
     seed('players', { id: 'owner:' + digest(sub), userId: 'player-name-registry-v1', kind: 'player-name-owner', owner: sub })
     seed('players', { id: 'name:' + digest(sub), userId: 'player-name-registry-v1', kind: 'player-name-reservation', owner: sub })
     seed('tracks', { id: digest('track'), trackId: syncKey(sub), userId: sub, kind: 'personal-sync' })
+    if (sub === owner) seed('tracks', { id: 'published', trackId: digest(JSON.stringify(['public-track-v1', sub, 'local-track'])),
+      userId: sub, localTrackId: 'local-track', kind: 'public-track' })
     seed('records', { id: digest('score'), leaderboardId: syncKey(sub), userId: sub, kind: 'personal-sync' })
     seed('ghosts', { id: digest('ghost'), ghostId: syncKey(sub), userId: sub, kind: 'personal-sync' })
     seed('records', { id: digest(JSON.stringify(['casual-cup-best', board, sub])), leaderboardId: board, kind: 'casual-cup-best' })
@@ -154,6 +156,7 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(rows.records.size).toBe(4)
   expect(rows.ghosts.size).toBe(3)
   expect(rows.tracks.size).toBe(1)
+  expect([...rows.tracks.values()].some(row => row.kind === 'public-track' && row.userId === owner)).toBe(false)
   expect(rows.sessions.size).toBe(1)
   expect((await personalSyncHandler(request(legacyToken, {}), context)).status).toBe(410)
   expect((await personalSyncHandler(request(device.accessToken, {}), context)).status).toBe(401)

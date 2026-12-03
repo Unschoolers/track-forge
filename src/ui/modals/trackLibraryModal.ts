@@ -5,6 +5,7 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
+import type { CreatorGhostChallenge } from '@/domain/model'
 import { timeMedal } from '@/application/race/raceRecords'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -13,6 +14,7 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
+import { createTrackMarketplacePanel } from '@/ui/components/trackMarketplacePanel'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
@@ -29,6 +31,7 @@ export interface TrackLibraryViewState {
   readonly searchQuery: string
   readonly searchOpen?: boolean
   readonly filter: 'all' | 'favorites'
+  readonly scope?: 'all' | 'mine' | 'downloaded'
   readonly scrollTop?: number
 }
 
@@ -41,6 +44,11 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
     filter: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed') === 'true'
       ? 'favorites'
       : 'all',
+    scope: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-downloaded"]')?.getAttribute('aria-pressed') === 'true'
+      ? 'downloaded'
+      : modal.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed') === 'true'
+        ? 'mine'
+        : 'all',
     scrollTop: modal.querySelector<HTMLElement>('.modal-body')?.scrollTop ?? 0,
   }
 }
@@ -78,6 +86,7 @@ export function createTrackLibraryModal(
   geometry: TrackGeometryService,
   initialViewState?: TrackLibraryViewState,
   cloud?: CloudProgressPort,
+  getCreatorGhost?: (track: Track) => CreatorGhostChallenge | undefined,
 ): HTMLElement {
   if (state.overlay.type !== 'track-library') {
     throw new Error('Track library requires a track-library overlay')
@@ -133,22 +142,44 @@ export function createTrackLibraryModal(
   filter.setAttribute('role', 'group')
   filter.setAttribute('aria-label', 'Filter circuits')
   const initialFilter = initialViewState?.filter ?? 'all'
-  const allFilter = button('All circuits', 'library-filter-all', () => setFilter('all'), `track-library-filter-button${initialFilter === 'all' ? ' active' : ''}`)
-  const favoritesFilter = button('Favorites', 'library-filter-favorites', () => setFilter('favorites'), `track-library-filter-button${initialFilter === 'favorites' ? ' active' : ''}`)
-  allFilter.setAttribute('aria-pressed', String(initialFilter === 'all'))
+  const initialScope = initialViewState?.scope ?? 'all'
+  const allFilter = button('All', 'library-filter-all', () => setScope('all'), `track-library-filter-button${initialScope === 'all' ? ' active' : ''}`)
+  allFilter.setAttribute('aria-label', 'All circuits')
+  const mineFilter = button('My tracks', 'library-filter-mine', () => setScope('mine'), `track-library-filter-button${initialScope === 'mine' ? ' active' : ''}`)
+  const downloadedFilter = button('Downloaded', 'library-filter-downloaded', () => setScope('downloaded'), `track-library-filter-button${initialScope === 'downloaded' ? ' active' : ''}`)
+  allFilter.setAttribute('aria-pressed', String(initialScope === 'all'))
+  mineFilter.setAttribute('aria-pressed', String(initialScope === 'mine'))
+  downloadedFilter.setAttribute('aria-pressed', String(initialScope === 'downloaded'))
+  const favoritesFilter = button('Favorites', 'library-filter-favorites', () => setFilter(activeFilter === 'favorites' ? 'all' : 'favorites'), `track-library-filter-button${initialFilter === 'favorites' ? ' active' : ''}`)
   favoritesFilter.setAttribute('aria-pressed', String(initialFilter === 'favorites'))
-  filter.append(allFilter, favoritesFilter)
+  filter.append(allFilter, mineFilter, downloadedFilter, favoritesFilter)
   const count = element('p', 'track-library-count')
   toolbar.append(filter, count, searchToggle, search)
   const list = element('div', 'track-list')
   list.setAttribute('aria-live', 'polite')
   libraryContent.append(toolbar, list)
   let activeFilter: 'all' | 'favorites' = initialFilter
+  let activeScope: 'all' | 'mine' | 'downloaded' = initialScope
+  const updateScope = () => {
+    for (const [control, scope] of [[allFilter, 'all'], [mineFilter, 'mine'], [downloadedFilter, 'downloaded']] as const) {
+      const selected = activeScope === scope
+      control.classList.toggle('active', selected)
+      control.setAttribute('aria-pressed', String(selected))
+    }
+  }
+  const setScope = (next: 'all' | 'mine' | 'downloaded') => {
+    activeScope = next
+    if (next === 'all') {
+      activeFilter = 'all'
+      favoritesFilter.classList.remove('active')
+      favoritesFilter.setAttribute('aria-pressed', 'false')
+    }
+    updateScope()
+    renderTracks()
+  }
   const setFilter = (next: 'all' | 'favorites') => {
     activeFilter = next
-    allFilter.classList.toggle('active', next === 'all')
     favoritesFilter.classList.toggle('active', next === 'favorites')
-    allFilter.setAttribute('aria-pressed', String(next === 'all'))
     favoritesFilter.setAttribute('aria-pressed', String(next === 'favorites'))
     renderTracks()
   }
@@ -234,6 +265,8 @@ export function createTrackLibraryModal(
   const renderTracks = () => {
     const query = search.value.trim().toLocaleLowerCase()
     const tracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds).filter(track => {
+      if (activeScope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
+      if (activeScope === 'downloaded' && !isSharedTrack(track)) return false
       if (activeFilter === 'favorites' && !favorites.has(track.id)) return false
       if (!query) return true
       return `${track.name} ${track.creator?.name ?? ''}`.toLocaleLowerCase().includes(query)
@@ -270,6 +303,19 @@ export function createTrackLibraryModal(
   frame.body.append(libraryContent, fileInput)
   if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
     frame.body.append(createCloudTrackBackupsPanel(cloud, state.tracks, actions.importFile))
+  }
+  if (!race && !cloud?.snapshot()?.userId) {
+    frame.body.append(element('p', 'modal-subtitle track-marketplace-sign-in', 'Sign in to browse and publish public tracks.'))
+  }
+  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.listPublicTracks && cloud.publishPublicTrack &&
+      cloud.unpublishPublicTrack && cloud.downloadPublicTrack) {
+    frame.body.append(createTrackMarketplacePanel(
+      cloud,
+      state.tracks,
+      actions.importFile,
+      track => getCreatorGhost?.(track),
+      track => validateTrack(track, geometry.get(track).path.totalLength, geometry.get(track).path),
+    ))
   }
   if (!race) {
     frame.footer.append(

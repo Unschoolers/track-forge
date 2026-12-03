@@ -214,12 +214,25 @@
   .track-library-modal .modal-body { padding: .55rem 1rem .8rem; }
   .track-library-modal .modal-footer { padding: .65rem 1rem .8rem; }
 }
+/* Keep the four scope/favorite controls and search on one row even at 320px.
+   The count remains available to assistive technology without taking a column. */
+@media (max-width: 500px) {
+  .track-library-modal .track-library-toolbar { grid-template-columns: minmax(0, 1fr) 44px; }
+  .track-library-modal .track-library-filter { justify-self: stretch; flex-wrap: nowrap; gap: 0; }
+  .track-library-modal .track-library-filter-button {
+    flex: 1 1 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: .2rem 0;
+    font-size: .7rem;
+    line-height: 1.1;
+    white-space: normal;
+  }
+  .track-library-modal .track-library-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-width: 380px) {
   .track-library-modal .track-card-select { padding: 3.15rem .3rem .3rem; }
   .track-library-modal .track-card-copy { padding: .35rem; }
-  .track-library-modal .track-library-filter-button { padding-inline: .35rem; font-size: .75rem; }
-  .track-library-modal .track-library-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .track-library-modal .track-library-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
   .track-library-modal .modal-footer { display: grid; grid-template-columns: 1fr 1.25fr; }
 }
 @media (prefers-reduced-motion: reduce) { .track-library-modal .track-card { transition: none; } }

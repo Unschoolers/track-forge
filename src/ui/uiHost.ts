@@ -9,7 +9,7 @@ import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearb
 import { exportTrack, saveJsonFile, shareTrack } from '@/infrastructure/export/trackExport'
 import { raceDiagnosticsFilename } from '@/infrastructure/export/raceExportName'
 import { formatRaceTime } from '@/ui/format'
-import type { CreatorGhostChallenge, LightingMode, Track } from '@/domain/model'
+import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type {
@@ -273,8 +273,22 @@ export class DomUiHost implements UiHost {
       difficulty: current.preferences.difficulty,
       laps: track.routeKind === 'point-to-point' ? 1 : current.preferences.raceLaps ?? 2,
     }
-    const challenge = challengeOverride ?? this.runtime.raceSession.creatorGhostChallenge?.(track, setup) ?? undefined
+    const challenge = challengeOverride ?? this.creatorGhostForTrack(track, setup)
     this.controller.dispatch({ type: 'open-track-share', track, challenge })
+  }
+
+  private creatorGhostForTrack(track: Track, preferred?: { car: CarId; difficulty: DifficultyId; laps: number }): CreatorGhostChallenge | undefined {
+    const preferences = this.controller.snapshot().preferences
+    const first = preferred ?? { car: preferences.car, difficulty: preferences.difficulty,
+      laps: track.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2 }
+    const setups = [first, ...(this.runtime.raceSession.ghostSetups?.(track) ?? []).map(setup => ({
+      car: setup.car, laps: setup.laps, difficulty: preferences.difficulty,
+    }))]
+    for (const setup of setups) {
+      const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup)
+      if (challenge) return challenge
+    }
+    return undefined
   }
 
   private async shareTrackChallenge(track: Track, creatorChallenge?: CreatorGhostChallenge): Promise<void> {
@@ -825,7 +839,7 @@ export class DomUiHost implements UiHost {
           share: (track) => this.openTrackShare(track),
           importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
           delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
-        }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress)
+        }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress, track => this.creatorGhostForTrack(track))
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
           this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
