@@ -188,12 +188,12 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
-  it('lenses only visible track tiles, caps the pool and cleans up filtered tiles', async () => {
+  it.each(['track-library-modal', 'track-library-modal track-market-modal'])('lenses only visible track tiles, caps the pool and cleans up filtered tiles on %s', async className => {
     const { root } = setup()
     const screen = document.createElement('div')
-    screen.className = 'track-library-modal'
+    screen.className = className
     screen.innerHTML = '<div class="track-list">' + Array.from({ length: 12 }, () =>
-      '<article class="track-card"><button class="track-card-select">Race</button><button class="track-card-favorite">Star</button></article>').join('') + '</div>'
+      '<article class="track-card" data-ui-surface="glass"><div data-ui-surface="dense">Preview</div><button class="track-card-select">Race</button><button class="track-card-favorite">Star</button></article>').join('') + '</div>'
     root.append(screen)
     let notify: (entries: { target: Element; isIntersecting: boolean }[]) => void = () => { throw new Error('Observer not initialized') }
     const observe = vi.fn(), unobserve = vi.fn(), disconnect = vi.fn()
