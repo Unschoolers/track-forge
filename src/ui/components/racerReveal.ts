@@ -23,7 +23,7 @@ export function createRacerReveal(car: CarId, close: () => void): HTMLElement {
   tier.value = 'Legendary'
   picker.append(tier)
   const stage = element('div', 'racer-reveal-stage')
-  const card = element('div', 'racer-reveal-card')
+  const card = createUiSurface('div', 'racer-reveal-card', 'artwork')
   const back = element('div', 'racer-reveal-back', 'TRACK FORGE')
   const front = element('div', 'racer-reveal-front')
   const foil = element('span', 'racer-reveal-foil')
