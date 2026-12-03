@@ -251,7 +251,7 @@ export class BitmapTileRenderer {
     // Directional priorities only need refreshing at meaningful camera changes.
     const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
     const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
-    const selection = `${grid}:${Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${heading}:${center}`
+    const selection = `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${heading}:${center}`
     if (selection === this.selectionSignature) return
     this.selectionSignature = selection
     const currentTiles = this.tiles.visible(view, window)
