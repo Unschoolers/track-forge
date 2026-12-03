@@ -67,6 +67,8 @@ export type AppOverlay =
   | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
   | { readonly type: 'race-setup' }
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
+  | { readonly type: 'track-market' }
+  | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu' }
@@ -153,6 +155,8 @@ export type AppCommand =
   | { readonly type: 'race-current-track' }
   | { readonly type: 'start-race' }
   | { readonly type: 'open-nearby' }
+  | { readonly type: 'open-track-market' }
+  | { readonly type: 'open-track-publication'; readonly track: Track }
   | { readonly type: 'open-track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined }
   | { readonly type: 'send-nearby-track'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined }
   | { readonly type: 'scan-nearby-track' }
@@ -242,7 +246,7 @@ export type AppCommand =
   | { readonly type: 'delete-track'; readonly id: TrackId }
   | { readonly type: 'confirm-track-delete'; readonly id: TrackId }
   | { readonly type: 'toggle-track-favorite'; readonly id: TrackId }
-  | { readonly type: 'import-track'; readonly content: string }
+  | { readonly type: 'import-track'; readonly content: string; readonly preserveUi?: boolean }
   | { readonly type: 'select-track-for-edit'; readonly id: TrackId }
   | { readonly type: 'select-track-for-race'; readonly id: TrackId }
   | { readonly type: 'editor'; readonly command: EditorCommand }
