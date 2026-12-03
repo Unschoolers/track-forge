@@ -66,7 +66,8 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
 
   constructor(private readonly index: ReadonlyMap<string, readonly T[]>,
     private readonly paint: (context: CanvasRenderingContext2D, items: readonly T[], tile: GroundTile) => void,
-    private readonly limit: number = BITMAP_TILE_LIMIT) {}
+    private readonly limit: number = BITMAP_TILE_LIMIT,
+    private readonly minimumZoom = 0.18) {}
 
   tileContentKey(key: string): string | undefined {
     const items = this.index.get(key)
@@ -86,7 +87,7 @@ class CachedBitmapTiles<T> implements BakeableBitmapTiles {
   visible(view: GroundViewport, bounds = groundViewportBounds(view)): readonly GroundTile[] {
     // Preserve the inexpensive vector overview at extreme zooms. Texture
     // budget is independent of world size and never grows with track length.
-    if (Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18) return []
+    if (Math.min(view.zoom, view.minimumZoom ?? view.zoom) < this.minimumZoom) return []
     const tiles = visibleGroundTiles(bounds, 768).filter(tile => this.index.has(keyFor(tile)))
     return tiles.length <= this.limit ? tiles : []
   }
@@ -608,20 +609,20 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   if (faces.length > 0) paintHillBitmap(context, faces, items, art, tile)
 }
 
-function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, part: 'all' | 'water' | 'hill' = 'all', limit: number = BITMAP_TILE_LIMIT, regionalCache?: RegionalTerrainMeshCache): BakeableBitmapTiles {
-  return new CachedBitmapTiles(terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache), (context, items, tile) => paintTerrainBitmap(context, items, art, tile, theme?.night), limit)
+function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, part: 'all' | 'water' | 'hill' = 'all', limit: number = BITMAP_TILE_LIMIT, regionalCache?: RegionalTerrainMeshCache, minimumZoom = 0.18): BakeableBitmapTiles {
+  return new CachedBitmapTiles(terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache), (context, items, tile) => paintTerrainBitmap(context, items, art, tile, theme?.night), limit, minimumZoom)
 }
 
 // Water does not depend on road grade. Editor road changes only rebuild the
 // road/bridge passes and the hill pass (whose slope does depend on roads).
 export function createEditorWaterBitmapTiles(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, limit: number): BakeableBitmapTiles | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
-  return art ? terrainTiles(geometry, art, undefined, 'water', limit) : undefined
+  return art ? terrainTiles(geometry, art, undefined, 'water', limit, undefined, 0) : undefined
 }
 
 export function createEditorHillBitmapTiles(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, limit: number, regionalCache?: RegionalTerrainMeshCache): BakeableBitmapTiles | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
-  return art ? terrainTiles(geometry, art, undefined, 'hill', limit, regionalCache) : undefined
+  return art ? terrainTiles(geometry, art, undefined, 'hill', limit, regionalCache, 0) : undefined
 }
 
 export function createEditorRoadBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, shadowMode: TrackShadowMode): Omit<EnvironmentBitmapLayers, 'terrain'> | undefined {

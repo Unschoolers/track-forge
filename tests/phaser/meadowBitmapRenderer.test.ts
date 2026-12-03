@@ -17,6 +17,24 @@ const view = {
   rotation: -Math.PI / 2,
 }
 
+describe('editor terrain zoom', () => {
+  it('keeps hill and water materials at distant zoom while they fit the tile budget', () => {
+    const art = vi.spyOn(bitmapArt, 'getEnvironmentBitmapArt').mockReturnValue({} as bitmapArt.EnvironmentBitmapArt)
+    try {
+      const geometry = buildTrackGeometry({ routeKind: 'point-to-point',
+        points: [{ x: 0, y: 320, surface: 'street' }, { x: 240, y: 320, surface: 'street' }],
+        terrain: { cellSize: 32, cells: [{ column: 0, row: 0, kind: 'hill' }, { column: 5, row: 0, kind: 'water' }] },
+      })
+      const bounds = { left: -512, top: -512, right: 512, bottom: 512 }
+      for (const source of [bitmapLayers.createEditorHillBitmapTiles(geometry, false, 'grass', 24),
+        bitmapLayers.createEditorWaterBitmapTiles(geometry, false, 'grass', 24)]) {
+        if (!source) throw new Error('Missing terrain tile source')
+        expect(source.visible({ ...view, zoom: 0.1 }, bounds).length).toBeGreaterThan(0)
+      }
+    } finally { art.mockRestore() }
+  })
+})
+
 describe('selectAheadTiles', () => {
   it('selects a bounded set of forward tiles and excludes visible tiles', () => {
     const visible = [{ x: 0, y: 0, variant: 0 }]
