@@ -10,13 +10,20 @@ import type { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnost
 import type { RacePerformance } from '@/infrastructure/qa/racePerformance'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { RaceControlsPort } from '@/application/ports/input'
+import type { GraphicsQuality } from '@/application/ports/storage'
 import type { LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { prepareRaceAtlas } from '@/phaser/rendering/raceBitmapAtlas'
 import { RacePresentationPreparation } from '@/phaser/rendering/racePresentationPreparation'
-import { graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
+import { editorGraphicsPixelRatio, graphicsPixelRatio, backingSize } from '@/phaser/rendering/graphicsQuality'
+
+function pixelRatioForMode(mode: AppMode, quality: GraphicsQuality | undefined, devicePixelRatio: number): number {
+  if (mode === 'race') return graphicsPixelRatio(quality, devicePixelRatio)
+  if (mode === 'editor') return editorGraphicsPixelRatio(quality, devicePixelRatio)
+  return 1
+}
 
 export class PhaserSceneHost implements SceneHost {
   private game: Phaser.Game | undefined
@@ -25,7 +32,7 @@ export class PhaserSceneHost implements SceneHost {
   private raceRunId: number | undefined
   private raceLighting: string | undefined
   private readonly racePreparation = new RacePresentationPreparation()
-  private racePixelRatio = 1
+  private renderPixelRatio = 1
   private resizeObserver: ResizeObserver | undefined
 
   constructor(
@@ -43,9 +50,8 @@ export class PhaserSceneHost implements SceneHost {
     const modeChanged = this.mode !== mode
     this.mode = mode
     if (!this.game) {
-      this.racePixelRatio = mode === 'race' || mode === 'editor'
-        ? graphicsPixelRatio(this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio) : 1
-      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.racePixelRatio)
+      this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
+      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
       this.game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: this.parent,
@@ -54,7 +60,7 @@ export class PhaserSceneHost implements SceneHost {
         backgroundColor: '#2d7344',
         scene: [
           new BootScene(),
-          new EditorScene(this.controller, this.geometry, () => this.racePixelRatio),
+          new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
           new RaceScene(
             this.controller,
             this.raceSession,
@@ -62,7 +68,7 @@ export class PhaserSceneHost implements SceneHost {
             this.geometry,
             this.racePerformance,
             this.frameDiagnostics,
-            () => this.racePixelRatio,
+            () => this.renderPixelRatio,
           ),
         ],
         input: { activePointers: 3 },
@@ -103,9 +109,7 @@ export class PhaserSceneHost implements SceneHost {
     this.raceTrackId = trackId
     this.raceRunId = race?.runId
     if (modeChanged || sceneChanged) {
-      this.racePixelRatio = mode === 'race' || mode === 'editor'
-        ? graphicsPixelRatio(this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
-        : 1
+      this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
       this.resizeCanvas()
     }
     if (modeChanged) this.syncScene()
@@ -121,7 +125,7 @@ export class PhaserSceneHost implements SceneHost {
     const width = this.parent.clientWidth
     const height = this.parent.clientHeight
     if (width <= 0 || height <= 0) return
-    const size = backingSize(width, height, this.racePixelRatio)
+    const size = backingSize(width, height, this.renderPixelRatio)
     if (game.scale.width !== size.width || game.scale.height !== size.height) {
       game.scale.resize(size.width, size.height)
     }

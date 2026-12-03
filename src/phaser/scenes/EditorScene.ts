@@ -242,10 +242,9 @@ export class EditorScene extends Phaser.Scene {
 
   /** Read-only editor camera telemetry used by development-only gameplay QA. */
   cameraSnapshot(): EditorCamera {
-    const camera = this.cameras.main
     return {
-      x: camera.scrollX + camera.width / 2,
-      y: camera.scrollY + camera.height / 2,
+      x: this.editorCamera.x,
+      y: this.editorCamera.y,
       zoom: this.editorCamera.zoom,
     }
   }
@@ -501,7 +500,7 @@ export class EditorScene extends Phaser.Scene {
     const propPreview = prop && rotation
       ? { index: rotation.target.index, position: prop, rotation: rotation.rotation }
       : preview?.type === 'prop' ? preview : undefined
-    this.environmentSceneryRenderer?.render({ centerX: camera.scrollX + camera.width / 2, centerY: camera.scrollY + camera.height / 2, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
+    this.environmentSceneryRenderer?.render({ centerX: this.editorCamera.x, centerY: this.editorCamera.y, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
     if (!renderTreesLayer || !this.sceneryGraphics) return
     this.sceneryRotationRenderPending = false
     this.sceneryGraphics.clear()
@@ -523,8 +522,8 @@ export class EditorScene extends Phaser.Scene {
     const camera = this.cameras.main
     this.groundRenderer?.render(
       {
-        centerX: camera.scrollX + camera.width / 2,
-        centerY: camera.scrollY + camera.height / 2,
+        centerX: this.editorCamera.x,
+        centerY: this.editorCamera.y,
         width: camera.width / this.pixelRatio(),
         height: camera.height / this.pixelRatio(),
         zoom: this.editorCamera.zoom,
