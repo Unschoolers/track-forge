@@ -25,7 +25,9 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
         if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
         const sort = request.query.get('sort') ?? 'new'
         if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
-        return response(200, await marketplace.list(userId, cursor, sort), origin)
+        const search = request.query.get('q')?.trim() ?? ''
+        if (search.length > 128) throw new HttpError(400, 'Search is too long.')
+        return response(200, await marketplace.list(userId, cursor, sort, search), origin)
       }
       if (action === 'vote') {
         if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
@@ -57,7 +59,15 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       return response(200, published, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      context.error('Public track marketplace request failed', error instanceof Error ? error.name : 'Unknown error')
+      const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
+      // Do not log request bodies, credentials, search text or document IDs.
+      context.error('Public track marketplace request failed', {
+        action, sort: action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined,
+        name: error instanceof Error ? error.name : 'Unknown error',
+        status: typeof detail.statusCode === 'number' ? detail.statusCode : typeof detail.code === 'number' ? detail.code : undefined,
+        substatus: typeof detail.substatus === 'number' ? detail.substatus : undefined,
+        activityId: typeof detail.activityId === 'string' && /^[a-f0-9-]{36}$/i.test(detail.activityId) ? detail.activityId : undefined,
+      })
       return response(503, { error: 'Public track marketplace unavailable.' }, origin)
     }
   }

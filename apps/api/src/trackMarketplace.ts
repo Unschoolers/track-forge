@@ -47,7 +47,7 @@ export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
 export interface TrackMarketplaceStore {
   publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview): Promise<PublicTrackRow>
   unpublish(userId: string, trackId: string): Promise<void>
-  list(cursor?: string, sort?: PublicTrackSort): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
+  list(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
   readVote(userId: string, row: PublicTrackMetadata): Promise<PublicTrackVote>
   vote(userId: string, trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackRow>
@@ -118,9 +118,10 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
-  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new'): Promise<PublicTrackPage> {
-    const page = await this.store.list(cursor, sort)
-    const items = await Promise.all(page.rows.map(async row => listing(row, userId, await this.store.readVote(userId, row))))
+  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = ''): Promise<PublicTrackPage> {
+    if (search.length > 128) throw new HttpError(400, 'Search is too long.')
+    const page = await this.store.list(cursor, sort, search.trim())
+    const items = await Promise.all(page.rows.map(async row => listing(row, userId, row.userId === userId ? 0 : await this.store.readVote(userId, row))))
     return { items, ...(page.cursor ? { cursor: page.cursor } : {}) }
   }
   async vote(userId: string, trackId: string, revision: unknown, value: unknown): Promise<PublicTrackListing> {
@@ -134,6 +135,7 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     const row = await this.store.read(trackId)
     if (!row || row.kind !== 'public-track' || row.trackId !== trackId) throw new HttpError(404, 'Public track not found.')
+    if (row.userId === userId) throw new HttpError(403, 'You cannot download your own publication. Open it in your track library.')
     const content = decodeContent(row.payload, MAX_TRACK_BYTES)
     if (digest(content) !== row.revision) throw new Error('Published track content is corrupted.')
     return { ...listing(row, userId), content }
@@ -181,8 +183,8 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } })) }
       catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
     },
-    async list(cursor, sort = 'new') {
-      return listPublicTrackRows(container, cursor, sort)
+    async list(cursor, sort = 'new', search = '') {
+      return listPublicTrackRows(container, cursor, sort, search)
     },
     read,
     async readVote(userId, row) {
@@ -283,7 +285,7 @@ const topPhases = [
 ] as const
 /** Legacy listings without score are neutral, not lower than downvoted tracks.
  * Three indexed ranges keep Top global without scanning or downloading payloads. */
-async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
+export async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort, search = ''): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
   let phase = 0
   let token = cursor
   if (sort === 'top' && cursor) {
@@ -297,13 +299,23 @@ async function listPublicTrackRows(container: Container, cursor: string | undefi
   for (; phase < (sort === 'top' ? topPhases.length : 1); phase++) {
     const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
     const iterator = container.items.query<PublicTrackMetadata>({
-      query: catalogProjection + suffix,
-      parameters: [{ name: '@kind', value: 'public-track' }],
+      query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
+      parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
     }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
-    const page = await iterator.fetchNext()
-    if (sort === 'new') return { rows: page.resources, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
-    if (page.continuationToken) return { rows: page.resources, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
-    if (page.resources.length) return { rows: page.resources, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
+    // The SDK can expose an intermediate empty page without a resume token.
+    // Keep the iterator alive until it yields a resumable page or is exhausted.
+    // Never read another nonempty page in the same request.
+    let page = await iterator.fetchNext()
+    let rows = page.resources ?? []
+    for (let emptyPages = 0; !rows.length && !page.continuationToken && iterator.hasMoreResults(); emptyPages++) {
+      if (emptyPages >= 32) throw new Error('Catalog iterator did not produce a resumable page.')
+      page = await iterator.fetchNext()
+      rows = page.resources ?? []
+    }
+    if (!Array.isArray(rows)) throw new Error('Invalid Cosmos catalog page.')
+    if (sort === 'new') return { rows, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
+    if (page.continuationToken) return { rows, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
+    if (rows.length) return { rows, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
     token = undefined
   }
   return { rows: [] }

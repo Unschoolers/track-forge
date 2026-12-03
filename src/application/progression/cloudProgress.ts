@@ -157,7 +157,7 @@ export interface CloudProgressPort {
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
-  listPublicTracks?(cursor?: string, sort?: PublicTrackSort): Promise<PublicTrackPage>
+  listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<PublicTrackPage>
   votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
   downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
   requestAccountDeletion?(): Promise<void>
@@ -534,9 +534,10 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
-  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new'): Promise<PublicTrackPage> {
+  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = ''): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
-    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}) })
+    if (search.length > 128) throw new Error('Search is too long.')
+    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}) })
     const query = params.size ? '?' + params : ''
     return this.accountRequest('tracks/public' + query, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
@@ -561,6 +562,7 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.accountRequest('tracks/public/' + encodeURIComponent(trackId), { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       const listing = decodePublicTrack(value)
+      if (listing.isOwner) throw new Error('You cannot download your own publication.')
       if (!object(value) || listing.trackId !== trackId || typeof value.content !== 'string' ||
           value.content.length > 2_000_000 || await personalHash(value.content) !== listing.revision) {
         throw new Error('Public track checksum does not match.')
