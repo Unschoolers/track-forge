@@ -1,12 +1,9 @@
 import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
-import { createRacerReveal } from '@/ui/components/racerReveal'
-import { createMenuAction } from '@/ui/menu/menuControls'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { createReleaseNotesButton, openReleaseNotesView } from '@/ui/modals/updateReleaseNotes'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
-import { createCloudTrackBackupsPanel } from '@/ui/components/cloudTrackBackupsPanel'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import type { AppSnapshot } from '@/application/appState'
 import { audioVolumes, type AudioVolumeSetting } from '@/application/audioVolume'
@@ -52,7 +49,6 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 }
 
 interface OptionsNavigation {
-  readonly importTrackBackup?: (content: string) => void
   readonly initialTab?: 'updates' | undefined
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
@@ -112,17 +108,7 @@ export function createOptionsModal(
     if (rank) nameCopy.append(element('span', 'modal-subtitle', 'Racer card · World #' + rank))
   }
   nameRow.append(nameCopy, edit)
-  const preview = createMenuAction('Preview cards', 'racer-reveal-preview', () => {
-    preview.hidden = true
-    const reveal = createRacerReveal(state.preferences.car ?? 'blue', () => {
-      reveal.remove()
-      preview.hidden = false
-      preview.focus()
-    })
-    profile.append(reveal)
-    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
-  })
-  profile.append(nameRow, preview)
+  profile.append(nameRow)
   frame.body.append(profile)
   const topper = createTopperSelector(
     state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,
@@ -509,10 +495,6 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
-      const cloud = navigation.cloudProgress
-      if (navigation.importTrackBackup && cloud.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
-        tabSections.get('profile')?.append(createCloudTrackBackupsPanel(cloud, state.tracks, navigation.importTrackBackup))
-      }
       tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, navigation.disableDeviceSync, navigation.cloudSyncInfo, navigation.subscribeCloudSync, navigation.registerCloudPanelCleanup, navigation.enableDeviceSync))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
