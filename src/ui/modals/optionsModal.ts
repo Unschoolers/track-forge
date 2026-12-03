@@ -1,3 +1,5 @@
+import { createRacerReveal } from '@/ui/components/racerReveal'
+import { createMenuAction } from '@/ui/menu/menuControls'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
@@ -98,7 +100,17 @@ export function createOptionsModal(
   pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
   edit.append(pencil)
   nameRow.append(nameCopy, edit)
-  profile.append(nameRow)
+  const preview = createMenuAction('Preview cards', 'racer-reveal-preview', () => {
+    preview.hidden = true
+    const reveal = createRacerReveal(state.preferences.car ?? 'blue', () => {
+      reveal.remove()
+      preview.hidden = false
+      preview.focus()
+    })
+    profile.append(reveal)
+    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+  })
+  profile.append(nameRow, preview)
   frame.body.append(profile)
   const topper = createTopperSelector(
     state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,

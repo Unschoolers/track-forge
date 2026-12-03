@@ -23,3 +23,40 @@
   from { filter: grayscale(1); }
   to { filter: grayscale(0); }
 }
+
+.racer-reveal { display: grid; justify-items: center; gap: .8rem; text-align: center; }
+.racer-reveal label { display: flex; align-items: center; gap: .5rem; }
+.racer-reveal select { color: inherit; background: #182638; border: 1px solid #8496ad; border-radius: .5rem; min-height: 44px; }
+.racer-reveal-stage { perspective: 800px; width: min(64vw, 11rem); }
+.racer-reveal-card { position: relative; aspect-ratio: 3 / 4; transform-style: preserve-3d; transition: transform .65s cubic-bezier(.2,.7,.25,1); }
+.racer-reveal-card[data-revealed='true'] { transform: rotateY(180deg); }
+.racer-reveal-card[data-instant='true'] { transition: none; }
+.racer-reveal-back, .racer-reveal-front {
+  position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden;
+  backface-visibility: hidden; border: 2px solid var(--foil-edge, #a4bee0); border-radius: .85rem;
+  background: radial-gradient(ellipse at 45% 15%, #2b4567dd, #0b1223f5);
+  box-shadow: inset 0 0 1.5rem #0a0e1caa;
+}
+.racer-reveal-back { font-weight: 900; color: #bfd6f9; letter-spacing: .09em; }
+.racer-reveal-front { transform: rotateY(180deg); }
+.racer-reveal-front img { position: absolute; width: 100%; height: 88%; top: 0; object-fit: contain; }
+.racer-reveal-caption { align-self: end; z-index: 1; color: var(--foil-edge, #e5edfc); text-shadow: 0 1px 5px #000; padding: .3rem; }
+.racer-reveal-foil {
+  position: absolute; inset: -45%;
+  background: linear-gradient(117deg, transparent 34%, var(--foil-light, #bde5ff4d) 48%, #fff8 50%, transparent 65%);
+  transform: translateX(-45%); opacity: .72;
+}
+.racer-reveal-card[data-rarity='Rare'] { --foil-edge: #d4ecff; --foil-light: #c2eeff9c; }
+.racer-reveal-card[data-rarity='Super Rare'] { --foil-edge: #d6a8ff; --foil-light: #ae54ffb8; }
+.racer-reveal-card[data-rarity='Legendary'] { --foil-edge: #ffe096; }
+.racer-reveal-card[data-rarity='Legendary'] .racer-reveal-foil {
+  background: linear-gradient(118deg, transparent 27%, #ffb48b52 38%, #fff29cbb 45%, #9bebffb0 51%, #d497ff88 56%, transparent 68%);
+}
+.racer-reveal-card[data-revealed='true'] .racer-reveal-foil { transform: translateX(8%); }
+.racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil { animation: racer-foil-sweep .88s .35s both; }
+@keyframes racer-foil-sweep { from { transform: translateX(-55%); } to { transform: translateX(8%); } }
+.racer-reveal-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .35rem; }
+@media (prefers-reduced-motion: reduce) {
+  .racer-reveal-card { transition: none; }
+  .racer-reveal-card[data-revealed='true'][data-instant='false'] .racer-reveal-foil { animation: none; }
+}
