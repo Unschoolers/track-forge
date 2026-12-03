@@ -64,3 +64,14 @@ it('does not publish under a different account if the user switches during hashi
     expect(fetcher).toHaveBeenCalledTimes(requests)
   } finally { digest.mockRestore() }
 })
+
+it('validates bounded catalog previews without downloading track content', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => account())
+  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
+  await client.signIn()
+  const preview = { environmentId: 'desert', closed: false, points: [{ x: 0, y: 0 }, { x: 1000, y: 500 }] }
+  fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), preview }] }))
+  await expect(client.listPublicTracks()).resolves.toMatchObject({ items: [{ preview }] })
+  fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), preview: { ...preview, points: [{ x: 0, y: 0 }, { x: 1001, y: 0 }] } }] }))
+  await expect(client.listPublicTracks()).rejects.toThrow('Invalid catalog preview point')
+})
