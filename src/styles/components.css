@@ -397,3 +397,11 @@
   .race-preparation-picker { padding: .5rem; gap: .5rem; }
   .race-preparation-picker .car-picker, .race-preparation-picker .car-stats { gap: .25rem; }
 }
+
+/* The map is static artwork; the live canvas remains outside optical glass. */
+.race-flyover-overview { width: 100%; height: clamp(10rem, 27vh, 19rem); margin: 0; padding: 1.5rem; box-sizing: border-box; background: #101f2c; color: #b7d9f3; }
+.race-flyover-overview[hidden], .race-flyover[hidden], .race-flyover-toggle[hidden] { display: none; }
+.race-overview-marker { stroke: #101820; stroke-width: 2; vector-effect: non-scaling-stroke; fill: #ffbc64; }
+.race-overview-marker.start { fill: #61e7ae; }
+.race-preview-view-toggle { position: absolute; bottom: .5rem; left: .5rem; min-height: 44px; border-radius: 999px; padding: 0 .9rem; background: #0d151ce8; color: #fff; border: 1px solid #a9c8de88; font-weight: 700; }
+@media (max-height: 600px) { .race-flyover-overview { height: clamp(6.25rem, 32svh, 8rem); } }

@@ -2,6 +2,8 @@ import type { CarId, LightingMode, Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceFlyoverRenderer } from '@/ui/components/raceFlyoverRenderer'
 import { button, element, createUiSurface } from '@/ui/dom'
+import { createTrackPreview } from '@/ui/modals/trackPreview'
+import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 
 const FRAME_INTERVAL_MS = 32
 const DEFAULT_SPEED = 2
@@ -23,6 +25,39 @@ export function createRaceFlyover(
 ) {
   const panel = createUiSurface('div', 'race-flyover-panel', 'live')
   const canvas = element('canvas', 'race-flyover')
+  const overview = createTrackPreview(geometry.path, track.points[0], track.environmentId)
+  overview.classList.add('race-flyover-overview')
+  overview.removeAttribute('aria-hidden')
+  overview.setAttribute('role', 'img')
+  overview.setAttribute('aria-label', `Track map of ${track.name}; green marks the start and orange marks checkpoints`)
+  const marker = (x: number, y: number, label: string, kind: string) => {
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+    circle.setAttribute('cx', String(x))
+    circle.setAttribute('cy', String(y))
+    circle.setAttribute('r', String(Math.max(geometry.path.totalLength * .004, 2)))
+    circle.setAttribute('class', `race-overview-marker ${kind}`)
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
+    title.textContent = label
+    circle.append(title)
+    overview.append(circle)
+  }
+  marker(geometry.start.position.x, geometry.start.position.y, 'Start', 'start')
+  resolveRecoveryCheckpoints(geometry.path, track.recoveryCheckpoints).forEach((index, i) => {
+    const point = geometry.path.points[index]
+    if (point) marker(point.x, point.y, `Checkpoint ${i + 1}`, 'checkpoint')
+  })
+  let live = false
+  canvas.hidden = true
+  const viewToggle = button('View live', 'toggle-race-preview-view', () => {
+    live = !live
+    canvas.hidden = !live
+    overview.toggleAttribute('hidden', live)
+    toggle.hidden = !live
+    viewToggle.textContent = live ? 'Track map' : 'View live'
+    viewToggle.setAttribute('aria-label', live ? 'Show track overview' : 'Show live track preview')
+    refresh()
+  }, 'race-preview-view-toggle')
+  viewToggle.setAttribute('aria-label', 'Show live track preview')
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', `${lighting === 'night' ? 'Nighttime' : 'Daytime'} flyover of ${track.name}`)
   canvas.dataset.car = car
@@ -46,10 +81,11 @@ export function createRaceFlyover(
     playback.speed = speed === 0 ? DEFAULT_SPEED : speed === DEFAULT_SPEED ? FAST_SPEED : 0
     setSpeed(playback.speed)
   }, 'race-flyover-toggle')
-  panel.append(canvas, toggle)
+  toggle.hidden = true
+  panel.append(overview, canvas, viewToggle, toggle)
 
   function schedule(): void {
-    if (frame !== undefined || !visible || document.hidden) return
+    if (frame !== undefined || !visible || document.hidden || !live) return
     frame = window.requestAnimationFrame(draw)
   }
 
@@ -62,10 +98,11 @@ export function createRaceFlyover(
     if (!context) return
     const dt = lastFrame === undefined ? 0 : now - lastFrame
     if (lastFrame === undefined || dt >= FRAME_INTERVAL_MS || speed === 0) {
-      // Preview always uses 1x backing pixels, independently of race quality.
-      if (canvas.width !== width) canvas.width = width
-      if (canvas.height !== height) canvas.height = height
-      context.setTransform(1, 0, 0, 1, 0, 0)
+      // Cap the backing resolution to limit mobile rendering cost.
+      const scale = Math.min(window.devicePixelRatio || 1, 2)
+      if (canvas.width !== Math.round(width * scale)) canvas.width = Math.round(width * scale)
+      if (canvas.height !== Math.round(height * scale)) canvas.height = Math.round(height * scale)
+      context.setTransform(scale, 0, 0, scale, 0, 0)
       playback.elapsedSeconds += Math.min(dt, 100) * speed / 1000
       renderer()(context, width, height, playback.elapsedSeconds, car, ghost)
       lastFrame = now

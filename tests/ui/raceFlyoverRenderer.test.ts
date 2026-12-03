@@ -61,12 +61,16 @@ describe('race flyover renderer', () => {
         scheduled = undefined
         callback(at)
       }
-      const toggle = view.element.querySelector('button')!
+      expect(scheduled).toBeUndefined()
+      expect(view.element.querySelectorAll('.race-overview-marker.checkpoint')).toHaveLength(3)
+      expect(view.element.querySelector('.race-overview-marker.start')).not.toBeNull()
+      view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')!.click()
+      const toggle = view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-flyover]')!
       expect(toggle.getAttribute('aria-label')).toBe('Double flyover speed')
       expect(toggle.textContent).toBe('2×')
       frame(0)
-      expect(preview.width).toBe(320)
-      expect(preview.height).toBe(150)
+      expect(preview.width).toBe(640)
+      expect(preview.height).toBe(300)
       frame(50)
       expect(playback.elapsedSeconds).toBeCloseTo(0.1)
       toggle.click()
@@ -114,6 +118,8 @@ describe('race flyover renderer', () => {
         scheduled = undefined
         callback(0)
       }
+      expect(scheduled).toBeUndefined()
+      view.element.querySelector<HTMLButtonElement>('[data-action=toggle-race-preview-view]')!.click()
       frame()
       expect(readCells).toHaveBeenCalled()
       readCells.mockClear()
@@ -170,7 +176,7 @@ describe('race flyover renderer', () => {
 
     createRaceFlyoverRenderer(geometry, track, 'day')(frame.ctx, 320, 150, 0, 'blue', true)
 
-    expect(frame.colors).toContain('rgba(226, 239, 186, .18)')
+    expect(frame.colors).toContain(getTrackEnvironment('grass').day.flyoverHill)
     expect(frame.colors).toContain('rgba(20,18,14,.24)')
   })
 

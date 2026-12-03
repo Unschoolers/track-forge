@@ -209,3 +209,6 @@
     radial-gradient(ellipse at 94% 88%, #334552, transparent 54%),
     linear-gradient(150deg, #192631, #111923 52%, #17232e);
 }
+
+/* Enabled settings must retain their orange selection paint over the glass fallback. */
+#app [data-menu-material='static'] .toggle-button.active { background: #ff925c; color: #20130f; border-color: #ffc4a5; }

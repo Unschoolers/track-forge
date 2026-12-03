@@ -135,7 +135,6 @@ export function createRaceFlyoverRenderer(
     if (last && last.kind === cell.kind && last.level === cell.level && last.row === cell.row && last.column + last.count === cell.column) last.count++
     else runs.push({ kind: cell.kind, level: cell.level, row: cell.row, column: cell.column, count: 1 })
   }
-  const terrainStride = Math.max(1, Math.ceil(runs.length / 1800))
   const lampSpacing = Math.max(180, path.totalLength / 180)
   const lamps: Vector2[] = []
   if (night) {
@@ -202,7 +201,7 @@ export function createRaceFlyoverRenderer(
     drawGroundTexture(ctx, worldView, night, environmentId)
 
     const cellSize = track.terrain.cellSize
-    for (let i = 0; i < runs.length; i += terrainStride) {
+    for (let i = 0; i < runs.length; i++) {
       const run = runs[i]
       if (!run || (palette.shorelineBands && run.kind === 'water')) continue
       const x = run.column * cellSize
@@ -211,13 +210,11 @@ export function createRaceFlyoverRenderer(
       if (x > player.x + radius || x + runWidth < player.x - radius || Math.abs(y - player.y) > radius + cellSize) continue
       ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
       ctx.fillRect(x, y, runWidth, cellSize)
-      if (run.kind === 'hill') {
-        ctx.fillStyle = run.level > 1
-          ? night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
-          : environmentId === 'kids-room'
-          ? (night ? 'rgba(211, 181, 169, .13)' : 'rgba(255, 235, 214, .30)')
-          : night ? 'rgba(181, 204, 155, .10)' : 'rgba(226, 239, 186, .18)'
-        ctx.fillRect(x, y, runWidth, Math.max(2, cellSize * .12))
+      // Shade the whole higher plateau, not the top of every row: row highlights
+      // produce dark/light stripes across large contiguous hills.
+      if (run.kind === 'hill' && run.level > 1) {
+        ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
+        ctx.fillRect(x, y, runWidth, cellSize)
       }
     }
     if (waterRings.length) {
