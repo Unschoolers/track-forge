@@ -944,7 +944,6 @@ export class DomUiHost implements UiHost {
           registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
           disableDeviceSync: this.runtime.disableDeviceSync,
           enableDeviceSync: this.runtime.enableDeviceSync,
-          importTrackBackup: content => this.controller.dispatch({ type: 'import-track', content, preserveUi: true }),
         })
       case 'pause': {
         const nearby = this.runtime.nearby
