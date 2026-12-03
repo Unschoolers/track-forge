@@ -16,9 +16,16 @@ npm run qa:mobile:production
 The `Frontend` GitHub workflow's mobile gameplay and production smoke jobs runs these scenarios on
 gameplay-code and dependency PRs and uploads reports and failure screenshots
 for seven days. The development suite runs in four independent CI shards,
-and the production smoke runs separately. Tests are assigned round-robin after
-Playwright discovery to spread neighboring slow tests across shards. New tests
-are included automatically, and each shard retains its own report.
+and the production smoke runs separately. After Playwright discovery, tests
+are assigned longest-first to the least-loaded shard using the checked-in
+`qa/browser/shard-timings.json` duration snapshot (milliseconds). New or renamed
+tests use a 12-second estimate and are included automatically; estimates never
+change test assertions, timeouts or retries. Each shard retains its own report.
+Refresh the snapshot from successful CI test-duration logs when the mix changes.
+The planner prints estimated load for each shard. The initial snapshot is from
+[Frontend run 47127157753](https://github.com/Unschoolers/track-forge/actions/runs/47127157753):
+the slowest shard ran 4.5 minutes; replaying measured durations predicts about
+2.9 minutes with the same four runners. This is an estimate, not an after-run benchmark.
 Touch input, ramp rendering and performance sampling run in real time. `npm ci` installs the pinned
 Playwright runner. The production smoke builds the game and starts a race
 through the same UI players use.

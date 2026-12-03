@@ -31,6 +31,33 @@ describe('deterministic browser QA sharding', () => {
     expect(new Set([...first.selected, ...second.selected]).size).toBe(4)
   })
 
+  it('balances expensive tests by duration and includes unmeasured tests', () => {
+    const durationsMs = {
+      'qa/browser/a.spec.mjs › first': 40_000,
+      'qa/browser/a.spec.mjs › nested › third': 40_000,
+    }
+    const first = planBrowserShard(suites, 1, 2, durationsMs)
+    const second = planBrowserShard(suites, 2, 2, durationsMs)
+    expect(first.selected).toEqual([
+      'qa/browser/a.spec.mjs › first',
+      'qa/browser/a.spec.mjs › second',
+    ])
+    expect(second.selected).toEqual([
+      'qa/browser/a.spec.mjs › nested › third',
+      'qa/browser/b.spec.mjs › fourth',
+    ])
+    expect(first.estimatedMs).toBe(52_000)
+    expect(second.estimatedMs).toBe(52_000)
+    expect(new Set([...first.selected, ...second.selected]).size).toBe(4)
+    expect(planBrowserShard(suites, 1, 2, durationsMs)).toEqual(first)
+  })
+
+  it('rejects invalid measured durations', () => {
+    expect(() => planBrowserShard(suites, 1, 2, {
+      'qa/browser/a.spec.mjs › first': 0,
+    })).toThrow('Invalid duration')
+  })
+
   it('fails loudly for duplicated titles and unsupported test-list delimiters', () => {
     expect(() => planBrowserShard([{ specs: [
       { file: 'same.spec.mjs', title: 'repeat' },
