@@ -11,17 +11,43 @@ interface NativeGoogleIdentity {
   writeSession(options: { data: string }): Promise<void>
   clearSession(): Promise<void>
 }
-const plugin = registerPlugin<NativeGoogleIdentity>('TrackForgeGoogleIdentity')
+const androidPlugin = registerPlugin<NativeGoogleIdentity>('TrackForgeGoogleIdentity')
 
-/** Android production and preview share the optional cloud account client. Server flags control capabilities. */
+interface DesktopIdentityBridge {
+  core?: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> }
+}
+
+function desktopIdentity(): NativeGoogleIdentity | undefined {
+  const core = (window as Window & { __TAURI__?: DesktopIdentityBridge }).__TAURI__?.core
+  if (!core?.invoke) return undefined
+  return {
+    async requestCredential({ mode }) {
+      if (mode === 'automatic') throw new SessionRejected()
+      return { idToken: await core.invoke<string>('desktop_google_sign_in') }
+    },
+    // The Google browser session belongs to the browser; only the game session is cleared.
+    async clearCredentialState() {},
+    async readSession() {
+      const data = await core.invoke<string | null>('desktop_session_read')
+      return data === null ? {} : { data }
+    },
+    writeSession: ({ data }) => core.invoke<void>('desktop_session_write', { data }),
+    clearSession: () => core.invoke<void>('desktop_session_clear'),
+  }
+}
+
+/** Both native platforms share session renewal and account ownership; browser builds remain offline-only. */
 export function createNativeCloudProgress(storage: KeyValueStore): CloudProgressPort | undefined {
-  if (Capacitor.getPlatform() !== 'android') return undefined
+  const android = Capacitor.getPlatform() === 'android'
+  const identity = android ? androidPlugin : desktopIdentity()
+  if (!identity) return undefined
+  const plugin: NativeGoogleIdentity = identity
   const api = 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api'
   const sessions = new DeviceSessionClient(api, {
     read: async () => (await plugin.readSession()).data,
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
-  })
+  }, undefined, undefined, android)
   let epoch = 0
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   async function credential(mode: 'interactive' | 'automatic'): Promise<string> {

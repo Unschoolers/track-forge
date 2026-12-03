@@ -249,6 +249,10 @@ jobs:
     needs: web-build
     if: needs.web-build.outputs.native != 'false'
     runs-on: windows-latest
+    env:
+      # Installed application OAuth credentials are public client configuration, not server secrets.
+      TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID }}
+      TRACKFORGE_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ vars.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_SECRET }}
     outputs:
       exe_artifact_id: ${{ steps.exe.outputs.artifact-id }}
     steps:

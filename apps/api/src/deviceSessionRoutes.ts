@@ -16,7 +16,10 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
       const config = getConfig()
       const store = sessionStore(config)
       if (action === 'exchange') {
-        const userId = await verifyGoogleUser(request, config.googleClientId)
+        // Desktop Google tokens are accepted only for exchange into a Track Forge device session.
+        const desktopClientId = process.env.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID?.trim()
+        const audiences = desktopClientId ? [config.googleClientId, desktopClientId] : [config.googleClientId]
+        const userId = await verifyGoogleUser(request, audiences)
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(403, 'Cloud account changed.')
         await requireAccountNotDeleting(config, userId)

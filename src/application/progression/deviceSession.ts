@@ -76,7 +76,8 @@ export class DeviceSessionClient {
   private recent: SessionDiagnosticEvent[] = []
   private lastFailure: SessionDiagnosticEvent | null = null
   constructor(private readonly baseUrl: string, private readonly storage: DeviceSessionStorage,
-    private readonly fetcher: typeof fetch = fetch, private readonly now = Date.now) {}
+    private readonly fetcher: typeof fetch = fetch, private readonly now = Date.now,
+    private readonly allowLegacy = true) {}
 
   diagnostics(): DeviceSessionDiagnostics {
     return { mode: this.mode, accessExpiresAt: this.access?.accessExpiresAt ?? null,
@@ -161,7 +162,7 @@ export class DeviceSessionClient {
     return this.run(() => this.observe('exchange', async () => {
       const response = await this.post('exchange', expected === undefined ? {} : { expectedUserId: expected }, google)
       // A legacy bearer requires explicit disabled capability or verified old API discovery.
-      if (response.status === 404) {
+      if (response.status === 404 && this.allowLegacy) {
         const body: unknown = await response.json().catch(() => undefined)
         if ((object(body) && body.code === 'sessions_unsupported') || await this.legacyCapability(google, expected)) {
           this.mode = 'legacy'

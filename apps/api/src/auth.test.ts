@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import type { HttpRequest } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { gameUser } from './auth.js'
+import { gameUser, verifyGoogleUser } from './auth.js'
 
 const audience = 'trackforge.apps.googleusercontent.com'
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -27,6 +27,13 @@ afterEach(() => vi.restoreAllMocks())
 describe('Google ID token validation (real RSA signature checks)', () => {
   it('accepts the exact Track Forge audience and stable Google subject', async () => {
     await expect(gameUser(request(jwt()), audience)).resolves.toBe('1234567')
+  })
+  it('accepts only the explicitly configured desktop audience during device exchange', async () => {
+    const desktop = 'desktop.apps.googleusercontent.com'
+    await expect(verifyGoogleUser(request(jwt({ aud: desktop })), [audience, desktop])).resolves.toBe('1234567')
+    await expect(verifyGoogleUser(request(jwt()), [audience, desktop])).resolves.toBe('1234567')
+    await expect(verifyGoogleUser(request(jwt({ aud: 'unrelated-client' })), [audience, desktop])).rejects.toMatchObject({ status: 401 })
+    await expect(gameUser(request(jwt({ aud: desktop })), audience)).rejects.toMatchObject({ status: 401 })
   })
   it.each([{ aud: 'other-client' }, { iss: 'https://evil.example' }, { exp: 1 }, { sub: '' }, { sub: 'not-a-google-id' }])('rejects invalid claims %j', async claims => {
     await expect(gameUser(request(jwt(claims)), audience)).rejects.toMatchObject({ status: 401 })

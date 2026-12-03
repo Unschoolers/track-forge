@@ -165,3 +165,12 @@ it('retains redacted native and refresh failures after recovery', async () => {
   expect(reopened.diagnostics().recent).toContainEqual(expect.objectContaining({ stage: 'storage-read', category: 'failed' }))
   expect(JSON.stringify(reopened.diagnostics())).not.toContain('private native message')
 })
+
+it('requires a durable device session on desktop instead of falling back to a Google bearer', async () => {
+  const { storage, transport, calls } = fixture()
+  const client = new DeviceSessionClient(base, storage, transport, () => 0, false)
+  transport.mockResolvedValueOnce(Response.json({ code: 'sessions_unsupported' }, { status: 404 }))
+  await expect(client.exchange('desktop-google')).rejects.toBeInstanceOf(SessionUnavailable)
+  expect(calls('/session')).toHaveLength(0)
+  expect(await storage.read()).toBeUndefined()
+})

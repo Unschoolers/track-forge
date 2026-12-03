@@ -88,7 +88,7 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Verify Azure platform CORS allows the Android WebView
+      - name: Verify Azure platform CORS allows native WebViews
         run: |
           origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
           if ! jq -e 'type == "array" and (index("https://trackforge.local") != null) and (index("*") == null)' <<< "$origins" > /dev/null; then
@@ -99,10 +99,17 @@ jobs:
         run: |
           # These settings are provisioned outside routine deployments. Never toggle
           # the operational switch or rewrite unchanged settings during a release.
-          settings=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_COSMOS_DATABASE_ID' || name=='COSMOSDB_ENDPOINT' || name=='TRACKFORGE_ALLOWED_ORIGINS'].{name:name,value:value}" -o json --only-show-errors)
-          if ! jq -e 'map({key:.name,value:.value}) | from_entries | .TRACKFORGE_COSMOS_DATABASE_ID == "trackforge-prod" and .COSMOSDB_ENDPOINT == "https://calcul8te.documents.azure.com:443/" and .TRACKFORGE_ALLOWED_ORIGINS == "https://trackforge.local"' <<< "$settings" > /dev/null; then
-            echo "::error::Production API settings do not match the required database and Android origin. Correct configuration separately before deployment."
+          settings=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_COSMOS_DATABASE_ID' || name=='COSMOSDB_ENDPOINT' || name=='TRACKFORGE_ALLOWED_ORIGINS' || name=='TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID'].{name:name,value:value}" -o json --only-show-errors)
+          if ! jq -e 'map({key:.name,value:.value}) | from_entries | . as $config | ($config.TRACKFORGE_ALLOWED_ORIGINS | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $allowed | $config.TRACKFORGE_COSMOS_DATABASE_ID == "trackforge-prod" and $config.COSMOSDB_ENDPOINT == "https://calcul8te.documents.azure.com:443/" and ($allowed | index("https://trackforge.local") != null) and ($allowed | all(. == "https://trackforge.local" or . == "http://tauri.localhost")) and (if ($config.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID // "" | length) > 0 then ($allowed | index("http://tauri.localhost") != null) else true end)' <<< "$settings" > /dev/null; then
+            echo "::error::Production API settings do not match the required database and native origins. Correct configuration separately before deployment."
             exit 1
+          fi
+          if jq -e 'map({key:.name,value:.value}) | from_entries | (.TRACKFORGE_ALLOWED_ORIGINS | contains("http://tauri.localhost"))' <<< "$settings" > /dev/null; then
+            origins=$(az functionapp cors show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query allowedOrigins -o json --only-show-errors)
+            if ! jq -e 'index("http://tauri.localhost") != null' <<< "$origins" > /dev/null; then
+              echo "::error::Azure platform CORS must explicitly allow http://tauri.localhost when desktop origin is configured."
+              exit 1
+            fi
           fi
       - uses: Azure/functions-action@v1
         id: publish
