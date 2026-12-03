@@ -70,12 +70,27 @@ test('profiles live road dragging on a large track', async ({ page, context }, t
     }
   })
   await page.getByRole('button', { name: 'Track editor', exact: true }).click()
+  const editor = page.locator('[data-screen="editor"]')
   if (externalTrack) {
     await page.locator('input[type="file"]').setInputFiles(resolve(externalTrack))
+    await expect(editor).toBeVisible()
+    await editor.getByRole('button', { name: 'Save as new track', exact: true }).click()
+    const saveAs = page.getByRole('dialog', { name: 'Save track as', exact: true })
+    await saveAs.getByRole('textbox', { name: 'TRACK NAME', exact: true }).fill('Editor performance copy')
+    await saveAs.getByRole('button', { name: 'SAVE', exact: true }).click()
+    await expect(saveAs).toBeHidden()
+    await expect(editor.getByRole('button', { name: 'Save track', exact: true })).toBeVisible()
+
+    // Some older exports have a tail that prevents an otherwise valid point move.
+    const repair = editor.getByRole('button', { name: 'Remove extra road', exact: true })
+    if (await repair.isVisible()) {
+      await repair.click()
+      await expect(repair).toHaveCount(0)
+    }
   } else {
     await page.getByRole('button', { name: 'Edit NJ-scale benchmark', exact: true }).click()
   }
-  await expect(page.locator('[data-screen="editor"]')).toBeVisible()
+  await expect(editor).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().camera?.zoom ?? 0)).toBeGreaterThan(0)
   await page.locator('summary.editor-toolbox-summary').click()
   await page.getByRole('button', { name: 'Move points', exact: true }).click()

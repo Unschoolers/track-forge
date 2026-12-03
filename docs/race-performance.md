@@ -361,6 +361,9 @@ committing that track to the repository:
 TRACKFORGE_EDITOR_PERF_TRACK=/path/to/Nj.trackforge.json npm run qa:mobile -- editor-drag-performance.spec.mjs
 ```
 
+The browser benchmark uses **Save As** to create an editable copy of an
+imported export. If the copy has a recoverable road tail after a closed
+circuit, it applies **Remove extra road** before timing the drag.
 Use `TRACKFORGE_PERFORMANCE_QA=1` instead for a synthetic 18,268-cell fixture.
 The report records idle, 24 live pointer moves, and release separately, with
 frame intervals and terrain/world/geometry/DOM call counts and CPU timings.
