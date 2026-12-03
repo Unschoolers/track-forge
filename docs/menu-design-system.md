@@ -172,3 +172,7 @@ The existing Cup reward, facts, lineup, ghost and rank panels, Options settings 
 The solo setup groups laps and race mode in one shared glass surface, keeps the existing animated Day/Night artwork as a separate control, and uses the single header Back action plus an Options icon. The footer contains only the start action. Garage is a destination, and standard race labels do not advertise player upgrades. Stock-only restrictions remain explicit where applicable; no race policy changes are implied by these labels.
 
 Race Setup and Nearby default to a static route overview with start and resolved recovery checkpoints. The live flyover is opt-in, capped at 2× device pixel density, and stops while the map is shown. The map and flyover are artwork/live content and are never optical sources.
+
+## Visual acceptance gate
+
+New or materially changed destinations need a captured visual review at 320px portrait and short landscape, including empty, loading, error and populated states. Verify hierarchy, navigation discoverability, native controls, safe areas and touch targets. A passing material checker or a successful browser smoke test alone is not visual design approval.
