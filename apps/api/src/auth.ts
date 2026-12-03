@@ -23,7 +23,7 @@ export async function gameUser(request: HttpRequest, clientId: string, options?:
   return userId
 }
 
-export async function verifyGoogleUser(request: HttpRequest, clientId: string): Promise<string> {
+export async function verifyGoogleUser(request: HttpRequest, clientId: string | string[]): Promise<string> {
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
   if (!token || token.startsWith('tf1a.') || token.startsWith('tf1r.') || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
     throw new HttpError(401, 'Google sign-in required.')
@@ -37,7 +37,8 @@ export async function verifyGoogleUser(request: HttpRequest, clientId: string): 
   try {
     const ticket = await google.verifySignedJwtWithCertsAsync(token, certificates.certs, clientId, issuers)
     const claims = ticket.getPayload()
-    if (!claims || claims.aud !== clientId || !issuers.includes(claims.iss) ||
+    const audiences = typeof clientId === 'string' ? [clientId] : clientId
+    if (!claims || !audiences.includes(claims.aud) || !issuers.includes(claims.iss) ||
         !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000 ||
         typeof claims.sub !== 'string' || !/^[0-9]{1,128}$/.test(claims.sub)) {
       throw new Error('Invalid claims')

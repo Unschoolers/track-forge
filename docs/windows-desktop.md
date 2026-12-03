@@ -40,3 +40,20 @@ Windows output is an unsigned quality-gated build artifact on PRs, never publish
 7. Inspect Windows security warnings and runtime behavior on a clean non-developer PC.
 
 Rollback is the small Rust desktop wrapper and Windows job/release-asset changes. Removing the desktop release path must not touch Android signing or delete existing desktop user profiles.
+
+
+## Google account (Windows)
+
+The portable app uses the same account welcome/Profile UI and device-session client as Android. Google opens in the default system browser; the native app uses an ephemeral IPv4 loopback port, random state and S256 PKCE, and exchanges the code over HTTPS. Only the existing Track Forge device session is retained in Windows Credential Manager (not localStorage); Google access/refresh tokens are not persisted. Automatic restoration never opens a browser. The desktop ID token is accepted only at the device-session exchange endpoint; the same verified Google subject identifies the existing player across devices. Desktop requires device sessions enabled. No change to the Tauri identifier, WebView origin, track format, or offline saves.
+
+### Activation (operator configuration)
+1. In the **same** Google Cloud project and consent configuration as Android, create an OAuth client of type Desktop app. Use the exact installed-app client ID, not the Android or web client. For the native token exchange, if Google issues/requires a client secret for this public installed client, use its installed-app value (it cannot be confidential in a distributed binary). Never reuse a server/web client secret.
+2. Set repository Actions variable `TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID` to the new client ID; if required set `TRACKFORGE_GOOGLE_DESKTOP_CLIENT_SECRET` to the installed-app value. For local Cargo builds use the corresponding environment variables. Without an ID, the EXE remains playable offline and interactive login explicitly reports that desktop OAuth is unconfigured.
+3. On the API set `TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID` to the **same** ID and retain the existing `TRACKFORGE_GOOGLE_CLIENT_ID`. Ensure `TRACKFORGE_ENABLED` and `TRACKFORGE_SESSIONS_ENABLED` are enabled. Add `http://tauri.localhost` to Azure Function App platform CORS and set `TRACKFORGE_ALLOWED_ORIGINS=https://trackforge.local,http://tauri.localhost`. No wildcard. Retain the existing HTTP Tauri origin to preserve local data; do not change the scheme.
+4. Deploy the API with the new exchange-audience support before distributing the configured EXE. Build a new release after setting the Actions variables.
+
+### Acceptance
+- Connect using the same Google account on Android and Windows; verify identical cloud user ID, progression, garage, and marketplace access. Local data remains separate until existing explicit sync rules apply.
+- Close and reopen the EXE; verify silent restore, renewal, sign-out and a different account. Verify offline launch, revoked session and explicit reconnect.
+- Cancel or deny browser consent, close the tab, and retry after the bounded timeout. Wrong state / malformed callbacks must not sign in. Never log callback URLs, authorization codes, PKCE verifiers or tokens.
+- Verify the configured Windows origin's authenticated API calls and preflight, and unchanged Android login. No Google or production credentials are required for component/native unit tests; live Windows OAuth and real Credential Manager remain a manual acceptance gate.

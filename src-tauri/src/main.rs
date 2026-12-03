@@ -2,6 +2,7 @@
 
 mod lan;
 mod desktop_update;
+mod desktop_auth;
 
 fn main() {
     tauri::Builder::default()
@@ -17,6 +18,10 @@ fn main() {
             lan::lan_stop,
             lan::lan_diagnostics,
             desktop_update::desktop_download_update,
+            desktop_auth::desktop_google_sign_in,
+            desktop_auth::desktop_session_read,
+            desktop_auth::desktop_session_write,
+            desktop_auth::desktop_session_clear,
         ])
         .run(tauri::generate_context!())
         .expect("TrackForge desktop application failed to start");
