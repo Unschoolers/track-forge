@@ -1,11 +1,8 @@
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { createCloudTrackBackupsPanel } from '@/ui/components/cloudTrackBackupsPanel'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
-import type { CreatorGhostChallenge } from '@/domain/model'
 import { timeMedal } from '@/application/race/raceRecords'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -14,10 +11,10 @@ import { button, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackPreview } from '@/ui/modals/trackPreview'
-import { createTrackMarketplacePanel } from '@/ui/components/trackMarketplacePanel'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
+  readonly publish?: (track: Track) => void
   readonly importFile: (content: string) => void
   readonly close: () => void
   readonly create: () => void
@@ -85,8 +82,6 @@ export function createTrackLibraryModal(
   actions: TrackLibraryActions,
   geometry: TrackGeometryService,
   initialViewState?: TrackLibraryViewState,
-  cloud?: CloudProgressPort,
-  getCreatorGhost?: (track: Track) => CreatorGhostChallenge | undefined,
 ): HTMLElement {
   if (state.overlay.type !== 'track-library') {
     throw new Error('Track library requires a track-library overlay')
@@ -241,6 +236,11 @@ export function createTrackLibraryModal(
         const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; actions.share(track) })
         share.setAttribute('aria-label', `Share ${track.name}`)
         menu.append(share)
+        if (!readOnly && actions.publish) {
+          const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; actions.publish?.(track) })
+          publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
+          menu.append(publish)
+        }
       }
       if ((!race || racePicker) && !isSeededTrack(track)) {
         const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; actions.delete(track) }, 'danger')
@@ -301,22 +301,6 @@ export function createTrackLibraryModal(
     fileInput.value = ''
   })
   frame.body.append(libraryContent, fileInput)
-  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
-    frame.body.append(createCloudTrackBackupsPanel(cloud, state.tracks, actions.importFile))
-  }
-  if (!race && !cloud?.snapshot()?.userId) {
-    frame.body.append(element('p', 'modal-subtitle track-marketplace-sign-in', 'Sign in to browse and publish public tracks.'))
-  }
-  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.listPublicTracks && cloud.publishPublicTrack &&
-      cloud.unpublishPublicTrack && cloud.downloadPublicTrack) {
-    frame.body.append(createTrackMarketplacePanel(
-      cloud,
-      state.tracks,
-      actions.importFile,
-      track => getCreatorGhost?.(track),
-      track => validateTrack(track, geometry.get(track).path.totalLength, geometry.get(track).path),
-    ))
-  }
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
