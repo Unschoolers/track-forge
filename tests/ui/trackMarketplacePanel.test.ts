@@ -9,7 +9,8 @@ vi.mock('@/infrastructure/export/trackExport', () => ({ serializeSharedTrack: vi
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
 const mine: PublicTrackListing = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', publishedAt: 1, isOwner: true, score: 0, myVote: 0 }
-const other: PublicTrackListing = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false }
+const other: PublicTrackListing = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false,
+  preview: { environmentId: 'desert', closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] } }
 const ghost = { car: 'blue', laps: 2, time: 30, frames: [] } as unknown as CreatorGhostChallenge
 const track = { id: 'mine', name: 'My circuit', origin: 'local' } as Track
 
@@ -55,6 +56,12 @@ it('automatically browses public tracks and shows author and votes instead of pu
   await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
   expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top')
   expect(root.textContent).toContain('Alex')
+  expect(root.querySelectorAll('.track-list > .track-card')).toHaveLength(2)
+  expect(root.querySelector('.track-card .track-preview-route')?.getAttribute('d')).toBe('M 0 0L 1000 0L 500 500 Z'.replaceAll('L', ' L'))
+  expect(root.querySelector('.track-card .track-environment-dot[data-environment="desert"]')).not.toBeNull()
+  expect(root.querySelector('.track-card .track-card-name')?.textContent).toBe('My circuit')
+  expect(root.querySelector('.market-preview-unavailable')).not.toBeNull()
+  expect(cloud.downloadPublicTrack).not.toHaveBeenCalled()
   expect(root.querySelector('select')).toBeNull()
   expect(root.querySelector('[data-action="publication-publish"]')).toBeNull()
   expect(control(root, 'market-vote-up-' + mine.trackId).disabled).toBe(true)
