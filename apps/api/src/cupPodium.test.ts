@@ -60,7 +60,7 @@ beforeEach(() => {
 })
 
 it('settles all finishers with ties and retains ranks after closed withdrawal', async () => {
-  addResult('wrong-car', 50, 'blue')
+  addResult('wrong-car', 50, 'red')
   const first = addResult('first', 100)
   addResult('second', 200)
   addResult('third', 300)
@@ -91,4 +91,17 @@ it('reconciles a registered candidate once, and never grants for completion with
   expect(await reconcilePodiumCandidates(config, 'winner', close)).toBe(0)
   expect(await reconcilePodiumCandidates(config, 'missing', close)).toBe(0)
   expect(grants.size).toBe(1)
+})
+
+it('discovers an already-published first Blue Cup result without requiring a new race', async () => {
+  addResult('returning-player', 100)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close - 1)).toBe(0)
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(1)
+  expect(awards.get('returning-player')).toMatchObject({ week, car: 'blue', rank: 1, revealed: false })
+  expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(0)
+})
+
+it('does not create a candidate for players without a published Blue Cup result', async () => {
+  expect(await reconcilePodiumCandidates(config, 'no-result', close)).toBe(0)
+  expect(players.size).toBe(0)
 })

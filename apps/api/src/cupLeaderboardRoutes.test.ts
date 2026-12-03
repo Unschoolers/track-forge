@@ -165,7 +165,9 @@ it('retires participation claims and registers only published podium candidates 
     text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board, week: id, difficulty,
       car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
-  expect((await weekly('POST', week - 7, 'claim-reward')).status).toBe(409)
+  vi.mocked(settlePodium).mockResolvedValueOnce('blue:podium-racer')
+  expect((await weekly('POST', week - 7, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:podium-racer' })
+  vi.mocked(settlePodium).mockClear()
   expect((await weekly('POST', week, 'claim-reward')).status).toBe(409)
   expect((await weekly('POST', week, 'publish', 'weekly-v2', 'hard')).status).toBe(400)
   expect((await weekly('POST', week, 'publish', 'weekly-v1', 'hard')).status).toBe(200)

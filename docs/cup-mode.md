@@ -70,7 +70,7 @@ or resuming that Cup until the lineup is corrected (or a new Cup is built).
 - One worldwide leaderboard per week. The API uses board `weekly-v2` and the fixed compatibility transport slot `normal`; other difficulty values are rejected. The ranking is combined exact elapsed milliseconds; displayed Cup Score is derived from that time. Only completed rounds with measured times qualify. One best per account per week; retries are unlimited. Ties share rank.
 - Legacy `weekly-v1` results and checkpoints keep their old identity and can never qualify on the solo board or receive podium rewards. Existing Classic/Curated boards retain compatibility; custom and Nearby remain local. Historical data is not rewritten. New solo results are never counted as a local first-place championship.
 - The in-game leaderboard exposes only the current solo Weekly board and previous solo weeks, plus Classic and Curated. Legacy AI weekly results and withdrawal remain supported by the API for older clients, but neither has a control in the current leaderboard.
-- Publication is accepted only during the run's original UTC week. Card eligibility comes from a published finish on the closed solo leaderboard starting December 7, 2026. Reconciliation awards cosmetics after closure and a short grace period. No verified replay/anti-cheat guarantees or paint payouts yet.
+- Publication is accepted only during the run's original UTC week. Card eligibility comes from a published finish on the closed solo leaderboard starting November 30, 2026. Reconciliation awards cosmetics after closure and a short grace period. No verified replay/anti-cheat guarantees or paint payouts yet.
 - POST mutations keep the combined leaderboard response by default. Updated clients may request `?response=ack`; after the mutation is durable, the API returns `{ accepted: true, action: 'publish' | 'withdraw' | 'claim-reward' }`, with `weeklyReward` on a successful claim. This acknowledgement does not contain ranking data, so clients refresh the leaderboard separately. Older clients retain the combined response contract.
 
 ## Championship navigation
@@ -83,7 +83,7 @@ The future server-verified placement bonus is non-stacking: top 1% = 20 cans, to
 
 ## Season 1 racer cards
 
-From the December 7, 2026 Cup, a published eligible finish earns one card after closing and the settlement grace period. World ranks 1–3 earn Legendary. The top 5% earn Super Rare and the top 25% earn Rare after the higher tiers have been applied. The percentile cutoffs round down and the remaining finishers earn Common. Equal times share a rank.
+From the November 30, 2026 Blue Cup, a published eligible finish earns one card after closing and the settlement grace period. World ranks 1–3 earn Legendary. The top 5% earn Super Rare and the top 25% earn Rare after the higher tiers have been applied. The percentile cutoffs round down and the remaining finishers earn Common. Equal times share a rank.
 
 The private inventory records one award per Cup week. It keeps the world rank and field size independently of rank changes on the public board. A closed withdrawal removes the name and replay from the board but retains the time and car so other awards can still use the same standings. A pre-close withdrawal removes the result as before.
 
@@ -92,3 +92,5 @@ The Weekly Cup links to Garage → Racers. Reveal an earned card, equip it, or i
 ## Weekly featured-car eligibility
 
 The solo Weekly World Cup (`weekly-v2`) automatically uses the featured car for that UTC week, independent of the quick-race selection. Each round uses that car's saved garage build; stock builds remain eligible. Existing wrong-car results are ineligible for ranking, personal best, counts, neighbors and podium settlement. They are retained in storage for audit and may be replaced by any valid featured-car time, even a slower one. Wrong-car local solo checkpoints and publication entries are no longer eligible. Other Cup boards retain their existing rules.
+
+Existing first-week results are discovered on account synchronization after the Cup closes. Players do not need to republish. Only eligible Blue results qualify; the server uses the existing solo leaderboard records and no manual database edit is required.

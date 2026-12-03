@@ -69,6 +69,22 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
   const players = cosmosContainer(config, 'players')
   const closedBefore = Math.floor((now - PODIUM_SETTLEMENT_GRACE_MS) / 86_400_000) - 7
+  // The first Cup existed before candidate registration shipped. Discover the
+  // authenticated player's existing result once, then use normal reconciliation.
+  if (closedBefore >= PODIUM_CUP_START) {
+    const firstId = candidateId(PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+    const existing = await readOptional(() => players.item(firstId, userId).read<Candidate>())
+    if (!existing) {
+      const board = weeklyBoardPartition(PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+      const resultId = playerRecord(board, userId)
+      const result = await readOptional(() => cosmosContainer(config, 'records').item(resultId, board)
+        .read<{ id: string; leaderboardId: string; kind: string; car?: string }>())
+      if (result && result.id === resultId && result.leaderboardId === board &&
+          result.kind === 'casual-cup-best' && result.car === weeklyCup(PODIUM_CUP_START).car) {
+        await registerPodiumCandidate(config, userId, PODIUM_CUP_START, SOLO_CUP_DIFFICULTY)
+      }
+    }
+  }
   const pending = await withCosmosRetry(() => players.items.query<Candidate>({
     query: 'SELECT TOP 25 * FROM c WHERE c.kind = @kind AND c.status = @status AND c.week <= @closed ORDER BY c.week ASC',
     parameters: [{ name: '@kind', value: 'cup-podium-candidate' }, { name: '@status', value: 'pending' }, { name: '@closed', value: closedBefore }],

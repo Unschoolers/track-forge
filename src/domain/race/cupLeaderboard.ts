@@ -15,7 +15,7 @@ export const SOLO_WEEKLY_BOARD = 'weekly-v2' as const
 export const SOLO_CUP_DIFFICULTY = 'normal' as const
 export function isWeeklyCupBoard(board: CupBoard): board is 'weekly-v1' | 'weekly-v2' { return board === 'weekly-v1' || board === SOLO_WEEKLY_BOARD }
 export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / 86_400_000
-export const PODIUM_CUP_START = WEEKLY_CUP_START + 7
+export const PODIUM_CUP_START = WEEKLY_CUP_START
 const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
