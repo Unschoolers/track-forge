@@ -16,3 +16,7 @@ Public rows are stored separately from private backups in the existing tracks co
 | `POST /api/trackforge/tracks/public` | Publish `{ "localTrackId": "…", "content": "<Track Forge export JSON>" }`; returns listing metadata. |
 | `GET /api/trackforge/tracks/public/{trackId}` | Download one currently published, read-only export with its listing metadata. |
 | `DELETE /api/trackforge/tracks/public/{trackId}` | Unpublish only the caller's own row. |
+
+## Navigation and publication
+
+Discover public tracks in Multiplayer → Track marketplace. Track library and editor menu expose a contextual Publish action for owned, non-seeded tracks. Publishing explicitly confirms public access; unsaved editor changes must be saved first. The status query `GET /api/trackforge/tracks/public?localTrackId=...` resolves only the authenticated owner's listing. Private backups belong in Options → Profile, not the track library.
