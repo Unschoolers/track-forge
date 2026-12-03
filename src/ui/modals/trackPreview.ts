@@ -1,9 +1,9 @@
 import type { Vector2 } from '@/domain/model'
 import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { RoadPath } from '@/domain/track/pathBuilder'
+import { element } from '@/ui/dom'
 
 /** Render the same sampled centerline used by the race and editor. */
-export function createTrackPreview(path: RoadPath, firstPoint?: Vector2, environmentId?: TrackEnvironmentId): SVGSVGElement {
+export function createTrackPreview(path: { points: readonly Vector2[]; closed: boolean }, firstPoint?: Vector2, environmentId?: TrackEnvironmentId): SVGSVGElement {
   const { points, closed } = path
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.classList.add('track-preview')
@@ -51,4 +51,25 @@ export function createTrackPreview(path: RoadPath, firstPoint?: Vector2, environ
   route.classList.add('track-preview-route')
   svg.append(halo, route)
   return svg
+}
+
+const ENVIRONMENT_NAMES = {
+  grass: 'Grass', cityscape: 'City', desert: 'Desert', 'kids-room': "Kids' Room",
+} as const
+
+/** Shared track tile typography and author/environment identity. */
+export function createTrackCardCopy(name: string, author: string, environmentId?: TrackEnvironmentId): HTMLElement {
+  const copy = element('span', 'track-card-copy')
+  copy.append(element('strong', 'track-card-name', name))
+  const creator = element('span', 'track-card-creator')
+  if (environmentId !== undefined) {
+    const dot = element('span', 'track-environment-dot')
+    dot.dataset.environment = environmentId
+    dot.setAttribute('title', ENVIRONMENT_NAMES[environmentId])
+    dot.setAttribute('aria-label', `${ENVIRONMENT_NAMES[environmentId]} environment`)
+    creator.append(dot)
+  }
+  creator.append(element('span', 'track-creator-name', author))
+  copy.append(creator)
+  return copy
 }

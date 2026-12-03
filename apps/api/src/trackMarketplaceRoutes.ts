@@ -7,7 +7,7 @@ import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { TrackMarketplace } from './trackMarketplace.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
 
-export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'unpublish') {
+export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'unpublish' | 'vote') {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
     try {
@@ -19,9 +19,22 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config))
       if (action === 'list') {
         if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+        const localTrackId = request.query.get('localTrackId')
+        if (localTrackId !== null) return response(200, await marketplace.findOwned(userId, localTrackId), origin)
         const cursor = request.query.get('cursor') ?? undefined
         if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
-        return response(200, await marketplace.list(userId, cursor), origin)
+        const sort = request.query.get('sort') ?? 'new'
+        if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
+        return response(200, await marketplace.list(userId, cursor, sort), origin)
+      }
+      if (action === 'vote') {
+        if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+        const raw = await request.text()
+        if (Buffer.byteLength(raw, 'utf8') > 1024) throw new HttpError(413, 'Vote is too large.')
+        let body: { revision?: unknown; value?: unknown }
+        try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid vote.') }
+        if (!body || typeof body !== 'object') throw new HttpError(400, 'Invalid vote.')
+        return response(200, await marketplace.vote(userId, request.params.trackId ?? '', body.revision, body.value), origin)
       }
       if (action === 'download') {
         if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
@@ -52,3 +65,5 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
 
 app.http('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })
 app.http('trackForgePublicTrack', { methods: ['GET', 'DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}', handler: (request, context) => marketplaceHandler(request.method === 'DELETE' ? 'unpublish' : 'download')(request, context) })
+
+app.http('trackForgePublicTrackVote', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public/{trackId}/vote', handler: marketplaceHandler('vote') })

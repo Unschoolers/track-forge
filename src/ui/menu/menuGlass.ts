@@ -105,7 +105,8 @@ export function attachMenuGlass(
     const hasContent = (surface: HTMLElement) => [...surface.childNodes].some(node =>
       node instanceof Element ? !node.matches('lg-panel') : Boolean(node.textContent?.trim()))
     const candidates = [...screen.querySelectorAll<HTMLElement>(groupSelector)].filter(surface =>
-      visible(surface) && !surface.closest(actionsSelector) && (!surface.matches(explicitGlassGroups) || hasContent(surface)))
+      visible(surface) && !surface.closest(actionsSelector) &&
+       !(library && surface.closest('.track-card')) && (!surface.matches(explicitGlassGroups) || hasContent(surface)))
     // The outer semantic group owns the lens. Nested surfaces remain foreground paint.
     const groups = candidates.filter(surface => !candidates.some(other => other !== surface && other.contains(surface)))
     const actions = [...screen.querySelectorAll<HTMLElement>(actionsSelector)]

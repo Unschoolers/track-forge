@@ -34,6 +34,7 @@ export function createEditorMenuModal(
   trackName: string, environmentId: TrackEnvironmentId, routeKind: RouteKind, actions: {
     readonly close: () => void
     readonly share: () => void
+    readonly publish?: (() => void) | undefined
     readonly save: () => void
     readonly race: () => void
     readonly saveAs: () => void
@@ -74,6 +75,7 @@ export function createEditorMenuModal(
     readOnly ? saveAs : button('SAVE TRACK', 'menu-save', actions.save, 'button button-primary'),
     secondary,
   )
+  if (!readOnly && actions.publish) frame.body.append(button('Publish to marketplace', 'menu-publish', actions.publish))
   if (!readOnly) frame.body.append(settings)
   frame.body.append(button('RETURN HOME', 'editor-home', actions.home, 'button button-danger'))
   return frame.overlay

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { digest } from './trackBackup.js'
 import { HttpError } from './http.js'
-import { TrackMarketplace, publicTrackId, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
+import { TrackMarketplace, publicTrackId, publicTrackVoteScore, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
 import { encodeContent } from './compressedContent.js'
 
 vi.mock('./publicationValidation.js', () => ({ validatePublication: vi.fn() }))
@@ -13,10 +13,10 @@ const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 6,
 function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTrackRow>; store: TrackMarketplaceStore } {
   const rows = new Map<string, PublicTrackRow>()
   const store: TrackMarketplaceStore = {
-    async publish(userId, localTrackId, source, author, authorVerified, now) {
+    async publish(userId, localTrackId, source, author, authorVerified, now, preview) {
       const trackId = publicTrackId(userId, localTrackId)
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision: digest(source),
-        name: 'Harbor', author, authorVerified, publishedAt: now, payload: encodeContent(source, 6_000_000) }
+        name: 'Harbor', author, authorVerified, publishedAt: now, ...(preview ? { preview } : {}), payload: encodeContent(source, 6_000_000) }
       rows.set(trackId, row)
       return row
     },
@@ -27,6 +27,8 @@ function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTra
     },
     async list() { return { rows: [...rows.values()] } },
     async read(trackId) { return rows.get(trackId) ?? null },
+    async readVote() { return 0 },
+    async vote() { throw new Error('Not exercised by publication fixture') },
   }
   return { marketplace: new TrackMarketplace(store), rows, store }
 }
@@ -71,4 +73,34 @@ it('does not let another account unpublish and returns only currently public row
   expect((await marketplace.list('111')).items).toHaveLength(0)
   await expect(marketplace.download('111', listing.trackId)).rejects.toMatchObject({ status: 404 })
   expect(rows.size).toBe(0)
+})
+
+it('looks up only the authenticated owner’s listing and rejects invalid votes', async () => {
+  const { marketplace, store } = fixture()
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+    signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
+  const published = await marketplace.publish('111', 'local-1', content, 10)
+  expect(await marketplace.findOwned('111', 'local-1')).toMatchObject({ items: [{ trackId: published.trackId, isOwner: true }] })
+  expect(await marketplace.findOwned('222', 'local-1')).toEqual({ items: [] })
+  const vote = vi.spyOn(store, 'vote')
+  await expect(marketplace.vote('222', published.trackId, published.revision, 2)).rejects.toMatchObject({ status: 400 })
+  expect(vote).not.toHaveBeenCalled()
+})
+
+it('computes absolute vote transitions, including change and withdrawal', () => {
+  expect(publicTrackVoteScore(0, 0, 1)).toBe(1)
+  expect(publicTrackVoteScore(1, 1, 1)).toBe(1)
+  expect(publicTrackVoteScore(1, 1, -1)).toBe(-1)
+  expect(publicTrackVoteScore(-1, -1, 0)).toBe(0)
+})
+
+it('persists only the validated route thumbnail in public listing metadata', async () => {
+  const { marketplace } = fixture()
+  const preview = { environmentId: 'desert' as const, closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] }
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+    signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false, preview })
+  await expect(marketplace.publish('111', 'local-1', content, 10)).resolves.toMatchObject({ preview })
+  const page = await marketplace.list('222')
+  expect(page.items[0]).toMatchObject({ preview })
+  expect(page.items[0]).not.toHaveProperty('payload')
 })

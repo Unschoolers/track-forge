@@ -2,7 +2,6 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { Preferences } from '@/application/ports/storage'
 import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
@@ -315,11 +314,15 @@ describe('modal application flows', () => {
     const { root, port } = setup(state({ type: 'track-library', purpose: 'edit' }))
     const card = root.querySelector('.track-card')
     const actions = card?.querySelectorAll<HTMLButtonElement>('.track-icon-action')
-    expect([...actions ?? []].map(action => action.textContent)).toEqual(['SHARE', 'DELETE'])
+    expect([...actions ?? []].map(action => action.textContent)).toEqual(['SHARE', 'Publish', 'DELETE'])
     for (const action of actions ?? []) {
       expect(action.querySelector('svg path')).not.toBeNull()
       expect(action.getAttribute('aria-label')).toBeTruthy()
     }
+    const publish = card?.querySelector<HTMLButtonElement>('[data-action="publish-incomplete"]')
+    expect(publish).not.toBeNull()
+    publish?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-publication', track: incomplete })
     const select = card?.querySelector('.track-card-select')
     expect(select?.children[0]?.classList.contains('track-preview')).toBe(true)
     expect(select?.children[1]?.classList.contains('track-card-copy')).toBe(true)
@@ -801,27 +804,18 @@ it('exposes only the unified Share action for personal tracks', () => {
   expect(menu?.open).toBe(false)
 })
 
-it('shows the public market in the edit library only when public track capabilities are available', () => {
+it('exposes contextual publication without embedding marketplace browsing in the library', () => {
+  const personal = { ...ready, origin: 'local' as const }
+  const downloaded = { ...ready, id: asTrackId('downloaded'), origin: 'imported' as const }
+  const publish = vi.fn()
   const actions = {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    share: vi.fn(), publish, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
     selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
   }
-  const cloud = {
-    snapshot: () => ({ userId: '123', trackBackupsAllowed: true }),
-    listPublicTracks: vi.fn(async () => ({ items: [] })),
-    publishPublicTrack: vi.fn(async () => ({})),
-    unpublishPublicTrack: vi.fn(async () => {}),
-    downloadPublicTrack: vi.fn(async () => ({ content: '' })),
-  }
-  const library = { ...state({ type: 'track-library', purpose: 'edit' }), tracks: [ready] }
-  const edit = createTrackLibraryModal(library, actions, new TrackGeometryService(), undefined,
-    cloud as unknown as CloudProgressPort, () => undefined)
-  expect(edit.querySelector('[data-action="market-list"]')).not.toBeNull()
-
-  const race = createTrackLibraryModal({ ...library, overlay: { type: 'track-library', purpose: 'race' } }, actions,
-    new TrackGeometryService(), undefined, cloud as unknown as CloudProgressPort, () => undefined)
-  expect(race.querySelector('[data-action="market-list"]')).toBeNull()
-
-  const signedOut = createTrackLibraryModal(library, actions, new TrackGeometryService())
-  expect(signedOut.textContent).toContain('Sign in to browse and publish public tracks.')
+  const library = { ...state({ type: 'track-library', purpose: 'edit' }), tracks: [personal, downloaded] }
+  const edit = createTrackLibraryModal(library, actions, new TrackGeometryService())
+  expect(edit.querySelector('[data-action="market-list"]')).toBeNull()
+  expect(edit.querySelector('[data-action="publish-downloaded"]')).toBeNull()
+  edit.querySelector<HTMLButtonElement>('[data-action="publish-ready"]')?.click()
+  expect(publish).toHaveBeenCalledWith(personal)
 })

@@ -1,5 +1,6 @@
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
@@ -75,6 +76,8 @@ export interface CloudTrackPage {
 }
 
 /** Public marketplace metadata returned by the authenticated track catalog. */
+export type PublicTrackVote = -1 | 0 | 1
+export type PublicTrackSort = 'new' | 'top'
 export interface PublicTrackListing {
   readonly trackId: string
   /** SHA-256 digest of the exact UTF-8 content payload. */
@@ -83,6 +86,9 @@ export interface PublicTrackListing {
   readonly author: string
   readonly publishedAt: number
   readonly isOwner: boolean
+  readonly score: number
+  readonly myVote: PublicTrackVote
+  readonly preview?: TrackCatalogPreview
 }
 export interface PublicTrackPage {
   readonly items: readonly PublicTrackListing[]
@@ -148,9 +154,11 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
-  listPublicTracks?(cursor?: string): Promise<PublicTrackPage>
+  listPublicTracks?(cursor?: string, sort?: PublicTrackSort): Promise<PublicTrackPage>
+  votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
   downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
   requestAccountDeletion?(): Promise<void>
   reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
@@ -488,6 +496,18 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+  async findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> {
+    if (!localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    return this.accountRequest('tracks/public?' + new URLSearchParams({ localTrackId }), { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 1) throw new Error('Invalid publication status.')
+      if (!value.items.length) return null
+      const listing = decodePublicTrack(value.items[0])
+      if (!listing.isOwner) throw new Error('Invalid publication owner.')
+      return listing
+    })
+  }
+
   async publishPublicTrack(localTrackId: string, content: string): Promise<PublicTrackListing> {
     if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
     validatePublicTrackContent(content)
@@ -514,14 +534,25 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
-  async listPublicTracks(cursor?: string): Promise<PublicTrackPage> {
+  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new'): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
-    const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}) })
+    const query = params.size ? '?' + params : ''
     return this.accountRequest('tracks/public' + query, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
           (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
       return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+    })
+  }
+
+  async votePublicTrack(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing> {
+    if (!isDigest(trackId) || !isDigest(revision) || (value !== -1 && value !== 0 && value !== 1)) throw new Error('Invalid public vote.')
+    return this.accountRequest('tracks/public/' + trackId + '/vote', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, value }) }, async response => {
+      const listing = decodePublicTrack(await response.json())
+      if (listing.trackId !== trackId || listing.revision !== revision || listing.isOwner || listing.myVote !== value) throw new Error('Invalid vote acknowledgement.')
+      return listing
     })
   }
 
@@ -807,8 +838,12 @@ function decodePublicTrack(value: unknown): PublicTrackListing {
       typeof value.author !== 'string' || !value.author.trim() || value.author.length > 64 ||
       typeof value.publishedAt !== 'number' || !Number.isSafeInteger(value.publishedAt) || value.publishedAt < 0 ||
       typeof value.isOwner !== 'boolean') throw new Error('Invalid public track listing.')
+  const score = value.score ?? 0
+  const myVote = value.myVote ?? 0
+  if (typeof score !== 'number' || !Number.isSafeInteger(score) || (myVote !== -1 && myVote !== 0 && myVote !== 1)) throw new Error('Invalid public vote data.')
+  const preview = decodeCatalogPreview(value.preview)
   return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
-    publishedAt: value.publishedAt, isOwner: value.isOwner }
+    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}) }
 }
 function decodePersonalItem(value: unknown): PersonalSyncItem {
   if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||

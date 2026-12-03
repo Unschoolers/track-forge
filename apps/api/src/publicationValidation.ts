@@ -1,8 +1,9 @@
+import type { TrackCatalogPreview } from '../../../src/domain/track/catalogPreview.js'
 import { digest } from './trackBackup.js'
 
 export type PublicationValidation =
   | { readonly valid: false; readonly reason: string }
-  | { readonly valid: true; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean }
+  | { readonly valid: true; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview }
 
 interface ValidatorModule {
   validateTrack(content: string): Promise<PublicationValidation>

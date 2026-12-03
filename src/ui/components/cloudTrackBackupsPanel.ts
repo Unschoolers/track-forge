@@ -2,17 +2,16 @@ import type { CloudProgressPort, CloudTrackRevision } from '@/application/progre
 import type { Track } from '@/domain/model'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { serializeTrack } from '@/infrastructure/export/trackExport'
-import { element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
 /** Explicit private backups; no upload or local replacement occurs on opening this screen. */
 export function createCloudTrackBackupsPanel(client: CloudProgressPort, tracks: readonly Track[],
   importCopy: (content: string) => void): HTMLElement {
-  const root = element('section', 'quest-view')
+  const root = createUiSurface('section', 'setup-section')
   const owner = client.snapshot()?.userId
   const saved = tracks.filter(track => !isSeededTrack(track))
-  const details = element('details')
-  details.append(element('summary', 'quest-period-title', 'Cloud track backups'))
+  root.append(element('h3', 'setup-label', 'Private track backups'))
   const body = element('div', 'quest-view')
   const status = element('p', 'modal-subtitle')
   status.setAttribute('role', 'status')
@@ -81,8 +80,7 @@ export function createCloudTrackBackupsPanel(client: CloudProgressPort, tracks: 
   }
   body.append(element('p', 'quest-reset', 'Private revision backups. Restore imports a separate read-only original; Save as creates an editable copy. No public publishing or local overwrite.'),
     select, backup, refresh, status, list, more)
-  details.append(body)
-  root.append(details)
+  root.append(body)
   render()
   return root
 }

@@ -34,7 +34,7 @@ export function createNearbyRaceModal(
   nearby: NearbyRace,
   actions: { close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void; scanTracks: () => void;
     saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
-    downloadDiagnostics: () => Promise<boolean>;
+    downloadDiagnostics: () => Promise<boolean>; openMarket?: () => void;
   },
   connections?: NearbyConnectionModes,
   preview?: HTMLElement,
@@ -55,6 +55,11 @@ export function createNearbyRaceModal(
   }
   switch (phase) {
     case 'idle':
+      if (actions.openMarket) {
+        const market = button('Track marketplace', 'nearby-market', actions.openMarket, 'button')
+        market.append(element('span', 'market-entry-caption', 'Discover and download community circuits'))
+        frame.body.append(market)
+      }
       if (connections) {
         const section = element('section', 'setup-section')
         section.append(element('h3', 'setup-label', 'CONNECTION'))

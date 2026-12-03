@@ -1,23 +1,20 @@
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
-import { createCloudTrackBackupsPanel } from '@/ui/components/cloudTrackBackupsPanel'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { AppSnapshot } from '@/application/appState'
-import type { CreatorGhostChallenge } from '@/domain/model'
 import { timeMedal } from '@/application/race/raceRecords'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
-import { createTrackPreview } from '@/ui/modals/trackPreview'
-import { createTrackMarketplacePanel } from '@/ui/components/trackMarketplacePanel'
+import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
+  readonly publish?: (track: Track) => void
   readonly importFile: (content: string) => void
   readonly close: () => void
   readonly create: () => void
@@ -63,13 +60,6 @@ export function restoreTrackLibraryViewState(modal: HTMLElement, state: TrackLib
 const OFFICIAL_TRACKS = OFFICIAL_COURSES.map(({ track }) => track)
 const OFFICIAL_TRACK_IDS = new Set(OFFICIAL_TRACKS.map(track => track.id))
 
-const ENVIRONMENT_NAMES = {
-  grass: 'Grass',
-  cityscape: 'City',
-  desert: 'Desert',
-  'kids-room': "Kids' Room",
-} as const
-
 /** Favorites float above recently edited tracks without changing persisted edit dates. */
 export function orderLibraryTracks(tracks: readonly Track[], favoriteIds: readonly string[] = []): readonly Track[] {
   const favorites = new Set(favoriteIds)
@@ -85,8 +75,6 @@ export function createTrackLibraryModal(
   actions: TrackLibraryActions,
   geometry: TrackGeometryService,
   initialViewState?: TrackLibraryViewState,
-  cloud?: CloudProgressPort,
-  getCreatorGhost?: (track: Track) => CreatorGhostChallenge | undefined,
 ): HTMLElement {
   if (state.overlay.type !== 'track-library') {
     throw new Error('Track library requires a track-library overlay')
@@ -188,7 +176,7 @@ export function createTrackLibraryModal(
     const readOnly = isSharedTrack(track)
     const path = geometry.get(track).path
     const validation = validateTrack(track, path.totalLength)
-    const card = element('article', `track-card${race ? '' : ' edit'}${track.id === state.currentTrack?.id ? ' selected' : ''}`)
+    const card = createUiSurface('article', `track-card${race ? '' : ' edit'}${track.id === state.currentTrack?.id ? ' selected' : ''}`)
     const select = button('', race ? `select-race-${track.id}` : `select-edit-${track.id}`,
       () => race ? actions.selectForRace(track.id) : actions.selectForEdit(track.id), 'track-card-select')
     const action = race ? cupSelection ? 'Add' : nearbyHosting ? 'Host' : 'Race' : readOnly ? 'View' : 'Edit'
@@ -196,16 +184,7 @@ export function createTrackLibraryModal(
     select.disabled = race && !validation.ready
 
     const preview = createTrackPreview(path, track.points[0], track.environmentId)
-    const copy = element('span', 'track-card-copy')
-    copy.append(element('strong', 'track-card-name', track.name))
-    const creator = element('span', 'track-card-creator')
-    const environment = normalizeTrackEnvironmentId(track.environmentId)
-    const dot = element('span', 'track-environment-dot')
-    dot.dataset.environment = environment
-    dot.setAttribute('title', ENVIRONMENT_NAMES[environment])
-    dot.setAttribute('aria-label', `${ENVIRONMENT_NAMES[environment]} environment`)
-    creator.append(dot, element('span', 'track-creator-name', track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator')))
-    copy.append(creator)
+    const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
     if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
     if (!validation.ready) {
       const status = element('span', 'track-card-unavailable',
@@ -241,6 +220,11 @@ export function createTrackLibraryModal(
         const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; actions.share(track) })
         share.setAttribute('aria-label', `Share ${track.name}`)
         menu.append(share)
+        if (!readOnly && (!race || racePicker) && actions.publish) {
+          const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; actions.publish?.(track) })
+          publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
+          menu.append(publish)
+        }
       }
       if ((!race || racePicker) && !isSeededTrack(track)) {
         const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; actions.delete(track) }, 'danger')
@@ -301,22 +285,6 @@ export function createTrackLibraryModal(
     fileInput.value = ''
   })
   frame.body.append(libraryContent, fileInput)
-  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
-    frame.body.append(createCloudTrackBackupsPanel(cloud, state.tracks, actions.importFile))
-  }
-  if (!race && !cloud?.snapshot()?.userId) {
-    frame.body.append(element('p', 'modal-subtitle track-marketplace-sign-in', 'Sign in to browse and publish public tracks.'))
-  }
-  if (!race && cloud?.snapshot()?.trackBackupsAllowed && cloud.listPublicTracks && cloud.publishPublicTrack &&
-      cloud.unpublishPublicTrack && cloud.downloadPublicTrack) {
-    frame.body.append(createTrackMarketplacePanel(
-      cloud,
-      state.tracks,
-      actions.importFile,
-      track => getCreatorGhost?.(track),
-      track => validateTrack(track, geometry.get(track).path.totalLength, geometry.get(track).path),
-    ))
-  }
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),

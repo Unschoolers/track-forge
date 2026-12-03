@@ -1,79 +1,129 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { CloudProgressPort, PublicTrackListing, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
-import { createTrackMarketplacePanel } from '@/ui/components/trackMarketplacePanel'
+import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 
 vi.mock('@/infrastructure/export/trackExport', () => ({ serializeSharedTrack: vi.fn(async () => 'signed track') }))
+afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
-const mine = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', authorVerified: true, publishedAt: 1, isOwner: true }
-const other = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false }
+const mine: PublicTrackListing = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', publishedAt: 1, isOwner: true, score: 0, myVote: 0 }
+const other: PublicTrackListing = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false,
+  preview: { environmentId: 'desert', closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] } }
 const ghost = { car: 'blue', laps: 2, time: 30, frames: [] } as unknown as CreatorGhostChallenge
-const tracks = [
-  { id: 'mine', name: 'My circuit', origin: 'local' },
-  { id: 'shared', name: 'Shared', origin: 'imported' },
-  { id: 'official-1', name: 'Official', origin: 'seeded' },
-] as Track[]
-function setup(getGhost: (track: Track) => CreatorGhostChallenge | undefined = () => ghost, ready = true) {
-  const importCopy = vi.fn()
+const track = { id: 'mine', name: 'My circuit', origin: 'local' } as Track
+
+function fixture() {
+  let listing: PublicTrackListing = other
   const cloud = {
     snapshot: () => ({ userId: '123', trackBackupsAllowed: true }),
-    listPublicTracks: vi.fn(async () => ({ items: [mine, other] })),
+    listPublicTracks: vi.fn(async () => ({ items: [mine, listing] })),
+    findPublicTrack: vi.fn<() => Promise<PublicTrackListing | null>>(async () => null),
     publishPublicTrack: vi.fn(async () => mine),
     unpublishPublicTrack: vi.fn(async () => {}),
     downloadPublicTrack: vi.fn(async () => ({ ...other, content: 'downloaded' })),
+    votePublicTrack: vi.fn(async (_trackId: string, _revision: string, value: PublicTrackVote) => {
+      listing = { ...listing, myVote: value, score: listing.score - listing.myVote + value }
+      return listing
+    }),
   }
-  const root = createTrackMarketplacePanel(cloud as unknown as CloudProgressPort, tracks, importCopy, getGhost, () => ({ ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' }))
+  return { cloud, client: cloud as unknown as CloudProgressPort }
+}
+function control(root: HTMLElement, action: string): HTMLButtonElement {
+  const button = root.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+  if (!button) throw new Error('Missing ' + action)
+  return button
+}
+function browse() {
+  const { cloud, client } = fixture()
+  const importCopy = vi.fn()
+  const root = createTrackMarketModal(client, vi.fn(), importCopy)
   document.body.append(root)
   return { root, cloud, importCopy }
 }
+function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true, existing = false) {
+  const { cloud, client } = fixture()
+  if (existing) cloud.findPublicTrack.mockResolvedValue(mine)
+  const root = createTrackPublicationModal(client, track, vi.fn(), savedGhost,
+    { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' })
+  document.body.append(root)
+  return { root, cloud }
+}
 
-it('lists public tracks with authors, and only offers unpublish on your own', async () => {
-  const { root } = setup()
-  root.querySelector<HTMLButtonElement>('[data-action="market-list"]')?.click()
+it('automatically browses public tracks and shows author and votes instead of publishing controls', async () => {
+  const { root, cloud } = browse()
   await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
+  expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top')
   expect(root.textContent).toContain('Alex')
-  expect(root.querySelectorAll('[data-action^="market-unpublish-"]')).toHaveLength(1)
-  expect([...root.querySelectorAll('select option')].map(node => node.textContent)).toEqual(['My circuit'])
-  root.remove()
+  expect(root.querySelectorAll('.track-list > .track-card')).toHaveLength(2)
+  expect(root.querySelector('.track-card .track-preview-route')?.getAttribute('d')).toBe('M 0 0L 1000 0L 500 500 Z'.replaceAll('L', ' L'))
+  expect(root.querySelector('.track-card .track-environment-dot[data-environment="desert"]')).not.toBeNull()
+  expect(root.querySelector('.track-card .track-card-name')?.textContent).toBe('My circuit')
+  expect(root.querySelector('.market-preview-unavailable')).not.toBeNull()
+  expect(cloud.downloadPublicTrack).not.toHaveBeenCalled()
+  expect(root.querySelector('select')).toBeNull()
+  expect(root.querySelector('[data-action="publication-publish"]')).toBeNull()
+  expect(control(root, 'market-vote-up-' + mine.trackId).disabled).toBe(true)
+  await vi.waitFor(() => expect(control(root, 'market-sort-new').disabled).toBe(false))
+  control(root, 'market-sort-new').click()
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'new'))
 })
 
-it('downloads through the existing import flow and publishes signed personal tracks', async () => {
-  const { root, cloud, importCopy } = setup()
-  root.querySelector<HTMLButtonElement>('[data-action="market-publish"]')?.click()
-  await vi.waitFor(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith('mine', 'signed track'))
-  expect(serializeSharedTrack).toHaveBeenCalledWith(tracks[0], ghost)
-  await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-action="market-list"]')?.disabled).toBe(false))
-  root.querySelector<HTMLButtonElement>('[data-action="market-list"]')?.click()
-  await vi.waitFor(() => expect(root.querySelector(`[data-action="market-download-${other.trackId}"]`)).not.toBeNull())
-  root.querySelector<HTMLButtonElement>(`[data-action="market-download-${other.trackId}"]`)?.click()
+it('sets, reverses and withdraws one vote, updating the score after server acknowledgement', async () => {
+  const { root, cloud } = browse()
+  const up = 'market-vote-up-' + other.trackId, down = 'market-vote-down-' + other.trackId
+  await vi.waitFor(() => expect(control(root, up).disabled).toBe(false))
+  control(root, up).click()
+  await vi.waitFor(() => expect(control(root, up).getAttribute('aria-pressed')).toBe('true'))
+  expect(cloud.votePublicTrack).toHaveBeenLastCalledWith(other.trackId, other.revision, 1)
+  expect(root.querySelector('[aria-label="Score 1"]')).not.toBeNull()
+  await vi.waitFor(() => expect(control(root, down).disabled).toBe(false))
+  control(root, down).click()
+  await vi.waitFor(() => expect(control(root, down).getAttribute('aria-pressed')).toBe('true'))
+  expect(root.querySelector('[aria-label="Score -1"]')).not.toBeNull()
+  await vi.waitFor(() => expect(control(root, down).disabled).toBe(false))
+  control(root, down).click()
+  await vi.waitFor(() => expect(control(root, down).getAttribute('aria-pressed')).toBe('false'))
+  expect(cloud.votePublicTrack).toHaveBeenLastCalledWith(other.trackId, other.revision, 0)
+})
+
+it('downloads through the existing import path and cancels if the screen closes', async () => {
+  const { root, cloud, importCopy } = browse()
+  const download = 'market-download-' + other.trackId
+  await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
+  control(root, download).click()
   await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded'))
-  root.remove()
-})
-
-it('does not import after the account changes during download', async () => {
-  const { root, cloud, importCopy } = setup()
-  let finish!: (item: typeof other & { content: string }) => void
+  await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
+  let finish!: (item: PublicTrackListing & { content: string }) => void
   cloud.downloadPublicTrack.mockImplementation(() => new Promise(resolve => { finish = resolve }))
-  root.querySelector<HTMLButtonElement>('[data-action="market-list"]')?.click()
-  await vi.waitFor(() => expect(root.querySelector(`[data-action="market-download-${other.trackId}"]`)).not.toBeNull())
-  root.querySelector<HTMLButtonElement>(`[data-action="market-download-${other.trackId}"]`)?.click()
+  control(root, download).click()
   root.remove()
-  finish({ ...other, content: 'downloaded' })
+  finish({ ...other, content: 'cancelled' })
   await vi.waitFor(() => expect(root.textContent).toContain('cancelled'))
-  expect(importCopy).not.toHaveBeenCalled()
+  expect(importCopy).toHaveBeenCalledTimes(1)
 })
 
-it('requires a saved ghost and race-ready track before publishing', async () => {
-  const noGhost = setup(() => undefined)
-  noGhost.root.querySelector<HTMLButtonElement>('[data-action="market-publish"]')?.click()
-  await vi.waitFor(() => expect(noGhost.root.textContent).toContain('Race this track'))
+it('publishes the selected track without a dropdown, and unpublishes the exact owned listing', async () => {
+  const { root, cloud } = publication(ghost)
+  await vi.waitFor(() => expect(control(root, 'publication-publish').disabled).toBe(false))
+  expect(root.querySelector('select')).toBeNull()
+  control(root, 'publication-publish').click()
+  await vi.waitFor(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith('mine', 'signed track'))
+  expect(serializeSharedTrack).toHaveBeenCalledWith(track, ghost)
+  await vi.waitFor(() => expect(control(root, 'publication-publish').textContent).toBe('Update publication'))
+  control(root, 'publication-unpublish').click()
+  await vi.waitFor(() => expect(cloud.unpublishPublicTrack).toHaveBeenCalledWith(mine.trackId))
+})
+
+it('blocks publishing incomplete tracks or missing ghosts, without blocking unpublish', async () => {
+  const noGhost = publication(undefined, true, true)
+  await vi.waitFor(() => expect(control(noGhost.root, 'publication-unpublish').disabled).toBe(false))
+  expect(noGhost.root.textContent).toContain('Complete a race')
+  expect(control(noGhost.root, 'publication-publish').disabled).toBe(true)
   expect(noGhost.cloud.publishPublicTrack).not.toHaveBeenCalled()
-  noGhost.root.remove()
-  const unfinished = setup(() => ghost, false)
-  unfinished.root.querySelector<HTMLButtonElement>('[data-action="market-publish"]')?.click()
-  await vi.waitFor(() => expect(unfinished.root.textContent).toContain('Close the circuit'))
-  expect(unfinished.cloud.publishPublicTrack).not.toHaveBeenCalled()
-  unfinished.root.remove()
+  const unfinished = publication(ghost, false)
+  await vi.waitFor(() => expect(unfinished.cloud.findPublicTrack).toHaveBeenCalled())
+  expect(unfinished.root.textContent).toContain('Close the circuit')
+  expect(control(unfinished.root, 'publication-publish').disabled).toBe(true)
 })

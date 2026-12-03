@@ -16,3 +16,17 @@ Public rows are stored separately from private backups in the existing tracks co
 | `POST /api/trackforge/tracks/public` | Publish `{ "localTrackId": "…", "content": "<Track Forge export JSON>" }`; returns listing metadata. |
 | `GET /api/trackforge/tracks/public/{trackId}` | Download one currently published, read-only export with its listing metadata. |
 | `DELETE /api/trackforge/tracks/public/{trackId}` | Unpublish only the caller's own row. |
+
+## Navigation and publication
+
+Discover public tracks in Multiplayer → Track marketplace. Track library and editor menu expose a contextual Publish action for owned, non-seeded tracks. Publishing explicitly confirms public access; unsaved editor changes must be saved first. The status query `GET /api/trackforge/tracks/public?localTrackId=...` resolves only the authenticated owner's listing. Private backups belong in Options → Profile, not the track library.
+
+## Community votes
+
+The marketplace supports New and globally ranked Top (net upvotes minus downvotes); neutral legacy listings rank between positive and negative scores. Each authenticated account has at most one reversible vote per publication, cannot vote for its own track, and sends the displayed revision to prevent voting on a stale update. Tapping a selected arrow withdraws the vote. Votes remain through updates; unpublishing then republishing creates a new voting epoch.
+
+Votes are separate documents in the existing track partition; an ETag-protected transactional batch changes a vote and the aggregate score together. Catalog queries only project metadata; account deletion erases votes and subtracts active contributions. Inactive votes are inaccessible from the public listing. The vote endpoint is `POST /api/trackforge/tracks/public/{trackId}/vote` with `{ "revision": "...", "value": -1 | 0 | 1 }`. Listing accepts `sort=top` or `sort=new`.
+
+## Shared track tile layout
+
+Public discovery reuses the Track Garage's two-column grid, track-card identity, environment dot, sampled-centerline SVG renderer and visibility-limited Liquid Glass optics. Voting and download controls replace the local favorite and management actions. The validated server route generates a thumbnail (at most 128 normalized points), included in the catalog metadata projection. Browsing does not fetch signed payloads or ghosts. Existing publications lacking this optional metadata display a preview-unavailable placeholder until the author updates the publication.

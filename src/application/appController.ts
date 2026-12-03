@@ -568,8 +568,25 @@ export class AppController {
         this.startRace()
         break
       case 'open-nearby':
-        if (this.dependencies.nearby) this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
+        if (this.dependencies.nearby || this.dependencies.cloudProgress) this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
+      case 'open-track-market':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'nearby' && (!this.dependencies.nearby || this.dependencies.nearby.snapshot().phase === 'idle')) {
+          this.update({ ...this.state, overlay: { type: 'track-market' }, ...this.librarySnapshot(), notice: null })
+        }
+        break
+      case 'open-track-publication': {
+        const returnTo = this.state.overlay
+        if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu') break
+        const track = returnTo.type === 'editor-menu' ? this.state.currentTrack : this.library.list().find(item => item.id === command.track.id)
+        if (!track || isSeededTrack(track) || isSharedTrack(track)) break
+        if (returnTo.type === 'editor-menu' && this.editorExitFlow.isDirty()) {
+          this.update({ ...this.state, notice: 'Save your track before publishing.' })
+          break
+        }
+        this.update({ ...this.state, overlay: { type: 'track-publication', track, returnTo }, notice: null })
+        break
+      }
       case 'scan-nearby':
         if (this.state.overlay.type === 'nearby') {
           this.dependencies.nearby?.scan(this.state.preferences.car)
@@ -868,7 +885,7 @@ export class AppController {
         break
       }
       case 'import-track':
-        this.importTrack(command.content)
+        this.importTrack(command.content, command.preserveUi)
         break
       case 'select-track-for-edit':
         this.selectTrackForEdit(command.id)
@@ -1179,7 +1196,11 @@ export class AppController {
       this.editorExitFlow.resolve('cancel')
       return
     }
-    if (overlay.type === 'track-share' || overlay.type === 'track-delete') {
+    if (overlay.type === 'track-market') {
+      this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
+      return
+    }
+    if (overlay.type === 'track-publication' || overlay.type === 'track-share' || overlay.type === 'track-delete') {
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return
     }

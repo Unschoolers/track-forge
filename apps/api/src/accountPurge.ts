@@ -4,6 +4,7 @@ import type { ApiConfig } from './config.js'
 import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { deletionJobId, ownsCupRecord } from './accountDeletionContract.js'
 import { digest, isDigest } from './trackBackup.js'
+import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
 
 type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string }
 const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId FROM c WHERE '
@@ -64,6 +65,11 @@ export async function purgeAccountData(config: ApiConfig, userId: string): Promi
     await deleteOwned(records, row, row.leaderboardId)
   }
   for (const row of await readOwner(tracks, userId)) {
+    if (row.kind === 'public-track-vote') {
+      if (row.userId !== userId || !isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
+      await erasePublicTrackVote(tracks, userId, row.trackId)
+      continue
+    }
     if (row.userId !== userId || !isDigest(row.trackId) ||
         (row.kind === 'public-track'
           ? row.id !== 'published'

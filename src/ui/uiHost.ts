@@ -38,6 +38,8 @@ import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/compone
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
+import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
+import { validateTrack } from '@/domain/track/trackValidation'
 import { button, element } from '@/ui/dom'
 import { createEditorExitModal } from '@/ui/modals/editorExitModal'
 import { createAppExitModal } from '@/ui/modals/appExitModal'
@@ -419,7 +421,7 @@ export class DomUiHost implements UiHost {
       screen = createHomeScreen(state, {
             edit: () => openLibrary('edit'),
             race: () => openLibrary('race'),
-            nearby: this.runtime.nearby ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
+            nearby: this.runtime.nearby || this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
@@ -517,9 +519,9 @@ export class DomUiHost implements UiHost {
       (state.overlay.type === 'options' && state.overlay.returnTo === 'race-setup') ||
       (state.overlay.type === 'track-library' && state.overlay.purpose === 'race' && this.previousOverlayType === 'race-setup')
     )
-    const returningThroughShare = (state.overlay.type === 'track-share' && state.overlay.returnTo.type === 'track-library') ||
+    const returningThroughShare = ((state.overlay.type === 'track-share' || state.overlay.type === 'track-publication') && state.overlay.returnTo.type === 'track-library') ||
       (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
-      (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'nearby'))
+      (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'track-publication' || this.previousOverlayType === 'nearby'))
     const returningThroughDelete = state.overlay.type === 'track-delete' ||
       (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
     const currentLibrary = this.previousOverlayType === 'track-library' &&
@@ -711,9 +713,22 @@ export class DomUiHost implements UiHost {
         frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
         return frame.overlay
       }
+      case 'track-market':
+        return createTrackMarketModal(this.runtime.cloudProgress, close, content => this.controller.dispatch({ type: 'import-track', content, preserveUi: true }))
+      case 'track-publication': {
+        const track = state.overlay.track
+        const path = this.runtime.geometry.get(track).path
+        return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path))
+      }
       case 'nearby': {
         const nearby = this.runtime.nearby
-        if (!nearby) return undefined
+        if (!nearby) {
+          const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
+          frame.body.append(button('Track marketplace', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
+          frame.body.append(element('p', 'modal-subtitle', 'Nearby racing is unavailable on this device.'))
+          frame.footer.append(button('Back', 'nearby-back', close))
+          return frame.overlay
+        }
         if (state.overlay.confirmLeave) return createNearbyLeaveConfirmation(nearby.snapshot().role, {
           stay: close,
           leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
@@ -727,6 +742,7 @@ export class DomUiHost implements UiHost {
         return createNearbyRaceModal(nearby, {
           close,
           downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
+          openMarket: () => this.controller.dispatch({ type: 'open-track-market' }),
           chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
           configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
           scan: () => this.controller.dispatch({ type: 'scan-nearby' }),
@@ -837,9 +853,10 @@ export class DomUiHost implements UiHost {
               id,
             }),
           share: (track) => this.openTrackShare(track),
+          publish: track => this.controller.dispatch({ type: 'open-track-publication', track }),
           importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
           delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
-        }, this.runtime.geometry, this.trackLibraryViewState, this.runtime.cloudProgress, track => this.creatorGhostForTrack(track))
+        }, this.runtime.geometry, this.trackLibraryViewState)
       case 'player-name':
         return createPlayerNameModal(state, (name) =>
           this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
@@ -927,6 +944,7 @@ export class DomUiHost implements UiHost {
           registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
           disableDeviceSync: this.runtime.disableDeviceSync,
           enableDeviceSync: this.runtime.enableDeviceSync,
+          importTrackBackup: content => this.controller.dispatch({ type: 'import-track', content, preserveUi: true }),
         })
       case 'pause': {
         const nearby = this.runtime.nearby
@@ -972,6 +990,10 @@ export class DomUiHost implements UiHost {
             const track = this.controller.snapshot().currentTrack
             if (track) this.openTrackShare(track)
           },
+          publish: state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
+            const track = this.controller.snapshot().currentTrack
+            if (track) this.controller.dispatch({ type: 'open-track-publication', track })
+          } : undefined,
           save: () =>
             this.controller.dispatch({ type: 'save-current-track' }),
           race: () =>

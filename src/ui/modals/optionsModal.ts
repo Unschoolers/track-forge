@@ -6,6 +6,7 @@ import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/applica
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
 import { createReleaseNotesButton, openReleaseNotesView } from '@/ui/modals/updateReleaseNotes'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
+import { createCloudTrackBackupsPanel } from '@/ui/components/cloudTrackBackupsPanel'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 import type { AppSnapshot } from '@/application/appState'
 import { audioVolumes, type AudioVolumeSetting } from '@/application/audioVolume'
@@ -51,6 +52,7 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 }
 
 interface OptionsNavigation {
+  readonly importTrackBackup?: (content: string) => void
   readonly initialTab?: 'updates' | undefined
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
@@ -507,6 +509,10 @@ export function createOptionsModal(
   const selectTab = (tab: OptionsTab) => {
     if (tab === 'profile' && !cloudPanelMounted && navigation.cloudProgress && state.overlay.type === 'options' && state.overlay.returnTo === 'home') {
       cloudPanelMounted = true
+      const cloud = navigation.cloudProgress
+      if (navigation.importTrackBackup && cloud.snapshot()?.trackBackupsAllowed && cloud.backupTrack && cloud.listTrackBackups && cloud.restoreTrackBackup) {
+        tabSections.get('profile')?.append(createCloudTrackBackupsPanel(cloud, state.tracks, navigation.importTrackBackup))
+      }
       tabSections.get('profile')?.prepend(createCloudProgressPanel(navigation.cloudProgress, undefined, navigation.syncDevice, navigation.disableDeviceSync, navigation.cloudSyncInfo, navigation.subscribeCloudSync, navigation.registerCloudPanelCleanup, navigation.enableDeviceSync))
     }
     if (tabSections.has(selectedOptionsTab)) tabScroll.set(selectedOptionsTab, frame.body.scrollTop)
