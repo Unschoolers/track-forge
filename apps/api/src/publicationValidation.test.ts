@@ -19,7 +19,9 @@ it('validates an actual exported race track with the same bundled game codec', a
   const parsed = JSON.parse(raw)
   const content = parsed.format === 'trackforge-track' ? raw : JSON.stringify({ format: 'trackforge-track', formatVersion: 1, track: parsed })
   const result = await validatePublication(content)
-  expect(result).toMatchObject({ valid: true, publishable: false, creatorGhostVerified: false })
+  expect(result).toMatchObject({ valid: true, publishable: false, creatorGhostVerified: false, preview: { points: expect.any(Array), closed: expect.any(Boolean) } })
+  if (!result.valid || !result.preview) throw new Error('Missing validated circuit preview.')
+  expect(result.preview.points.length).toBeLessThanOrEqual(128)
 })
 
 it('requires full race readiness and a valid signed creator ghost for marketplace publishing', async () => {
