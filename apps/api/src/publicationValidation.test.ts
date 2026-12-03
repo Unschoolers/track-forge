@@ -54,6 +54,7 @@ it('requires full race readiness and a valid signed creator ghost for marketplac
       return row
     },
     async unpublish() {}, async list() { return { rows: [] } }, async read() { return null },
+    async readVote() { return 0 }, async vote() { throw new Error('Not exercised by publication fixture') },
   }
   const marketplace = new TrackMarketplace(store, validatePublication)
   expect(await marketplace.publish('verified-user', sourceTrack.id, signedTrack, 10)).toMatchObject({
