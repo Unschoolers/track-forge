@@ -267,7 +267,8 @@ export function createOptionsModal(
   if ((state.preferences.steeringLayout ?? 'drag') === 'drag') frame.body.append(steering)
   capture('controls', controlsStart)
   const updatesStart = frame.body.children.length
-  if (Capacitor.isNativePlatform()) {
+  const supportsApkUpdates = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()
+  if (supportsApkUpdates) {
     const channel = import.meta.env.VITE_TRACKFORGE_CLOUD_PREVIEW === '1' ? 'preview' : 'production'
     const currentRun = Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN)
     const currentAttempt = Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT)
@@ -494,7 +495,7 @@ export function createOptionsModal(
     frame.body.append(installed, actionsRow, status, panel)
     if (navigation.availableUpdate) showAvailableUpdate(navigation.availableUpdate)
   }
-  if (Capacitor.isNativePlatform() || isPortableWindows()) capture('updates', updatesStart)
+  if (supportsApkUpdates || isPortableWindows()) capture('updates', updatesStart)
   const tabs = element('nav', 'choice-row options-tab-list')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Options categories')

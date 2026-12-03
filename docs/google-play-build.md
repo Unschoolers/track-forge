@@ -1,0 +1,60 @@
+# Google Play Android App Bundle
+
+The Play build keeps package `io.trackforge.app`. It uses the Android release
+variant with the GitHub installer bridge and the `REQUEST_INSTALL_PACKAGES`
+permission removed, and web assets built with `VITE_TRACKFORGE_UPDATE_CHANNEL=play`
+so there is no APK update tab or prompt. Play manages updates. GitHub sideload
+APK builds and their signing flow are unchanged.
+
+## Choose signing identities once
+
+- Play App Signing uses an **app signing key** for installs Play distributes.
+  An existing GitHub APK can only be upgraded in-place by Play if Play's app
+  signing certificate matches the APK's existing certificate; a new app signing
+  identity otherwise requires testers with a sideloaded install to back up local
+  data before a reinstall. Decide before signing enrollment; don't replace
+  the original APK key or assume certificates are interchangeable.
+- The **upload key** signs the AAB you send to Play; use the key registered
+  for TrackForge in Play Console, not WhatFees's key. For the first bundle,
+  choose a dedicated upload key. Keep it backed up securely. For native Google
+  Sign-In, register the **Play app signing** certificate's SHA-1 with the Android
+  OAuth client for `io.trackforge.app`. Don't substitute the upload key's
+  fingerprint for the Play signing certificate. Test on a Play-installed build.
+
+## Build without submitting
+
+1. In repository Settings → Environments, create **play-signing**, restrict it
+   to the exact `main` branch (no tag rules), and require approval for access
+   to the signing environment where supported. Add the Play upload keystore in
+   `TRACKFORGE_PLAY_UPLOAD_KEYSTORE_BASE64`, and its passwords in
+   `TRACKFORGE_PLAY_UPLOAD_STORE_PASSWORD` and
+   `TRACKFORGE_PLAY_UPLOAD_KEY_PASSWORD` (environment **secrets**). Add the key
+   alias in `TRACKFORGE_PLAY_UPLOAD_KEY_ALIAS` and the registered **upload**
+   certificate's SHA-256 in `TRACKFORGE_PLAY_UPLOAD_CERT_SHA256` (environment
+   **variables**). Never commit keys or post passwords to chat.
+2. On **main**, run the **Google Play AAB** workflow manually. Enter a positive
+   `version_code` greater than any TrackForge version code uploaded to Play;
+   if an in-place migration from GitHub builds is intended, also exceed the
+   version codes testers currently have installed. Enter the visible version
+   name (e.g. `2.0.2506`). Rerunning with the same code can rebuild an artifact
+   but cannot re-use a code already uploaded to Play.
+3. Relevant pull requests also compile and validate an unsigned bundle; they never run signing or upload an artifact. The manual build job receives no signing credentials. It validates the bundle and
+   the base manifest's package, version and lack of APK-installer permission.
+   The protected signing job verifies the upload certificate and signs/verifies
+   the AAB separately. Download `trackforge-play.aab` from the signed run
+   artifact. **Nothing uploads to Play or creates a GitHub Release.** GitHub
+   Actions artifacts on a public repo can be downloaded by signed-in GitHub
+   users with repository read access. For a private artifact, download the
+   unsigned bundle and sign it locally instead of enabling the signing job.
+
+For local packaging, use the same SDK, Node and Java versions as CI:
+
+```sh
+VITE_TRACKFORGE_UPDATE_CHANNEL=play npm run android:sync
+(cd android && TRACKFORGE_VERSION_CODE=1250600 TRACKFORGE_VERSION_NAME=2.0.2506 ./gradlew :app:bundleRelease)
+```
+
+Adjust the code before use. Run `bundletool validate --bundle=…` on the file
+and verify its base manifest via `bundletool dump manifest --bundle=…`. Use
+`jarsigner` (not `apksigner`) to sign it with the authorized Play upload key.
+Verify package/version again before uploading to the closed track.
