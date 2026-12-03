@@ -1,4 +1,5 @@
 import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack as validateRaceReadyTrack } from '@/domain/track/trackValidation'
 import { MAX_ROAD_CONTROL_LENGTH, roadControlLength, roadPointsForPreview } from '@/domain/track/roadLength'
@@ -22,5 +23,5 @@ export async function validateTrack(content: string) {
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, name: track.name, routeKind: track.routeKind ?? 'circuit',
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
-    creatorGhostVerified: Boolean(track.creatorChallenge) }
+    creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }
