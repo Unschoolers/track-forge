@@ -7,6 +7,7 @@ import { decodeContent, encodeContent, ensureDocumentFits, type CompressedConten
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { HttpError } from './http.js'
 import { validatePublication } from './publicationValidation.js'
+import { decodeCatalogPreview, type TrackCatalogPreview } from '../../../src/domain/track/catalogPreview.js'
 import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
 
 export type PublicTrackVote = -1 | 0 | 1
@@ -22,6 +23,7 @@ export interface PublicTrackListing {
   readonly isOwner: boolean
   readonly score: number
   readonly myVote: PublicTrackVote
+  readonly preview?: TrackCatalogPreview
 }
 export interface PublicTrackPage { readonly items: readonly PublicTrackListing[]; readonly cursor?: string }
 export interface PublicTrackRow {
@@ -37,12 +39,13 @@ export interface PublicTrackRow {
   readonly publishedAt: number
   readonly score?: number
   readonly voteEpoch?: string
+  readonly preview?: TrackCatalogPreview
   readonly payload: CompressedContent
   readonly _etag?: string
 }
 export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
 export interface TrackMarketplaceStore {
-  publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number): Promise<PublicTrackRow>
+  publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview): Promise<PublicTrackRow>
   unpublish(userId: string, trackId: string): Promise<void>
   list(cursor?: string, sort?: PublicTrackSort): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
@@ -61,7 +64,8 @@ function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVot
   }
   const score = row.score ?? 0
   if (!Number.isSafeInteger(score)) throw new Error('Invalid public track score.')
-  return { trackId, revision, name, author, authorVerified: authorVerified === true, publishedAt, isOwner: userId === owner, score, myVote }
+  const preview = decodeCatalogPreview(row.preview)
+  return { trackId, revision, name, author, authorVerified: authorVerified === true, publishedAt, isOwner: userId === owner, score, myVote, ...(preview ? { preview } : {}) }
 }
 function trackAndName(content: string): { localTrackId: string; name: string; creatorName?: string } {
   if (Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES) throw new HttpError(413, 'Track is too large.')
@@ -99,7 +103,7 @@ export class TrackMarketplace {
     const trusted = accountName ? normalizeDisplayName(accountName) : undefined
     const author = parsed.creatorName ?? trusted ?? 'Unknown creator'
     const row = await this.store.publish(userId, localTrackId, content, author,
-      Boolean(parsed.creatorName && trusted && parsed.creatorName === trusted), now)
+      Boolean(parsed.creatorName && trusted && parsed.creatorName === trusted), now, validation.preview)
     if (row.revision !== digest(content)) throw new Error('Published track revision mismatch.')
     return listing(row, userId)
   }
@@ -145,14 +149,14 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     } catch (error) { if (isNotFoundError(error)) return null; throw error }
   }
   return {
-    async publish(userId, localTrackId, content, author, authorVerified, now) {
+    async publish(userId, localTrackId, content, author, authorVerified, now, preview) {
       const trackId = publicTrackId(userId, localTrackId)
       const revision = digest(content)
       const existing = await read(trackId)
       const parsed = trackAndName(content)
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
         name: parsed.name, author, authorVerified, publishedAt: now, score: existing?.score ?? 0,
-        voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), payload: encodeContent(content, MAX_TRACK_BYTES) }
+        voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), ...(preview ? { preview } : {}), payload: encodeContent(content, MAX_TRACK_BYTES) }
       ensureDocumentFits(row)
       try {
         if (existing) {
@@ -271,7 +275,7 @@ export async function erasePublicTrackVote(container: Container, userId: string,
   await changePublicTrackVote(container, userId, trackId, 0)
 }
 
-const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch FROM c WHERE c.kind = @kind'
+const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview FROM c WHERE c.kind = @kind'
 const topPhases = [
   ' AND c.score > 0 ORDER BY c.score DESC',
   ' AND (NOT IS_DEFINED(c.score) OR c.score = 0) ORDER BY c.publishedAt DESC',
