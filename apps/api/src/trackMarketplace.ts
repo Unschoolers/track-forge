@@ -47,7 +47,7 @@ export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
 export interface TrackMarketplaceStore {
   publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview): Promise<PublicTrackRow>
   unpublish(userId: string, trackId: string): Promise<void>
-  list(cursor?: string, sort?: PublicTrackSort): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
+  list(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
   readVote(userId: string, row: PublicTrackMetadata): Promise<PublicTrackVote>
   vote(userId: string, trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackRow>
@@ -118,9 +118,10 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
-  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new'): Promise<PublicTrackPage> {
-    const page = await this.store.list(cursor, sort)
-    const items = await Promise.all(page.rows.map(async row => listing(row, userId, await this.store.readVote(userId, row))))
+  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = ''): Promise<PublicTrackPage> {
+    if (search.length > 128) throw new HttpError(400, 'Search is too long.')
+    const page = await this.store.list(cursor, sort, search.trim())
+    const items = await Promise.all(page.rows.map(async row => listing(row, userId, row.userId === userId ? 0 : await this.store.readVote(userId, row))))
     return { items, ...(page.cursor ? { cursor: page.cursor } : {}) }
   }
   async vote(userId: string, trackId: string, revision: unknown, value: unknown): Promise<PublicTrackListing> {
@@ -134,6 +135,7 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     const row = await this.store.read(trackId)
     if (!row || row.kind !== 'public-track' || row.trackId !== trackId) throw new HttpError(404, 'Public track not found.')
+    if (row.userId === userId) throw new HttpError(403, 'You cannot download your own publication. Open it in your track library.')
     const content = decodeContent(row.payload, MAX_TRACK_BYTES)
     if (digest(content) !== row.revision) throw new Error('Published track content is corrupted.')
     return { ...listing(row, userId), content }
@@ -181,8 +183,8 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } })) }
       catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
     },
-    async list(cursor, sort = 'new') {
-      return listPublicTrackRows(container, cursor, sort)
+    async list(cursor, sort = 'new', search = '') {
+      return listPublicTrackRows(container, cursor, sort, search)
     },
     read,
     async readVote(userId, row) {
@@ -276,36 +278,60 @@ export async function erasePublicTrackVote(container: Container, userId: string,
 }
 
 const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview FROM c WHERE c.kind = @kind'
-const topPhases = [
-  ' AND c.score > 0 ORDER BY c.score DESC',
-  ' AND (NOT IS_DEFINED(c.score) OR c.score = 0) ORDER BY c.publishedAt DESC',
-  ' AND c.score < 0 ORDER BY c.score DESC',
-] as const
-/** Legacy listings without score are neutral, not lower than downvoted tracks.
- * Three indexed ranges keep Top global without scanning or downloading payloads. */
-async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
-  let phase = 0
-  let token = cursor
-  if (sort === 'top' && cursor) {
-    let value: { phase?: unknown; token?: unknown }
-    try { value = JSON.parse(cursor) } catch { throw new HttpError(400, 'Invalid Top cursor.') }
-    if (!value || typeof value.phase !== 'number' || !Number.isInteger(value.phase) || value.phase < 0 || value.phase >= topPhases.length ||
-        (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Invalid Top cursor.')
-    phase = value.phase
-    token = typeof value.token === 'string' ? value.token : undefined
-  }
-  for (; phase < (sort === 'top' ? topPhases.length : 1); phase++) {
-    const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
-    const iterator = container.items.query<PublicTrackMetadata>({
-      query: catalogProjection + suffix,
-      parameters: [{ name: '@kind', value: 'public-track' }],
-    }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
-    const page = await iterator.fetchNext()
-    if (sort === 'new') return { rows: page.resources, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
-    if (page.continuationToken) return { rows: page.resources, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
-    if (page.resources.length) return { rows: page.resources, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
-    token = undefined
-  }
-  return { rows: [] }
+const PAGE_SIZE = 25
+// The initial community catalog is small. Rank bounded metadata using the same
+// date-indexed query as New, not a score ORDER BY that can fail on legacy rows
+// or an unprovisioned range index. Never return a partially ranked catalog.
+const MAX_RANKED_ROWS = 1000
+const MAX_RANKED_PAGES = 100
+type RankKey = { score: number; publishedAt: number; trackId: string }
+function rankKey(row: PublicTrackMetadata): RankKey {
+  return { score: row.score ?? 0, publishedAt: row.publishedAt, trackId: row.trackId }
+}
+function compareRank(a: RankKey, b: RankKey): number {
+  return b.score - a.score || b.publishedAt - a.publishedAt || a.trackId.localeCompare(b.trackId)
+}
+function decodeRankCursor(cursor: string, search: string): RankKey {
+  let value: unknown
+  try { value = JSON.parse(cursor) } catch { throw new HttpError(400, 'Invalid Top cursor.') }
+  if (!value || typeof value !== 'object') throw new HttpError(400, 'Invalid Top cursor.')
+  const row = value as Record<string, unknown>
+  if (row.version !== 1 || row.search !== digest(search) || !isDigest(row.trackId) ||
+      typeof row.score !== 'number' || !Number.isSafeInteger(row.score) ||
+      typeof row.publishedAt !== 'number' || !Number.isSafeInteger(row.publishedAt)) throw new HttpError(400, 'Invalid Top cursor.')
+  return { score: row.score, publishedAt: row.publishedAt, trackId: row.trackId }
+}
+export function rankPublicTrackPage(rows: readonly PublicTrackMetadata[], cursor: string | undefined, search: string): { rows: readonly PublicTrackMetadata[]; cursor?: string } {
+  const after = cursor ? decodeRankCursor(cursor, search) : undefined
+  const ordered = [...rows].sort((a, b) => compareRank(rankKey(a), rankKey(b)))
+  const matches = after ? ordered.filter(row => compareRank(rankKey(row), after) > 0) : ordered
+  const page = matches.slice(0, PAGE_SIZE)
+  const last = page.at(-1)
+  return { rows: page, ...(matches.length > PAGE_SIZE && last ? {
+    cursor: JSON.stringify({ version: 1, search: digest(search), ...rankKey(last) }),
+  } : {}) }
 }
 
+export async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort, search = ''): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
+  // Search is parameterized, case-insensitive and applied before pagination.
+  const spec = {
+    query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + ' ORDER BY c.publishedAt DESC',
+    parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
+  }
+  if (sort === 'new') {
+    const page = await container.items.query<PublicTrackMetadata>(spec, { maxItemCount: PAGE_SIZE, ...(cursor ? { continuationToken: cursor } : {}) }).fetchNext()
+    return { rows: page.resources, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
+  }
+  if (cursor) decodeRankCursor(cursor, search)
+  const iterator = container.items.query<PublicTrackMetadata>(spec, { maxItemCount: 100 })
+  const rows: PublicTrackMetadata[] = []
+  let pages = 0
+  while (iterator.hasMoreResults()) {
+    const page = await iterator.fetchNext()
+    rows.push(...page.resources)
+    if (rows.length > MAX_RANKED_ROWS || ++pages > MAX_RANKED_PAGES) {
+      throw new Error('Public catalog ranking budget exceeded; indexed ranking required.')
+    }
+  }
+  return rankPublicTrackPage(rows, cursor, search)
+}
