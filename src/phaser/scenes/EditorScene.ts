@@ -4,7 +4,7 @@ import Phaser from 'phaser'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
-import type { TerrainCell, TrackId } from '@/domain/model'
+import type { TerrainCell, TrackId, Tree } from '@/domain/model'
 import {
   renderEditorGrid,
   renderEditorOverlay,
@@ -31,7 +31,7 @@ import {
   type PointerSample,
 } from '@/phaser/input/editorInput'
 import { applyEditorCameraAction, editorScreenToWorld, type EditorViewport } from '@/phaser/camera/editorCamera'
-import { renderTrees } from '@/phaser/rendering/treeRenderer'
+import { destroyTreeSprites, renderTrees } from '@/phaser/rendering/treeRenderer'
 import {
   renderTerrainImpactPreview,
   renderTerrainPreview,
@@ -83,6 +83,10 @@ export class EditorScene extends Phaser.Scene {
   private gridGraphics?: Phaser.GameObjects.Graphics
   private terrainGraphics?: Phaser.GameObjects.Graphics
   private sceneryGraphics?: Phaser.GameObjects.Graphics
+  private treeCanopyGraphics?: Phaser.GameObjects.Graphics
+  private treePreviewGraphics?: Phaser.GameObjects.Graphics
+  private treePreviewCanopyGraphics?: Phaser.GameObjects.Graphics
+  private renderedTreePreviewIndex: number | undefined
   private trackGraphics?: Phaser.GameObjects.Graphics
   private roadMarkingGraphics?: Phaser.GameObjects.Graphics
   private terrainPresentation: EditorTerrainPresentation | undefined
@@ -135,6 +139,9 @@ export class EditorScene extends Phaser.Scene {
     this.sceneryGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.scenery)
+    this.treeCanopyGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery + 0.01)
+    this.treePreviewGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery)
+    this.treePreviewCanopyGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery + 0.01)
     this.trackGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.road)
@@ -306,7 +313,9 @@ export class EditorScene extends Phaser.Scene {
         input.pointerCancel(event.pointerId)
         break
     }
-    this.renderChanges(changes)
+    const currentPreview = input.sceneryPreview()
+    const movingTree = previousPreview?.type === 'tree' && currentPreview?.type === 'tree'
+    this.renderChanges(movingTree ? { ...changes, appearance: false } : changes)
     this.refreshTreePreview(previousPreview)
   }
 
@@ -485,9 +494,49 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private refreshTreePreview(previous: ReturnType<EditorInputController['sceneryPreview']>): void {
-    if (treePreviewRenderRequired(previous, this.editorInput?.sceneryPreview() ?? null)) {
-      this.renderSceneryPresentation(true)
+    const current = this.editorInput?.sceneryPreview() ?? null
+    if (!treePreviewRenderRequired(previous, current)) return
+    if (current?.type === 'tree' && this.sceneryGraphics && this.treePreviewGraphics) {
+      if (this.renderedTreePreviewIndex !== current.index) {
+        const snapshot = this.currentSnapshot
+        if (!snapshot) return
+        const rotation = snapshot.sceneryRotationPreview
+        const trees = rotation?.target.type === 'tree'
+          ? snapshot.editor.trees.map((tree, index) => index === rotation.target.index ? { ...tree, rotation: rotation.rotation } : tree)
+          : snapshot.editor.trees
+        this.renderTreeLayers(trees.filter((_, index) => index !== current.index))
+        this.renderedTreePreviewIndex = current.index
+      }
+      this.renderTreeDragPreview(current.index, current.position)
+      return
     }
+    if (this.renderedTreePreviewIndex === undefined) return
+    this.renderedTreePreviewIndex = undefined
+    this.clearTreePreviewLayers()
+    this.renderSceneryPresentation(true)
+  }
+
+  private clearTreePreviewLayers(): void {
+    this.treePreviewGraphics?.clear()
+    if (this.treePreviewGraphics) destroyTreeSprites(this.treePreviewGraphics)
+    this.treePreviewCanopyGraphics?.clear()
+    if (this.treePreviewCanopyGraphics) destroyTreeSprites(this.treePreviewCanopyGraphics)
+  }
+
+  private renderTreeLayers(trees: readonly Tree[]): void {
+    const snapshot = this.currentSnapshot
+    if (!snapshot || !this.sceneryGraphics) return
+    renderTrees(this.sceneryGraphics, trees, snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId, undefined, false, this.treeCanopyGraphics)
+  }
+
+  private renderTreeDragPreview(index: number, position: { readonly x: number; readonly y: number }): void {
+    const snapshot = this.currentSnapshot
+    const tree = snapshot?.editor.trees[index]
+    if (!snapshot || !tree || !this.treePreviewGraphics) return
+    const rotation = snapshot.sceneryRotationPreview?.target.type === 'tree' && snapshot.sceneryRotationPreview.target.index === index
+      ? snapshot.sceneryRotationPreview.rotation
+      : tree.rotation
+    renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId, undefined, false, this.treePreviewCanopyGraphics)
   }
 
   private renderSceneryPresentation(renderTreesLayer = false): void {
@@ -503,11 +552,19 @@ export class EditorScene extends Phaser.Scene {
     this.environmentSceneryRenderer?.render({ centerX: this.editorCamera.x, centerY: this.editorCamera.y, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
     if (!renderTreesLayer || !this.sceneryGraphics) return
     this.sceneryRotationRenderPending = false
-    this.sceneryGraphics.clear()
     const trees = rotation?.target.type === 'tree'
       ? snapshot.editor.trees.map((tree, index) => index === rotation.target.index ? { ...tree, rotation: rotation.rotation } : tree)
-      : preview?.type === 'tree' ? snapshot.editor.trees.map((tree, index) => index === preview.index ? { ...tree, ...preview.position } : tree) : snapshot.editor.trees
-    renderTrees(this.sceneryGraphics, trees, snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId)
+      : snapshot.editor.trees
+    const activePreview = preview?.type === 'tree' ? preview : null
+    const staticTrees = activePreview ? trees.filter((_, index) => index !== activePreview.index) : trees
+    this.renderTreeLayers(staticTrees)
+    this.renderedTreePreviewIndex = activePreview?.index
+    if (!activePreview) this.clearTreePreviewLayers()
+    else {
+      this.treePreviewGraphics?.clear()
+      this.treePreviewCanopyGraphics?.clear()
+    }
+    if (activePreview) this.renderTreeDragPreview(activePreview.index, activePreview.position)
   }
 
   /** Zooming only rebuilds terrain when crossing a detail threshold.
@@ -765,6 +822,11 @@ export class EditorScene extends Phaser.Scene {
     this.pointerListeners?.abort()
     this.pointerListeners = undefined
     this.editorInput?.cancelActiveGesture()
+    if (this.sceneryGraphics) destroyTreeSprites(this.sceneryGraphics)
+    if (this.treeCanopyGraphics) destroyTreeSprites(this.treeCanopyGraphics)
+    if (this.treePreviewGraphics) destroyTreeSprites(this.treePreviewGraphics)
+    if (this.treePreviewCanopyGraphics) destroyTreeSprites(this.treePreviewCanopyGraphics)
+    this.renderedTreePreviewIndex = undefined
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.input.off('wheel', this.onWheel, this)

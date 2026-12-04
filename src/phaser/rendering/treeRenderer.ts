@@ -170,6 +170,14 @@ export function renderStaticTreeCanopies(
 
 const treeSprites = new WeakMap<Phaser.GameObjects.Graphics, Phaser.GameObjects.Image[]>()
 
+/** Releases the image sprites owned by a graphics layer before its scene ends. */
+export function destroyTreeSprites(graphics: Phaser.GameObjects.Graphics): void {
+  const sprites = treeSprites.get(graphics)
+  if (!sprites) return
+  for (const sprite of sprites) sprite.destroy()
+  treeSprites.delete(graphics)
+}
+
 export function renderTrees(
   graphics: Phaser.GameObjects.Graphics,
   trees: readonly Tree[],
