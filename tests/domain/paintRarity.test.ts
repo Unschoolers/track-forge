@@ -7,17 +7,17 @@ const start = Date.UTC(2026, 10, 30)
 const week = 7 * 86_400_000
 
 describe('paint rarity', () => {
-  it('swaps the two December events and resumes the normal rotation at Monday UTC midnight', () => {
+  it('inserts Vintage without consuming a standard slot at Monday UTC midnight', () => {
     const featuredAt = (now: number) => featuredPaintCar(periodIds(now).weekly)
     expect(featuredAt(start - 1)).toBe('yellow')
     expect(featuredAt(start)).toBe('blue')
-    for (const [index, car] of ['blue', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'].entries()) {
+    for (const [index, car] of ['blue', 'yellow', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'].entries()) {
       const reset = start + index * week
       expect(featuredAt(reset)).toBe(car)
       expect(featuredAt(reset + week - 1)).toBe(car)
     }
-    expect(featuredAt(start + 4 * week)).toBe('blue')
-    expect(featuredAt(start + 5 * week)).toBe('red')
+    expect(featuredAt(start + 5 * week)).toBe('blue')
+    expect(featuredAt(start + 6 * week)).toBe('red')
   })
 
   it.each(CAR_IDS)('gives each car 100 of 400 tickets and exact conditional odds with %s featured', featured => {
