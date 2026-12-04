@@ -11,6 +11,7 @@ import { issueSession, sessionStore } from './deviceSessions.js'
 import { deviceSessionHandler } from './deviceSessionRoutes.js'
 import { personalSyncHandler } from './personalSync.js'
 import { digest } from './trackBackup.js'
+import { publicTrackVoteId } from './trackMarketplace.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn(), timer: vi.fn() } }))
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
@@ -19,6 +20,7 @@ const clientId = '123-example.apps.googleusercontent.com'
 const origin = 'https://game.example'
 const owner = '111'
 const other = '222'
+const timerInterval = 5 * 60_000
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const context = { error: vi.fn() } as unknown as InvocationContext
 
@@ -61,6 +63,11 @@ function setup() {
     rows[name].set(mapKey(row[fields[name]], row.id), { ...row, _etag: String(++revision) })
   }
   const failDelete = new Set<string>()
+  const lostReplace = new Set<string>()
+  const queries: { name: Name; after: unknown; limit: number }[] = []
+  let emptyPageBeforeResults = false
+  let rejectMissingPointReads = false
+  let mutations = 0
   vi.mocked(cosmosContainer).mockImplementation((_config, name) => ({
     read: async () => ({ resource: { id: name } }),
     items: {
@@ -68,37 +75,76 @@ function setup() {
         if (rows[name].has(mapKey(row[fields[name]], row.id))) throw { statusCode: 409 }
         seed(name, row)
       },
-      query: (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey?: string }) => ({
-        fetchAll: async () => {
-          const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
-          let items = [...rows[name].values()].filter(row => !options.partitionKey || row[fields[name]] === options.partitionKey)
-          if (spec.query.includes('c.nextAttempt')) items = items.filter(row => row.kind === params['@kind'] && Number(row.nextAttempt) <= Number(params['@now']))
-            .sort((a, b) => Number(a.nextAttempt) - Number(b.nextAttempt)).slice(0, 4)
-          else if (spec.query.includes('NOT IS_DEFINED')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
-          else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
-          else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
-          else items = items.filter(row => row.userId === params['@user'])
-          return { resources: structuredClone(items) }
-        },
-      }),
+      query: (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey?: string; maxItemCount?: number } = {}) => {
+        const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
+        let items = [...rows[name].values()].filter(row => !options.partitionKey || row[fields[name]] === options.partitionKey)
+        if (spec.query.includes('c.nextAttempt')) items = items.filter(row => row.kind === params['@kind'] && Number(row.nextAttempt) <= Number(params['@now']))
+          .sort((a, b) => Number(a.nextAttempt) - Number(b.nextAttempt)).slice(0, 4)
+        else if (spec.query.includes('NOT IS_DEFINED')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
+        else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
+        else if (params['@id']) items = items.filter(row => row.ghostId === params['@id'] && row.kind === params['@kind'])
+        else items = items.filter(row => row.userId === params['@user'] && (params['@kind'] === undefined || row.kind === params['@kind']))
+        const excludedId = spec.query.match(/c\.id\s*(?:!=|<>)\s*(@\w+)/)?.[1]
+        if (excludedId) items = items.filter(row => row.id !== params[excludedId])
+        const after = params['@after']
+        if (typeof after === 'string') items = items.filter(row => row.id > after)
+        if (spec.query.includes('ORDER BY c.id')) items.sort((a, b) => a.id < b.id ? -1 : Number(a.id > b.id))
+        let offset = 0
+        let empty = emptyPageBeforeResults && items.length > 0
+        return {
+          fetchAll: async () => ({ resources: structuredClone(items) }),
+          fetchNext: async () => {
+            const limit = options.maxItemCount ?? items.length
+            queries.push({ name, after, limit })
+            if (empty) {
+              empty = false
+              return { resources: [] }
+            }
+            const resources = structuredClone(items.slice(offset, offset + limit))
+            offset += limit
+            return { resources }
+          },
+          hasMoreResults: () => empty || offset < items.length,
+        }
+      },
+      batch: async (operations: { operationType: 'Delete' | 'Replace'; id: string; resourceBody?: Item; ifMatch: string }[], partition: string) => {
+        if (!operations.every(operation => rows[name].get(mapKey(partition, operation.id))?._etag === operation.ifMatch)) throw { statusCode: 412 }
+        for (const operation of operations) {
+          if (operation.operationType === 'Delete') rows[name].delete(mapKey(partition, operation.id))
+          else if (operation.resourceBody) seed(name, operation.resourceBody)
+          else throw new Error('Missing replacement body.')
+        }
+        mutations++
+        return { result: operations.map(() => ({ statusCode: 200 })) }
+      },
     },
     item: (id: string, partition: string) => ({
-      read: async () => ({ resource: rows[name].get(mapKey(partition, id)) }),
+      read: async () => {
+        const resource = rows[name].get(mapKey(partition, id))
+        if (!resource && rejectMissingPointReads) throw { statusCode: 404 }
+        return { resource }
+      },
       replace: async (row: Item, options: { accessCondition: { condition: string } }) => {
-        if (rows[name].get(mapKey(partition, id))?._etag !== options.accessCondition.condition) throw { statusCode: 412 }
+        const address = mapKey(partition, id)
+        if (rows[name].get(address)?._etag !== options.accessCondition.condition) throw { statusCode: 412 }
+        if (lostReplace.delete(address)) throw { statusCode: 412 }
         seed(name, row)
       },
       delete: async (options: { accessCondition: { condition: string } }) => {
         const address = mapKey(partition, id)
         if (failDelete.has(address)) throw { statusCode: 412 }
+        if (!rows[name].has(address)) throw { statusCode: 404 }
         if (rows[name].get(address)?._etag !== options.accessCondition.condition) throw { statusCode: 412 }
         rows[name].delete(address)
+        mutations++
       },
     }),
   }) as unknown as ReturnType<typeof cosmosContainer>)
   const timer = (_event = {} as Timer) => processAccountDeletions(_event, context)
   const marker = (sub = owner) => rows.players.get(mapKey(sub, deletionJobId))
-  return { rows, seed, timer, marker, failDelete }
+  return { rows, seed, timer, marker, failDelete, lostReplace, queries, mutations: () => mutations,
+    precedeResultsWithEmptyPage: () => { emptyPageBeforeResults = true },
+    return404ForMissingPointReads: () => { rejectMissingPointReads = true } }
 }
 
 it('accepts deletion from the public site, blocks sync and refresh, and removes only the requesting owner', async () => {
@@ -150,6 +196,11 @@ it('accepts deletion from the public site, blocks sync and refresh, and removes 
   expect(rows.players.get(owner + ':progress')).toBeDefined()
   now += DELETION_GRACE_MS + 1
   await timer()
+  for (let i = 0; i < 3 && marker()?.releaseAfter === null; i++) {
+    now += timerInterval
+    await timer()
+  }
+  expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
   expect(rows.players.get(owner + ':progress')).toBeUndefined()
   expect(rows.players.get(other + ':progress')).toBeDefined()
   expect(rows.records.get(board + ':cup-podium-final-v1')).toBeDefined()
@@ -188,4 +239,122 @@ it('backs off failed jobs and still processes the following owner', async () => 
   expect(rows.players.get(other + ':progress')).toBeUndefined()
   expect(rows.players.get(owner + ':progress')).toBeDefined()
   expect(accountDeletionEnabled()).toBe(true)
+})
+
+it('resumes a paged legacy scan and reconciles votes once while other owners progress', async () => {
+  const { rows, seed, timer, marker, queries, mutations, failDelete, precedeResultsWithEmptyPage } = setup()
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const ownerToken = googleToken(owner)
+  precedeResultsWithEmptyPage()
+  const unrelated = '333'
+  const ownerCupKeys = new Set<string>()
+  const unrelatedCupKeys = new Set<string>()
+  for (let i = 0; i < 140; i++) {
+    const board = digest('legacy-board-' + i)
+    const sub = i % 5 === 0 ? owner : unrelated
+    const id = digest(JSON.stringify(['casual-cup-best', board, sub]))
+    seed('records', { id, leaderboardId: board, kind: 'casual-cup-best' })
+    const keys = sub === owner ? ownerCupKeys : unrelatedCupKeys
+    keys.add(board + ':' + id)
+  }
+  for (const sub of [owner, other]) {
+    seed('players', { id: 'progress', userId: sub })
+    const token = sub === owner ? ownerToken : googleToken(other)
+    expect((await accountDeletionHandler(request(token, { confirm: true }, origin), context)).status).toBe(202)
+  }
+  const otherSession = 'ab'.repeat(16)
+  seed('sessions', { id: otherSession, userId: other, kind: 'device-session' })
+  const votedTracks = ['first', 'second'].map(value => digest(value))
+  const ownedTracks = ['third', 'fourth'].map(value => digest(value))
+  for (const trackId of votedTracks) {
+    seed('tracks', { id: 'published', kind: 'public-track', trackId, userId: unrelated, score: 3 })
+    seed('tracks', { id: publicTrackVoteId(owner), kind: 'public-track-vote', trackId, userId: owner, epoch: trackId, value: 1 })
+  }
+  for (const trackId of ownedTracks) seed('tracks', { id: 'published', kind: 'public-track', trackId, userId: owner })
+  failDelete.add(owner + ':progress')
+  now += DELETION_GRACE_MS
+  const before = mutations()
+  await timer()
+  expect(rows.sessions.has(otherSession + ':' + otherSession)).toBe(false)
+  expect(marker()?.checkpoint).toEqual(expect.objectContaining({ cursor: expect.any(String) }))
+  expect(marker()?.releaseAfter).toBeNull()
+  expect(mutations() - before).toBeLessThan(ownerCupKeys.size)
+  expect(queries.every(query => query.limit <= 25)).toBe(true)
+  const afterInitialSlice = queries.length
+  for (let i = 0; i < 30 && marker()?.failures === 0; i++) {
+    now += timerInterval
+    await timer()
+  }
+  expect(marker()?.failures).toBe(1)
+  expect(queries.slice(afterInitialSlice).some(query => query.name === 'records' && typeof query.after === 'string')).toBe(true)
+  expect([...ownerCupKeys].some(key => rows.records.has(key))).toBe(false)
+  expect(new Set(rows.records.keys())).toEqual(unrelatedCupKeys)
+  for (const trackId of votedTracks) {
+    expect(rows.tracks.get(trackId + ':published')?.score).toBe(2)
+    expect(rows.tracks.has(trackId + ':' + publicTrackVoteId(owner))).toBe(false)
+  }
+  expect(ownedTracks.every(trackId => !rows.tracks.has(trackId + ':published'))).toBe(true)
+  expect((await personalSyncHandler(request(ownerToken, {}), context)).status).toBe(410)
+
+  failDelete.clear()
+  for (let i = 0; i < 10 && marker()?.releaseAfter === null; i++) {
+    now += timerInterval
+    await timer()
+  }
+  expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
+  expect(marker()?.checkpoint).toBeUndefined()
+  for (const trackId of votedTracks) expect(rows.tracks.get(trackId + ':published')?.score).toBe(2)
+})
+
+it.each(['no resource', '404'])('resumes a verified board after a lost checkpoint write and a missing pointer read returning %s', async missing => {
+  const { rows, seed, timer, marker, lostReplace, return404ForMissingPointReads } = setup()
+  if (missing === '404') return404ForMissingPointReads()
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const recordId = digest(JSON.stringify(['player', owner]))
+  const otherRecordId = digest(JSON.stringify(['player', other]))
+  const boards = ['ranked-a', 'ranked-b'].map(digest)
+  const ghostPartition = (board: string, id = recordId) => digest(JSON.stringify([board, id]))
+  for (const board of boards) {
+    seed('records', { id: recordId, leaderboardId: board, userId: owner, kind: 'verified-best' })
+    seed('records', { id: otherRecordId, leaderboardId: board, userId: other, kind: 'verified-best' })
+    seed('ghosts', { id: digest('retained'), ghostId: ghostPartition(board, otherRecordId), kind: 'verified-ghost' })
+    for (let i = 0; i < 54; i++) {
+      seed('ghosts', { id: digest('saved-version-' + i), ghostId: ghostPartition(board), kind: 'verified-ghost' })
+    }
+  }
+  const token = googleToken(owner)
+  expect((await accountDeletionHandler(request(token, { confirm: true }, origin), context)).status).toBe(202)
+  now += DELETION_GRACE_MS
+  await timer()
+  const savedCheckpoint = marker()?.checkpoint
+  expect(savedCheckpoint).toEqual(expect.objectContaining({ recordBoard: expect.any(String) }))
+  const board = (savedCheckpoint as { recordBoard: string }).recordBoard
+  expect(rows.records.has(board + ':' + recordId)).toBe(true)
+  // Leave one version so the next batch removes it and the pointer, then fail
+  // the job write. The other board keeps the same record ID in its partition.
+  const versions = [...rows.ghosts.entries()].filter(([, row]) => row.ghostId === ghostPartition(board))
+  expect(versions.length).toBeGreaterThan(1)
+  for (const [key] of versions.slice(1)) rows.ghosts.delete(key)
+  lostReplace.add(owner + ':' + deletionJobId)
+  now += timerInterval
+  await timer()
+  expect(rows.records.has(board + ':' + recordId)).toBe(false)
+  expect(marker()?.checkpoint).toEqual(savedCheckpoint)
+  expect(marker()?.failures).toBe(1)
+  expect((await personalSyncHandler(request(token, {}), context)).status).toBe(410)
+  // A retained board checkpoint scopes cleanup even when the pointer read
+  // returns no resource.
+  seed('ghosts', { id: digest('late-version'), ghostId: ghostPartition(board), kind: 'verified-ghost' })
+  for (let i = 0; i < 10 && marker()?.releaseAfter === null; i++) {
+    now += timerInterval
+    await timer()
+  }
+  expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
+  expect(marker()?.checkpoint).toBeUndefined()
+  expect(rows.records.size).toBe(2)
+  expect(rows.ghosts.size).toBe(2)
+  expect([...rows.records.values()].every(row => row.userId === other)).toBe(true)
+  for (const rankedBoard of boards) expect(rows.ghosts.has(ghostPartition(rankedBoard, otherRecordId) + ':' + digest('retained'))).toBe(true)
 })
