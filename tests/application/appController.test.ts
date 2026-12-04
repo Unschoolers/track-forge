@@ -19,6 +19,7 @@ import type {
   TrackStore,
 } from '@/application/ports/storage'
 import { AppController } from '@/application/appController'
+import * as trackImport from '@/application/library/trackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -256,6 +257,91 @@ describe('AppController', () => {
       expect(trackStore.find(asTrackId('native-import-2'))).toMatchObject({ origin: 'imported', name: 'Native Import Two' })
       expect(controller.snapshot().mode).toBe('editor')
     } finally {
+      controller.destroy()
+    }
+  })
+
+  it('waits for marketplace persistence and rejects an account switch before the write starts', async () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-nearby' })
+      controller.dispatch({ type: 'open-track-market' })
+      const source = { ...createStarterTrack(asTrackId('market-source'), 1), name: 'Market Shared' }
+      const content = await nearbyTestSigner()(source)
+      let saved!: (value: boolean) => void
+      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+        saved = value => { if (value) trackStore.tracks.set(track.id, track); resolve(value) }
+      }))
+      let settled = false
+      let mountedView = true
+      const mounted = () => mountedView
+      const write = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted).then(() => { settled = true })
+      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      expect(settled).toBe(false)
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+      mountedView = false
+      saved(true)
+      await write
+      expect(settled).toBe(true)
+      expect(trackStore.list()).toContainEqual(expect.objectContaining({ origin: 'imported', name: 'Market Shared', signedSource: content }))
+      expect(controller.snapshot().tracks).not.toContainEqual(expect.objectContaining({ name: 'Market Shared' }))
+
+      const mutableCloud = cloud as CloudProgressPort & { snapshot: () => { userId: string; trackBackupsAllowed: boolean } }
+      let userId = 'market-owner'
+      mountedView = true
+      vi.spyOn(mutableCloud, 'snapshot').mockImplementation(() => ({ userId, trackBackupsAllowed: true }))
+      const second = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted)
+      userId = 'another-owner'
+      await expect(second).rejects.toThrow('Account or marketplace view changed')
+      expect(trackStore.save).toHaveBeenCalledOnce()
+    } finally { controller.destroy() }
+  })
+
+  it('holds the shared import gate during parsing so concurrent native imports cannot overlap or lose the waiter', async () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 7 } as unknown as CloudProgressPort
+    let nextId = 0
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined,
+      { createTrackId: () => asTrackId(`shared-import-${++nextId}`) })
+    const originalParse = trackImport.parseSharedTrackImport
+    const parse = vi.spyOn(trackImport, 'parseSharedTrackImport')
+    try {
+      controller.dispatch({ type: 'open-nearby' })
+      controller.dispatch({ type: 'open-track-market' })
+      const sign = nearbyTestSigner()
+      const marketContent = await sign({ ...createStarterTrack(asTrackId('market-parser-source'), 1), name: 'Market Parse' })
+      const nativeContent = await sign({ ...createStarterTrack(asTrackId('native-parser-source'), 1), name: 'Native Parse' })
+      let finishParse!: (result: Awaited<ReturnType<typeof trackImport.parseSharedTrackImport>>) => void
+      parse.mockImplementationOnce(() => new Promise(resolve => { finishParse = resolve }))
+      let finishWrite!: (saved: boolean) => void
+      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+        finishWrite = saved => { if (saved) trackStore.tracks.set(track.id, track); resolve(saved) }
+      }))
+      let marketMounted = true
+      const marketplace = controller.importMarketplaceTrack(marketContent, 'market-owner', 7, () => marketMounted)
+      const native = controller.importIncomingTrack(nativeContent)
+      await vi.waitFor(() => expect(parse).toHaveBeenCalledOnce())
+      expect(trackStore.save).not.toHaveBeenCalled()
+
+      finishParse(await originalParse(marketContent))
+      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      expect(parse).toHaveBeenCalledOnce()
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+      marketMounted = false
+      finishWrite(true)
+      await marketplace
+      await native
+      expect(parse).toHaveBeenCalledTimes(2)
+      expect(trackStore.save).toHaveBeenCalledTimes(2)
+      expect(trackStore.list()).toContainEqual(expect.objectContaining({ name: 'Market Parse', origin: 'imported' }))
+      expect(trackStore.list()).toContainEqual(expect.objectContaining({ name: 'Native Parse', origin: 'imported' }))
+      expect(controller.snapshot().tracks).toContainEqual(expect.objectContaining({ name: 'Native Parse' }))
+      expect(controller.snapshot().notice).toContain('Imported "Native Parse"')
+      expect(controller.snapshot().notice).not.toContain('Imported "Market Parse"')
+    } finally {
+      parse.mockRestore()
       controller.destroy()
     }
   })

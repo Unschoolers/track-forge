@@ -27,7 +27,7 @@ function statusLine(): HTMLParagraphElement {
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string) => void): HTMLElement {
+  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean) => Promise<void>): HTMLElement {
   const frame = createModalFrame('Track marketplace', 'Discover community circuits and race their creator ghosts.', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -38,6 +38,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     frame.body.append(status)
     return frame.overlay
   }
+  const accountId = owner
   const marketClient = client
   const toolbar = createUiSurface('div', 'market-toolbar')
   const tabs = element('div', 'market-sort')
@@ -57,14 +58,25 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const blockedPanel = createUiSurface('section', 'market-safety-panel')
   blockedPanel.setAttribute('aria-label', 'Blocked creators')
   const items: PublicTrackListing[] = []
-  const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true
-  const run = (operation: () => Promise<void>) => {
+  const epoch = client.accountEpoch?.()
+  const current = () => frame.overlay.isConnected && client.snapshot()?.userId === accountId &&
+    client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
+  const run = (operation: () => Promise<void>, retainCatalog = false) => {
     if (busy || !current()) return
     busy = true
     status.textContent = 'Connecting…'
-    render()
-    void operation().catch((error: unknown) => { status.textContent = errorMessage(error) })
-      .finally(() => { busy = false; if (current()) render() })
+    const busyButtons = retainCatalog ? [...frame.overlay.querySelectorAll<HTMLButtonElement>('button')]
+      .filter(button => !button.disabled && button.dataset.action !== 'close-dialog' && button.dataset.action !== 'market-back') : []
+    if (retainCatalog) {
+      for (const button of busyButtons) button.setAttribute('aria-disabled', 'true')
+    } else render()
+    void operation().catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
+      .finally(() => {
+        busy = false
+        if (!current()) return
+        if (retainCatalog) busyButtons.forEach(button => { if (button.isConnected) button.removeAttribute('aria-disabled') })
+        else render()
+      })
   }
   const load = async (next?: string) => {
     const page = await client.listPublicTracks!(next, sort, searchQuery)
@@ -325,9 +337,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
           if (!current()) throw new Error('Download cancelled because the account or screen changed.')
           if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
-          importCopy(downloaded.content)
-          status.textContent = 'Importing a read-only copy…'
-        }))
+          await importCopy(downloaded.content, accountId, epoch, current)
+          if (!current()) return
+          status.textContent = 'Imported a read-only copy to your library.'
+        }, true))
         download.disabled = busy
         actions.append(download)
         if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) actions.append(safetyControls(item))
