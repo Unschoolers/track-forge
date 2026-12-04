@@ -151,15 +151,22 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint))
     if (selected === 'yellow') {
       const skin = paintSnapshot?.vintageSkin
-      const section = element('div', 'garage-paint-choices')
+      const section = element('div', 'garage-paint-choices garage-skin-section')
       const heading = element('div', 'garage-paint-heading')
       heading.append(element('strong', undefined, 'Vehicle skins'), element('span', 'garage-paint-wallet', 'Vintage Cup exclusive'))
-      const image = element('img', 'garage-car-art')
+      const image = element('img', 'garage-skin-preview')
       image.src = VINTAGE_BITMAP_URL
-      image.alt = 'Vintage 1920 vehicle skin'
-      const control = createMenuAction(skin === 'equipped' ? 'Restore stock vehicle' : skin === 'owned' ? 'Equip Vintage' : 'Locked · Vintage Cup top 3', 'garage-vintage-skin', () => actions.outfit?.('yellow', skin === 'equipped' ? STOCK_VEHICLE_ID : VINTAGE_SKIN_ID))
+      image.alt = ''
+      image.draggable = false
+      const control = createMenuAction('', 'garage-vintage-skin', () => actions.outfit?.('yellow', skin === 'equipped' ? STOCK_VEHICLE_ID : VINTAGE_SKIN_ID))
+      control.classList.add('garage-skin-choice')
+      control.setAttribute('aria-pressed', String(skin === 'equipped'))
+      control.append(image, element('strong', undefined, 'Vintage 1920'),
+        element('span', 'garage-skin-state', skin === 'equipped' ? 'Equipped · Tap to restore stock' : skin === 'owned' ? 'Equip' : 'Locked · Vintage Cup top 3'))
       control.disabled = !skin || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
-      section.append(heading, image, element('p', 'modal-subtitle', 'Exclusive vehicle body. Same performance; existing paint and racer choices are preserved.'), control)
+      const grid = element('div', 'garage-paint-grid')
+      grid.append(control)
+      section.append(heading, grid)
       paintContent.prepend(section)
     }
     if (action) {
