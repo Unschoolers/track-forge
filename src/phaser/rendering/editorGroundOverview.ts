@@ -34,8 +34,8 @@ export function editorGroundRepeatWindow(view: GroundViewport) {
   const bounds = groundViewportBounds(view)
   const x = Math.floor(bounds.left / GROUND_REPEAT_SIZE) * GROUND_REPEAT_SIZE
   const y = Math.floor(bounds.top / GROUND_REPEAT_SIZE) * GROUND_REPEAT_SIZE
-  return { x, y, width: Math.ceil((bounds.right - x) * view.zoom),
-    height: Math.ceil((bounds.bottom - y) * view.zoom), zoom: view.zoom }
+  return { x, y, width: Math.ceil((bounds.right - bounds.left + GROUND_REPEAT_SIZE) * view.zoom),
+    height: Math.ceil((bounds.bottom - bounds.top + GROUND_REPEAT_SIZE) * view.zoom), zoom: view.zoom }
 }
 
 let nextOverview = 0
@@ -81,6 +81,7 @@ export class EditorGroundOverview {
   }
 
   hide(): void {
+    if (this.previous === undefined) return
     this.overlay?.setVisible(false)
     this.base?.setVisible(false)
     this.previous = undefined
