@@ -68,3 +68,21 @@ first, because older local-storage readers do not understand their height.
 ## Vehicle perspective cue
 
 Vehicle body art grows continuously by 7.5% per elevation level (100%, 107.5%, 115% at ground, level 1 and level 2), with a 122.5% cap for a bridge over level 2. The existing visual base size, jump lift, pitch and suspension deformation remain in place; airborne clearance is excluded from the support-height multiplier to avoid double counting lift. Bitmap and vector art, attached lights, boost flames, toppers and covered outlines use the same presentation scale. Ghosts and Nearby peers use their recorded absolute height. Shadows, camera, road geometry, vehicle collisions and simulation are unchanged. No additional texture allocation is introduced. Validate perceived scale on Android before release.
+
+## Fixed-sun shadow depth (phase 2)
+
+Road strips receive a bounded, biased heightfield occlusion sample along the
+existing sun vector; it is retained with the immutable road ribbon and baked
+into the existing road tiles or emitted in the existing vector pass. The
+road tint is based on actual terrain heights, not the projected nominal hill
+silhouette. Sampling is longitudinally coarse (one midpoint per strip, up
+to 12 height lookups) and skips flat maps and the highest plateau. The
+approximation is not a full shadow map: bridge decks, buildings and cross-road
+shadow edges are not ray traced. Existing ground shadow shapes remain baked
+or cached; increase their daytime contrast and reduce night exposure.
+Trees cast longer daytime shadows, while night shadows remain closer to the
+canopy. Airborne daytime cars use the terrain receiver projection when not
+supported by a bridge; grounded cars retain cheap local shadows, including
+subtle night contact shadows. No new textures, moving sun, physics or data
+changes. Verify visual continuity, editor drag latency, and Android frame
+pacing in day/night before release; revert this slice if needed.

@@ -3,7 +3,7 @@ import { WORLD_ELEVATION } from '@/domain/config'
 import type { CarId, Vector2 } from '@/domain/model'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
-import { projectSunShadow } from '@/phaser/rendering/lighting'
+import { projectSunShadow, projectSunShadowOntoTerrain } from '@/phaser/rendering/lighting'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 export { isVehicleAboveStructures } from '@/domain/race/trackContext'
 import type { GhostPose } from '@/application/race/ghostReplay'
@@ -100,7 +100,6 @@ export function projectVehicleShadow(
   night: boolean,
   receiverHeight?: number,
 ): VehicleShadow | null {
-  if (night && !vehicle.jumpFlight) return null
   const geometry = getVehicleGeometry(vehicle.car)
   const surfaceHeight = receiverHeight ?? terrainSurface.heightAt(vehicle)
   const height = Math.max(
@@ -108,12 +107,17 @@ export function projectVehicleShadow(
     (Number.isFinite(vehicle.z) ? vehicle.z : surfaceHeight) - surfaceHeight,
   )
   const separation = Math.min(1, height / WORLD_ELEVATION.levelHeight)
+  const center = night
+    ? { x: vehicle.x + height * 0.18, y: vehicle.y + height * 0.26 }
+    : receiverHeight === undefined && height > 2 && terrainSurface.contours.some(contour => contour.kind === 'hill')
+      ? projectSunShadowOntoTerrain(vehicle, surfaceHeight + height + 0.8, terrainSurface).point
+      : projectSunShadow(vehicle, height + 0.8)
   return {
-    center: night ? { x: vehicle.x + height * 0.18, y: vehicle.y + height * 0.26 } : projectSunShadow(vehicle, height + 0.8),
+    center,
     angle: vehicle.angle,
     width: (15 + geometry.wheelbase * 0.24 + separation * 5) * VEHICLE_VISUAL_SCALE,
     length: (geometry.wheelbase * 2 + 13 + separation * 6) * VEHICLE_VISUAL_SCALE,
-    alpha: night ? 0.22 - separation * 0.07 : Math.max(0.1, 0.34 - separation * 0.19),
+    alpha: night ? 0.18 - separation * 0.05 : Math.max(0.1, 0.34 - separation * 0.19),
   }
 }
 

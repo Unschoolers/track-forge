@@ -34,7 +34,7 @@ export interface TreeViewBounds {
   readonly bottom: number
 }
 
-const TREE_CANOPY_HEIGHT = 6
+const TREE_CANOPY_HEIGHT = 12
 
 const TREE_COLORS = {
   day: {
@@ -71,13 +71,15 @@ export function buildTreePresentation(
     const factor = size / 34
     const rotation = sceneryRotation(tree)
     const baseHeight = terrainSurface?.heightAt(tree) ?? 0
+    const shadowScale = night ? 0.45 : 1
     const shadow = terrainSurface
       ? projectSunShadowOntoTerrain(
           tree,
           baseHeight + TREE_CANOPY_HEIGHT * factor,
           terrainSurface,
+          shadowScale,
         ).point
-      : projectSunShadow(tree, TREE_CANOPY_HEIGHT * factor)
+      : projectSunShadow(tree, TREE_CANOPY_HEIGHT * factor, shadowScale)
     // Include the scaled canopy and projected shadow in the culling bounds.
     const extent = scenerySquareHalfExtent(TREE_SIZE / 2, tree)
     const canopyVisible = !viewBounds || intersectsEllipse(
@@ -102,7 +104,7 @@ export function buildTreePresentation(
       radiusX: 14 * factor,
       radiusY: 7 * factor,
       color: colors.shadow,
-      alpha: night ? 0.14 : 0.22,
+      alpha: night ? 0.13 : 0.30,
       baseHeight,
     })
     canopies.push({

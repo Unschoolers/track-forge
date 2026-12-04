@@ -5,7 +5,7 @@ import type {
 } from '@/domain/terrain/terrainSurface'
 import type { Vector2 } from '@/domain/model'
 import { clamp } from '@/domain/geometry/math'
-import { projectSunShadowOntoTerrain } from '@/phaser/rendering/lighting'
+import { projectSunShadowOntoTerrain, terrainRoadShadow, terrainRoadShadowAlpha, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 
 function terrainSurface(
   heightAt: (position: Vector2) => number,
@@ -66,5 +66,37 @@ describe('terrain receiving shadow projection', () => {
     )
 
     expectSelfConsistentProjection(surface, { x: 0, y: 0 }, 48)
+  })
+})
+
+describe('fixed terrain shadow on road receivers', () => {
+  const direction = WORLD_LIGHTING.sunShadowDirection
+  const receiver = { x: 0, y: 0 }
+  const along = (position: Vector2) => position.x * direction.x + position.y * direction.y
+
+  it('only casts from a higher sunward blocker, and leaves flat roads untouched', () => {
+    const hill = terrainSurface(position => along(position) < -8 ? 24 : 0)
+    const opposite = terrainSurface(position => along(position) > 8 ? 24 : 0)
+    expect(terrainRoadShadow(hill, receiver, 0)).toBeGreaterThan(0)
+    expect(terrainRoadShadow(opposite, receiver, 0)).toBe(0)
+    expect(terrainRoadShadow(terrainSurface(() => 0), receiver, 0)).toBe(0)
+    expect(terrainRoadShadow(hill, receiver, 24)).toBe(0)
+  })
+
+  it('supports second-level blockers and reduces shadow exposure at night', () => {
+    const hill = terrainSurface(position => along(position) < -8 ? 48 : 24)
+    const amount = terrainRoadShadow(hill, receiver, 24)
+    expect(amount).toBeGreaterThan(0)
+    expect(terrainRoadShadowAlpha(amount, true)).toBeGreaterThan(0)
+    expect(terrainRoadShadowAlpha(amount, true)).toBeLessThan(terrainRoadShadowAlpha(amount, false))
+  })
+
+  it('bounds geometry sampling and skips receivers at the highest plateau', () => {
+    let samples = 0
+    const surface = terrainSurface(() => { samples++; return 0 })
+    terrainRoadShadow(surface, receiver, 0)
+    expect(samples).toBeLessThanOrEqual(12)
+    terrainRoadShadow(surface, receiver, 48)
+    expect(samples).toBe(12)
   })
 })

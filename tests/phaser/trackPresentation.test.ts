@@ -89,6 +89,11 @@ describe('track presentation geometry', () => {
       baseHeight: WORLD_ELEVATION.levelHeight,
     })
     expect(night[1]?.color).not.toBe(day[1]?.color)
+    const dayShadow = day[0]
+    const nightShadow = night[0]
+    if (!dayShadow || !nightShadow) throw new Error('Missing tree shadows')
+    expect(Math.hypot(dayShadow.x - 80, dayShadow.y - 80)).toBeGreaterThan(Math.hypot(nightShadow.x - 80, nightShadow.y - 80))
+    expect(dayShadow.alpha).toBeGreaterThan(nightShadow.alpha)
     expect(buildTreePresentation([], false, terrainSurface)).toEqual([])
   })
 

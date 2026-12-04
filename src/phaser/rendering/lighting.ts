@@ -49,6 +49,31 @@ export function projectSunShadow(
   }
 }
 
+/** Sample the fixed light ray upward from a road receiver. At most twelve
+ * height lookups cover the two authored hill levels; cache the result with
+ * the ribbon geometry, never perform this march in the driving frame loop.
+ * A small bias avoids self-shadowing at the receiver. */
+export function terrainRoadShadow(terrain: TerrainSurface, receiver: Vector2, height: number): number {
+  const maximumRise = WORLD_ELEVATION.levelHeight * 2 - height
+  if (maximumRise <= 0 || !Number.isFinite(maximumRise)) return 0
+  const step = 4
+  const direction = WORLD_LIGHTING.sunShadowDirection
+  let occlusion = 0
+  for (let rise = step; rise <= maximumRise; rise += step) {
+    const distance = rise * WORLD_LIGHTING.shadowLengthPerHeight
+    const blocker = terrain.heightAt({
+      x: receiver.x - direction.x * distance,
+      y: receiver.y - direction.y * distance,
+    })
+    occlusion = Math.max(occlusion, blocker - height - rise)
+  }
+  return Math.min(1, Math.max(0, (occlusion - 0.5) / 6))
+}
+
+export function terrainRoadShadowAlpha(amount: number, night: boolean): number {
+  return Math.max(0, Math.min(1, amount)) * (night ? 0.14 : 0.30)
+}
+
 export interface TerrainShadowProjection {
   readonly point: Vector2
   readonly terrainHeight: number
