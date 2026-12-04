@@ -3,12 +3,12 @@ import { verifyGoogleUser } from './auth.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
 import { cosmosPublicContentSafety } from './publicContentSafety.js'
-import { moderationCases } from './moderationTriage.js'
+import { moderationCases, moderationLookup, type ModerationLookup } from './moderationTriage.js'
 import { reviewCommunityReport } from './trackMarketplaceRoutes.js'
 import { isDigest } from './trackBackup.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { cosmosContainer } from './cloudCosmos.js'
-import { cupRevision, readCupContent } from './cupContentSafety.js'
+import { cupRevision, readCupReviewMetadata } from './cupContentSafety.js'
 import type { Report } from './publicContentSafety.js'
 
 export const ADMIN_ORIGIN = 'https://unschoolers.github.io'
@@ -22,7 +22,31 @@ export async function authorizeModerator(request: HttpRequest): Promise<void> {
 }
 
 function distinctEvidence(members: readonly Report[]): Report[] {
+  // The sorted members determine the original evidence order, even if later
+  // reports replace a representative for the same evidence.
   return [...new Map(members.map(row => [JSON.stringify([row.cupBoardId ?? '', row.trackId, row.revision]), row])).values()]
+}
+
+function readLookup(value: unknown): ModerationLookup | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const lookup = value as Record<string, unknown>
+  if (lookup.scope === 'creator' && typeof lookup.creatorKey === 'string' && isDigest(lookup.creatorKey))
+    return { scope: 'creator', creatorKey: lookup.creatorKey }
+  if (lookup.scope !== 'content' || typeof lookup.trackId !== 'string' || !isDigest(lookup.trackId) ||
+      typeof lookup.revision !== 'string' || !isDigest(lookup.revision)) return undefined
+  if (lookup.cupBoardId !== undefined && !isDigest(lookup.cupBoardId)) return undefined
+  return { scope: 'content', trackId: lookup.trackId, revision: lookup.revision,
+    ...(typeof lookup.cupBoardId === 'string' ? { cupBoardId: lookup.cupBoardId } : {}) }
+}
+
+async function limitedMap<T, R>(items: readonly T[], concurrency: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const output = new Array<R>(items.length)
+  for (let start = 0; start < items.length; start += concurrency) {
+    const batch = items.slice(start, start + concurrency)
+    const values = await Promise.all(batch.map(work))
+    values.forEach((value, index) => { output[start + index] = value })
+  }
+  return output
 }
 
 export async function adminReviewHandler(request: HttpRequest, context: InvocationContext) {
@@ -41,26 +65,33 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
       const result = await reviewCommunityReport(config, body)
       return response(result.status ?? 204, result.jsonBody, origin)
     }
-    const cases = moderationCases(await safety.pendingAll(), Date.now())
     if (!body) {
+      const cases = moderationCases(await safety.pendingAll(), Date.now())
       // No reporter identity, Google subject, report ID or unreviewed payload is sent in the list.
       const market = cosmosTrackMarketplace(config)
-      const items = await Promise.all(cases.slice(0, 50).map(async ({ members, ...item }) => {
+      const titleCache = new Map<string, Promise<{ revision: string; title: string; author?: string } | undefined>>()
+      const items = await limitedMap(cases.slice(0, 50), 5, async ({ members, ...item }) => {
         const first = members[0]!
-        let title: string | undefined
-        if (first.cupBoardId) {
-          const entry = await readCupContent(cosmosContainer(config, 'records'), first.cupBoardId, first.trackId)
-          if (entry && cupRevision(entry) === first.revision) title = entry.name
-        } else {
-          const track = await market.readReviewMetadata!(first.trackId)
-          if (track?.revision === first.revision) title = item.scope === 'creator' ? track.author : track.name
+        const lookup = moderationLookup(first)
+        const cacheKey = first.cupBoardId ? JSON.stringify(['cup', first.cupBoardId, first.trackId]) : JSON.stringify(['track', first.trackId])
+        let titleRead = titleCache.get(cacheKey)
+        if (!titleRead) {
+          titleRead = first.cupBoardId
+            ? readCupReviewMetadata(cosmosContainer(config, 'records'), first.cupBoardId, first.trackId).then(entry => entry ? { revision: cupRevision(entry), title: entry.name } : undefined)
+            : market.readReviewMetadata!(first.trackId).then(track => track ? { revision: track.revision, title: track.name, author: track.author } : undefined)
+          titleCache.set(cacheKey, titleRead)
         }
-        return { ...item, title: title ?? 'Previous revision', creatorKey: first.creatorKey,
+        const metadata = await titleRead
+        const title = metadata?.revision === first.revision ? (item.scope === 'creator' && metadata.author ? metadata.author : metadata.title) : undefined
+        return { ...item, lookup, title: title ?? 'Previous revision', creatorKey: first.creatorKey,
           canSuspend: !members.some(row => row.cupLegacy), evidenceCount: distinctEvidence(members).length }
-      }))
+      })
       return response(200, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
     }
     if (!isDigest(body.caseId)) throw new HttpError(400, 'Invalid case.')
+    const lookup = readLookup(body.lookup)
+    if (body.lookup !== undefined && !lookup) throw new HttpError(400, 'Invalid case lookup.')
+    const cases = moderationCases(lookup ? await safety.pendingForCase(lookup) : await safety.pendingAll(), Date.now())
     const item = cases.find(row => row.id === body.caseId)
     if (!item) throw new HttpError(409, 'Case is already resolved. Refresh.')
     const action = body.action

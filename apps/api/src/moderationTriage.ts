@@ -4,6 +4,16 @@ import { digest } from './trackBackup.js'
 const DAY = 86_400_000
 const urgentReasons = new Set(['harassment', 'sexual', 'privacy'])
 export type ReviewPriority = 'urgent' | 'review' | 'monitor'
+export type ModerationLookup =
+  | { scope: 'creator'; creatorKey: string }
+  | { scope: 'content'; trackId: string; revision: string; cupBoardId?: string }
+
+export function moderationLookup(report: Report): ModerationLookup {
+  if (report.kind === 'creator' && !report.cupLegacy) return { scope: 'creator', creatorKey: report.creatorKey }
+  return report.cupBoardId
+    ? { scope: 'content', trackId: report.trackId, revision: report.revision, cupBoardId: report.cupBoardId }
+    : { scope: 'content', trackId: report.trackId, revision: report.revision }
+}
 export function moderationCaseId(report: Report): string {
   // A creator case can span both surfaces, but legacy Cup rows have no shared identity.
   if (report.kind === 'creator' && !report.cupLegacy)
@@ -20,7 +30,7 @@ export function moderationCases(reports: readonly Report[], now: number) {
     grouped.set(id, group)
   }
   return [...grouped].map(([id, members]) => {
-    const ordered = [...members].sort((a, b) => a.createdAt - b.createdAt)
+    const ordered = [...members].sort((a, b) => a.createdAt - b.createdAt || a.userId.localeCompare(b.userId) || a.id.localeCompare(b.id))
     const first = ordered[0]!
     const distinct = (since: number) => new Set(ordered.filter(row => row.createdAt >= since && row.createdAt <= now).map(row => row.userId)).size
     const reporters24h = distinct(now - DAY)
@@ -33,5 +43,5 @@ export function moderationCases(reports: readonly Report[], now: number) {
     const scope = first.kind === 'creator' && !first.cupLegacy ? 'creator' : first.cupBoardId ? 'cup-entry' : 'track'
     return { id, priority, scope, reporters24h, reporters7d, reporters: distinct(-Infinity), oldest: first.createdAt,
       reasons: [...new Set(ordered.map(row => row.reason))], requested, members: ordered }
-  }).sort((a,b) => ['urgent','review','monitor'].indexOf(a.priority) - ['urgent','review','monitor'].indexOf(b.priority) || a.oldest-b.oldest)
+  }).sort((a,b) => ['urgent','review','monitor'].indexOf(a.priority) - ['urgent','review','monitor'].indexOf(b.priority) || a.oldest-b.oldest || a.id.localeCompare(b.id))
 }

@@ -15,12 +15,14 @@ export interface CupContent {
   _etag?: string
 }
 
+export type CupReviewMetadata = Pick<CupContent, 'id' | 'kind' | 'name' | '_etag'>
+
 /** Legacy records are only attributable within a board; never infer identity from a display name. */
 export function legacyCupCreator(row: CupContent): string {
   return digest(JSON.stringify(['legacy-cup-creator', row.id]))
 }
 
-export function cupRevision(row: CupContent): string {
+export function cupRevision(row: Pick<CupContent, 'id' | '_etag'>): string {
   if (!row._etag) throw new Error('Cup record missing ETag.')
   return digest(JSON.stringify(['cup-entry', row.id, row._etag]))
 }
@@ -35,6 +37,15 @@ export async function readCupContent(container: Container, boardId: string, entr
     const { resource } = await withCosmosRetry(() => container.item(entryId, boardId).read<CupContent>())
     return resource?.kind === 'casual-cup-best' ? resource : undefined
   } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+}
+
+/** List-only projection: Cup ghosts can be large, while revision checks need only id and ETag. */
+export async function readCupReviewMetadata(container: Container, boardId: string, entryId: string): Promise<CupReviewMetadata | undefined> {
+  const result = await withCosmosRetry(() => container.items.query<CupReviewMetadata>({
+    query: 'SELECT TOP 1 c.id,c.kind,c.name,c._etag FROM c WHERE c.id = @id AND c.kind = @kind',
+    parameters: [{ name: '@id', value: entryId }, { name: '@kind', value: 'casual-cup-best' }],
+  }, { partitionKey: boardId, maxItemCount: 1 }).fetchAll())
+  return result.resources[0]
 }
 
 export async function hideCupContent(container: Container, boardId: string, entryId: string, revision: string): Promise<void> {
