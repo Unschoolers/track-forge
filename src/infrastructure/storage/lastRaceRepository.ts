@@ -14,6 +14,10 @@ function isDriftBoostRules(value: unknown): boolean {
     Object.entries(rules).every(([key, expected]) => candidate[key] === expected))
 }
 
+function isSavedRaceMode(value: unknown): value is Exclude<LastRace['setup']['mode'], 'nearby' | undefined> {
+  return value === 'normal' || value === 'ghost' || value === 'time-trial' || value === 'boost-practice'
+}
+
 export class BrowserLastRaceRepository implements LastRaceStore {
   constructor(private readonly storage: KeyValueStore) {}
 
@@ -35,7 +39,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       if (version === 1 && setup.handling !== 'arcade') return null
       const mode = setup.mode
       if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || (setup.laps !== 1 && setup.laps !== 2 && setup.laps !== 3) ||
-          (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial' && mode !== 'boost-practice') || !isLightingMode(setup.lighting)) return null
+          !isSavedRaceMode(mode) || !isLightingMode(setup.lighting)) return null
       if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
       if (setup.playerTuning !== undefined && mode === 'boost-practice') return null
       const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)

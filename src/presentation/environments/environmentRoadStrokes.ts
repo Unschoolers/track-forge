@@ -7,6 +7,46 @@ import { meadowRoadTileStrokes } from './meadowRoadTile'
 
 type RoadPoint = Pick<RoadPathPoint, 'x' | 'y' | 'distance'>
 
+type DrawStroke = (centerX: number, centerY: number, along1: number, across1: number, along2: number, across2: number, color: number, alpha: number, width: number) => void
+
+function desertMaterialStrokes(draw: DrawStroke, surface: SurfaceId, x: number, y: number, jitter: number, mark: number, night: boolean): void {
+  if (surface === 'street') {
+    // Pale dust trapped at the shoulder, fine heat-weathered cracks.
+    draw(x, y, -15, -31, 16, -31, night ? 0xb4a083 : 0xeacda2, 0.4, 2)
+    draw(x, y, -15, 31, 16, 31, night ? 0xb4a083 : 0xeacda2, 0.4, 2)
+    draw(x, y, -8, jitter, 6, jitter - 5, night ? 0x24252a : 0x484239, 0.34, 1.5)
+  } else if (surface === 'dirt') {
+    // Wind-sculpted sand ripples across the track, plus ruts.
+    draw(x, y, 0, -26, -3, 25, night ? 0xdbac73 : 0xffd899, 0.48, 1.8)
+    draw(x, y, 4, -24, 1, 25, night ? 0x513923 : 0x92633a, 0.28, 1.6)
+    draw(x, y, -9, jitter, 5, jitter, night ? 0xd7b47d : 0xffe6b2, 0.43, 1.4)
+  } else {
+    // Pale reflective salt/ice crust stays unmistakably slippery.
+    draw(x, y, -19, jitter, 18, jitter + 2, night ? 0xa4cfdf : 0xf7ffff, 0.72, 2)
+    draw(x, y, -3, -13, 7, -6, night ? 0x709bb2 : 0x8cbec7, 0.45, 1.4)
+    if (mark % 3 === 0) draw(x, y, 0, -23, 0, 23, night ? 0x91bdc7 : 0xffffff, 0.35, 1.3)
+  }
+}
+
+function cityMaterialStrokes(draw: DrawStroke, surface: SurfaceId, x: number, y: number, jitter: number, mark: number, night: boolean): void {
+  if (surface === 'street') {
+    // Tar seams and sparse tiny road aggregate; no repeated tile grid.
+    draw(x, y, -8, jitter, 7, jitter + 1, night ? 0xb3b9bd : 0x8b9296, 0.3, 1.2)
+    draw(x, y, -4, jitter - 9, 3, jitter - 11, night ? 0x111c24 : 0x273238, 0.35, 1.8)
+    if (mark % 3 === 0) draw(x, y, 0, -29, 0, 29, night ? 0x111c23 : 0x30383c, 0.38, 2.3)
+  } else if (surface === 'dirt') {
+    // Construction gravel, grit and rough scrape marks.
+    draw(x, y, -12, jitter - 8, 12, jitter - 4, night ? 0xb1aba0 : 0xd8c9b2, 0.38, 2.4)
+    draw(x, y, -4, jitter + 8, 3, jitter + 11, night ? 0x292f32 : 0x5e5c55, 0.48, 2.6)
+    draw(x, y, 4, jitter - 18, 9, jitter - 21, night ? 0xc3bfb5 : 0xe4d7ba, 0.42, 1.4)
+  } else {
+    // Long sharp glints make frozen urban pavement read as slick.
+    draw(x, y, -19, jitter, 18, jitter + 1, night ? 0x9ecddd : 0xf2ffff, 0.74, 2.1)
+    draw(x, y, -8, -21, 11, -21, night ? 0x8ab9c8 : 0xffffff, 0.44, 1.5)
+    if (mark % 4 === 0) draw(x, y, -3, -28, 3, 28, night ? 0x658d9f : 0xa8dfe7, 0.3, 1.4)
+  }
+}
+
 /**
  * Distance-anchored, deterministic material detail shared by race, editor
  * and flyover. Decorations do not alter road geometry, grip or saved tracks.
@@ -58,42 +98,8 @@ export function environmentRoadStrokes(
     const y = from.y + dy * t
     const jitter = ((Math.imul(mark + 19, 2654435761) >>> 8) % 27) - 13
     switch (environment) {
-      case 'desert':
-        if (surface === 'street') {
-          // Pale dust trapped at the shoulder, fine heat-weathered cracks.
-          draw(x, y, -15, -31, 16, -31, night ? 0xb4a083 : 0xeacda2, 0.4, 2)
-          draw(x, y, -15, 31, 16, 31, night ? 0xb4a083 : 0xeacda2, 0.4, 2)
-          draw(x, y, -8, jitter, 6, jitter - 5, night ? 0x24252a : 0x484239, 0.34, 1.5)
-        } else if (surface === 'dirt') {
-          // Wind-sculpted sand ripples across the track, plus ruts.
-          draw(x, y, 0, -26, -3, 25, night ? 0xdbac73 : 0xffd899, 0.48, 1.8)
-          draw(x, y, 4, -24, 1, 25, night ? 0x513923 : 0x92633a, 0.28, 1.6)
-          draw(x, y, -9, jitter, 5, jitter, night ? 0xd7b47d : 0xffe6b2, 0.43, 1.4)
-        } else {
-          // Pale reflective salt/ice crust stays unmistakably slippery.
-          draw(x, y, -19, jitter, 18, jitter + 2, night ? 0xa4cfdf : 0xf7ffff, 0.72, 2)
-          draw(x, y, -3, -13, 7, -6, night ? 0x709bb2 : 0x8cbec7, 0.45, 1.4)
-          if (mark % 3 === 0) draw(x, y, 0, -23, 0, 23, night ? 0x91bdc7 : 0xffffff, 0.35, 1.3)
-        }
-        break
-      case 'cityscape':
-        if (surface === 'street') {
-          // Tar seams and sparse tiny road aggregate; no repeated tile grid.
-          draw(x, y, -8, jitter, 7, jitter + 1, night ? 0xb3b9bd : 0x8b9296, 0.3, 1.2)
-          draw(x, y, -4, jitter - 9, 3, jitter - 11, night ? 0x111c24 : 0x273238, 0.35, 1.8)
-          if (mark % 3 === 0) draw(x, y, 0, -29, 0, 29, night ? 0x111c23 : 0x30383c, 0.38, 2.3)
-        } else if (surface === 'dirt') {
-          // Construction gravel, grit and rough scrape marks.
-          draw(x, y, -12, jitter - 8, 12, jitter - 4, night ? 0xb1aba0 : 0xd8c9b2, 0.38, 2.4)
-          draw(x, y, -4, jitter + 8, 3, jitter + 11, night ? 0x292f32 : 0x5e5c55, 0.48, 2.6)
-          draw(x, y, 4, jitter - 18, 9, jitter - 21, night ? 0xc3bfb5 : 0xe4d7ba, 0.42, 1.4)
-        } else {
-          // Long sharp glints make frozen urban pavement read as slick.
-          draw(x, y, -19, jitter, 18, jitter + 1, night ? 0x9ecddd : 0xf2ffff, 0.74, 2.1)
-          draw(x, y, -8, -21, 11, -21, night ? 0x8ab9c8 : 0xffffff, 0.44, 1.5)
-          if (mark % 4 === 0) draw(x, y, -3, -28, 3, 28, night ? 0x658d9f : 0xa8dfe7, 0.3, 1.4)
-        }
-        break
+      case 'desert': desertMaterialStrokes(draw, surface, x, y, jitter, mark, night); break
+      case 'cityscape': cityMaterialStrokes(draw, surface, x, y, jitter, mark, night); break
     }
   }
   return strokes

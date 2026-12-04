@@ -91,6 +91,18 @@ export type RaceStep = (
   observeAiDecision?: AiDecisionObserver,
 ) => RaceStepResult
 
+interface RoadProgressFrame {
+  readonly context: ReturnType<typeof raceVehicleContext>
+  readonly previous: RaceVehicle | undefined
+  readonly prepared: RaceVehicle
+  readonly progressIndex: number
+  readonly unrelatedArm: boolean
+  readonly recoveryAnchorIndex: number | undefined
+  readonly recoveryReacquiredIndex: number | undefined
+  readonly usesCheckpoints: boolean
+  readonly wasOnRoad: () => boolean
+}
+
 function controlsForVehicle(
   controls: RaceTickInput['controls'],
   id: string,
@@ -150,107 +162,11 @@ function advanceTickCheckpointProgressAndRoadRecovery(
   let missedCheckpoint = state.missedCheckpoint
   const progressed = moved.map((vehicle, index) => {
     if (held.has(vehicle.id) || vehicle.finishedAt !== null) return state.vehicles[index] ?? vehicle
-    const context = raceVehicleContext(state, vehicle)
-    const previous = state.vehicles[index]
-    const stuckInput = vehicle.player && elapsed > 1.1 && vehicle.speed < 13
-      ? (controls && controlsForVehicle(controls, vehicle.id)) ?? playerInput
-      : undefined
-    const stuckDuration = stuckInput && stuckInput.throttle > 0 && !stuckInput.braking
-      ? vehicle.stuckDuration + dt
-      : Math.max(0, vehicle.stuckDuration - dt * 2.5)
-    const prepared = {
-      ...vehicle,
-      lane:
-        (vehicle.x - context.nearest.point.x) * context.normal.x +
-        (vehicle.y - context.nearest.point.y) * context.normal.y,
-      currentSurface: context.surface,
-      onCurb: context.onCurb,
-      structureRunId: context.structureRunId,
-      stuckDuration,
-    }
-    // Physical support can reacquire a different arm after going off-road.
-    // Only an arm within the local driving window can change circuit progress.
-    const indexDelta = Math.abs(vehicle.pathIndex - context.nearest.index)
-    const unrelatedArm = vehicle.player && state.path.closed &&
-      Math.min(indexDelta, state.path.points.length - indexDelta) > PLAYER_ROUTE_WINDOW
-    const progressIndex = unrelatedArm ? vehicle.pathIndex : context.nearest.index
-    const reacquiredDistance = vehicle.recoveryReacquiredIndex === undefined ? 0 : Math.abs(context.nearest.index - vehicle.recoveryReacquiredIndex)
-    const travelledOnNewArm = vehicle.recoveryReacquiredIndex !== undefined && context.onRoad &&
-      Math.min(reacquiredDistance, state.path.points.length - reacquiredDistance) > PLAYER_ROUTE_WINDOW
-    const recoveryAnchorIndex = travelledOnNewArm ? undefined :
-      vehicle.recoveryAnchorIndex ?? (unrelatedArm ? vehicle.pathIndex : undefined)
-    const recoveryReacquiredIndex = travelledOnNewArm ? undefined :
-      vehicle.recoveryReacquiredIndex ?? (unrelatedArm ? context.nearest.index : undefined)
-    const usesCheckpoints = prepared.player && Boolean(state.recoveryCheckpoints?.length)
-    // All drivers must supply real previous support, even when recovery
-    // markers are only recorded for the local player.
-    let previousOnRoad: boolean | undefined
-    const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
-    const withPath = previous
-      ? trackBridgeFall(
-          previous,
-          { ...prepared, pathDistance: state.path.points[progressIndex]?.distance ?? prepared.pathDistance },
-          context.onRoad, context.structureRunId, context.surfaceHeight, dt,
-        )
-      : { ...prepared, pathDistance: state.path.points[progressIndex]?.distance ?? prepared.pathDistance }
-    let updated: RaceVehicle = { ...withPath, pathIndex: progressIndex }
-    if (previous) {
-      const progress = advanceArcadeTimingGate(
-        state, previous, updated, elapsed, context.onRoad, wasOnRoad,
-        vehicle.player ? onPlayerGateCrossing : undefined,
-      )
-      updated = progress.vehicle
-      if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
-      else if (progress.missedCheckpoint || previous.missedCheckpoint)
-        updated = { ...updated, missedCheckpoint: progress.missedCheckpoint }
-    }
-    if (vehicle.player && state.path.closed) {
-      updated = { ...updated, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
-        recoveryAnchorIndex, recoveryReacquiredIndex }
-    }
-    if (updated.player && updated.bridgeFallSeconds === undefined && context.onRoad &&
-        updated.grounded && !unrelatedArm &&
-        isSafeRoadRecoverySample(state.path, context.nearest.index)) {
-      updated = { ...updated, lastRoadContactIndex: context.nearest.index }
-    }
-    if (usesCheckpoints && previous) {
-      const checkpoint = reachedRecoveryCheckpoint(state, previous, updated, wasOnRoad() && context.onRoad)
-      updated = { ...updated, recoveryCheckpoint: checkpoint }
-    }
-    const playerStuck = updated.player && updated.bridgeFallSeconds === undefined &&
-      updated.stuckDuration >= RECOVERY_TUNING.playerStuckSeconds - 1e-9
-    const bridgeFallExpired = updated.player &&
-      hasBridgeFallExpired(updated.bridgeFallSeconds)
-    const rivalBelowDeck = !updated.player && !context.onRoad &&
-      context.nearest.distance <= ROAD_GEOMETRY.onRoadRadius
-    const offRoadRecovery = advanceRivalOffRoadRecovery(updated, context, dt)
-    updated = offRoadRecovery.vehicle
-    const lostRival = !updated.player && updated.finishedAt === null && updated.grounded &&
-      (rivalBelowDeck || offRoadRecovery.expired)
-    if (playerStuck || bridgeFallExpired || lostRival) {
-      // Roll back timing before selecting the respawn target, not afterwards.
-      // Otherwise a gate crossed in the recovery frame can leave the rival
-      // past the now-pending stripe even though the final event pass revokes it.
-      const candidate = previous
-        ? restoreFrameProgress({
-            ...updated,
-            pathIndex: rivalBelowDeck || updated.player || state.routeKind === 'point-to-point'
-              ? previous.pathIndex : updated.pathIndex,
-            ...(updated.player ? {} : { missedCheckpoint: updated.missedCheckpoint ?? previous.missedCheckpoint }),
-          }, previous)
-        : updated
-      const pending = candidate.player ? missedCheckpoint ?? state.missedCheckpoint : candidate.missedCheckpoint
-      const reset = rivalBelowDeck && !pending && !state.timingGates?.length
-        ? resetVehicleToTrack(candidate, state.path, { pathIndex: candidate.pathIndex, reversed: state.reversed })
-        : resetRaceVehicle(candidate, { ...state, missedCheckpoint: pending })
-      if (reset !== candidate) {
-        events.push({
-          type: 'vehicle-recovered', vehicleId: updated.id, reason: 'off-road',
-          x: updated.x, y: updated.y, pathIndex: updated.pathIndex,
-        })
-        updated = reset
-      }
-    }
+    const frame = prepareRoadProgressFrame(state, vehicle, elapsed, controls, playerInput, dt)
+    const progressedVehicle = advanceRoadProgress(state, vehicle, frame, elapsed, dt, onPlayerGateCrossing)
+    if (vehicle.player) missedCheckpoint = progressedVehicle.missedCheckpoint
+    const updated = recoverRoadVehicle(state, progressedVehicle.vehicle, frame, missedCheckpoint, dt, events)
+    const previous = frame.previous
     if (previous && previous.currentSurface !== updated.currentSurface) {
       events.push({
         type: 'surface-changed',
@@ -270,6 +186,114 @@ function advanceTickCheckpointProgressAndRoadRecovery(
   return { vehicles: progressed, missedCheckpoint }
 }
 
+function prepareRoadProgressFrame(
+  state: RaceState, vehicle: RaceVehicle, elapsed: number,
+  controls: RaceTickInput['controls'] | undefined, playerInput: DriverInput, dt: number,
+): RoadProgressFrame {
+  const context = raceVehicleContext(state, vehicle)
+  const previous = state.vehicles.find(candidate => candidate.id === vehicle.id)
+  const stuckInput = vehicle.player && elapsed > 1.1 && vehicle.speed < 13
+    ? (controls && controlsForVehicle(controls, vehicle.id)) ?? playerInput : undefined
+  const stuckDuration = stuckInput && stuckInput.throttle > 0 && !stuckInput.braking
+    ? vehicle.stuckDuration + dt : Math.max(0, vehicle.stuckDuration - dt * 2.5)
+  const prepared = {
+    ...vehicle,
+    lane: (vehicle.x - context.nearest.point.x) * context.normal.x + (vehicle.y - context.nearest.point.y) * context.normal.y,
+    currentSurface: context.surface,
+    onCurb: context.onCurb,
+    structureRunId: context.structureRunId,
+    stuckDuration,
+  }
+  const indexDelta = Math.abs(vehicle.pathIndex - context.nearest.index)
+  const unrelatedArm = Boolean(vehicle.player && state.path.closed &&
+    Math.min(indexDelta, state.path.points.length - indexDelta) > PLAYER_ROUTE_WINDOW)
+  const reacquiredDistance = vehicle.recoveryReacquiredIndex === undefined
+    ? 0 : Math.abs(context.nearest.index - vehicle.recoveryReacquiredIndex)
+  const travelledOnNewArm = vehicle.recoveryReacquiredIndex !== undefined && context.onRoad &&
+    Math.min(reacquiredDistance, state.path.points.length - reacquiredDistance) > PLAYER_ROUTE_WINDOW
+  let previousOnRoad: boolean | undefined
+  const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
+  return {
+    context, previous, prepared,
+    progressIndex: unrelatedArm ? vehicle.pathIndex : context.nearest.index,
+    unrelatedArm,
+    recoveryAnchorIndex: travelledOnNewArm ? undefined : vehicle.recoveryAnchorIndex ?? (unrelatedArm ? vehicle.pathIndex : undefined),
+    recoveryReacquiredIndex: travelledOnNewArm ? undefined : vehicle.recoveryReacquiredIndex ?? (unrelatedArm ? context.nearest.index : undefined),
+    usesCheckpoints: prepared.player && Boolean(state.recoveryCheckpoints?.length), wasOnRoad,
+  }
+}
+
+function advanceRoadProgress(
+  state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame,
+  elapsed: number, dt: number, onPlayerGateCrossing: (fraction: number) => void,
+): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
+  const { context, previous } = frame
+  const pathDistance = state.path.points[frame.progressIndex]?.distance ?? frame.prepared.pathDistance
+  const roadPrepared = { ...frame.prepared, pathDistance }
+  const withPath = previous
+    ? trackBridgeFall(previous, roadPrepared, context.onRoad, context.structureRunId, context.surfaceHeight, dt)
+    : roadPrepared
+  let updated: RaceVehicle = { ...withPath, pathIndex: frame.progressIndex }
+  let missedCheckpoint = state.missedCheckpoint
+  if (previous) {
+    const progress = advanceArcadeTimingGate(state, previous, updated, elapsed, context.onRoad,
+      frame.wasOnRoad, vehicle.player ? onPlayerGateCrossing : undefined)
+    updated = progress.vehicle
+    if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
+    else if (progress.missedCheckpoint || previous.missedCheckpoint) updated = { ...updated, missedCheckpoint: progress.missedCheckpoint }
+  }
+  if (vehicle.player && state.path.closed) {
+    updated = { ...updated, pathIndex: context.nearest.index, pathDistance: context.nearest.point.distance,
+      recoveryAnchorIndex: frame.recoveryAnchorIndex, recoveryReacquiredIndex: frame.recoveryReacquiredIndex }
+  }
+  if (isSafeRoadRecoverySampleForVehicle(state, updated, frame)) {
+    updated = { ...updated, lastRoadContactIndex: context.nearest.index }
+  }
+  if (frame.usesCheckpoints && previous) {
+    const checkpoint = reachedRecoveryCheckpoint(state, previous, updated, frame.wasOnRoad() && context.onRoad)
+    updated = { ...updated, recoveryCheckpoint: checkpoint }
+  }
+  return { vehicle: updated, missedCheckpoint }
+}
+
+function isSafeRoadRecoverySampleForVehicle(state: RaceState, vehicle: RaceVehicle, frame: RoadProgressFrame): boolean {
+  return vehicle.player && vehicle.bridgeFallSeconds === undefined && frame.context.onRoad &&
+    vehicle.grounded && !frame.unrelatedArm && isSafeRoadRecoverySample(state.path, frame.context.nearest.index)
+}
+
+function recoverRoadVehicle(
+  state: RaceState, initial: RaceVehicle, frame: RoadProgressFrame,
+  missedCheckpoint: RaceState['missedCheckpoint'], dt: number, events: RaceEvent[],
+): RaceVehicle {
+  const { context, previous } = frame
+  const playerStuck = initial.player && initial.bridgeFallSeconds === undefined &&
+    initial.stuckDuration >= RECOVERY_TUNING.playerStuckSeconds - 1e-9
+  const bridgeFallExpired = initial.player && hasBridgeFallExpired(initial.bridgeFallSeconds)
+  const rivalBelowDeck = !initial.player && !context.onRoad && context.nearest.distance <= ROAD_GEOMETRY.onRoadRadius
+  const recovery = advanceRivalOffRoadRecovery(initial, context, dt)
+  const vehicle = recovery.vehicle
+  const lostRival = !vehicle.player && vehicle.finishedAt === null && vehicle.grounded &&
+    (rivalBelowDeck || recovery.expired)
+  if (!playerStuck && !bridgeFallExpired && !lostRival) return vehicle
+  const candidate = rollbackRoadRecovery(vehicle, previous, rivalBelowDeck, state)
+  const pending = candidate.player ? missedCheckpoint ?? state.missedCheckpoint : candidate.missedCheckpoint
+  const reset = rivalBelowDeck && !pending && !state.timingGates?.length
+    ? resetVehicleToTrack(candidate, state.path, { pathIndex: candidate.pathIndex, reversed: state.reversed })
+    : resetRaceVehicle(candidate, { ...state, missedCheckpoint: pending })
+  if (reset === candidate) return vehicle
+  events.push({ type: 'vehicle-recovered', vehicleId: vehicle.id, reason: 'off-road', x: vehicle.x, y: vehicle.y, pathIndex: vehicle.pathIndex })
+  return reset
+}
+
+function rollbackRoadRecovery(vehicle: RaceVehicle, previous: RaceVehicle | undefined, rivalBelowDeck: boolean, state: RaceState): RaceVehicle {
+  if (!previous) return vehicle
+  return restoreFrameProgress({
+    ...vehicle,
+    pathIndex: rivalBelowDeck || vehicle.player || state.routeKind === 'point-to-point' ? previous.pathIndex : vehicle.pathIndex,
+    ...(vehicle.player ? {} : { missedCheckpoint: vehicle.missedCheckpoint ?? previous.missedCheckpoint }),
+  }, previous)
+}
+
 /** Reconciles post-motion support and applies water recovery after gate progress. */
 function reconcileTickSupportAndRecoverFromWater(
   state: RaceState,
@@ -278,85 +302,95 @@ function reconcileTickSupportAndRecoverFromWater(
   missedCheckpoint: RaceState['missedCheckpoint'],
   events: RaceEvent[],
 ): RaceVehicle[] {
-  const vehicles = progressed.map((collided, index) => {
-    const prior = state.vehicles[index]
-    if (prior && (held.has(prior.id) || (!prior.player && prior.finishedAt !== null))) return prior
-    const context = raceVehicleContext(state, collided)
-    const vehicle = reconcileSupportAfterCollision(collided, context)
-    const usesCheckpoints = vehicle.player && Boolean(state.recoveryCheckpoints?.length)
-    const waterContact = hasVehicleWaterContact({
-      grounded: vehicle.grounded,
-      terrainMaterial: context.terrainMaterial,
-      safeAboveWater: context.safeAboveWater,
-    })
-    // A bridge plunge (including into water) gets the bridge-fall
-    // recovery window rather than teleporting as soon as it hits the surface.
-    if (vehicle.player && vehicle.bridgeFallSeconds !== undefined &&
-        !hasBridgeFallExpired(vehicle.bridgeFallSeconds)) return vehicle
-    const previous = state.vehicles[index]
-    if (usesCheckpoints && waterContact && !vehicle.waterRecoveryProtected) {
-      const candidate = previous
-        ? restoreFrameProgress({ ...vehicle, pathIndex: previous.pathIndex }, previous)
-        : vehicle
-      const reset = resetRaceVehicle(candidate, { ...state, missedCheckpoint })
-      if (reset !== candidate) {
-        events.push({
-          type: 'vehicle-recovered', vehicleId: vehicle.id,
-          reason: 'water',
-          x: vehicle.x, y: vehicle.y, pathIndex: vehicle.pathIndex,
-        })
-        return reset
-      }
-    }
-    if (vehicle.waterRecoveryProtected) {
-      return vehicle.grounded && !waterContact
-        ? { ...vehicle, waterRecoveryProtected: false }
-        : vehicle
-    }
-    if (!waterContact) {
-      return vehicle
-    }
-    const pending = vehicle.player ? missedCheckpoint : vehicle.missedCheckpoint
-    if (pending) {
-      // Even an off-road/water recovery during the grace period must land
-      // before the missed stripe, not at a later contact on the next lap.
-      const recovering = previous ? restoreFrameProgress(vehicle, previous) : vehicle
-      const reset = resetMissedCheckpoint(recovering, { ...state, missedCheckpoint: pending })
-      if (reset === recovering) return recovering
-      events.push({
-        type: 'vehicle-recovered', vehicleId: vehicle.id, reason: 'water',
-        x: vehicle.x, y: vehicle.y, pathIndex: vehicle.pathIndex,
-      })
+  const vehicles = progressed.map((collided, index) =>
+    reconcileVehicleSupport(state, collided, index, held, missedCheckpoint, events),
+  )
+  return vehicles
+}
+
+function reconcileVehicleSupport(
+  state: RaceState, collided: RaceVehicle, index: number, held: ReadonlySet<string>,
+  missedCheckpoint: RaceState['missedCheckpoint'], events: RaceEvent[],
+): RaceVehicle {
+  const previous = state.vehicles[index]
+  if (previous && (held.has(previous.id) || (!previous.player && previous.finishedAt !== null))) return previous
+  const context = raceVehicleContext(state, collided)
+  const vehicle = reconcileSupportAfterCollision(collided, context)
+  const waterContact = hasVehicleWaterContact({
+    grounded: vehicle.grounded, terrainMaterial: context.terrainMaterial, safeAboveWater: context.safeAboveWater,
+  })
+  if (isProtectedBridgePlunge(vehicle)) return vehicle
+  if (shouldResetPlayerAtWater(state, vehicle, waterContact)) {
+    const candidate = previous ? restoreFrameProgress({ ...vehicle, pathIndex: previous.pathIndex }, previous) : vehicle
+    const reset = resetRaceVehicle(candidate, { ...state, missedCheckpoint })
+    if (reset !== candidate) {
+      recordWaterRecovery(events, vehicle)
       return reset
     }
-    const recoverySector = previous?.nextSector ?? vehicle.nextSector
-    const pathIndex = vehicle.player
-      ? (lastRoadRecoveryTarget(state, vehicle) ?? safeFallbackRecoveryTarget(state, {
-          ...vehicle, pathIndex: previous?.pathIndex ?? vehicle.pathIndex, nextSector: recoverySector,
-        }))
-      : state.timingGates?.length
-        ? safeFallbackRecoveryTarget(state, { ...vehicle, nextSector: recoverySector })
-        : findNearestSafeTrackIndex(
-            state.path, vehicle, state.reversed,
-            state.routeKind === 'point-to-point' ? lastSampleBeforeCheckpoint(state.path, recoverySector, state.timingGates) : undefined,
-          )
-    events.push({
-      type: 'vehicle-recovered', vehicleId: vehicle.id, reason: 'water',
-      x: vehicle.x, y: vehicle.y, pathIndex: vehicle.pathIndex,
+  }
+  if (vehicle.waterRecoveryProtected) {
+    return vehicle.grounded && !waterContact ? { ...vehicle, waterRecoveryProtected: false } : vehicle
+  }
+  if (!waterContact) return vehicle
+  if (vehicle.player ? missedCheckpoint : vehicle.missedCheckpoint) {
+    return recoverMissedCheckpointAtWater(state, vehicle, previous, missedCheckpoint, events)
+  }
+  return recoverUnprotectedWaterContact(state, vehicle, previous, events)
+}
+
+function isProtectedBridgePlunge(vehicle: RaceVehicle): boolean {
+  return vehicle.player && vehicle.bridgeFallSeconds !== undefined && !hasBridgeFallExpired(vehicle.bridgeFallSeconds)
+}
+
+function shouldResetPlayerAtWater(state: RaceState, vehicle: RaceVehicle, waterContact: boolean): boolean {
+  return vehicle.player && Boolean(state.recoveryCheckpoints?.length) && waterContact && !vehicle.waterRecoveryProtected
+}
+
+function recoverMissedCheckpointAtWater(
+  state: RaceState, vehicle: RaceVehicle, previous: RaceVehicle | undefined,
+  missedCheckpoint: RaceState['missedCheckpoint'], events: RaceEvent[],
+): RaceVehicle {
+  const pending = vehicle.player ? missedCheckpoint : vehicle.missedCheckpoint
+  if (!pending) return vehicle
+  const recovering = previous ? restoreFrameProgress(vehicle, previous) : vehicle
+  const reset = resetMissedCheckpoint(recovering, { ...state, missedCheckpoint: pending })
+  if (reset === recovering) return recovering
+  recordWaterRecovery(events, vehicle)
+  return reset
+}
+
+function recoverUnprotectedWaterContact(
+  state: RaceState, vehicle: RaceVehicle, previous: RaceVehicle | undefined, events: RaceEvent[],
+): RaceVehicle {
+  const recoverySector = previous?.nextSector ?? vehicle.nextSector
+  const pathIndex = waterRecoveryTarget(state, vehicle, previous, recoverySector)
+  recordWaterRecovery(events, vehicle)
+  const recovering = previous
+    ? { ...restoreFrameProgress(vehicle, previous), waterRecoveryProtected: pathIndex === undefined }
+    : vehicle
+  if (pathIndex === undefined && (vehicle.player || state.routeKind === 'point-to-point')) {
+    return { ...recovering, vx: 0, vy: 0, speed: 0, yawRate: 0 }
+  }
+  return resetVehicleToTrack(recovering, state.path, { ...(pathIndex === undefined ? {} : { pathIndex }), reversed: state.reversed })
+}
+
+function waterRecoveryTarget(
+  state: RaceState, vehicle: RaceVehicle, previous: RaceVehicle | undefined, recoverySector: number,
+): number | undefined {
+  if (vehicle.player) {
+    return lastRoadRecoveryTarget(state, vehicle) ?? safeFallbackRecoveryTarget(state, {
+      ...vehicle, pathIndex: previous?.pathIndex ?? vehicle.pathIndex, nextSector: recoverySector,
     })
-    // Water recovery must not award a lap, sector or finish from the fall.
-    const recovering = previous
-      ? { ...restoreFrameProgress(vehicle, previous), waterRecoveryProtected: pathIndex === undefined }
-      : vehicle
-    if (pathIndex === undefined && (vehicle.player || state.routeKind === 'point-to-point')) {
-      return { ...recovering, vx: 0, vy: 0, speed: 0, yawRate: 0 }
-    }
-    return resetVehicleToTrack(recovering, state.path, {
-      ...(pathIndex === undefined ? {} : { pathIndex }),
-      reversed: state.reversed,
-    })
-  })
-  return vehicles
+  }
+  if (state.timingGates?.length) return safeFallbackRecoveryTarget(state, { ...vehicle, nextSector: recoverySector })
+  const beforeGate = state.routeKind === 'point-to-point'
+    ? lastSampleBeforeCheckpoint(state.path, recoverySector, state.timingGates) : undefined
+  return findNearestSafeTrackIndex(state.path, vehicle, state.reversed, beforeGate)
+}
+
+function recordWaterRecovery(events: RaceEvent[], vehicle: RaceVehicle): void {
+  events.push({ type: 'vehicle-recovered', vehicleId: vehicle.id, reason: 'water',
+    x: vehicle.x, y: vehicle.y, pathIndex: vehicle.pathIndex })
 }
 
 /** Owns one tick's ordered progress/recovery phases: project road support and
@@ -423,126 +457,119 @@ function advanceRace(
   const elapsed = state.elapsed + dt
   const events: RaceEvent[] = []
   const held = new Set(state.vehicles.filter(vehicle => manualRecoveryTicksRemaining(vehicle, state.tick) > 0).map(vehicle => vehicle.id))
-  const moved = state.vehicles.map((vehicle) => {
+  const moved = moveRaceVehicles(state, playerInput, dt, random, controls, held, observeAiDecision)
+  const progress = advanceRaceProgress(state, moved, playerInput, controls, held, dt, elapsed, events)
+  const water = reconcilePlayerWater(state, progress.vehicles)
+  const vehicles = recordTickVehicleEvents(state, water.vehicles, events, elapsed)
+  return buildRaceStepResult(state, vehicles, progress.missedCheckpoint, water.contact, progress.playerGateFractions, events, elapsed, dt, random)
+}
+
+function moveRaceVehicles(
+  state: RaceState, playerInput: DriverInput, dt: number, random: RandomSource,
+  controls: RaceTickInput['controls'] | undefined, held: ReadonlySet<string>, observeAiDecision?: AiDecisionObserver,
+): RaceVehicle[] {
+  return state.vehicles.map((vehicle) => {
     if (vehicle.finishedAt !== null || held.has(vehicle.id)) return vehicle
     const directInput = controls && controlsForVehicle(controls, vehicle.id)
     const input = directInput ?? (vehicle.player ? playerInput : undefined)
-    return advanceVehicle(vehicle, state, input, dt, random,
-      input ? undefined : rivalCatchUp(state, vehicle), observeAiDecision)
+    return advanceVehicle(vehicle, state, input, dt, random, input ? undefined : rivalCatchUp(state, vehicle), observeAiDecision)
   })
+}
+
+function advanceRaceProgress(
+  state: RaceState, moved: readonly RaceVehicle[], playerInput: DriverInput,
+  controls: RaceTickInput['controls'] | undefined, held: ReadonlySet<string>, dt: number, elapsed: number, events: RaceEvent[],
+): { vehicles: RaceVehicle[]; missedCheckpoint: RaceState['missedCheckpoint']; playerGateFractions: number[] | undefined } {
   let playerGateFractions: number[] | undefined
-  const tickProgress = advanceRaceTickProgressAndRecovery(
-    state, moved, held, playerInput, controls, dt, elapsed, events,
-    fraction => {
-      playerGateFractions ??= []
-      playerGateFractions.push(fraction)
-    },
-  )
-  let vehicles = tickProgress.vehicles
-  const missedCheckpoint = tickProgress.missedCheckpoint
-  let player = vehicles.find((vehicle) => vehicle.player)
-  const playerContext = player
-    ? raceVehicleContext(state, player)
-    : undefined
-  const playerWaterContact =
-    player !== undefined &&
-    playerContext !== undefined &&
-    !player.waterRecoveryProtected &&
+  const progress = advanceRaceTickProgressAndRecovery(state, moved, held, playerInput, controls, dt, elapsed, events, fraction => {
+    playerGateFractions ??= []
+    playerGateFractions.push(fraction)
+  })
+  return { ...progress, playerGateFractions }
+}
+
+function reconcilePlayerWater(state: RaceState, vehicles: RaceVehicle[]): { vehicles: RaceVehicle[]; contact: boolean } {
+  const player = vehicles.find(vehicle => vehicle.player)
+  const context = player ? raceVehicleContext(state, player) : undefined
+  const contact = Boolean(player && context && !player.waterRecoveryProtected &&
     (player.bridgeFallSeconds === undefined || hasBridgeFallExpired(player.bridgeFallSeconds)) &&
-    hasVehicleWaterContact({
-      grounded: player.grounded,
-      terrainMaterial: playerContext.terrainMaterial,
-      safeAboveWater: playerContext.safeAboveWater,
-    })
-  if (playerWaterContact) {
-    vehicles = vehicles.map((vehicle) =>
-      vehicle.player && vehicle.finishedAt !== null
-        ? { ...vehicle, finishedAt: null }
-        : vehicle,
-    )
-    player = vehicles.find((vehicle) => vehicle.player)
+    hasVehicleWaterContact({ grounded: player.grounded, terrainMaterial: context.terrainMaterial, safeAboveWater: context.safeAboveWater }))
+  if (!contact) return { vehicles, contact }
+  return {
+    contact,
+    vehicles: vehicles.map(vehicle => vehicle.player && vehicle.finishedAt !== null ? { ...vehicle, finishedAt: null } : vehicle),
   }
+}
+
+function recordTickVehicleEvents(state: RaceState, inputVehicles: RaceVehicle[], events: RaceEvent[], elapsed: number): RaceVehicle[] {
+  const vehicles = [...inputVehicles]
   for (const [index, vehicle] of vehicles.entries()) {
     const previous = state.vehicles[index]
     if (!previous) continue
-    const recovered = events.some((event) => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
-    if (recovered && (vehicle.nextSector !== previous.nextSector || vehicle.lap !== previous.lap)) {
-      vehicles[index] = { ...vehicle, nextSector: previous.nextSector, lap: previous.lap, finishedAt: previous.finishedAt }
-      continue
-    }
-    if (recovered && vehicle.jumpFlight) vehicles[index] = { ...vehicle, jumpFlight: false, jumpLaunched: false }
-    if (!recovered) {
-      if (previous.finishedAt === null && previous.grounded && vehicle.jumpLaunched && !vehicle.grounded) {
-        events.push({ type: 'vehicle-jumped', vehicleId: vehicle.id, speed: vehicle.speed, x: previous.x, y: previous.y })
-      }
-      if (!previous.grounded && vehicle.grounded && (vehicle.landingIntensity > 0.1 || previous.jumpFlight)) {
-        events.push({ type: 'vehicle-landed', vehicleId: vehicle.id, strength: vehicle.landingIntensity,
-          ...(previous.jumpFlight ? { jump: true as const } : {}) })
-      }
-      const endGate = vehicle.lap > previous.lap ? finishGateNumber(state) : vehicle.nextSector - 1
-      for (let gate = previous.nextSector; gate <= endGate; gate++) {
-        events.push({ type: 'gate-crossed', vehicleId: vehicle.id, gate, lap: previous.lap, time: elapsed })
-      }
-    }
+    const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
+    if (restoreVehicleProgressAfterRecovery(vehicles, index, vehicle, previous, recovered)) continue
+    if (!recovered) recordJumpAndGateEvents(state, previous, vehicle, events, elapsed)
     if (previous.finishedAt === null && vehicle.finishedAt !== null) {
-      events.push({
-        type: 'vehicle-finished',
-        vehicleId: vehicle.id,
-        time: vehicle.finishedAt,
-      })
+      events.push({ type: 'vehicle-finished', vehicleId: vehicle.id, time: vehicle.finishedAt })
     }
   }
-  player = vehicles.find((vehicle) => vehicle.player)
-  const impactShake = Math.min(
-    6,
-    Math.max(
-      0,
-      (player?.landingIntensity ?? 0) * 4.5,
-    ),
-  )
-  const terminalReason =
-    playerWaterContact
-      ? 'water'
-      : player?.finishedAt !== null && player?.finishedAt !== undefined
-        ? 'finished'
-        : null
-  if (terminalReason) {
-    events.push({ type: 'race-finished', reason: terminalReason })
+  return vehicles
+}
+
+function restoreVehicleProgressAfterRecovery(
+  vehicles: RaceVehicle[], index: number, vehicle: RaceVehicle, previous: RaceVehicle, recovered: boolean,
+): boolean {
+  if (recovered && (vehicle.nextSector !== previous.nextSector || vehicle.lap !== previous.lap)) {
+    vehicles[index] = { ...vehicle, nextSector: previous.nextSector, lap: previous.lap, finishedAt: previous.finishedAt }
+    return true
   }
+  if (recovered && vehicle.jumpFlight) vehicles[index] = { ...vehicle, jumpFlight: false, jumpLaunched: false }
+  return false
+}
+
+function recordJumpAndGateEvents(state: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, events: RaceEvent[], elapsed: number): void {
+  if (previous.finishedAt === null && previous.grounded && vehicle.jumpLaunched && !vehicle.grounded) {
+    events.push({ type: 'vehicle-jumped', vehicleId: vehicle.id, speed: vehicle.speed, x: previous.x, y: previous.y })
+  }
+  if (!previous.grounded && vehicle.grounded && (vehicle.landingIntensity > 0.1 || previous.jumpFlight)) {
+    events.push({ type: 'vehicle-landed', vehicleId: vehicle.id, strength: vehicle.landingIntensity,
+      ...(previous.jumpFlight ? { jump: true as const } : {}) })
+  }
+  const endGate = vehicle.lap > previous.lap ? finishGateNumber(state) : vehicle.nextSector - 1
+  for (let gate = previous.nextSector; gate <= endGate; gate++) {
+    events.push({ type: 'gate-crossed', vehicleId: vehicle.id, gate, lap: previous.lap, time: elapsed })
+  }
+}
+
+function buildRaceStepResult(
+  state: RaceState, vehicles: RaceVehicle[], missedCheckpoint: RaceState['missedCheckpoint'], waterContact: boolean,
+  playerGateFractions: readonly number[] | undefined, events: RaceEvent[], elapsed: number, dt: number, random: RandomSource,
+): RaceStepResult {
+  const player = vehicles.find(vehicle => vehicle.player)
+  const terminalReason = waterContact ? 'water' : player?.finishedAt !== null && player?.finishedAt !== undefined ? 'finished' : null
+  if (terminalReason) events.push({ type: 'race-finished', reason: terminalReason })
+  const stateAfterTick = createAdvancedRaceState(state, vehicles, missedCheckpoint, terminalReason, player, events, elapsed, dt, random)
+  const playerGateCrossed = events.some(event => event.type === 'gate-crossed' && event.vehicleId === player?.id)
+  return { state: stateAfterTick, events, ...(playerGateFractions && playerGateCrossed ? { playerGateFractions } : {}) }
+}
+
+function createAdvancedRaceState(
+  state: RaceState, vehicles: RaceVehicle[], missedCheckpoint: RaceState['missedCheckpoint'],
+  terminalReason: 'water' | 'finished' | null, player: RaceVehicle | undefined,
+  events: RaceEvent[], elapsed: number, dt: number, random: RandomSource,
+): RaceState {
+  const impactShake = Math.min(6, Math.max(0, (player?.landingIntensity ?? 0) * 4.5))
   return {
-    state: {
-      ...state,
-      vehicles,
-      missedCheckpoint: terminalReason ? undefined : missedCheckpoint,
-      tick: state.tick + 1,
-      elapsed,
-      phase: terminalReason ? 'finished' : 'running',
-      cameraHints: player
-        ? {
-            ...buildRaceCameraHints(
-              state.path,
-              player,
-              state.reversed,
-              events.some((event) => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
-                ? undefined
-                : state.cameraHints,
-              dt,
-            ),
-            shake: impactShake,
-          }
-        : state.cameraHints,
-      effects: advanceRaceEffects(
-        state.effects,
-        vehicles,
-        events,
-        dt,
-        random,
-        state.tick,
-        vehicle => isVehicleAboveStructures(vehicle, state.path),
-      ),
-    },
-    events,
-    ...(playerGateFractions && events.some(event => event.type === 'gate-crossed' && event.vehicleId === player?.id)
-      ? { playerGateFractions } : {}),
+    ...state, vehicles, missedCheckpoint: terminalReason ? undefined : missedCheckpoint,
+    tick: state.tick + 1, elapsed, phase: terminalReason ? 'finished' : 'running',
+    cameraHints: updateRaceCameraHints(state, player, events, impactShake, dt),
+    effects: advanceRaceEffects(state.effects, vehicles, events, dt, random, state.tick,
+      vehicle => isVehicleAboveStructures(vehicle, state.path)),
   }
+}
+
+function updateRaceCameraHints(state: RaceState, player: RaceVehicle | undefined, events: RaceEvent[], shake: number, dt: number): RaceState['cameraHints'] {
+  if (!player) return state.cameraHints
+  const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)
+  return { ...buildRaceCameraHints(state.path, player, state.reversed, recovered ? undefined : state.cameraHints, dt), shake }
 }

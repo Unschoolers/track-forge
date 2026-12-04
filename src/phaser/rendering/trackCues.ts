@@ -86,18 +86,18 @@ export function buildRoadTransitionCues(
       tangent: gate.tangent,
       span,
       kind,
-      markCount: kind === 'surface'
-        ? after.surface === 'ice' ? 3 : after.surface === 'dirt' ? 2 : 1
-        : 1,
-      color: kind === 'surface'
-        ? after.surface === 'ice' ? (night ? 0x8eeaff : 0x58c9ea)
-          : after.surface === 'dirt' ? (night ? 0xffdc88 : 0xd39a4a)
-            : (night ? 0xe4f1ff : 0xffffff)
-        : jumpLip ? 0xffcf55 : night ? 0xffd36b : 0xf0a82d,
+      ...transitionCueStyle(kind, after.surface, night),
       night,
     })
   }
   return cues
+}
+
+function transitionCueStyle(kind: RoadTransitionCue['kind'], surface: RoadPath['points'][number]['surface'], night: boolean): Pick<RoadTransitionCue, 'markCount' | 'color'> {
+  if (kind !== 'surface') return { markCount: 1, color: kind === 'jump-lip' ? 0xffcf55 : night ? 0xffd36b : 0xf0a82d }
+  if (surface === 'ice') return { markCount: 3, color: night ? 0x8eeaff : 0x58c9ea }
+  if (surface === 'dirt') return { markCount: 2, color: night ? 0xffdc88 : 0xd39a4a }
+  return { markCount: 1, color: night ? 0xe4f1ff : 0xffffff }
 }
 
 export function paintRoadTransitionCue(

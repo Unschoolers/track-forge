@@ -839,20 +839,7 @@ export class CloudProgressClient implements CloudProgressPort {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, generation, async response => {
-      const value: unknown = await response.json()
-      if (typeof value !== 'object' || value === null || !('userId' in value) ||
-          typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
-        throw new Error('Invalid cloud account response.')
-      }
-      if (this.userId && this.userId !== value.userId) throw new Error('Cloud account changed.')
-      if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
-      if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
-      const progress = decodeProgress(value.progress)
-      if (progress === undefined) throw new Error('Invalid cloud inventory response.')
-      const rawTransaction = 'transaction' in value ? value.transaction : undefined
-      const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
-      if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
-      return { value, userId: value.userId, progress, transaction }
+      return decodeAccountResponse(response, action, () => this.userId)
     }, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
@@ -862,20 +849,42 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     this.acceptedSequence = sequence
     this.userId = userId
-    this.account = { userId, progress,
-      ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
-      ...(transaction ? { transaction } : {}),
-      ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
-      ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
-      ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
-      ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
-      ...(this.mode === 'discover' && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+    this.account = buildCloudAccount(action, this.mode === 'discover', { value, userId, progress, transaction })
     if (action === 'inventory' || (action === 'session' && !this.account.inventoryEnabled)) this.lastAccountFailure = undefined
     // An accepted mutation also contains a complete authoritative inventory.
     this.lastInventoryReadAt = Date.now()
     if (body === undefined) this.lastInventoryReadMs = Math.max(0, Date.now() - started)
     return this.account
   }
+}
+
+function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
+  return { userId, progress,
+    ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
+    ...(transaction ? { transaction } : {}),
+    ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
+    ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
+    ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
+    ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
+    ...(discover && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+}
+
+async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
+  const value: unknown = await response.json()
+  if (typeof value !== 'object' || value === null || !('userId' in value) ||
+      typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
+    throw new Error('Invalid cloud account response.')
+  }
+  const expectedUserId = readExpectedUserId()
+  if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
+  if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+  if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+  const progress = decodeProgress(value.progress)
+  if (progress === undefined) throw new Error('Invalid cloud inventory response.')
+  const rawTransaction = 'transaction' in value ? value.transaction : undefined
+  const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
+  if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
+  return { value, userId: value.userId, progress, transaction }
 }
 
 /** Credential Manager itself may outlive the boot budget. Ignore late results. */

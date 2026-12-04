@@ -8,6 +8,27 @@ type EditorEdit =
   | { readonly rejection: string }
   | { readonly editor: EditorState; readonly track?: Track }
 
+function matchesGestureContent(editor: EditorState, start: NonNullable<EditorState['gestureStart']>): boolean {
+  return editor.points === start.points && editor.trees === start.trees &&
+      editor.start === start.start && editor.terrain === start.terrain &&
+      editor.routeKind === start.routeKind &&
+      editor.recoveryCheckpoints === start.recoveryCheckpoints &&
+      editor.autoCheckpoints === start.autoCheckpoints &&
+      (!editor.recoveryCheckpoints.length || (editor.environmentId === start.environmentId &&
+        editor.scenery === start.scenery))
+}
+
+function editorContentChanges(previous: EditorState, editor: EditorState) {
+  const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
+  const raceChanged = editor.points !== previous.points ||
+    editor.trees !== previous.trees || editor.start !== previous.start ||
+    editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
+    editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
+    editor.autoCheckpoints !== previous.autoCheckpoints ||
+    (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
+  return { sceneryChanged, raceChanged }
+}
+
 export class EditorSession {
   private gestureRevision: {
     readonly trackId: TrackId
@@ -35,22 +56,9 @@ export class EditorSession {
     const restoresGesture = (command.type === 'cancel-gesture' || command.type === 'undo') &&
       savedGesture?.trackId === currentTrack.id &&
       savedGesture.start === previous.gestureStart &&
-      editor.points === savedGesture.start.points && editor.trees === savedGesture.start.trees &&
-      editor.start === savedGesture.start.start && editor.terrain === savedGesture.start.terrain &&
-      editor.routeKind === savedGesture.start.routeKind &&
-      editor.recoveryCheckpoints === savedGesture.start.recoveryCheckpoints &&
-      editor.autoCheckpoints === savedGesture.start.autoCheckpoints &&
-      (!editor.recoveryCheckpoints.length || (editor.environmentId === savedGesture.start.environmentId &&
-        editor.scenery === savedGesture.start.scenery))
+      matchesGestureContent(editor, savedGesture.start)
     if (previous.gestureStart && !editor.gestureStart) this.gestureRevision = null
-    const sceneryChanged = editor.environmentId !== previous.environmentId ||
-      editor.scenery !== previous.scenery
-    const raceChanged = editor.points !== previous.points ||
-      editor.trees !== previous.trees || editor.start !== previous.start ||
-      editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
-      editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
-      editor.autoCheckpoints !== previous.autoCheckpoints ||
-      (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
+    const { sceneryChanged, raceChanged } = editorContentChanges(previous, editor)
     const contentChanged = raceChanged || sceneryChanged
     if (!contentChanged && !(restoresGesture && previousRevision !== savedGesture.revision)) {
       return { editor }

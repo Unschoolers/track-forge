@@ -104,6 +104,7 @@ function createRenderingScenario() {
     scale: { width: 800, height: 600 },
     lamps: [],
   }
+  Object.setPrototypeOf(scene, RaceScene.prototype)
   return {
     path,
     vehicleGraphics,

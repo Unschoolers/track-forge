@@ -82,12 +82,15 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const frame = createModalFrame(view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
-  const subtitle = frame.header.querySelector('.modal-subtitle')
-  if (subtitle) subtitle.remove()
-  if (view) {
-    const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
-    if (back) { back.textContent = '‹'; back.setAttribute('aria-label', 'Back') }
+  function configureHeader(): void {
+    const subtitle = frame.header.querySelector('.modal-subtitle')
+    if (subtitle) subtitle.remove()
+    if (view) {
+      const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
+      if (back) { back.textContent = '‹'; back.setAttribute('aria-label', 'Back') }
+    }
   }
+  configureHeader()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
   const tracks = [...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
@@ -109,7 +112,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     control.append(art, copy, arrow)
     return control
   }
-  if (!view) {
+  function appendCupDestinations(): HTMLElement {
     if (checkpoint) {
       const progress = createUiSurface('section', 'cup-progress-card')
       const count = cupRoundCount(checkpoint)
@@ -156,12 +159,14 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     if (state.cupProgress?.bestPlacement) frame.body.append(element('p', 'cup-format-note', 'Best local placement: ' + state.cupProgress.bestPlacement))
     return frame.overlay
   }
+  if (!view) return appendCupDestinations()
   // Leaderboard lifecycle and cloud requests remain owned by UiHost.
   if (view === 'leaderboard' || view === 'completed') return frame.overlay
 
   const hosting = view === 'nearby'
   const editable = view === 'custom' || hosting
   const lineup = view === 'weekly' ? weekly?.trackIds ?? [] : cupLineupForView(view, customLineup)
+  function appendWeeklyReward(): void {
   if (view === 'weekly' && weekly) {
     const reward = createUiSurface('section', 'cup-weekly-reward')
     reward.dataset.featuredCar = weekly.car
@@ -193,7 +198,10 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     }
     frame.body.append(reward)
   }
+  }
+  appendWeeklyReward()
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
+  function appendCupRules(): void {
   if (view === 'weekly') {
     const facts = createUiSurface('div', 'cup-weekly-facts')
     const fact = (icon: keyof typeof cupIconPaths, label: string, detail: string) => {
@@ -225,6 +233,9 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     presets.append(button('Load Curated', 'cup-load-curated', actions.loadCurated, 'setup-choice'))
     frame.body.append(presets)
   }
+  }
+  appendCupRules()
+  function appendTrackLineup(): void {
   const heading = element('h3', 'cup-lineup-heading', 'Track lineup')
   heading.append(element('span', 'cup-lineup-count', editable ? lineup.length + ' of ' + MAX_CUP_ROUNDS + ' rounds' : lineup.length + ' rounds'))
   const list = element('ol', 'cup-track-list')
@@ -274,14 +285,19 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     add.disabled = lineup.length >= MAX_CUP_ROUNDS
     frame.body.append(add)
   }
-  if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
-  const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
-  const start = hosting && actions.hostNearby
-    ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
-    : view === 'weekly' && weekly && actions.startWeekly
-      ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
-      : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
-  start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
-  frame.footer.append(start)
+  }
+  appendTrackLineup()
+  function appendStartControls(): void {
+    if (checkpoint && !hosting) frame.body.append(element('p', 'cup-checkpoint-note', 'Starting a new Cup replaces your unfinished championship.'))
+    const ready = lineup.length > 0 && lineup.every(id => Boolean(findTrack(id)))
+    const start = hosting && actions.hostNearby
+      ? button('Host Nearby Cup', 'host-nearby-cup', actions.hostNearby, 'button button-primary')
+      : view === 'weekly' && weekly && actions.startWeekly
+        ? button(state.weeklyCupLoading ? 'Downloading leader…' : 'Start Weekly Cup', 'start-weekly-cup', () => actions.startWeekly?.(weekly.week), 'button button-primary')
+        : button('Start Cup', 'start-cup', actions.start, 'button button-primary')
+    start.disabled = !ready || (hosting && !actions.hostNearby) || (view === 'weekly' && (!weekly || !actions.startWeekly || !connected || Boolean(state.weeklyCupLoading)))
+    frame.footer.append(start)
+  }
+  appendStartControls()
   return frame.overlay
 }

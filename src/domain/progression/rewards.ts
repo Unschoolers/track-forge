@@ -44,6 +44,17 @@ function object(value: unknown): value is Record<string, unknown> {
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
+function decodeRewardIntegrityEntry(entry: unknown): RewardIntegrity['recent'][number] | undefined {
+  if (!object(entry) || typeof entry.id !== 'string' || entry.id.length > 128 || !entry.id.startsWith('reward:') ||
+    (entry.source !== 'weekly-cup' && entry.source !== 'quest') ||
+    (entry.status !== 'pending' && entry.status !== 'granted') || !count(entry.recordedAt) ||
+    (entry.status === 'granted' ? !count(entry.grantedAt) : entry.grantedAt !== null) ||
+    !count(entry.attempts) || (entry.lastFailure !== null && entry.lastFailure !== 'conflict' && entry.lastFailure !== 'unavailable') ||
+    typeof entry.label !== 'string' || entry.label.length > 128) return undefined
+  return { id: entry.id, source: entry.source, status: entry.status, recordedAt: entry.recordedAt,
+    grantedAt: entry.grantedAt as number | null, attempts: entry.attempts, lastFailure: entry.lastFailure, label: entry.label }
+}
+
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
   if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled) || value.sampled > 25 ||
       !count(value.pending) || value.pending > 25 || typeof value.audited !== 'boolean' ||
@@ -53,15 +64,10 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
       typeof value.complete !== 'boolean' || typeof value.pendingMore !== 'boolean' ||
       !Array.isArray(value.recent) || value.recent.length !== value.sampled) return undefined
   const recent: RewardIntegrity['recent'][number][] = []
-  for (const entry of value.recent as unknown[]) {
-    if (!object(entry) || typeof entry.id !== 'string' || entry.id.length > 128 || !entry.id.startsWith('reward:') ||
-      (entry.source !== 'weekly-cup' && entry.source !== 'quest') ||
-      (entry.status !== 'pending' && entry.status !== 'granted') || !count(entry.recordedAt) ||
-      (entry.status === 'granted' ? !count(entry.grantedAt) : entry.grantedAt !== null) ||
-      !count(entry.attempts) || (entry.lastFailure !== null && entry.lastFailure !== 'conflict' && entry.lastFailure !== 'unavailable') ||
-      typeof entry.label !== 'string' || entry.label.length > 128) return undefined
-    recent.push({ id: entry.id, source: entry.source, status: entry.status, recordedAt: entry.recordedAt,
-      grantedAt: entry.grantedAt as number | null, attempts: entry.attempts, lastFailure: entry.lastFailure, label: entry.label })
+  for (const raw of value.recent as unknown[]) {
+    const entry = decodeRewardIntegrityEntry(raw)
+    if (!entry) return undefined
+    recent.push(entry)
   }
   return { recovered: value.recovered, failed: value.failed, sampled: value.sampled, complete: value.complete, pending: value.pending,
     pendingMore: value.pendingMore, audited: value.audited, missingReceipts: value.missingReceipts as number | null,

@@ -106,18 +106,16 @@ export class PersonalSync {
         throw new Error('Could not save sync checkpoint.')
       }
     }
-    const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
-    for (const [index, kind] of kinds.entries()) {
-      const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
-      const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
-      check()
-      emit(0, 'Checking ' + label)
+    const listPersonal = cloud.listPersonal.bind(cloud)
+    const downloadPersonal = cloud.downloadPersonal.bind(cloud)
+    const uploadPersonal = cloud.uploadPersonal.bind(cloud)
+    const listLatest = async (kind: PersonalSyncKind) => {
       const remote: PersonalSyncItem[] = []
       let cursor: string | undefined
       const cursors = new Set<string>()
       do {
         check()
-        const page = await cloud.listPersonal(kind, cursor, signal)
+        const page = await listPersonal(kind, cursor, signal)
         check()
         remote.push(...page.items)
         cursor = page.cursor
@@ -130,6 +128,9 @@ export class PersonalSync {
         const previous = latest.get(item.key)
         if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
       }
+      return latest
+    }
+    const reconcilePending = (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>): void => {
       // Reconcile the authoritative latest version before considering another write.
       // A historical hash is not proof that the current cloud snapshot matches.
       for (const [itemKey, hash] of pending[kind]) {
@@ -139,50 +140,55 @@ export class PersonalSync {
           checkpoint()
         }
       }
-      const conflicted = new Set<string>()
+    }
+    const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
+      const track = await decodePrivateTrack(decoded, item.key)
+      check()
+      const existing = this.tracks.find(track.id)
+      const localContent = existing ? JSON.stringify(existing) : undefined
+      const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
+      check()
+      if (localHash === item.hash) baseline.set(item.key, item.hash)
+      else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
+        // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
+      } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
+        conflicts++
+        conflicted.add(item.key)
+        return false
+      } else if (!existing && baseline.has(item.key) && !recoverMissing) {
+        // A local deletion is not silently reversed on this device.
+        seen.add(item.id)
+        checkpoint()
+        return false
+      } else {
+        // Hash the intended normalized save, never a subsequent local edit
+        // that happens to be present when asynchronous storage commits.
+        const normalized = decodeTrack(track, Date.now())
+        if (!normalized) throw new Error('Invalid cloud track.')
+        const restoredHash = await personalHash(JSON.stringify(normalized))
+        check()
+        const latestLocal = this.tracks.find(track.id)
+        if ((latestLocal ? JSON.stringify(latestLocal) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
+        if (!await this.tracks.save(normalized)) throw new Error('Could not restore cloud track.')
+        check()
+        baseline.set(item.key, restoredHash)
+        downloaded++
+      }
+      return true
+    }
+    const mergeRemote = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const candidates = [...latest.values()]
       let checked = 0
       for (const item of candidates) {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
         if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key)) continue
-        const value = await cloud.downloadPersonal(kind, item.id, signal)
+        const value = await downloadPersonal(kind, item.id, signal)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
         const decoded: unknown = JSON.parse(value.content)
         if (kind === 'track') {
-          const track = await decodePrivateTrack(decoded, item.key)
-          check()
-          const existing = this.tracks.find(track.id)
-          const localContent = existing ? JSON.stringify(existing) : undefined
-          const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
-          check()
-          if (localHash === item.hash) baseline.set(item.key, item.hash)
-          else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
-            // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
-          } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
-            conflicts++
-            conflicted.add(item.key)
-            continue
-          } else if (!existing && baseline.has(item.key) && !recoverMissing) {
-            // A local deletion is not silently reversed on this device.
-            seen.add(item.id)
-            checkpoint()
-            continue
-          } else {
-            // Hash the intended normalized save, never a subsequent local edit
-            // that happens to be present when asynchronous storage commits.
-            const normalized = decodeTrack(track, Date.now())
-            if (!normalized) throw new Error('Invalid cloud track.')
-            const restoredHash = await personalHash(JSON.stringify(normalized))
-            check()
-            const latestLocal = this.tracks.find(track.id)
-            if ((latestLocal ? JSON.stringify(latestLocal) : undefined) !== localContent) throw new Error('Local track changed during sync; retry.')
-            if (!await this.tracks.save(normalized)) throw new Error('Could not restore cloud track.')
-            check()
-            baseline.set(item.key, restoredHash)
-            downloaded++
-          }
+          if (!await mergeTrack(item, decoded, conflicted)) continue
         } else if (kind === 'score') {
           if (!await this.scores.mergeCloudScores(asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
           downloaded++
@@ -193,7 +199,8 @@ export class PersonalSync {
         seen.add(item.id)
         checkpoint()
       }
-      if (recoverMissing) continue // Explicit recovery never pushes local data.
+    }
+    const uploadLocal = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const allTracks = this.tracks.list()
       const entries: [string, unknown][] = kind === 'track'
         ? allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
@@ -223,7 +230,7 @@ export class PersonalSync {
         checkpoint()
         let item: PersonalSyncItem
         try {
-          item = await cloud.uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+          item = await uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
         } catch (error) {
           check()
           if (!(error instanceof CloudHttpError) || error.status !== 413) throw error
@@ -242,6 +249,19 @@ export class PersonalSync {
         uploaded++
         checkpoint()
       }
+    }
+    const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
+    for (const [index, kind] of kinds.entries()) {
+      const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
+      const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
+      check()
+      emit(0, 'Checking ' + label)
+      const latest = await listLatest(kind)
+      reconcilePending(kind, latest)
+      const conflicted = new Set<string>()
+      await mergeRemote(kind, latest, conflicted, emit, label)
+      if (recoverMissing) continue // Explicit recovery never pushes local data.
+      await uploadLocal(kind, latest, conflicted, emit, label)
       check()
       emit(1, 'Synchronized ' + label)
     }

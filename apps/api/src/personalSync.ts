@@ -37,6 +37,19 @@ function newer(candidate: SyncRow, previous?: SyncRow): boolean {
   return candidate.createdAt > previous.createdAt || (candidate.createdAt === previous.createdAt && candidate.id > previous.id)
 }
 
+async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
+  const raw = await request.text()
+  if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(413, 'Sync request too large.')
+  let body: { key?: unknown; content?: unknown; baseHash?: unknown }
+  try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid sync JSON.') }
+  if (!body || typeof body.key !== 'string' || !body.key || body.key.length > 512 ||
+      typeof body.content !== 'string' || !body.content ||
+      (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(400, 'Invalid sync item.')
+  if (Buffer.byteLength(body.content) > maximum) throw new HttpError(413, 'Sync item too large.')
+  try { JSON.parse(body.content) } catch { throw new HttpError(400, 'Invalid sync content.') }
+  return { key: body.key, content: body.content, ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash as string | null }) }
+}
+
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -80,33 +93,30 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       }
       return latest
     }
-    if (request.method === 'GET') {
-      const id = request.query.get('id')
-      if (id) {
-        if (!isDigest(id)) throw new HttpError(400, 'Invalid sync ID.')
-        // Public IDs remain version-specific for old APK checkpoints; the
-        // physical Cosmos ID stays fixed. Never serve newer bytes under an old ID.
-        let row = await read(id)
-        if (row) {
-          const info = metadata(row, userId, kind)
-          const latest = await readCurrent(row.key) ?? await latestLegacy(row.key)
-          if (!latest || metadata(latest, userId, kind).id !== info.id || info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
-        } else {
-          const result = await container.items.query<{ id: string }>({
-            query: 'SELECT TOP 1 c.id' + filter + ' AND c.schemaVersion = 2 AND c.versionId = @id',
-            parameters: [...scope, { name: '@id', value: id }],
-          }, { partitionKey: partition }).fetchAll()
-          const match = result.resources[0]
-          if (match) row = await read(match.id)
-        }
-        if (!row) throw new HttpError(404, 'Sync item not found.')
+    const getItem = async (id: string) => {
+      if (!isDigest(id)) throw new HttpError(400, 'Invalid sync ID.')
+      // Public IDs remain version-specific for old APK checkpoints; the physical Cosmos ID stays fixed.
+      let row = await read(id)
+      if (row) {
         const info = metadata(row, userId, kind)
-        if (info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
-        const content = decodeContent(row.payload, maximum)
-        if (digest(content) !== info.hash) throw new Error('Corrupted sync item.')
-        return response(200, { ...info, content }, origin)
+        const latest = await readCurrent(row.key) ?? await latestLegacy(row.key)
+        if (!latest || metadata(latest, userId, kind).id !== info.id || info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
+      } else {
+        const result = await container.items.query<{ id: string }>({
+          query: 'SELECT TOP 1 c.id' + filter + ' AND c.schemaVersion = 2 AND c.versionId = @id',
+          parameters: [...scope, { name: '@id', value: id }],
+        }, { partitionKey: partition }).fetchAll()
+        const match = result.resources[0]
+        if (match) row = await read(match.id)
       }
-      const cursor = request.query.get('cursor')
+      if (!row) throw new HttpError(404, 'Sync item not found.')
+      const info = metadata(row, userId, kind)
+      if (info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
+      const content = decodeContent(row.payload, maximum)
+      if (digest(content) !== info.hash) throw new Error('Corrupted sync item.')
+      return response(200, { ...info, content }, origin)
+    }
+    const listItems = async (cursor: string | null) => {
       if (cursor && (!cursor.startsWith('latest:') || cursor.length > 519 || cursor.length === 7)) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
       // Order by key so all versions of a key are contiguous across Cosmos pages.
       // Finish a complete key before returning it; no payloads are read here.
@@ -129,48 +139,44 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       const last = items.at(-1)
       return response(200, { items, ...(more && last ? { cursor: 'latest:' + last.key } : {}) }, origin)
     }
-    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-    const raw = await request.text()
-    if (Buffer.byteLength(raw) > maximum * 6 + 4096) throw new HttpError(413, 'Sync request too large.')
-    let body: { key?: unknown; content?: unknown; baseHash?: unknown }
-    try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid sync JSON.') }
-    if (!body || typeof body.key !== 'string' || !body.key || body.key.length > 512 ||
-        typeof body.content !== 'string' || !body.content ||
-        (body.baseHash !== undefined && body.baseHash !== null && !isDigest(body.baseHash))) throw new HttpError(400, 'Invalid sync item.')
-    if (Buffer.byteLength(body.content) > maximum) throw new HttpError(413, 'Sync item too large.')
-    try { JSON.parse(body.content) } catch { throw new HttpError(400, 'Invalid sync content.') }
-    const key = body.key
-    const hash = digest(body.content)
-    const id = currentId(kind, key)
-    const current = await readCurrent(key)
-    if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
-    const previous = current ?? await latestLegacy(key)
-    if (body.baseHash !== undefined && body.baseHash !== (previous?.hash ?? null) && previous?.hash !== hash) {
-      throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
-    }
-    // A current row may have appeared between the point read and legacy query.
-    if (!current && previous?.schemaVersion === 2) throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
-    const etag = current?._etag
-    if (current && !etag) throw new Error('Current sync document has no ETag.')
-    const sequence = (current?.sequence ?? 0) + 1
-    if (!Number.isSafeInteger(sequence)) throw new Error('Invalid sync sequence.')
-    const document = { id, [partitionField]: partition, userId, kind: 'personal-sync' as const, key, hash,
-      schemaVersion: 2, sequence, versionId: versionId(kind, key, hash, sequence),
-      createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(body.content, maximum) }
-    ensureDocumentFits(document)
-    try {
-      if (etag) {
-        await container.item(id, partition).replace(document, { accessCondition: { type: 'IfMatch', condition: etag } })
-      } else {
-        await container.items.create(document)
+    const saveItem = async () => {
+      const body = await readSaveBody(request, maximum)
+      const key = body.key
+      const hash = digest(body.content)
+      const id = currentId(kind, key)
+      const current = await readCurrent(key)
+      if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
+      const previous = current ?? await latestLegacy(key)
+      if (body.baseHash !== undefined && body.baseHash !== (previous?.hash ?? null) && previous?.hash !== hash) {
+        throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
       }
-    } catch (error) {
-      if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
-      const committed = await readCurrent(key)
-      if (committed?.hash === hash) return response(200, metadata(committed, userId, kind), origin)
-      throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+      // A current row may have appeared between the point read and legacy query.
+      if (!current && previous?.schemaVersion === 2) throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+      const etag = current?._etag
+      if (current && !etag) throw new Error('Current sync document has no ETag.')
+      const sequence = (current?.sequence ?? 0) + 1
+      if (!Number.isSafeInteger(sequence)) throw new Error('Invalid sync sequence.')
+      const document = { id, [partitionField]: partition, userId, kind: 'personal-sync' as const, key, hash,
+        schemaVersion: 2, sequence, versionId: versionId(kind, key, hash, sequence),
+        createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(body.content, maximum) }
+      ensureDocumentFits(document)
+      try {
+        if (etag) await container.item(id, partition).replace(document, { accessCondition: { type: 'IfMatch', condition: etag } })
+        else await container.items.create(document)
+      } catch (error) {
+        if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
+        const committed = await readCurrent(key)
+        if (committed?.hash === hash) return response(200, metadata(committed, userId, kind), origin)
+        throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+      }
+      return response(200, metadata(document, userId, kind), origin)
     }
-    return response(200, metadata(document, userId, kind), origin)
+    if (request.method === 'GET') {
+      const id = request.query.get('id')
+      return await (id ? getItem(id) : listItems(request.query.get('cursor')))
+    }
+    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    return await saveItem()
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Private synchronization failed', error instanceof Error ? error.name : 'Unknown error')

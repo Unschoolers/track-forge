@@ -20,16 +20,20 @@ function migratedLineup(value: unknown): readonly string[] {
     ? [...DEFAULT_CUP_TRACK_IDS]
     : retained
 }
+function validStoredSoloCup(cup: CircuitCup): boolean {
+  return (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
+    (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
+    (cup.leaderGhost === undefined || (cup.solo === true && cup.weeklyId !== undefined && (cup.leaderGhost === null || Boolean(decodeWeeklyLeaderGhost(cup.leaderGhost, cup.weeklyId))))) &&
+    (cup.roundGhosts === undefined || (cup.solo === true && cup.weeklyId !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, cup.weeklyId!, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs)))))
+}
+
 function validCup(value: unknown): value is CircuitCup {
   if (!value || typeof value !== 'object') return false
   const cup = value as CircuitCup
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
-    (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
-    (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
-    (cup.leaderGhost === undefined || (cup.solo === true && cup.weeklyId !== undefined && (cup.leaderGhost === null || Boolean(decodeWeeklyLeaderGhost(cup.leaderGhost, cup.weeklyId))))) &&
-    (cup.roundGhosts === undefined || (cup.solo === true && cup.weeklyId !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, cup.weeklyId!, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs))))) &&
+    validStoredSoloCup(cup) &&
     (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
     (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
     (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&

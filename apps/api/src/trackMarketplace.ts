@@ -298,40 +298,66 @@ async function changePublicTrackVote(container: Container, userId: string, track
   value: PublicTrackVote, revision?: string): Promise<PublicTrackRow | null> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const vote = await readPublicVote(container, userId, trackId)
-    let row: PublicTrackRow | undefined
-    try {
-      row = (await withCosmosRetry(() => container.item('published', trackId).read<PublicTrackRow>())).resource
-    } catch (error) { if (!isNotFoundError(error)) throw error }
+    const row = await readPublishedTrack(container, trackId)
     if (row && (row.kind !== 'public-track' || row.trackId !== trackId || !row._etag)) throw new Error('Invalid published track.')
-    if (revision !== undefined) {
-      if (!row || row.moderated) throw new HttpError(404, 'Public track not found.')
-      if (row.userId === userId) throw new HttpError(403, 'You cannot vote for your own track.')
-      if (row.revision !== revision) throw new HttpError(409, 'Track was updated. Refresh the market.')
-    }
+    validateVoteTarget(row, userId, revision)
     const epoch = row?.voteEpoch ?? trackId
     const previous = vote && vote.epoch === epoch && row ? vote.value : 0
     if (previous === value && (!vote || previous !== 0)) return row ?? null
-    const voteDocument = { id: publicTrackVoteId(userId), trackId, userId, kind: 'public-track-vote', epoch, value }
-    const operation = value === 0
-      ? vote ? { operationType: 'Delete' as const, id: vote.id, ifMatch: vote._etag! } : undefined
-      : vote ? { operationType: 'Replace' as const, id: vote.id, ifMatch: vote._etag!, resourceBody: voteDocument }
-        : { operationType: 'Create' as const, resourceBody: voteDocument }
-    if (!operation) return row ?? null
     const next = row && previous !== value ? { ...row, score: publicTrackVoteScore(row.score ?? 0, previous, value), voteEpoch: epoch } : undefined
-    try {
-      const operations = [operation, ...(next ? [{ operationType: 'Replace' as const, id: 'published',
-        ifMatch: row!._etag!, resourceBody: { ...next, payload: { ...next.payload } } }] : [])]
-      const result = await container.items.batch(operations, trackId)
-      const statuses = result.result?.map(item => item.statusCode) ?? []
-      if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null
-      if (statuses.some(code => code === 404 || code === 409 || code === 412)) continue
-      throw new Error('Public vote transaction failed: ' + statuses.join(','))
-    } catch (error) {
-      const cause = error instanceof Error ? error.cause : undefined
-      if (![error, cause].some(item => isNotFoundError(item) || isConflictError(item) || isPreconditionFailedError(item))) throw error
-    }
+    const outcome = await commitTrackVote(container, userId, trackId, vote, value, epoch, row, next)
+    if (outcome !== undefined) return outcome
   }
   throw new HttpError(409, 'Track votes changed. Please retry.')
+}
+
+async function readPublishedTrack(container: Container, trackId: string): Promise<PublicTrackRow | undefined> {
+  try { return (await withCosmosRetry(() => container.item('published', trackId).read<PublicTrackRow>())).resource }
+  catch (error) { if (isNotFoundError(error)) return undefined; throw error }
+}
+
+function validateVoteTarget(row: PublicTrackRow | undefined, userId: string, revision?: string): void {
+  if (revision === undefined) return
+  if (!row || row.moderated) throw new HttpError(404, 'Public track not found.')
+  if (row.userId === userId) throw new HttpError(403, 'You cannot vote for your own track.')
+  if (row.revision !== revision) throw new HttpError(409, 'Track was updated. Refresh the market.')
+}
+
+async function commitTrackVote(container: Container, userId: string, trackId: string, vote: PublicVoteRow | null,
+  value: PublicTrackVote, epoch: string, row: PublicTrackRow | undefined,
+  next: PublicTrackRow | undefined): Promise<PublicTrackRow | null | undefined> {
+  const voteDocument = { id: publicTrackVoteId(userId), trackId, userId, kind: 'public-track-vote', epoch, value }
+  const operation = voteOperation(vote, voteDocument, value)
+  if (!operation) return row ?? null
+  try {
+    return await applyTrackVoteBatch(container, trackId, operation, row, next)
+  } catch (error) {
+    if (isRetryableVoteError(error)) return undefined
+    throw error
+  }
+}
+
+function voteOperation(vote: PublicVoteRow | null, document: { id: string; trackId: string; userId: string;
+  kind: string; epoch: string; value: PublicTrackVote }, value: PublicTrackVote) {
+  if (value === 0) return vote ? { operationType: 'Delete' as const, id: vote.id, ifMatch: vote._etag! } : undefined
+  if (vote) return { operationType: 'Replace' as const, id: vote.id, ifMatch: vote._etag!, resourceBody: document }
+  return { operationType: 'Create' as const, resourceBody: document }
+}
+
+async function applyTrackVoteBatch(container: Container, trackId: string, operation: NonNullable<ReturnType<typeof voteOperation>>,
+  row: PublicTrackRow | undefined, next: PublicTrackRow | undefined): Promise<PublicTrackRow | null | undefined> {
+  const operations = [operation, ...(next ? [{ operationType: 'Replace' as const, id: 'published',
+    ifMatch: row!._etag!, resourceBody: { ...next, payload: { ...next.payload } } }] : [])]
+  const result = await container.items.batch(operations, trackId)
+  const statuses = result.result?.map(item => item.statusCode) ?? []
+  if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null
+  if (statuses.some(code => code === 404 || code === 409 || code === 412)) return undefined
+  throw new Error('Public vote transaction failed: ' + statuses.join(','))
+}
+
+function isRetryableVoteError(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined
+  return [error, cause].some(item => isNotFoundError(item) || isConflictError(item) || isPreconditionFailedError(item))
 }
 
 /** Account erasure removes the vote and its contribution, including orphaned votes
@@ -349,38 +375,53 @@ const topPhases = [
 /** Legacy listings without score are neutral, not lower than downvoted tracks.
  * Three indexed ranges keep Top global without scanning or downloading payloads. */
 export async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort, search = ''): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
-  let phase = 0
-  let token = cursor
-  if (sort === 'top' && cursor) {
-    let value: { phase?: unknown; token?: unknown }
-    try { value = JSON.parse(cursor) } catch { throw new HttpError(400, 'Invalid Top cursor.') }
-    if (!value || typeof value.phase !== 'number' || !Number.isInteger(value.phase) || value.phase < 0 || value.phase >= topPhases.length ||
-        (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Invalid Top cursor.')
-    phase = value.phase
-    token = typeof value.token === 'string' ? value.token : undefined
-  }
+  const initial = parseTopCursor(cursor, sort)
+  let phase = initial.phase
+  let token = initial.token
   for (; phase < (sort === 'top' ? topPhases.length : 1); phase++) {
-    const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
-    const iterator = container.items.query<PublicTrackMetadata>({
-      query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
-      parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
-    }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
-    // The SDK can expose an intermediate empty page without a resume token.
-    // Keep the iterator alive until it yields a resumable page or is exhausted.
-    // Never read another nonempty page in the same request.
-    let page = await iterator.fetchNext()
-    let rows = page.resources ?? []
-    for (let emptyPages = 0; !rows.length && !page.continuationToken && iterator.hasMoreResults(); emptyPages++) {
-      if (emptyPages >= 32) throw new Error('Catalog iterator did not produce a resumable page.')
-      page = await iterator.fetchNext()
-      rows = page.resources ?? []
-    }
-    if (!Array.isArray(rows)) throw new Error('Invalid Cosmos catalog page.')
-    if (sort === 'new') return { rows, ...(page.continuationToken ? { cursor: page.continuationToken } : {}) }
-    if (page.continuationToken) return { rows, cursor: JSON.stringify({ phase, token: page.continuationToken }) }
-    if (rows.length) return { rows, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
+    const page = await fetchCatalogPage(container, sort, search, phase, token)
+    if (sort === 'new') return { rows: page.rows, ...(page.token ? { cursor: page.token } : {}) }
+    if (page.token) return { rows: page.rows, cursor: JSON.stringify({ phase, token: page.token }) }
+    if (page.rows.length) return { rows: page.rows, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
     token = undefined
   }
   return { rows: [] }
+}
+
+function parseTopCursor(cursor: string | undefined, sort: PublicTrackSort): { phase: number; token?: string } {
+  if (sort !== 'top' || !cursor) return { phase: 0, ...(cursor ? { token: cursor } : {}) }
+  let value: { phase?: unknown; token?: unknown }
+  try { value = JSON.parse(cursor) } catch { throw new HttpError(400, 'Invalid Top cursor.') }
+  if (!value || typeof value.phase !== 'number' || !Number.isInteger(value.phase) || value.phase < 0 || value.phase >= topPhases.length ||
+      (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Invalid Top cursor.')
+  return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+}
+
+async function fetchCatalogPage(container: Container, sort: PublicTrackSort, search: string, phase: number,
+  token?: string): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
+  const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
+  const iterator = container.items.query<PublicTrackMetadata>({
+    query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
+    parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
+  }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
+  const page = await fetchResumablePage(iterator)
+  const rows = page.resources ?? []
+  if (!Array.isArray(rows)) throw new Error('Invalid Cosmos catalog page.')
+  return { rows, ...(page.continuationToken ? { token: page.continuationToken } : {}) }
+}
+
+async function fetchResumablePage(iterator: {
+  fetchNext: () => Promise<{ resources?: PublicTrackMetadata[]; continuationToken?: string }>
+  hasMoreResults: () => boolean
+}) {
+  // SDK intermediate empty pages without tokens must be resumed, but only until a useful page appears.
+  let page = await iterator.fetchNext()
+  let rows = page.resources ?? []
+  for (let emptyPages = 0; !rows.length && !page.continuationToken && iterator.hasMoreResults(); emptyPages++) {
+    if (emptyPages >= 32) throw new Error('Catalog iterator did not produce a resumable page.')
+    page = await iterator.fetchNext()
+    rows = page.resources ?? []
+  }
+  return page
 }
 

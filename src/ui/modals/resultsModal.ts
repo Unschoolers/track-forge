@@ -29,7 +29,8 @@ export function createResultsModal(
 ): HTMLElement {
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
-  const headline = result.outcome === 'water'
+  function resultHeadline(): string {
+  return result.outcome === 'water'
     ? 'SUNK'
       : result.ghostTime !== undefined && result.playerTime !== null
         ? Math.abs(result.playerTime - result.ghostTime) < 0.0005 ? 'GHOST TIED'
@@ -41,11 +42,14 @@ export function createResultsModal(
       : result.newRecord
       ? 'NEW RECORD'
       : timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
+  }
+  const headline = resultHeadline()
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
   const frame = createModalFrame(result.featureLab ? 'FEATURE LAB · TEST COMPLETE' : headline, result.trackName, undefined, 'results-modal')
   if (result.featureLab) frame.body.append(element('p', 'modal-subtitle', 'Preview only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'
   frame.overlay.dataset.outcome = result.outcome
+  function appendFinishTime(): void {
   if (result.playerTime !== null) {
     const finishTime = createFinishTime(result.playerTime)
     if (hasStandings) {
@@ -59,7 +63,10 @@ export function createResultsModal(
   if (boostPractice) frame.body.append(element('p', 'modal-subtitle', 'UNRANKED · BOOST ENABLED'))
   // The player's name and finish time are already visible in the standings.
   if (playerName && !hasStandings) frame.body.append(element('p', 'modal-subtitle', `DRIVER · ${playerName}`))
+  }
+  appendFinishTime()
   const finalCup = cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
+  function appendRaceSummary(): void {
   const medal = !finalCup && result.ghostTime === undefined && !timeTrial && !boostPractice
     ? medalForFinish(result.outcome, result.playerPlace) : null
   if (medal) frame.body.append(createFinishCelebration(medal, result.newRecord, true))
@@ -89,6 +96,7 @@ export function createResultsModal(
       `Ghost · ${result.ghostPlayerTuning.revision} · ${playerTuningLabel(result.ghostPlayerTuning)}`))
     frame.body.append(builds)
   }
+  function appendRaceDetails(): void {
   const detailsBar = element('div', 'results-details-bar')
   addSplitsDetails(frame, result, detailsBar)
   if (result.scoreSaveFailed) {
@@ -130,6 +138,8 @@ export function createResultsModal(
     detailsBar.append(replayStatus)
   }
   frame.body.append(detailsBar)
+  }
+  appendRaceDetails()
   // A single freshly recorded time repeats the finish/standings. Keep history
   // available only when there is another run worth comparing.
   if (result.highScores.some(score => result.playerTime === null || Math.abs(score.time - result.playerTime) > 0.0005)) {
@@ -140,6 +150,8 @@ export function createResultsModal(
     )
     frame.body.append(history)
   }
+  }
+  appendRaceSummary()
   if (cupAction && finalCup) {
     const details = element('details', 'cup-final-details')
     details.append(element('summary', 'results-history-toggle', 'Last race details'), ...Array.from(frame.body.childNodes),

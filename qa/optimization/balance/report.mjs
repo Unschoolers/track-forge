@@ -3,18 +3,14 @@ const STATUSES = ['finished', 'timeout', 'invalid-state']
 const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length
 const key = (scenarioId, car, seed) => JSON.stringify([scenarioId, car, seed])
 
-/**
- * Compare matched seeds within each scenario. Ratios are A's mean time divided
- * by B's mean time; negative differences mean A is faster. Overall ratios give
- * each scenario equal weight. Incomplete pairs never receive an overall score.
- */
-export function buildBalanceReport(scenarios, runs, { seeds = [1] } = {}) {
-  if (!Array.isArray(scenarios) || !scenarios.length || scenarios.some(s => !s || typeof s.id !== 'string' || !s.id) || new Set(scenarios.map(s => s.id)).size !== scenarios.length)
-    throw new Error('Scenarios must have unique nonempty IDs')
-  if (!Array.isArray(runs)) throw new Error('Runs must be an array')
-  if (!Array.isArray(seeds) || !seeds.length || seeds.some(s => !Number.isSafeInteger(s)) || new Set(seeds).size !== seeds.length)
-    throw new Error('Seeds must be unique integers')
+function invalidBalanceRun(run) {
+  return !STATUSES.includes(run.status) || !Number.isInteger(run.recoveries) || run.recoveries < 0 ||
+          (run.offRoadSeconds !== undefined && (!Number.isFinite(run.offRoadSeconds) || run.offRoadSeconds < 0)) ||
+          (run.fingerprint !== undefined && (typeof run.fingerprint !== 'string' || !run.fingerprint)) ||
+          (run.status === 'finished' ? !Number.isFinite(run.seconds) || run.seconds <= 0 : run.seconds !== null && (!Number.isFinite(run.seconds) || run.seconds < 0))
+}
 
+function collectBalanceRuns(scenarios, runs, seeds) {
   const scenarioIds = new Set(scenarios.map(s => s.id))
   const seedSet = new Set(seeds)
   const grouped = new Map()
@@ -44,16 +40,17 @@ export function buildBalanceReport(scenarios, runs, { seeds = [1] } = {}) {
       if (!records.length) { issues.push({ type: 'missing', ...identity }); continue }
       if (records.length > 1) { issues.push({ type: 'duplicate', ...identity, indices: records.map(r => r.index) }); continue }
       const { run, index } = records[0]
-      if (!STATUSES.includes(run.status) || !Number.isInteger(run.recoveries) || run.recoveries < 0 ||
-          (run.offRoadSeconds !== undefined && (!Number.isFinite(run.offRoadSeconds) || run.offRoadSeconds < 0)) ||
-          (run.fingerprint !== undefined && (typeof run.fingerprint !== 'string' || !run.fingerprint)) ||
-          (run.status === 'finished' ? !Number.isFinite(run.seconds) || run.seconds <= 0 : run.seconds !== null && (!Number.isFinite(run.seconds) || run.seconds < 0))) {
+      if (invalidBalanceRun(run)) {
         issues.push({ type: 'invalid-run', ...identity, index }); continue
       }
       if (run.status !== 'finished') { issues.push({ type: 'failed', ...identity, index, status: run.status }); continue }
       valid.set(id, run)
     }
   }
+  return { valid, mismatched, issues }
+}
+
+function compareBalancePairs(scenarios, seeds, valid, mismatched) {
   const pairs = []
   for (let a = 0; a < CARS.length; a++) for (let b = a + 1; b < CARS.length; b++) {
     const carA = CARS[a], carB = CARS[b]
@@ -74,6 +71,23 @@ export function buildBalanceReport(scenarios, runs, { seeds = [1] } = {}) {
       overallDifferencePercent: complete ? (geometricMeanRatio - 1) * 100 : null,
     })
   }
+  return pairs
+}
+
+/**
+ * Compare matched seeds within each scenario. Ratios are A's mean time divided
+ * by B's mean time; negative differences mean A is faster. Overall ratios give
+ * each scenario equal weight. Incomplete pairs never receive an overall score.
+ */
+export function buildBalanceReport(scenarios, runs, { seeds = [1] } = {}) {
+  if (!Array.isArray(scenarios) || !scenarios.length || scenarios.some(s => !s || typeof s.id !== 'string' || !s.id) || new Set(scenarios.map(s => s.id)).size !== scenarios.length)
+    throw new Error('Scenarios must have unique nonempty IDs')
+  if (!Array.isArray(runs)) throw new Error('Runs must be an array')
+  if (!Array.isArray(seeds) || !seeds.length || seeds.some(s => !Number.isSafeInteger(s)) || new Set(seeds).size !== seeds.length)
+    throw new Error('Seeds must be unique integers')
+
+  const { valid, mismatched, issues } = collectBalanceRuns(scenarios, runs, seeds)
+  const pairs = compareBalancePairs(scenarios, seeds, valid, mismatched)
   const standings = scenarios.map(scenario => {
     const cars = CARS.map(car => {
       const matched = seeds.map(seed => valid.get(key(scenario.id, car, seed)))

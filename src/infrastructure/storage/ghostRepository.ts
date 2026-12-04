@@ -55,6 +55,30 @@ function validRun(value: unknown): value is GhostRun {
   )
 }
 
+function mergeGhostBanks(current: Record<string, unknown>, legacy: Record<string, unknown>): Record<string, GhostRun> {
+  const merged = new Map<string, GhostRun>()
+  for (const [key, run] of Object.entries(legacy)) {
+    // Remove only the terminal Arcade ruleset component. Track IDs, revision,
+    // direction and point-to-point prefix must be preserved verbatim.
+    if (!validRun(run) || !key.endsWith('|arcade')) continue
+    const newKey = key.slice(0, -'|arcade'.length)
+    const [lapsText, car, direction] = newKey.split('|').reverse()
+    const laps = Number(lapsText)
+    if (car !== run.car || !Number.isSafeInteger(laps) || laps < 1 ||
+        String(laps) !== lapsText || (direction !== 'forward' && direction !== 'reverse')) continue
+    merged.set(newKey, run)
+  }
+  for (const [key, run] of Object.entries(current)) {
+    if (!validRun(run)) continue
+    const previous = merged.get(key)
+    if (!previous || run.time <= previous.time) {
+      merged.delete(key)
+      merged.set(key, run)
+    }
+  }
+  return Object.fromEntries(merged)
+}
+
 /** Best ghost for each exact car, track revision, direction and laps. */
 export class BrowserGhostRepository implements GhostStore {
   private cache: {
@@ -104,27 +128,7 @@ export class BrowserGhostRepository implements GhostStore {
 
     const legacySource = this.storage.get(LEGACY_STORAGE_KEY)
     const legacy = this.readBankValue(legacySource)
-    const merged = new Map<string, GhostRun>()
-    for (const [key, run] of Object.entries(legacy)) {
-      // Remove only the terminal Arcade ruleset component. Track IDs, revision,
-      // direction and point-to-point prefix must be preserved verbatim.
-      if (!validRun(run) || !key.endsWith('|arcade')) continue
-      const newKey = key.slice(0, -'|arcade'.length)
-      const [lapsText, car, direction] = newKey.split('|').reverse()
-      const laps = Number(lapsText)
-      if (car !== run.car || !Number.isSafeInteger(laps) || laps < 1 ||
-          String(laps) !== lapsText || (direction !== 'forward' && direction !== 'reverse')) continue
-      merged.set(newKey, run)
-    }
-    for (const [key, run] of Object.entries(current)) {
-      if (!validRun(run)) continue
-      const previous = merged.get(key)
-      if (!previous || run.time <= previous.time) {
-        merged.delete(key)
-        merged.set(key, run)
-      }
-    }
-    const runs = Object.fromEntries(merged)
+    const runs = mergeGhostBanks(current, legacy)
     // Preserve the complete migrated bank; do not evict ghosts to force
     // migration into a full storage quota. The original bank stays intact.
     const shouldPersistMigration = Object.keys(legacy).length > 0

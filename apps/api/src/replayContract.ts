@@ -28,6 +28,10 @@ export function validSetup(value: ReplaySetup): boolean {
     Number.isInteger(value.seed) && value.seed >= 0 && value.seed <= 0xffffffff
 }
 
+function validControlAxis(value: unknown, minimum: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= 1
+}
+
 /** Strict, lossless run-length encoding. A recovery is a one-tick edge.
  * No positions, elapsed times, AI controls or physics overrides accepted. */
 export function decodeControls(value: unknown): { controls: ReplayControl[]; ticks: number } {
@@ -38,8 +42,7 @@ export function decodeControls(value: unknown): { controls: ReplayControl[]; tic
     if (!Array.isArray(row) || row.length !== 5) throw new Error('Invalid replay control shape.')
     const [count, steering, throttle, braking, recover] = row
     if (!Number.isSafeInteger(count) || count < 1 || count > MAX_REPLAY_TICKS ||
-        typeof steering !== 'number' || !Number.isFinite(steering) || steering < -1 || steering > 1 ||
-        typeof throttle !== 'number' || !Number.isFinite(throttle) || throttle < 0 || throttle > 1 ||
+        !validControlAxis(steering, -1) || !validControlAxis(throttle, 0) ||
         (braking !== 0 && braking !== 1) || (recover !== 0 && recover !== 1) ||
         (recover === 1 && count !== 1)) throw new Error('Invalid replay control value.')
     ticks += count

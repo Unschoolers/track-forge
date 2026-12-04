@@ -16,6 +16,18 @@ function loadKidsRoom() {
 }
 const kidsRoom = loadKidsRoom()
 
+function describeRecovery(
+  race: RaceState,
+  before: RaceState,
+  event: Extract<ReturnType<typeof stepRace>['events'][number], { type: 'vehicle-recovered' }>,
+): string {
+  const vehicle = race.vehicles.find(candidate => candidate.id === event.vehicleId)
+  const prior = before.vehicles.find(candidate => candidate.id === event.vehicleId)
+  const point = race.path.points[event.pathIndex]
+  const distance = point ? Math.hypot((prior?.x ?? 0) - point.x, (prior?.y ?? 0) - point.y) : NaN
+  return `${vehicle?.car ?? event.vehicleId}@${race.elapsed.toFixed(1)}s, reason=${event.reason}, x=${event.x.toFixed(0)}, y=${event.y.toFixed(0)}, index=${event.pathIndex}, surface=${point?.surface ?? '?'}, speed=${prior?.speed.toFixed(0) ?? '?'}, slip=${prior?.slip.toFixed(0) ?? '?'}, yaw=${prior?.yawRate.toFixed(2) ?? '?'}, offset=${distance.toFixed(0)}`
+}
+
 function raceRivals(seed: number, difficulty: 'easy' | 'normal' | 'hard' = 'normal', playerCar: 'green' | 'red' = 'green') {
   let state = seed >>> 0
   const random = {
@@ -56,11 +68,7 @@ function raceRivals(seed: number, difficulty: 'easy' | 'normal' | 'hard' = 'norm
         splits.set(event.vehicleId, times)
       }
       if (event.type === 'vehicle-recovered' && event.vehicleId !== 'player') {
-        const vehicle = race.vehicles.find(candidate => candidate.id === event.vehicleId)
-        const prior = before.vehicles.find(candidate => candidate.id === event.vehicleId)
-        const point = race.path.points[event.pathIndex]
-        const distance = point ? Math.hypot((prior?.x ?? 0) - point.x, (prior?.y ?? 0) - point.y) : NaN
-        recoveries.push(`${vehicle?.car ?? event.vehicleId}@${race.elapsed.toFixed(1)}s, reason=${event.reason}, x=${event.x.toFixed(0)}, y=${event.y.toFixed(0)}, index=${event.pathIndex}, surface=${point?.surface ?? '?'}, speed=${prior?.speed.toFixed(0) ?? '?'}, slip=${prior?.slip.toFixed(0) ?? '?'}, yaw=${prior?.yawRate.toFixed(2) ?? '?'}, offset=${distance.toFixed(0)}`)
+        recoveries.push(describeRecovery(race, before, event))
       }
     }
     if (tick % 60 === 0) {

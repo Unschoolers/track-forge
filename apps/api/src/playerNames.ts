@@ -37,41 +37,63 @@ export async function registeredPlayerName(config: ApiConfig, owner: string): Pr
   return (await readOwner(config, owner))?.name ?? null
 }
 
+async function reserveAttempt(config: ApiConfig, owner: string, name: string, key: string,
+  current: Owner | null): Promise<boolean> {
+  const sameKey = current !== null && nameId(current.name) === key
+  const existing = await read<Reservation>(config, key)
+  validateReservation(existing, key)
+  if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
+  if ((sameKey && !existing) || (!sameKey && existing)) return false
+  return commitReservation(config, owner, name, key, current, sameKey)
+}
+
+function validateReservation(existing: Reservation | null, key: string): void {
+  if (existing && (existing.kind !== 'player-name-reservation' || existing.userId !== partition || existing.id !== key))
+    throw new Error('Invalid player name reservation.')
+}
+
+async function commitReservation(config: ApiConfig, owner: string, name: string, key: string,
+  current: Owner | null, sameKey: boolean): Promise<boolean> {
+  const container = cosmosContainer(config, 'players')
+  const document: Owner = { id: ownerId(owner), userId: partition, kind: 'player-name-owner', owner, name }
+  const reservation: Reservation = { id: key, userId: partition, kind: 'player-name-reservation', owner }
+  try {
+    const result = await container.items.batch([
+      ...(!sameKey ? [{ operationType: 'Create' as const, resourceBody: reservation }] : []),
+      current
+        ? { operationType: 'Replace' as const, id: document.id, ifMatch: current._etag!, resourceBody: document }
+        : { operationType: 'Create' as const, resourceBody: document },
+      ...(current && !sameKey ? [{ operationType: 'Delete' as const, id: nameId(current.name) }] : []),
+    ], partition)
+    return reservationCommitted(result.result?.map(operation => operation.statusCode) ?? [], sameKey, Boolean(current))
+  } catch (error) {
+    if (isRetryableReservationError(error)) return false
+    throw error
+  }
+}
+
+function reservationCommitted(statuses: number[], sameKey: boolean, hasCurrent: boolean): boolean {
+  const expected = 1 + Number(!sameKey) + Number(hasCurrent && !sameKey)
+  if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return true
+  if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false
+  throw new Error('Name transaction failed: ' + statuses.join(','))
+}
+
+function isRetryableReservationError(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined
+  return isConflictError(error) || isPreconditionFailedError(error) || isNotFoundError(error) ||
+    isConflictError(cause) || isPreconditionFailedError(cause) || isNotFoundError(cause)
+}
+
 /** Compare-and-set both documents; a read-only availability check is never sufficient. */
 export async function reservePlayerName(config: ApiConfig, owner: string, raw: unknown, rename = true): Promise<string> {
   const name = validName(raw)
   const key = nameId(name)
-  const container = cosmosContainer(config, 'players')
   for (let attempt = 0; attempt < 4; attempt++) {
     const current = await readOwner(config, owner)
     if (current && (!rename || current.name === name)) return current.name
-    const sameKey = current !== null && nameId(current.name) === key
-    const existing = await read<Reservation>(config, key)
-    if (existing && (existing.kind !== 'player-name-reservation' || existing.userId !== partition || existing.id !== key))
-      throw new Error('Invalid player name reservation.')
-    if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
     // A same-account rename may have committed between the two point reads.
-    if ((sameKey && !existing) || (!sameKey && existing)) continue
-    const document: Owner = { id: ownerId(owner), userId: partition, kind: 'player-name-owner', owner, name }
-    const reservation: Reservation = { id: key, userId: partition, kind: 'player-name-reservation', owner }
-    try {
-      const result = await container.items.batch([
-        ...(!sameKey ? [{ operationType: 'Create' as const, resourceBody: reservation }] : []),
-        current
-          ? { operationType: 'Replace' as const, id: document.id, ifMatch: current._etag!, resourceBody: document }
-          : { operationType: 'Create' as const, resourceBody: document },
-        ...(current && !sameKey ? [{ operationType: 'Delete' as const, id: nameId(current.name) }] : []),
-      ], partition)
-      const statuses = result.result?.map(operation => operation.statusCode) ?? []
-      const expected = 1 + Number(!sameKey) + Number(Boolean(current && !sameKey))
-      if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return name
-      if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) continue
-      throw new Error('Name transaction failed: ' + statuses.join(','))
-    } catch (error) {
-      const cause = error instanceof Error ? error.cause : undefined
-      if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error) &&
-          !isConflictError(cause) && !isPreconditionFailedError(cause) && !isNotFoundError(cause)) throw error
-    }
+    if (await reserveAttempt(config, owner, name, key, current)) return name
   }
   throw new HttpError(409, 'Player name changed. Retry with your chosen name.')
 }

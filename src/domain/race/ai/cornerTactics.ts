@@ -27,6 +27,31 @@ export interface CornerTactics {
   readonly exitTraction: number
 }
 
+function readCornerPhase(past: number, near: number, peakNext: number) {
+  const approaching = Math.abs(peakNext) > Math.abs(near) * 1.3 && Math.abs(peakNext) > 0.03
+  // A sharp apex can fall away in the very next sample; that's still the
+  // turning phase until curvature is *declining* relative to the approach.
+  const atApex = Math.abs(near) > 0.029 &&
+    Math.abs(near) >= Math.abs(past) * 0.85 &&
+    Math.abs(near) >= Math.abs(peakNext) * 0.85
+  // On very sharp corners all rotation can be concentrated at a single
+  // path sample. The previous turn still matters after the instantaneous
+  // apex: this is the exit phase, not another straight to attack at full gas.
+  const exiting = !atApex && (
+    (Math.abs(near) > 0.025 && Math.abs(peakNext) < Math.abs(near) * 0.62) ||
+    (Math.abs(past) > 0.055 && Math.abs(near) < Math.abs(past) * 0.5 &&
+      Math.abs(peakNext) < Math.abs(past) * 0.5)
+  )
+  const phase: CornerPhase = atApex ? 'turn'
+    : approaching ? 'approach'
+    : exiting ? 'exit'
+    : Math.abs(near) > 0.029 ? 'turn' : 'straight'
+  const reversal = near * peakNext < 0 &&
+    Math.abs(near) > 0.025 && Math.abs(peakNext) > 0.08
+  const sign = Math.sign(reversal || approaching ? peakNext : exiting ? past : near)
+  return { phase, reversal, sign, exiting }
+}
+
 /**
  * Read the local turn and the next arc before making control decisions.
  * Drift is *observed* from the real velocity vector: steering and throttle
@@ -50,27 +75,7 @@ export function planCornerTactics(
   const far = turnAmountAt(path, index + direction * 24, 6) * direction
   const bend = Math.max(Math.abs(near), Math.abs(next), Math.abs(far))
   const peakNext = Math.abs(next) >= Math.abs(far) ? next : far
-  const approaching = Math.abs(peakNext) > Math.abs(near) * 1.3 && Math.abs(peakNext) > 0.03
-  // A sharp apex can fall away in the very next sample; that's still the
-  // turning phase until curvature is *declining* relative to the approach.
-  const atApex = Math.abs(near) > 0.029 &&
-    Math.abs(near) >= Math.abs(past) * 0.85 &&
-    Math.abs(near) >= Math.abs(peakNext) * 0.85
-  // On very sharp corners all rotation can be concentrated at a single
-  // path sample. The previous turn still matters after the instantaneous
-  // apex: this is the exit phase, not another straight to attack at full gas.
-  const exiting = !atApex && (
-    (Math.abs(near) > 0.025 && Math.abs(peakNext) < Math.abs(near) * 0.62) ||
-    (Math.abs(past) > 0.055 && Math.abs(near) < Math.abs(past) * 0.5 &&
-      Math.abs(peakNext) < Math.abs(past) * 0.5)
-  )
-  const phase: CornerPhase = atApex ? 'turn'
-    : approaching ? 'approach'
-    : exiting ? 'exit'
-    : Math.abs(near) > 0.029 ? 'turn' : 'straight'
-  const reversal = near * peakNext < 0 &&
-    Math.abs(near) > 0.025 && Math.abs(peakNext) > 0.08
-  const sign = Math.sign(reversal || approaching ? peakNext : exiting ? past : near)
+  const { phase, reversal, sign, exiting } = readCornerPhase(past, near, peakNext)
   const edge = clamp((Math.abs(roadOffset) - roadRadius * 0.55) / (roadRadius * 0.25), 0, 1)
   // A small feed-forward yaw starts the rotation before the apex. Back out
   // near the edge: arriving too wide calls for recovering the road instead.

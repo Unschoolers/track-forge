@@ -9,6 +9,20 @@ import { STUDY_SCENARIOS, selectScenarios } from './scenarios.mjs'
 import { trialKey, assessCandidate, evaluatePair, compareScores, assessFleet, PHYSICS_ACCEPTANCE } from './score.mjs'
 import { jsonLines } from './records.mjs'
 
+function validateStudyOptions({ cars, focus, workers, trials, seeds }) {
+  if (cars.some(car => !DEFAULT_CARS.includes(car)) || new Set(cars).size !== cars.length || !cars.length)
+    throw new Error('Invalid --cars: expected unique red,green,blue,yellow')
+  if (!['driving', 'passing', 'balance'].includes(focus))
+    throw new Error('--focus must be driving, passing or balance')
+  if (!Number.isInteger(workers) || workers < 1 || workers > 8)
+    throw new Error('--workers must be 1..8')
+  if (!Number.isInteger(trials) || trials < 1 || trials > 100)
+    throw new Error('--trials must be 1..100 per car')
+  if (!seeds.length || new Set(seeds).size !== seeds.length ||
+      seeds.some(x => !Number.isInteger(x) || x < 0 || x > 0xffffffff))
+    throw new Error('--seeds requires nonnegative integers')
+}
+
 function options(args) {
   const take = (key, fallback) => {
     const i = args.indexOf('--' + key)
@@ -30,17 +44,7 @@ function options(args) {
   const reference = take('reference', null)
   const gameplayImprovement = args.includes('--gameplay-improvement')
   if (args.includes('--help')) return { help: true }
-  if (cars.some(car => !DEFAULT_CARS.includes(car)) || new Set(cars).size !== cars.length || !cars.length)
-    throw new Error('Invalid --cars: expected unique red,green,blue,yellow')
-  if (!['driving', 'passing', 'balance'].includes(focus))
-    throw new Error('--focus must be driving, passing or balance')
-  if (!Number.isInteger(workers) || workers < 1 || workers > 8)
-    throw new Error('--workers must be 1..8')
-  if (!Number.isInteger(trials) || trials < 1 || trials > 100)
-    throw new Error('--trials must be 1..100 per car')
-  if (!seeds.length || new Set(seeds).size !== seeds.length ||
-      seeds.some(x => !Number.isInteger(x) || x < 0 || x > 0xffffffff))
-    throw new Error('--seeds requires nonnegative integers')
+  validateStudyOptions({ cars, focus, workers, trials, seeds })
   if (reference && (baselineOnly || focus !== 'driving'))
     throw new Error('--reference is for driving recalibration only')
   if (gameplayImprovement && !reference) throw new Error('--gameplay-improvement requires a matched reference')

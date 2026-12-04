@@ -438,6 +438,49 @@ export function splitBankSegment(start: Vector2, end: Vector2): readonly BankSeg
   return Array.from({ length: count }, (_, i) => ({ start: at(i / count), end: at((i + 1) / count) }))
 }
 
+function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface']): void {
+  // The second boundary is the foot of the extra slope, not its summit.
+  // Project onto both lower terraces and ground. Painting clips or covers
+  // the projections to keep them on their intended receiving surfaces.
+  const upperContours = surface.visualLevelTwoContours ?? []
+  for (const contour of upperContours) {
+    for (let i = 0; i < contour.points.length; i++) {
+      const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
+      if (!a || !b) continue
+      for (const segment of splitBankSegment(a, b)) items.push({ kind: 'hill-upper-bank', segment })
+    }
+  }
+  for (const component of buildTerrainComponents(upperContours, 'hill')) {
+    for (const [kind, height] of [
+      ['hill-upper-shadow', WORLD_ELEVATION.levelHeight],
+      ['hill-upper-ground-shadow', WORLD_ELEVATION.levelHeight * 2],
+    ] as const) {
+      const projected = mapTerrainComponent(component, point => projectSunShadow(point, height))
+      for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind, triangle })
+    }
+  }
+}
+
+function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], part: 'all' | 'water' | 'hill', regionalCache?: RegionalTerrainMeshCache): void {
+  const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
+    ? []
+    : buildTerrainPresentation(surface, 'full', regionalCache)
+  for (const primitive of hillPrimitives) {
+    if (primitive.kind === 'hill-slope') {
+      const level = elevationLevelForHeight(primitive.height)
+      for (const facet of primitive.facets) {
+        items.push({ kind: 'slope', ...facet, level })
+        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
+      }
+    } else if (primitive.kind === 'hill-plateau') {
+      const level = elevationLevelForHeight(primitive.height)
+      if (level > 1) {
+        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
+      }
+    }
+  }
+}
+
 export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = false, part: 'all' | 'water' | 'hill' = 'all', regionalCache?: RegionalTerrainMeshCache): Map<string, TerrainBitmapItem[]> {
   const surface = geometry.path.terrainSurface
   const items: TerrainBitmapItem[] = []
@@ -468,44 +511,9 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
         for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind: 'hill-shadow', triangle })
       }
     }
-    // The second boundary is the foot of the extra slope, not its summit.
-    // Project onto both lower terraces and ground. Painting clips or covers
-    // the projections to keep them on their intended receiving surfaces.
-    const upperContours = surface.visualLevelTwoContours ?? []
-    for (const contour of upperContours) {
-      for (let i = 0; i < contour.points.length; i++) {
-        const a = contour.points[i], b = contour.points[(i + 1) % contour.points.length]
-        if (!a || !b) continue
-        for (const segment of splitBankSegment(a, b)) items.push({ kind: 'hill-upper-bank', segment })
-      }
-    }
-    for (const component of buildTerrainComponents(upperContours, 'hill')) {
-      for (const [kind, height] of [
-        ['hill-upper-shadow', WORLD_ELEVATION.levelHeight],
-        ['hill-upper-ground-shadow', WORLD_ELEVATION.levelHeight * 2],
-      ] as const) {
-        const projected = mapTerrainComponent(component, point => projectSunShadow(point, height))
-        for (const triangle of tileTerrainComponent(projected, TILE)) items.push({ kind, triangle })
-      }
-    }
+    appendUpperHillItems(items, surface)
   }
-  const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
-    ? []
-    : buildTerrainPresentation(surface, 'full', regionalCache)
-  for (const primitive of hillPrimitives) {
-    if (primitive.kind === 'hill-slope') {
-      const level = elevationLevelForHeight(primitive.height)
-      for (const facet of primitive.facets) {
-        items.push({ kind: 'slope', ...facet, level })
-        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
-      }
-    } else if (primitive.kind === 'hill-plateau') {
-      const level = elevationLevelForHeight(primitive.height)
-      if (level > 1) {
-        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
-      }
-    }
-  }
+  appendHillPrimitives(items, surface, part, regionalCache)
   return indexBitmapItems(items, item => 'segment' in item
     ? [item.segment.start, item.segment.end] : item.triangle, Math.max(WATER_SHALLOW_RADIUS, HILL_FIELD_PADDING) + 2)
 }

@@ -31,44 +31,47 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
   if (!initial) throw new Error('Missing replay player.')
   const ghost = new GhostRecording(initial)
   const random = replayRandom(setup.seed)
-  for (const [count, steering, throttle, braking, recover] of controls) {
-    for (let i = 0; i < count; i++) {
-      // Match RaceSession.resetPlayer: an accepted manual reset occurs before
-      // advancing the running tick. Ignored requests return the same state.
-      if (recover === 1) {
-        const recovered = recoverRacePlayer(state)
-        if (recovered !== state) {
-          const beforeReset = state.vehicles[0]
-          const afterReset = recovered.vehicles[0]
-          if (!beforeReset || !afterReset) throw new Error('Missing replay player during recovery.')
-          ghost.recover(beforeReset, afterReset, state.elapsed)
-          state = recovered
+  const runTicks = (): ReplayOutcome => {
+    for (const [count, steering, throttle, braking, recover] of controls) {
+      for (let i = 0; i < count; i++) {
+        // Match RaceSession.resetPlayer: an accepted manual reset occurs before
+        // advancing the running tick. Ignored requests return the same state.
+        if (recover === 1) {
+          const recovered = recoverRacePlayer(state)
+          if (recovered !== state) {
+            const beforeReset = state.vehicles[0]
+            const afterReset = recovered.vehicles[0]
+            if (!beforeReset || !afterReset) throw new Error('Missing replay player during recovery.')
+            ghost.recover(beforeReset, afterReset, state.elapsed)
+            state = recovered
+          }
         }
-      }
-      const before = state.vehicles[0]
-      const tick = state.tick + 1
-      const next = stepRaceTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
-      state = next.state
-      const player = state.vehicles[0]
-      if (!player || !before) throw new Error('Missing replay player.')
-      if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
-        throw new Error('Non-finite replay state.')
-      }
-      if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
-        ghost.recover(before, player, state.elapsed)
-      }
-      if (state.phase === 'finished') {
-        if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
-            !next.events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
-          return { finished: false, reason: 'Race did not finish legally.' }
+        const before = state.vehicles[0]
+        const tick = state.tick + 1
+        const next = stepRaceTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
+        state = next.state
+        const player = state.vehicles[0]
+        if (!player || !before) throw new Error('Missing replay player.')
+        if (state.tick !== tick || ![player.x, player.y, player.z, player.angle, state.elapsed].every(Number.isFinite)) {
+          throw new Error('Non-finite replay state.')
         }
-        const timeMicros = Math.round(player.finishedAt * 1_000_000)
-        const frames = ghost.finish(player, timeMicros / 1_000_000)
-        if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
-        return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
+        if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
+          ghost.recover(before, player, state.elapsed)
+        }
+        if (state.phase === 'finished') {
+          if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
+              !next.events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
+            return { finished: false, reason: 'Race did not finish legally.' }
+          }
+          const timeMicros = Math.round(player.finishedAt * 1_000_000)
+          const frames = ghost.finish(player, timeMicros / 1_000_000)
+          if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
+          return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
+        }
+        ghost.sample(player, state.elapsed)
       }
-      ghost.sample(player, state.elapsed)
     }
+    return { finished: false, reason: 'Replay ended before finish.' }
   }
-  return { finished: false, reason: 'Replay ended before finish.' }
+  return runTicks()
 }

@@ -245,6 +245,34 @@ export function previewRoadPointMove(
   return segments
 }
 
+function appendOpenRoadEnd(
+  samples: RoadPathPoint[],
+  controls: ReturnType<typeof normalizePathControls>,
+  totalLength: number,
+  segmentCount: number,
+): number {
+  const finalControl = controls.at(-1)
+  const final = finalControl?.point
+  const incomingControl = controls.at(-2) ?? finalControl
+  const previous = samples.at(-1)
+  if (final) {
+    if (previous) totalLength += distance(previous, final)
+    samples.push({
+      ...final,
+      surface: incomingControl?.point.surface ?? final.surface,
+      distance: totalLength,
+      segment:
+        incomingControl?.sourceIndex ?? Math.max(0, segmentCount - 1),
+      sectionId: trackPointSectionId(
+        incomingControl?.point ?? final,
+        incomingControl?.sourceIndex ?? Math.max(0, segmentCount - 1),
+      ),
+      structure: incomingControl?.point.structure ?? 'surface',
+    })
+  }
+  return totalLength
+}
+
 export function buildRoadPath(
   points: readonly TrackPoint[],
   terrain: TerrainMap,
@@ -326,25 +354,7 @@ export function buildRoadPath(
       totalLength += distance(finalSample, firstSample)
     }
   } else {
-    const finalControl = controls.at(-1)
-    const final = finalControl?.point
-    const incomingControl = controls.at(-2) ?? finalControl
-    const previous = samples.at(-1)
-    if (final) {
-      if (previous) totalLength += distance(previous, final)
-      samples.push({
-        ...final,
-        surface: incomingControl?.point.surface ?? final.surface,
-        distance: totalLength,
-        segment:
-          incomingControl?.sourceIndex ?? Math.max(0, segmentCount - 1),
-        sectionId: trackPointSectionId(
-          incomingControl?.point ?? final,
-          incomingControl?.sourceIndex ?? Math.max(0, segmentCount - 1),
-        ),
-        structure: incomingControl?.point.structure ?? 'surface',
-      })
-    }
+    totalLength = appendOpenRoadEnd(samples, controls, totalLength, segmentCount)
   }
   const centerPath = {
     points: resampleByDistance(samples, totalLength, closed),

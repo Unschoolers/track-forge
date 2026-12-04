@@ -86,6 +86,7 @@ export function createOptionsModal(
     section.append(...Array.from(frame.body.children).slice(from))
     tabSections.set(tab, section)
   }
+  function appendProfile(): void {
   const profileStart = frame.body.children.length
   const profile = createUiSurface('section', 'setup-section')
   const nameRow = element('div', 'options-name-row')
@@ -120,6 +121,8 @@ export function createOptionsModal(
   topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
   frame.body.append(topper)
   capture('profile', profileStart)
+  }
+  appendProfile()
   let cloudPanelMounted = false
   const raceStart = frame.body.children.length
   if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
@@ -169,6 +172,7 @@ export function createOptionsModal(
     ))
   }
   capture('audio', audioStart)
+  function appendDisplayOptions(): void {
   const displayStart = frame.body.children.length
   frame.body.append(
     createToggleRow(
@@ -224,6 +228,8 @@ export function createOptionsModal(
     'Low: 1× and opaque menus · Medium: up to 2× · High: native display resolution. Race resolution applies next race.'))
   frame.body.append(quality)
   capture('display', displayStart)
+  }
+  appendDisplayOptions()
   const controlsStart = frame.body.children.length
   const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'controlSize' | 'pedalMode'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
@@ -266,6 +272,7 @@ export function createOptionsModal(
   steering.append(choices)
   if ((state.preferences.steeringLayout ?? 'drag') === 'drag') frame.body.append(steering)
   capture('controls', controlsStart)
+  function appendUpdateOptions(): void {
   const updatesStart = frame.body.children.length
   const supportsApkUpdates = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()
   if (supportsApkUpdates) {
@@ -496,6 +503,8 @@ export function createOptionsModal(
     if (navigation.availableUpdate) showAvailableUpdate(navigation.availableUpdate)
   }
   if (supportsApkUpdates || isPortableWindows()) capture('updates', updatesStart)
+  }
+  appendUpdateOptions()
   const tabs = element('nav', 'choice-row options-tab-list')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Options categories')

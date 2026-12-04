@@ -12,6 +12,7 @@ it('uses the actual raw Phaser TimeStep delta after reset instead of its smoothe
   const loop = new TimeStep({}, {})
   const advance = vi.fn()
   const scene = { vehicleGraphics: {}, shadowGraphics: {}, upperVehicleGraphics: {}, effectGraphics: {}, lowerRaceEffects: {}, upperRaceEffects: {}, snapshot: {}, controller: { snapshot: () => ({ preferences: { pedalMode: 'auto' } }) }, raceSession: { advance, snapshot: () => ({ state: null }) }, controls: { consumeBoostRequest: () => false, snapshot: () => ({}) }, game: { loop } }
+  Object.setPrototypeOf(scene, RaceScene.prototype)
   loop.deltaHistory = Array(10).fill(loop._target)
   loop.resetDelta()
   let time = loop.lastTime

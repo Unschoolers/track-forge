@@ -11,16 +11,7 @@ export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: A
     next.editor.points === previous.editor.points ||
     next.editor.points.length !== previous.editor.points.length ||
     next.notice !== previous.notice || next.preferences !== previous.preferences ||
-    next.currentTrack?.id !== previous.currentTrack?.id ||
-    next.currentTrack?.name !== previous.currentTrack?.name ||
-    next.currentTrack?.lighting !== previous.currentTrack?.lighting ||
-    next.editor.terrain !== previous.editor.terrain ||
-    next.editor.trees !== previous.editor.trees ||
-    next.editor.scenery !== previous.editor.scenery ||
-    next.editor.start !== previous.editor.start ||
-    next.editor.recoveryCheckpoints !== previous.editor.recoveryCheckpoints ||
-    next.editor.routeKind !== previous.editor.routeKind ||
-    next.editor.environmentId !== previous.editor.environmentId) return false
+    changedTrackOrScenery(previous, next)) return false
   // AppController can normalize sceneryChoice into a new editorUi wrapper.
   // Compare its fields, not wrapper identity.
   const a = previous.editorUi
@@ -29,4 +20,17 @@ export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: A
     a.structure === b.structure && a.terrainBrush === b.terrainBrush &&
     a.grid === b.grid && a.cameraRequest === b.cameraRequest &&
     a.selectedPoint === b.selectedPoint && a.selectedCrossing === b.selectedCrossing
+}
+
+function changedTrackOrScenery(previous: AppSnapshot, next: AppSnapshot): boolean {
+  return next.currentTrack?.id !== previous.currentTrack?.id ||
+    next.currentTrack?.name !== previous.currentTrack?.name ||
+    next.currentTrack?.lighting !== previous.currentTrack?.lighting ||
+    next.editor.terrain !== previous.editor.terrain ||
+    next.editor.trees !== previous.editor.trees ||
+    next.editor.scenery !== previous.editor.scenery ||
+    next.editor.start !== previous.editor.start ||
+    next.editor.recoveryCheckpoints !== previous.editor.recoveryCheckpoints ||
+    next.editor.routeKind !== previous.editor.routeKind ||
+    next.editor.environmentId !== previous.editor.environmentId
 }

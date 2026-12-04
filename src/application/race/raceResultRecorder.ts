@@ -18,6 +18,50 @@ export interface RaceResultInput {
   readonly ghostPlayerTuning?: PlayerTuning
 }
 
+function ghostComparison(
+  mode: RaceSetup['mode'],
+  bestGhostTime: number | undefined,
+  ghostPlayerTuning: PlayerTuning | undefined,
+): Pick<RaceResult, 'ghostTime' | 'ghostPlayerTuning'> {
+  if (mode !== 'ghost' || bestGhostTime === undefined) return {}
+  return {
+    ghostTime: bestGhostTime,
+    ...(ghostPlayerTuning ? { ghostPlayerTuning } : {}),
+  }
+}
+
+function bestComparableTime(scores: readonly ScoreEntry[], comparable: (score: ScoreEntry) => boolean): number | undefined {
+  // Local/legacy stores can contain long histories. Never spread all
+  // recorded times into one Math.min call (V8 has an argument limit).
+  let previousBestTime: number | undefined
+  for (const score of scores) {
+    if (!comparable(score)) continue
+    previousBestTime = previousBestTime === undefined
+      ? score.time
+      : Math.min(previousBestTime, score.time)
+  }
+  return previousBestTime
+}
+
+function recordPlayerTime(
+  scoreStore: ScoreStore,
+  track: Track,
+  setup: RaceSetup,
+  category: ReturnType<typeof raceCategory>,
+  playerTime: number | null,
+  now: () => number,
+): boolean {
+  if (playerTime === null) return true
+  return scoreStore.record(track.id, {
+    time: playerTime,
+    category,
+    ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
+    car: setup.car,
+    difficulty: setup.difficulty,
+    recordedAt: now(),
+  })
+}
+
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
@@ -57,31 +101,13 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
     }
     const category = raceCategory(track, setup)
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
-    // Local/legacy stores can contain long histories. Never spread all
-    // recorded times into one Math.min call (V8 has an argument limit).
-    let previousBestTime: number | undefined
-    for (const score of scoreStore.forTrack(track.id)) {
-      if (!comparable(score)) continue
-      previousBestTime = previousBestTime === undefined
-        ? score.time
-        : Math.min(previousBestTime, score.time)
-    }
+    const previousBestTime = bestComparableTime(scoreStore.forTrack(track.id), comparable)
     const playerTime =
       outcome === 'finished' ? player.finishedAt : null
     const recordCandidate =
       playerTime !== null &&
       (previousBestTime === undefined || playerTime < previousBestTime)
-    let scoreSaved = true
-    if (playerTime !== null) {
-      scoreSaved = scoreStore.record(track.id, {
-        time: playerTime,
-        category,
-        ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
-        car: setup.car,
-        difficulty: setup.difficulty,
-        recordedAt: now(),
-      })
-    }
+    const scoreSaved = recordPlayerTime(scoreStore, track, setup, category, playerTime, now)
     return {
       outcome,
       mode: setup.mode ?? 'normal',
@@ -100,8 +126,7 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
         toRaceStanding(vehicle, index),
       ),
       highScores: scoreStore.forTrack(track.id).filter(comparable),
-      ...(setup.mode === 'ghost' && bestGhostTime !== undefined ? { ghostTime: bestGhostTime,
-        ...(ghostPlayerTuning ? { ghostPlayerTuning } : {}) } : {}),
+      ...ghostComparison(setup.mode, bestGhostTime, ghostPlayerTuning),
     }
   }
 

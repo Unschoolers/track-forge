@@ -66,17 +66,7 @@ export function createHomeScreen(
   } else {
     details.append(element('p', 'home-track-best', 'Create your first circuit'))
   }
-  if (state.cupProgress?.bestPlacement) details.append(element('p', 'home-track-progress', `Best Cup placement: ${state.cupProgress.bestPlacement}`))
-  const checkpoint = state.cupProgress?.checkpoint
-  if (checkpoint) {
-    const nextIndex = Math.min(checkpoint.index + (checkpoint.rounds.length > checkpoint.index ? 1 : 0), cupRoundCount(checkpoint) - 1)
-    const id = cupTrackIds(checkpoint)[nextIndex]
-    const next = [...state.tracks, ...OFFICIAL_COURSES.map(({ track: course }) => course)].find(candidate => candidate.id === id)
-    details.append(element('p', 'home-track-progress', checkpoint.rounds.length === cupRoundCount(checkpoint) ? 'Cup standings ready' : `Next Cup round: ${next?.name ?? 'Track unavailable'}`))
-  } else {
-    const circuit = OFFICIAL_CIRCUITS.map(({ track: course }) => ({ track: course, next: nextMedalTarget(course, timeMedal(course, state.scoresByTrack[course.id] ?? [])) })).find(({ next: target }) => target)
-    if (circuit?.next) details.append(element('p', 'home-track-progress', `Next target: ${circuit.track.name} · ${circuit.next.tier.toUpperCase()} ${formatRaceTime(circuit.next.time)}`))
-  }
+  appendHomeProgress(details, state)
   content.append(details)
 
   const primaryDock = createMenuDock('Race')
@@ -103,6 +93,20 @@ export function createHomeScreen(
   if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
   footer.append(primaryDock, navigationDock)
   return screen
+}
+
+function appendHomeProgress(details: HTMLElement, state: AppSnapshot): void {
+  if (state.cupProgress?.bestPlacement) details.append(element('p', 'home-track-progress', `Best Cup placement: ${state.cupProgress.bestPlacement}`))
+  const checkpoint = state.cupProgress?.checkpoint
+  if (checkpoint) {
+    const nextIndex = Math.min(checkpoint.index + (checkpoint.rounds.length > checkpoint.index ? 1 : 0), cupRoundCount(checkpoint) - 1)
+    const id = cupTrackIds(checkpoint)[nextIndex]
+    const next = [...state.tracks, ...OFFICIAL_COURSES.map(({ track: course }) => course)].find(candidate => candidate.id === id)
+    details.append(element('p', 'home-track-progress', checkpoint.rounds.length === cupRoundCount(checkpoint) ? 'Cup standings ready' : `Next Cup round: ${next?.name ?? 'Track unavailable'}`))
+  } else {
+    const circuit = OFFICIAL_CIRCUITS.map(({ track: course }) => ({ track: course, next: nextMedalTarget(course, timeMedal(course, state.scoresByTrack[course.id] ?? [])) })).find(({ next: target }) => target)
+    if (circuit?.next) details.append(element('p', 'home-track-progress', `Next target: ${circuit.track.name} · ${circuit.next.tier.toUpperCase()} ${formatRaceTime(circuit.next.time)}`))
+  }
 }
 
 function createQuestShortcut(ready: number, open: () => void): HTMLElement {

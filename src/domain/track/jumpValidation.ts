@@ -7,6 +7,17 @@ import { EXTRA_NEARBY_GRID } from '@/domain/race/startGrid'
 const cache = new WeakMap<readonly TrackPoint[], { terrain: Track['terrain']; routeKind: Track['routeKind']; path: RoadPath }>()
 const MAX_GRID_BACK = Math.max(...ROAD_GEOMETRY.startGrid.map(grid => grid.back), ...EXTRA_NEARBY_GRID.map(grid => grid.back))
 
+function validateJumpApproaches(path: RoadPath, lips: RoadPath['roadSurface']['jumpLips']): string | undefined {
+  for (const lip of lips) {
+    if (lip.length < ROAD_GEOMETRY.surfaceWidth || lip.grade <= 0) return 'Jump ramp is too short or does not rise toward its lip.'
+    const approachIndex = lip.startIndex === 0 ? path.closed ? path.points.length - 1 : -1 : lip.startIndex - 1
+    if (path.points[approachIndex]?.structure !== 'surface') return 'Place a jump after an ordinary road approach.'
+    const lipDistance = path.points[lip.afterIndex]?.distance ?? 0
+    if (!path.closed && path.totalLength - lipDistance < ROAD_GEOMETRY.surfaceWidth * 2) return 'Leave more landing road before the finish.'
+  }
+  return undefined
+}
+
 /** Only jump tracks need the additional geometry checks; ordinary tracks keep their existing path. */
 export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): string | undefined {
   if (!track.points.some(point => point.structure === 'jump')) return undefined
@@ -32,13 +43,8 @@ export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): st
   }))
   if (!lips.length || jumpRunIds.size !== lips.length) return 'Each jump must end on ordinary surface road.'
   const byRun = new Map(lips.map(lip => [lip.runId, lip]))
-  for (const lip of lips) {
-    if (lip.length < ROAD_GEOMETRY.surfaceWidth || lip.grade <= 0) return 'Jump ramp is too short or does not rise toward its lip.'
-    const approachIndex = lip.startIndex === 0 ? path.closed ? path.points.length - 1 : -1 : lip.startIndex - 1
-    if (path.points[approachIndex]?.structure !== 'surface') return 'Place a jump after an ordinary road approach.'
-    const lipDistance = path.points[lip.afterIndex]?.distance ?? 0
-    if (!path.closed && path.totalLength - lipDistance < ROAD_GEOMETRY.surfaceWidth * 2) return 'Leave more landing road before the finish.'
-  }
+  const approachError = validateJumpApproaches(path, lips)
+  if (approachError) return approachError
   const startDistance = path.closed ? path.totalLength * (track.start?.ratio ?? 0) : 0
   const jumpSegments = new Set<number>()
   for (const [index, point] of path.points.entries()) {

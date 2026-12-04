@@ -66,27 +66,10 @@ export interface AiSpeedPlanDiagnostics {
   readonly aheadTtc: number | null
 }
 
-/** Longitudinal control requests only. Tire forces remain in vehiclePhysics. */
-export function planAiSpeed({
-  vehicle, path, relevantTraffic, difficulty, reversed, direction, tuning,
-  hardProfile, ai, context, corner, arcadePavement, bend, sweep, basePace,
-  racingPace, slipAngle, roadOffset, lateralVelocity, edgeRisk, catchUp, playerPhysics,
-}: SpeedPlanContext, captureDiagnostics = false): {
-  input: Pick<DriverInput, 'throttle' | 'braking' | 'brakePressure'>
-  speedAssist: SpeedAssist | undefined
-  diagnostics?: AiSpeedPlanDiagnostics
-} {
-  const car = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
-  const terrain = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[vehicle.car]
-  const ahead = relevantTraffic.ahead
-  const emergency =
-    ahead !== null &&
-    (ahead.distance <= AI_OVERTAKE[difficulty].emergencyDistance ||
-      ahead.timeToCollision <= AI_OVERTAKE[difficulty].emergencyTTC)
-  const following =
-    ahead !== null &&
-    ahead.distance < tuning.followDistance &&
-    ahead.vehicle.speed < vehicle.speed
+type SpeedCar = PlayerPhysicsOverride['car']
+type SpeedTerrain = PlayerPhysicsOverride['terrain']
+
+function baseCurveTarget({ vehicle, path, context, direction, arcadePavement, sweep, basePace, racingPace, reversed, tuning, difficulty, hardProfile, playerPhysics, bend, ai, slipAngle, roadOffset, lateralVelocity }: SpeedPlanContext, car: SpeedCar, terrain: SpeedTerrain) {
   // Leave more margin when the road changes direction repeatedly: a car
   // needs time to settle before it can turn in for the next corner.
   let nearbyTurn = 0
@@ -133,6 +116,11 @@ export function planAiSpeed({
   if (ai.phase === 'passing') {
     curveSpeed *= 1 - 0.14 * clamp(bend / 0.12, 0, 1)
   }
+  curveSpeed = applyGripReserve({ difficulty, context, slipAngle, roadOffset, lateralVelocity, bend }, car, curveSpeed)
+  return { curveSpeed, fastCorners }
+}
+
+function applyGripReserve({ difficulty, context, slipAngle, roadOffset, lateralVelocity, bend }: Pick<SpeedPlanContext, 'difficulty' | 'context' | 'slipAngle' | 'roadOffset' | 'lateralVelocity' | 'bend'>, car: SpeedCar, curveSpeed: number): number {
   // A faster straight-line chassis with weak grip needs extra entry margin.
   // Scale braking anticipation by the actual grip deficit and upcoming bend;
   // full speed is still available on straights and no physics cap is added.
@@ -152,6 +140,10 @@ export function planAiSpeed({
   const cornerReserve = clamp(gripDeficit * bend / 0.09, 0, 0.17) *
     (1 - serviceBrakeRelease)
   curveSpeed *= 1 - cornerReserve
+  return curveSpeed
+}
+
+function applyCornerBonuses({ difficulty, context, slipAngle, hardProfile, edgeRisk, sweep, vehicle, bend, corner }: SpeedPlanContext, curveSpeed: number): number {
   // A strong driver can *request* a more ambitious entry speed when their
   // line is under control. This changes the target used by braking/throttle,
   // never the tire forces, speed limit, off-road drag or recovery behavior.
@@ -174,6 +166,10 @@ export function planAiSpeed({
   // Apply the chassis reserve after all pace bonuses, so the Hard bonus
   // cannot undo the earlier technical-corner margin. Straights are unchanged.
   curveSpeed *= technicalCornerScale(Math.max(bend, corner.bend), hardProfile.technicalCornerPaceByDifficulty?.[difficulty] ?? hardProfile.technicalCornerPaceScale, hardProfile.technicalCornerActivation)
+  return curveSpeed
+}
+
+function cornerCatchUp({ catchUp, difficulty, context, vehicle, ai, edgeRisk, slipAngle, bend }: SpeedPlanContext, emergency: boolean, following: boolean): number {
   // Hard rivals earn a small corner target lift only when trailing on a stable,
   // grounded line. Keep the catch-up advantage out of ice, traffic maneuvers,
   // passing, and recovery so it does not hide handling mistakes.
@@ -186,7 +182,10 @@ export function planAiSpeed({
           AI_CATCH_UP.maximumSpeedBonus * AI_CATCH_UP.cornerTargetBonusScale,
         )
       : 0
-  curveSpeed *= 1 + cornerCatchUpBonus
+  return cornerCatchUpBonus
+}
+
+function planCurveBraking({ context, corner, vehicle }: SpeedPlanContext, car: SpeedCar, curveSpeed: number) {
   // Braking during turn-in consumes the same tire-force budget that rotates
   // the chassis. Finish the heavy braking on approach, then release it
   // progressively through a stable pavement apex. Emergency/traffic braking
@@ -206,6 +205,10 @@ export function planAiSpeed({
     : 0
   // Ease off on approach so the tires can turn without repeated hard braking.
   const plannedBrakePressure = correctionBrakePressure(car, context.surface, cornerBrakePressure)
+  return { curveBraking, plannedBrakePressure }
+}
+
+function planCurveThrottle({ arcadePavement, basePace, racingPace, vehicle, context, roadOffset, difficulty, corner, slipAngle }: SpeedPlanContext, car: SpeedCar, curveSpeed: number, fastCorners: boolean, curveBraking: boolean): number {
   const throttleWindow = fastCorners ? 5 : arcadePavement
     ? HARD_PAVEMENT_THROTTLE_WINDOW * basePace + RACING_PAVEMENT_THROTTLE_WINDOW * racingPace
     : CORNER_THROTTLE_WINDOW
@@ -228,6 +231,10 @@ export function planAiSpeed({
   const plannedThrottle = (settledSlide
     ? Math.max(curveThrottle, corner.exitThrottle, exitPowerFloor)
     : curveThrottle) * corner.exitTraction
+  return plannedThrottle
+}
+
+function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: SpeedPlanContext, emergency: boolean, following: boolean, curveBraking: boolean, plannedBrakePressure: number, plannedThrottle: number, cornerCatchUpBonus: number) {
   const recovering = !context.onRoad
   const speedAssist = catchUp && !recovering && !emergency && !following && plannedThrottle === 1 &&
     vehicle.grounded && Math.abs(context.grade) < 0.025 &&
@@ -249,6 +256,33 @@ export function planAiSpeed({
     braking: emergency || curveBraking || offRoadBrake,
     brakePressure: emergency || offRoadBrake ? 1 : plannedBrakePressure,
   }
+  return { input, speedAssist, recovering }
+}
+
+/** Longitudinal control requests only. Tire forces remain in vehiclePhysics. */
+export function planAiSpeed(plan: SpeedPlanContext, captureDiagnostics = false): {
+  input: Pick<DriverInput, 'throttle' | 'braking' | 'brakePressure'>
+  speedAssist: SpeedAssist | undefined
+  diagnostics?: AiSpeedPlanDiagnostics
+} {
+  const { vehicle, playerPhysics, relevantTraffic, difficulty, tuning } = plan
+  const car = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
+  const terrain = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[vehicle.car]
+  const ahead = relevantTraffic.ahead
+  const emergency =
+    ahead !== null &&
+    (ahead.distance <= AI_OVERTAKE[difficulty].emergencyDistance ||
+      ahead.timeToCollision <= AI_OVERTAKE[difficulty].emergencyTTC)
+  const following =
+    ahead !== null &&
+    ahead.distance < tuning.followDistance &&
+    ahead.vehicle.speed < vehicle.speed
+  const base = baseCurveTarget(plan, car, terrain)
+  const cornerCatchUpBonus = cornerCatchUp(plan, emergency, following)
+  const curveSpeed = applyCornerBonuses(plan, base.curveSpeed) * (1 + cornerCatchUpBonus)
+  const { curveBraking, plannedBrakePressure } = planCurveBraking(plan, car, curveSpeed)
+  const plannedThrottle = planCurveThrottle(plan, car, curveSpeed, base.fastCorners, curveBraking)
+  const { input, speedAssist, recovering } = planLongitudinalInput(plan, emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus)
   if (!captureDiagnostics) return { input, speedAssist }
   const controlMode = emergency ? 'traffic-emergency'
     : curveBraking ? 'corner-braking'

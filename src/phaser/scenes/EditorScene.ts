@@ -344,17 +344,26 @@ export class EditorScene extends Phaser.Scene {
     const oldSnapshot = this.currentSnapshot
     const previousPreview = this.editorInput?.sceneryPreview() ?? null
     this.currentSnapshot = snapshot
-    if (oldSnapshot?.sceneryRotationPreview !== snapshot.sceneryRotationPreview) {
-      this.sceneryRotationRenderPending ||= oldSnapshot?.sceneryRotationPreview?.target.type === 'tree' ||
-        snapshot.sceneryRotationPreview?.target.type === 'tree'
-    }
     // Coalesce slider input to one scenery render per Phaser frame; do not
     // invalidate the committed geometry or camera.
+    this.updateSceneryRotationPreview(oldSnapshot, snapshot)
     if (isSceneryRotationPreviewOnly(oldSnapshot, snapshot)) return
     const gestureContextChanged = oldSnapshot && (oldSnapshot.currentTrack?.id !== snapshot.currentTrack?.id || oldSnapshot.editorUi.tool !== snapshot.editorUi.tool || oldSnapshot.editorUi.sceneryChoice !== snapshot.editorUi.sceneryChoice || oldSnapshot.editor.environmentId !== snapshot.editor.environmentId)
     if (gestureContextChanged) {
       this.editorInput?.cancelActiveGesture()
     }
+    const cameraChanged = this.updateCameraForSnapshot(snapshot, previousRenderState)
+    this.renderSnapshotChanges(snapshot, previousRenderState, cameraChanged, gestureContextChanged, previousPreview, oldSnapshot)
+  }
+
+  private updateSceneryRotationPreview(oldSnapshot: AppSnapshot | undefined, snapshot: AppSnapshot): void {
+    if (oldSnapshot?.sceneryRotationPreview !== snapshot.sceneryRotationPreview) {
+      this.sceneryRotationRenderPending ||= oldSnapshot?.sceneryRotationPreview?.target.type === 'tree' ||
+        snapshot.sceneryRotationPreview?.target.type === 'tree'
+    }
+  }
+
+  private updateCameraForSnapshot(snapshot: AppSnapshot, previousRenderState: EditorRenderState | undefined): boolean {
     const trackId = snapshot.currentTrack?.id
     const trackChanged = trackId !== this.cameraTrackId
     const request = snapshot.editorUi.cameraRequest
@@ -378,6 +387,17 @@ export class EditorScene extends Phaser.Scene {
     const cameraChanged = cameraAction !== undefined
     // Phaser creates a new camera each time the scene starts.
     if (cameraChanged || !previousRenderState) this.applyCamera()
+    return cameraChanged
+  }
+
+  private renderSnapshotChanges(
+    snapshot: AppSnapshot,
+    previousRenderState: EditorRenderState | undefined,
+    cameraChanged: boolean,
+    gestureContextChanged: boolean | undefined,
+    previousPreview: ReturnType<EditorInputController['sceneryPreview']>,
+    oldSnapshot: AppSnapshot | undefined,
+  ): void {
     const renderState = this.editorRenderState(snapshot)
     this.currentRenderState = renderState
     const changes = editorSnapshotRenderChanges(

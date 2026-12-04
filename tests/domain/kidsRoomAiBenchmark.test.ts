@@ -20,13 +20,52 @@ const difficulties: readonly DifficultyId[] = ['easy', 'normal', 'hard']
 const seeds = [1, 4331] as const
 const startRatio = 0.21932299012693934
 
+type PaceMatrix = Record<string, Record<string, {
+  times: (number | null)[]
+  recoveries: number[]
+  offRoadSeconds: number[]
+}>>
+
+function expectMatchedPace(matrix: PaceMatrix): void {
+  // Gameplay evolves: allow up to 1% per-run timing variation against the
+  // frozen baseline, while requiring every car to finish without recoveries.
+  // The optimizer still reports the exact timing changes for every run.
+  const baseline = JSON.parse(readFileSync(
+    'qa/benchmarks/kidsRoomAiBaseline.json', 'utf8',
+  )) as { matrix: Record<CarId, Record<DifficultyId, { times: number[] }>> }
+  for (const car of CAR_IDS) {
+    for (const difficulty of difficulties) {
+      const run = matrix[car]?.[difficulty]
+      const original = baseline.matrix[car]?.[difficulty]?.times
+      expect(run?.recoveries, `${car} ${difficulty}`).toEqual([0, 0])
+      expect(run?.times.every(t => t !== null && Number.isFinite(t)), `${car} ${difficulty}`).toBe(true)
+      expect(original).toHaveLength(seeds.length)
+      for (const [index, time] of (run?.times ?? []).entries()) {
+        const old = original?.[index]
+        if (old === undefined || time === null) continue
+        expect(time, `${car} ${difficulty} seed ${seeds[index]} (before ${old.toFixed(3)} s)`)
+          .toBeLessThanOrEqual(old * 1.01)
+      }
+    }
+    for (const [index, seed] of seeds.entries()) {
+      const hard = matrix[car]?.hard?.times[index]
+      const normal = matrix[car]?.normal?.times[index]
+      const easy = matrix[car]?.easy?.times[index]
+      if (hard == null || normal == null || easy == null ||
+          ![hard, normal, easy].every(Number.isFinite)) {
+        throw new Error(`${car} seed ${seed}: all three difficulties must finish`)
+      }
+      expect(normal, `${car} normal vs hard seed ${seed}`)
+        .toBeGreaterThanOrEqual(hard * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
+      expect(easy, `${car} easy vs normal seed ${seed}`)
+        .toBeGreaterThanOrEqual(normal * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
+    }
+  }
+}
+
 describe('Kids Room deterministic all-car three-difficulty AI pace benchmark', () => {
   it('records identical-course before/after times and physical recoveries', () => {
-    const matrix: Record<string, Record<string, {
-      times: (number | null)[]
-      recoveries: number[]
-      offRoadSeconds: number[]
-    }>> = {}
+    const matrix: PaceMatrix = {}
     for (const car of CAR_IDS) {
       const record: Record<string, { times: (number | null)[], recoveries: number[], offRoadSeconds: number[] }> = {}
       matrix[car] = record
@@ -66,39 +105,6 @@ describe('Kids Room deterministic all-car three-difficulty AI pace benchmark', (
     }))
     expect(Object.keys(matrix)).toHaveLength(4)
 
-    // Gameplay evolves: allow up to 1% per-run timing variation against the
-    // frozen baseline, while requiring every car to finish without recoveries.
-    // The optimizer still reports the exact timing changes for every run.
-    const baseline = JSON.parse(readFileSync(
-      'qa/benchmarks/kidsRoomAiBaseline.json', 'utf8',
-    )) as { matrix: Record<CarId, Record<DifficultyId, { times: number[] }>> }
-    for (const car of CAR_IDS) {
-      for (const difficulty of difficulties) {
-        const run = matrix[car]?.[difficulty]
-        const original = baseline.matrix[car]?.[difficulty]?.times
-        expect(run?.recoveries, `${car} ${difficulty}`).toEqual([0, 0])
-        expect(run?.times.every(t => t !== null && Number.isFinite(t)), `${car} ${difficulty}`).toBe(true)
-        expect(original).toHaveLength(seeds.length)
-        for (const [index, time] of (run?.times ?? []).entries()) {
-          const old = original?.[index]
-          if (old === undefined || time === null) continue
-          expect(time, `${car} ${difficulty} seed ${seeds[index]} (before ${old.toFixed(3)} s)`)
-            .toBeLessThanOrEqual(old * 1.01)
-        }
-      }
-      for (const [index, seed] of seeds.entries()) {
-        const hard = matrix[car]?.hard?.times[index]
-        const normal = matrix[car]?.normal?.times[index]
-        const easy = matrix[car]?.easy?.times[index]
-        if (hard == null || normal == null || easy == null ||
-            ![hard, normal, easy].every(Number.isFinite)) {
-          throw new Error(`${car} seed ${seed}: all three difficulties must finish`)
-        }
-        expect(normal, `${car} normal vs hard seed ${seed}`)
-          .toBeGreaterThanOrEqual(hard * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
-        expect(easy, `${car} easy vs normal seed ${seed}`)
-          .toBeGreaterThanOrEqual(normal * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
-      }
-    }
+    expectMatchedPace(matrix)
   }, 120_000)
 })

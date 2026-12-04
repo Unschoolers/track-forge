@@ -12,17 +12,22 @@ const exportedPath = process.env.TRACKFORGE_ANALYSIS_TRACK
 const diagnostic = exportedPath ? it : it.skip
 const cars = ['red', 'green', 'blue', 'yellow'] as const
 
-diagnostic('simulates exported geometry with deterministic AI driving', () => {
-  if (!exportedPath) throw new Error('TRACKFORGE_ANALYSIS_TRACK is required')
-  const exportJson = JSON.parse(readFileSync(exportedPath, 'utf8'))
+function readAnalysisExport(file: string) {
+  const exportJson = JSON.parse(readFileSync(file, 'utf8'))
   const track = exportJson.track
   if (!track || !Array.isArray(track.points) || track.points.length < 4)
     throw new Error('The supplied file does not contain a valid authored track')
   if (!['trackforge-track', 'trackforge-race-replay'].includes(exportJson.format))
     throw new Error('Expected an exported Track Forge track or race replay')
-  const options = JSON.parse(process.env.TRACKFORGE_ANALYSIS_OPTIONS ?? '{}')
-  const path = prepareLanePath(track)
-  expect(authoredCheckpointsForPath(path)).toEqual(track.recoveryCheckpoints ?? [])
+  return { exportJson, track }
+}
+
+function analysisStartRatio(
+  exportJson: ReturnType<typeof readAnalysisExport>['exportJson'],
+  track: ReturnType<typeof readAnalysisExport>['track'],
+  options: { startRatio?: number },
+  path: ReturnType<typeof prepareLanePath>,
+): number {
   // Exported races don't currently record startRatio directly. Derive it
   // from the first recorded player position instead of silently using zero.
   const firstPlayer = exportJson.frames?.[0]?.vehicles?.find((v: { player?: boolean }) => v.player)
@@ -34,12 +39,26 @@ diagnostic('simulates exported geometry with deterministic AI driving', () => {
       (typeof replayStart !== 'number' || !Number.isFinite(replayStart) || replayStart < 0 || replayStart >= 1)) {
     throw new Error('Cannot derive start position from replay; provide --start')
   }
-  const startRatio = options.startRatio ?? track.start?.ratio ?? replayStart ?? 0
-  const selectedCars: readonly string[] = options.cars === undefined
-    ? (exportJson.setup?.car ? [exportJson.setup.car] : cars)
-    : options.cars === 'all' ? cars : String(options.cars).split(',')
+  return options.startRatio ?? track.start?.ratio ?? replayStart ?? 0
+}
+
+function selectAnalysisCars(selection: unknown, recordedCar: string | undefined): readonly string[] {
+  const selectedCars: readonly string[] = selection === undefined
+    ? (recordedCar ? [recordedCar] : cars)
+    : selection === 'all' ? cars : String(selection).split(',')
   if (!selectedCars.length || selectedCars.some((car) => !(cars as readonly string[]).includes(car)))
     throw new Error('Unknown car: expected red, green, blue or yellow')
+  return selectedCars
+}
+
+diagnostic('simulates exported geometry with deterministic AI driving', () => {
+  if (!exportedPath) throw new Error('TRACKFORGE_ANALYSIS_TRACK is required')
+  const { exportJson, track } = readAnalysisExport(exportedPath)
+  const options = JSON.parse(process.env.TRACKFORGE_ANALYSIS_OPTIONS ?? '{}')
+  const path = prepareLanePath(track)
+  expect(authoredCheckpointsForPath(path)).toEqual(track.recoveryCheckpoints ?? [])
+  const startRatio = analysisStartRatio(exportJson, track, options, path)
+  const selectedCars = selectAnalysisCars(options.cars, exportJson.setup?.car)
   const difficulty: DifficultyId = options.difficulty ?? exportJson.setup?.difficulty ?? 'hard'
   const mode = options.mode ?? (exportJson.setup && exportJson.setup.mode !== 'ghost' && exportJson.setup.mode !== 'time-trial' ? 'traffic' : 'solo')
   const laps = options.laps ?? exportJson.setup?.laps ?? 2
