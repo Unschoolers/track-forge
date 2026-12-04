@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import { slopeLightOverlay } from '@/phaser/rendering/lighting'
 import { GRASS_ENVIRONMENT } from '@/presentation/environments/grass'
 import type { EnvironmentPalette } from '@/presentation/environments/types'
 import { shorelineBands } from '@/presentation/environments/shorelineMaterials'
@@ -136,8 +137,11 @@ export function renderTerrainPrimitives(
         for (let bucket = 0; bucket < shadeBuckets.length; bucket += 1) {
           const triangles = shadeBuckets[bucket]
           if (!triangles || triangles.length === 0) continue
-          const alpha = 0.82 + (bucket / 4 - 1) * 0.1
-          graphics.fillStyle(base, Math.max(0.65, Math.min(0.95, alpha)))
+          const { color, alpha } = slopeLightOverlay(bucket / 4 - 1, night)
+          const channel = (shift: number): number => Math.round(
+            ((base >> shift) & 255) * (1 - alpha) + ((color >> shift) & 255) * alpha,
+          )
+          graphics.fillStyle((channel(16) << 16) | (channel(8) << 8) | channel(0), 0.82)
           for (const triangle of triangles) fillTriangle(graphics, triangle)
         }
         break

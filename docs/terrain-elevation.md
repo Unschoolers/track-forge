@@ -24,9 +24,19 @@ not ray-traced shadows of every intermediate slope. The existing rounded union
 hill outline, legacy level-one rendering, and physical height field are
 unchanged. Vector and flyover fallbacks retain their level-specific coloring.
 
-Roads use the canonical surface grade for a subtle visual cue on slopes. This
-does not project or move the road, vehicles, editor handles, or collision area;
-they remain aligned in the top-down view.
+Roads and terrain use geometry-derived directional diffuse lighting. The
+terrain gradient and the road's longitudinal grade (projected onto the world
+tangent) define surface normals. The fixed light points opposite the existing
+cast shadows; illumination is relative to a flat surface, so flat roads are
+unchanged and reversing the route does not change lighting. Day uses warmer
+highlights and stronger shadows; night uses cooler, restrained ambient relief
+without replacing headlights or adding a global shade. Bitmap and vector road
+passes share the lighting policy, including bridge ramps; hills reuse their
+existing cached material masks. The fixed direction does not require per-frame
+texture baking or new GPU textures. Moving light and cross-slope road normals
+are outside this slice. Geometry, collision, physics and persistence remain
+unchanged. Verify day/night editor and race on Android before release; revert
+the PR to roll back without a data migration.
 
 ## Persistence and sharing
 

@@ -3,6 +3,8 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { roadGradeLight } from './roadGradeTreatment'
+import type { RoadRibbonQuad } from './roadRibbonQuads'
 
 interface BridgePalette {
   readonly edge: number
@@ -65,6 +67,22 @@ export function bridgeJointFractions(from: number, to: number, spacing: number):
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ((first + i) * spacing - from) / (to - from))
 }
 
+/** Add the slope overlay before the distance-anchored road markings. */
+function appendVectorRoadDetails(
+  commands: BridgePaintCommand[],
+  polygon: Extract<BridgePaintCommand, { kind: 'fill' }>['polygon'],
+  quad: RoadRibbonQuad,
+  environment: TrackEnvironmentId,
+  night: boolean,
+  loopLength: number | undefined,
+): void {
+  const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
+  if (alpha > 0) commands.push({ kind: 'fill', polygon, color, alpha })
+  for (const detail of environmentRoadStrokes(environment, quad.surface, quad.from, quad.to, night, loopLength)) {
+    commands.push({ kind: 'line', ...detail })
+  }
+}
+
 /** Shared visual commands for Phaser graphics, bitmap overlays and flyover.
  * Bitmap surfaces retain the exact road texture; their base fill and vector
  * road-detail fallback are omitted, while the themed joints stay identical. */
@@ -102,9 +120,7 @@ export function bridgePaintCommands(
         if (!bitmapSurface) {
           fill(hex(night ? spec.nightRoad : spec.road))
           if (quad) {
-            for (const detail of environmentRoadStrokes(environment, quad.surface, quad.from, quad.to, night, loopLength)) {
-              line(detail.start, detail.end, detail.width, detail.color, detail.alpha)
-            }
+            appendVectorRoadDetails(commands, primitive.polygon, quad, environment, night, loopLength)
           }
         }
         if (!quad) break

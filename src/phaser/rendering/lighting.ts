@@ -12,6 +12,28 @@ export const WORLD_LIGHTING = {
   penumbraScale: 1.22,
 } as const
 
+/** Signed diffuse-light difference from a flat surface. The light points
+ * opposite the cast shadow, with elevation matching its projection length.
+ * Geometry only: no camera, texture, or time dependence. */
+export function geometrySlopeLight(gradient: Vector2): number {
+  const { x, y } = gradient
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return 0
+  const direction = WORLD_LIGHTING.sunShadowDirection
+  const horizontal = WORLD_LIGHTING.shadowLengthPerHeight
+  const verticalLight = 1 / Math.hypot(1, horizontal)
+  const incidence = Math.max(0, (1 + horizontal * (x * direction.x + y * direction.y)) *
+    verticalLight / Math.hypot(1, x, y))
+  // Art-directed contrast around the flat baseline, bounded for steep slopes.
+  return Math.max(-1, Math.min(1, (incidence - verticalLight) * 2.5))
+}
+
+export function slopeLightOverlay(shade: number, night: boolean): { readonly color: number; readonly alpha: number } {
+  const strength = Math.max(-1, Math.min(1, shade))
+  return strength >= 0
+    ? { color: night ? 0xacc4e2 : 0xffe5bd, alpha: strength * (night ? 0.22 : 0.36) }
+    : { color: night ? 0x101b30 : 0x17202a, alpha: -strength * (night ? 0.24 : 0.44) }
+}
+
 export function projectSunShadow(
   point: Vector2,
   height: number,
