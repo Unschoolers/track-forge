@@ -67,6 +67,23 @@ try {
   port.postMessage({ type: 'ready', baselineProfiles: CAR_DRIVING_PROFILES,
     passingProfiles: CAR_PASSING_POLICIES, playerProbes, playerSensitivity })
 
+  function exportTrial(run, task, scenario, entry, trialGrid) {
+    const exported = projectTrial(run, {
+      candidateId: task.candidateId, scenarioId: scenario.id,
+      driverCar: task.playerCar ?? task.car, tunedCar: task.car,
+      focusRole: task.focusRole ?? 'player',
+      gridPositions: trialGrid?.join(',') ?? null,
+      opponentCar: task.opponentCar ?? null,
+      duelOpponentSpeedLimit: task.duelOpponentSpeedLimit ?? null,
+      policyKind: task.policyKind ?? 'driving',
+      seed: task.seed, difficulty: task.difficulty,
+      mode: task.mode, startRatio: scenario.startRatio,
+      trackFingerprint: entry.fingerprint,
+      physicsRevision: workerData.physicsRevision,
+    }, { telemetry: task.telemetry === true })
+    return exported
+  }
+
   port.on('message', async message => {
     if (message.type !== 'trial') return
     const started = performance.now()
@@ -107,19 +124,7 @@ try {
           ? { aiPassingPolicyOverrides: { [task.car]: policy } }
           : { aiProfileOverrides: drivingOverrides }),
       })
-      const exported = projectTrial(run, {
-        candidateId: task.candidateId, scenarioId: scenario.id,
-        driverCar: task.playerCar ?? task.car, tunedCar: task.car,
-        focusRole: task.focusRole ?? 'player',
-        gridPositions: trialGrid?.join(',') ?? null,
-        opponentCar: task.opponentCar ?? null,
-        duelOpponentSpeedLimit: task.duelOpponentSpeedLimit ?? null,
-        policyKind: task.policyKind ?? 'driving',
-        seed: task.seed, difficulty: task.difficulty,
-        mode: task.mode, startRatio: scenario.startRatio,
-        trackFingerprint: entry.fingerprint,
-        physicsRevision: workerData.physicsRevision,
-      }, { telemetry: task.telemetry === true })
+      const exported = exportTrial(run, task, scenario, entry, trialGrid)
       // A tuned car can be a *rival*, not only the AI-driven player slot.
       // Using the first vehicle exclusively missed the historical Kids Room
       // recovery regression when Green was racing behind a Red player.
