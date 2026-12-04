@@ -102,7 +102,12 @@ describe('Main release eligibility', () => {
 it('keeps full web checks and gates publishing on Android, JavaScript, and Windows verification', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
-  expect(workflow.match(/npm run build/g)).toHaveLength(1)
+  // Match the standalone web build, not the distinct build:admin script.
+  expect(workflow.match(/^ +run: npm run build[ \t]*$/gm)).toHaveLength(1)
+  const verifyJob = workflow.split('\n  verify:\n')[1]?.split('\n  ai-matrix:')[0] ?? ''
+  expect(verifyJob).toContain('npm run verify:feature-lab -- "$BASE_SHA"')
+  expect(verifyJob).toContain('node --test scripts/verify-feature-lab.test.mjs')
+  expect(verifyJob).toContain('run: npm run test:feature-lab && npm run build:admin')
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
   expect(workflow.match(/npm run lint/g)).toHaveLength(1)
