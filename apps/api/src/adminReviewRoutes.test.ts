@@ -51,6 +51,7 @@ it('uses one case-scoped query and stable evidence identity for inspect across C
   mocks.review.mockResolvedValue({ status: 200, jsonBody: { name: 'Synthetic evidence' } })
   const result = await adminReviewHandler(post({ action: 'inspect', caseId, lookup: moderationLookup(reports[0]!), evidenceIndex: 1 }), context)
   expect(result.status).toBe(200)
+  expect(result.headers).toMatchObject({ 'Access-Control-Allow-Origin': ADMIN_ORIGIN })
   expect(mocks.pendingForCase).toHaveBeenCalledTimes(1)
   expect(mocks.pendingAll).not.toHaveBeenCalled()
   expect(mocks.review).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reporter: 'catalog', reportId: 'catalog', action: 'inspect' }))
@@ -72,6 +73,7 @@ it('keeps legacy creator and Cup-entry reports together for scoped inspect and d
   mocks.review.mockClear()
   const decision = await adminReviewHandler(post({ action: 'cup-entry-hidden', caseId: moderationCaseId(legacyCreator), lookup }), context)
   expect(decision.status).toBe(204)
+  expect(decision.headers).toMatchObject({ 'Access-Control-Allow-Origin': ADMIN_ORIGIN })
   expect(mocks.review).toHaveBeenCalledTimes(2)
   expect(mocks.review).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reporter: 'entry-reporter', action: 'cup-entry-hidden' }))
   expect(mocks.review).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reporter: 'legacy-reporter', action: 'cup-entry-hidden' }))
@@ -119,6 +121,7 @@ it('pages the full projected list while bounding and reusing title metadata read
   const result = await adminReviewHandler(get(), context)
   const body = result.jsonBody as { items: unknown[]; total: number }
   expect(result.status).toBe(200)
+  expect(result.headers).toMatchObject({ 'Access-Control-Allow-Origin': ADMIN_ORIGIN })
   expect(body.total).toBe(9)
   expect(body.items).toHaveLength(9)
   expect(mocks.pendingAll).toHaveBeenCalledTimes(1)

@@ -57,7 +57,7 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
       const result = await reviewCommunityReport(config, body)
       return response(result.status ?? 204, result.jsonBody, origin)
     }
-    return await (body ? reviewModerationCase(config, safety, body) : listModerationCases(config, safety))
+    return await (body ? reviewModerationCase(config, safety, body, origin) : listModerationCases(config, safety, origin))
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Admin moderation operation failed', error instanceof Error ? error.name : 'Unknown error')
@@ -68,13 +68,13 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
 type ModerationCase = ReturnType<typeof moderationCases>[number]
 type ReviewSafety = ReturnType<typeof cosmosPublicContentSafety>
 
-async function listModerationCases(config: ReturnType<typeof getConfig>, safety: ReviewSafety) {
+async function listModerationCases(config: ReturnType<typeof getConfig>, safety: ReviewSafety, origin: string | undefined) {
   const cases = moderationCases(await safety.pendingAll(), Date.now())
   // No reporter identity, Google subject, report ID or unreviewed payload is sent in the list.
   const market = cosmosTrackMarketplace(config)
   const titleCache = new Map<string, Promise<{ revision: string; title: string; author?: string } | undefined>>()
   const items = await limitedMap(cases.slice(0, 50), 5, item => presentModerationCase(config, market, titleCache, item))
-  return response(200, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length })
+  return response(200, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
 }
 
 async function presentModerationCase(config: ReturnType<typeof getConfig>,
@@ -97,27 +97,30 @@ async function presentModerationCase(config: ReturnType<typeof getConfig>,
     canSuspend: !members.some(row => row.cupLegacy), evidenceCount: distinctEvidence(members).length }
 }
 
-async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety: ReviewSafety, body: Record<string, unknown>) {
+async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
+  body: Record<string, unknown>, origin: string | undefined) {
   if (!isDigest(body.caseId)) throw new HttpError(400, 'Invalid case.')
   const lookup = readLookup(body.lookup)
   if (body.lookup !== undefined && !lookup) throw new HttpError(400, 'Invalid case lookup.')
   const cases = moderationCases(lookup ? await safety.pendingForCase(lookup) : await safety.pendingAll(), Date.now())
   const item = cases.find(row => row.id === body.caseId)
   if (!item) throw new HttpError(409, 'Case is already resolved. Refresh.')
-  if (body.action === 'inspect') return inspectModerationEvidence(config, item, body.evidenceIndex)
-  return applyModerationDecision(config, item, body.action)
+  if (body.action === 'inspect') return inspectModerationEvidence(config, item, body.evidenceIndex, origin)
+  return applyModerationDecision(config, item, body.action, origin)
 }
 
-async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, item: ModerationCase, rawIndex: unknown) {
+async function inspectModerationEvidence(config: ReturnType<typeof getConfig>, item: ModerationCase,
+  rawIndex: unknown, origin: string | undefined) {
   const index = rawIndex ?? 0
   if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new HttpError(400, 'Invalid evidence index.')
   const evidence = distinctEvidence(item.members)[index]
   if (!evidence) throw new HttpError(404, 'Evidence no longer available.')
   const result = await reviewCommunityReport(config, { action: 'inspect', reporter: evidence.userId, reportId: evidence.id })
-  return response(result.status ?? 200, result.jsonBody)
+  return response(result.status ?? 200, result.jsonBody, origin)
 }
 
-async function applyModerationDecision(config: ReturnType<typeof getConfig>, item: ModerationCase, action: unknown) {
+async function applyModerationDecision(config: ReturnType<typeof getConfig>, item: ModerationCase,
+  action: unknown, origin: string | undefined) {
   if (action !== 'dismissed' && action !== 'creator-suspended' && action !== 'track-hidden' && action !== 'cup-entry-hidden')
     throw new HttpError(400, 'Invalid review action.')
   if ((action === 'track-hidden' && item.scope !== 'track') || (action === 'cup-entry-hidden' && item.scope !== 'cup-entry') ||
@@ -127,6 +130,6 @@ async function applyModerationDecision(config: ReturnType<typeof getConfig>, ite
   // Reuse the existing concurrency-checked, retryable decision for each member.
   // Partial progress is safe: the next refresh shows the remaining pending reports.
   for (const report of item.members) await reviewCommunityReport(config, { action, reporter: report.userId, reportId: report.id })
-  return response(204)
+  return response(204, undefined, origin)
 }
 app.http('trackForgeAdminReview', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/review', handler: adminReviewHandler })
