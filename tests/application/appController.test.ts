@@ -640,6 +640,47 @@ describe('AppController', () => {
     }
   })
 
+  it.each([false, true])('dismisses the idle multiplayer menu (transport available: %s)', (available) => {
+    const network = new NearbyNetwork()
+    const nearby = available ? new NearbyRace(network.endpoint('guest'), () => true) : undefined
+    const { controller } = setup(undefined, false, undefined, nearby)
+    try {
+      controller.dispatch({ type: 'open-nearby' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
+      controller.dispatch({ type: 'open-nearby' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+    } finally {
+      controller.destroy()
+    }
+  })
+
+  it.each(['race', 'share'] as const)('dismisses multiplayer and stops %s discovery', async (purpose) => {
+    const scan = vi.fn(async () => undefined)
+    const stop = vi.fn(async () => undefined)
+    const transport: NearbyTransport = {
+      subscribe: () => () => undefined, host: async () => undefined,
+      scan, connect: async () => undefined,
+      respond: async () => undefined, lock: async () => undefined,
+      send: async () => undefined, stop,
+    }
+    const nearby = new NearbyRace(transport, () => true)
+    const { controller } = setup(undefined, false, undefined, nearby)
+    try {
+      controller.dispatch({ type: 'open-nearby' })
+      nearby.scan('red', purpose)
+      await vi.waitFor(() => expect(scan).toHaveBeenCalledOnce())
+      expect(nearby.snapshot().phase).toBe('scanning')
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
+      expect(nearby.snapshot().phase).toBe('idle')
+      await vi.waitFor(() => expect(stop).toHaveBeenCalled())
+    } finally {
+      controller.destroy()
+    }
+  })
+
   it.each(['home', 'rematch'] as const)('requires explicit confirmation to leave a %s lobby', (entry) => {
     const transport: NearbyTransport = {
       subscribe: () => () => undefined, host: async () => undefined,
