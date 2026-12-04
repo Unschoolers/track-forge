@@ -15,16 +15,57 @@ interface PendingPosition {
 	readonly since: number
 }
 
-/** Owns the timing transitions for final-lap and confirmed-position announcements. */
-export class RaceHudAnnouncements {
+interface ConfirmedPositionChange {
+	readonly gained: number
+	readonly position: number
+}
+
+/** Tracks stable race ranks independently from deciding what to announce. */
+class RaceHudPositionTracker {
 	private confirmedPosition: number | null = null
 	private pendingPosition: PendingPosition | null = null
-	private lastLap: number | null = null
-	private bannerUntil = 0
 
 	reset(): void {
 		this.confirmedPosition = null
 		this.pendingPosition = null
+	}
+
+	update(position: number, racing: boolean, eligible: boolean, now: number, canConfirm: boolean): ConfirmedPositionChange | null {
+		if (!racing || !eligible) {
+			this.confirmedPosition = eligible ? position : null
+			this.pendingPosition = null
+			return null
+		}
+		if (this.confirmedPosition === null) {
+			this.confirmedPosition = position
+			return null
+		}
+		if (position === this.confirmedPosition) {
+			this.pendingPosition = null
+			return null
+		}
+		if (this.pendingPosition?.value !== position) {
+			this.pendingPosition = { value: position, since: now }
+			return null
+		}
+		if (now - this.pendingPosition.since < POSITION_CHANGE_HOLD_MS || !canConfirm) return null
+
+		const nextPosition = this.pendingPosition.value
+		const change = { gained: this.confirmedPosition - nextPosition, position: nextPosition }
+		this.confirmedPosition = nextPosition
+		this.pendingPosition = null
+		return change
+	}
+}
+
+/** Owns the timing transitions for final-lap and confirmed-position announcements. */
+export class RaceHudAnnouncements {
+	private readonly positions = new RaceHudPositionTracker()
+	private lastLap: number | null = null
+	private bannerUntil = 0
+
+	reset(): void {
+		this.positions.reset()
 		this.lastLap = null
 		this.bannerUntil = 0
 	}
@@ -32,40 +73,28 @@ export class RaceHudAnnouncements {
 	update(snapshot: RaceSessionSnapshot, now: number): RaceHudAnnouncement | null {
 		const telemetry = snapshot.telemetry
 		const phase = telemetry.phase
-		const racing = phase === 'running' && !snapshot.state?.paused && telemetry.elapsed >= 0.7
+		const racing = phase === 'running' && snapshot.state?.paused !== true && telemetry.elapsed >= 0.7
 		const nearby = snapshot.setup?.mode === 'nearby'
-		const canAnnouncePosition = telemetry.vehicleCount > 1 &&
+		const canAnnouncePosition = telemetry.vehicleCount > 1 && Boolean(
 			((snapshot.setup?.mode ?? 'normal') === 'normal' || (nearby && telemetry.positionKnown))
-
-		if (!racing || !canAnnouncePosition) {
-			// Countdown, pause, finish and unknown Nearby ranks establish a fresh baseline.
-			this.confirmedPosition = canAnnouncePosition ? telemetry.position : null
-			this.pendingPosition = null
-		} else if (this.confirmedPosition === null) {
-			this.confirmedPosition = telemetry.position
-		} else if (telemetry.position === this.confirmedPosition) {
-			// Briefly swapping ranks at the timing line is not a confirmed overtake.
-			this.pendingPosition = null
-		} else if (this.pendingPosition?.value !== telemetry.position) {
-			this.pendingPosition = { value: telemetry.position, since: now }
-		}
+		)
+		const finalLap = racing && telemetry.routeKind !== 'point-to-point' && this.lastLap !== null &&
+			telemetry.lap > this.lastLap && telemetry.lap + 1 === telemetry.totalLaps
+		const positionChange = this.positions.update(
+			telemetry.position, racing, canAnnouncePosition, now, now >= this.bannerUntil && !finalLap,
+		)
 
 		let announcement: RaceHudAnnouncement | null = null
 		if (!racing) {
 			this.bannerUntil = 0
-		} else if (telemetry.routeKind !== 'point-to-point' && this.lastLap !== null &&
-			telemetry.lap > this.lastLap && telemetry.lap + 1 === telemetry.totalLaps) {
+		} else if (finalLap) {
 			announcement = {
 				label: 'THE DECIDING LAP', title: 'FINAL LAP!', detail: 'EVERY SECOND COUNTS',
 				kind: 'lap', duration: 1450,
 			}
-		} else if (this.confirmedPosition !== null && this.pendingPosition !== null &&
-			now - this.pendingPosition.since >= POSITION_CHANGE_HOLD_MS && now >= this.bannerUntil) {
+		} else if (positionChange && now >= this.bannerUntil) {
 			// Do not interrupt a visible animation; confirm only the rank that still holds.
-			const nextPosition = this.pendingPosition.value
-			const gained = this.confirmedPosition - nextPosition
-			this.confirmedPosition = nextPosition
-			this.pendingPosition = null
+			const { position: nextPosition, gained } = positionChange
 			const count = Math.abs(gained)
 			const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'} · P${nextPosition}/${telemetry.vehicleCount}`
 			announcement = gained > 0
