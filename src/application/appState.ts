@@ -80,6 +80,7 @@ export type AppOverlay =
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
+  readonly featureLab?: boolean
   readonly quests?: QuestSnapshot | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
@@ -155,6 +156,7 @@ export type AppCommand =
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
   | { readonly type: 'start-race' }
+  | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehicleSkinId }
   | { readonly type: 'open-nearby' }
   | { readonly type: 'open-track-market' }
   | { readonly type: 'open-track-publication'; readonly track: Track }

@@ -56,6 +56,8 @@ import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
 export interface RaceSetup {
+  /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
+  readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
   readonly showBestGhost?: boolean
   /** Explicit remote opponent; null never falls back to a local personal best. */
   readonly weeklyGhost?: GhostRun | null
@@ -103,6 +105,7 @@ export interface RaceStanding {
 }
 
 export interface RaceResult {
+  readonly featureLab?: true
   readonly playerTuning?: PlayerTuning
   readonly ghostPlayerTuning?: PlayerTuning
   readonly mode?: RaceMode
@@ -258,7 +261,7 @@ export class RaceSession implements RaceSessionPort {
     this.localCountdownCuePending = !nearby
     const boostPractice = setup.mode === 'boost-practice'
     const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
-    this.bestGhost = nearby || boostPractice ? null
+    this.bestGhost = nearby || boostPractice || setup.previewSkin ? null
       : setup.weeklyGhost !== undefined ? setup.weeklyGhost
       : challenge ? (challenge.laps === setup.laps ? challenge : null)
         : this.dependencies.ghostStore?.load(track, setup) ?? null
@@ -287,7 +290,7 @@ export class RaceSession implements RaceSessionPort {
           vehicles: created.vehicles.filter((vehicle) => vehicle.player) }
       : created
     const player = state.vehicles.find((vehicle) => vehicle.player)
-    this.recording = !nearby && !boostPractice && player && this.dependencies.ghostStore
+    this.recording = !nearby && !boostPractice && !setup.previewSkin && player && this.dependencies.ghostStore
       ? new GhostRecording(player) : null
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
     this.runId += 1
@@ -324,7 +327,7 @@ export class RaceSession implements RaceSessionPort {
 
   ghostAvailability(track: Track, setup: RaceSetup): GhostAvailability {
     setup = oneRunForOpenRoute(track, setup)
-    if (setup.mode === 'boost-practice') return { kind: 'none' }
+    if (setup.mode === 'boost-practice' || setup.previewSkin) return { kind: 'none' }
     if (track.creatorChallenge) {
       return track.creatorChallenge.laps === setup.laps
         ? { kind: 'exact', time: track.creatorChallenge.time }
@@ -337,7 +340,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   ghostTime(track: Track, setup: RaceSetup): number | null {
-    if (setup.mode === 'boost-practice') return null
+    if (setup.mode === 'boost-practice' || setup.previewSkin) return null
     setup = oneRunForOpenRoute(track, setup)
     if (track.creatorChallenge) {
       return track.creatorChallenge.laps === setup.laps ? track.creatorChallenge.time : null
@@ -346,6 +349,7 @@ export class RaceSession implements RaceSessionPort {
   }
 
   creatorGhostChallenge(track: Track, setup: RaceSetup, completedRun = false): CreatorGhostChallenge | null {
+    if (setup.previewSkin) return null
     setup = oneRunForOpenRoute(track, setup)
     const completed = this.completedGhost
     const run = completedRun
@@ -561,7 +565,7 @@ export class RaceSession implements RaceSessionPort {
       const track = this.current.track
       const setup = this.current.setup
       const player = resultState.vehicles.find((vehicle) => vehicle.player)
-      if (track && setup && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
+      if (track && setup && !setup.previewSkin && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
           result.outcome === 'finished' && result.playerTime !== null) {
         const frames = this.recording?.finish(player, result.playerTime)
         if (frames) {

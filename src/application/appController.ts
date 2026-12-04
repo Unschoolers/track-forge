@@ -1,3 +1,5 @@
+import { isFeatureLabSkin } from '@/domain/progression/featureLab'
+import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { PersonalSync } from '@/application/progression/personalSync'
@@ -155,6 +157,7 @@ export class AppController {
     this.state = {
       mode: 'home',
       quests: this.gameplayQuests(),
+      featureLab: this.hasFeatureLab(),
       raceAgainTrackName: this.resolveLastRace()?.track.name,
       cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
       paused: false,
@@ -269,6 +272,10 @@ export class AppController {
           const { progress, notice } = this.cupFlow.persistCup(updated)
           this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
         }
+        return
+      }
+      if (snapshot.result.featureLab) {
+        this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
         return
       }
       const questEvent = questEventForRace(snapshot.result)
@@ -596,6 +603,9 @@ export class AppController {
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
         this.startRace()
         break
+      case 'start-feature-lab-race':
+        if (this.state.overlay.type === 'race-setup' && this.hasFeatureLab() && !this.state.cup && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
+        break
       case 'open-nearby':
         if (this.dependencies.nearby || this.dependencies.cloudProgress) this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
@@ -719,7 +729,7 @@ export class AppController {
         break
       case 'race-best-ghost': {
         const { track, setup } = this.dependencies.raceSession.snapshot()
-        if (this.state.mode === 'race' && !this.state.cup?.solo && track && setup && setup.mode !== 'nearby' &&
+        if (this.state.mode === 'race' && !this.state.cup?.solo && track && setup && !setup.previewSkin && setup.mode !== 'nearby' &&
             this.dependencies.raceSession.ghostTime?.(track, setup) != null) {
           this.dependencies.raceSession.start(track, { ...setup, mode: 'ghost' })
           if (!this.state.cup) this.rememberRace()
@@ -959,7 +969,7 @@ export class AppController {
   private rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup) return
+    if (!track || !setup || setup.previewSkin) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
@@ -972,7 +982,11 @@ export class AppController {
     return { race, track }
   }
 
-  private startRace(): void {
+  private hasFeatureLab(): boolean {
+    return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
+  }
+
+  private startRace(previewSkin?: VehicleSkinId): void {
     const track = this.state.currentTrack
     if (!track) {
       this.update({
@@ -987,15 +1001,17 @@ export class AppController {
       this.dependencies.geometry.get(track).path.totalLength,
     )
     if (validation.ready) {
-      this.dependencies.raceSession.start(track, raceSetupFromPreferences(
+      const preferences = previewSkin ? { ...this.state.preferences, car: VEHICLE_SKINS[previewSkin].car, raceMode: 'normal' as const } : this.state.preferences
+      const setup = raceSetupFromPreferences(
         track,
-        this.state.preferences,
+        preferences,
         this.state.overlay.type === 'race-setup'
           ? this.state.raceLighting ?? track.lighting
           : track.lighting,
         Math.random,
-      ))
-      this.rememberRace()
+      )
+      this.dependencies.raceSession.start(track, previewSkin ? { ...setup, previewSkin, showBestGhost: false } : setup)
+      if (!previewSkin) this.rememberRace()
     }
     this.update(
       validation.ready
@@ -1988,7 +2004,7 @@ export class AppController {
     const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
     const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
     const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
-    normalized = { ...normalized, quests,
+    normalized = { ...normalized, quests, featureLab: this.hasFeatureLab(),
       ...(!quests && normalized.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
       ...(completed ? { questCompletion: { count: newlyReady } } : {}) }
     // Only a confirmed cloud award can open the reveal, and never during play or another dialog.

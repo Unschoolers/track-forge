@@ -181,7 +181,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), this.snapshot.quests?.vintageSkin === 'equipped' ? getVintageBitmap() : undefined)
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), (this.raceSession.snapshot().setup?.previewSkin === 'yellow:vintage' || this.snapshot.quests?.vintageSkin === 'equipped') ? getVintageBitmap() : undefined)
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
