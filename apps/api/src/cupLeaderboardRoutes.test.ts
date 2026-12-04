@@ -9,7 +9,8 @@ import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
 import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafety.js'
 import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
-import { CUP_RANKING, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
+import { digest } from './trackBackup.js'
+import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./publicContentSafety.js', { spy: true })
@@ -24,6 +25,10 @@ const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (method: string, body?: unknown, difficulty = 'hard', acknowledgement = false) => ({
   method, headers: new Headers(), query: new URLSearchParams({ board: 'curated-v1', difficulty, ...(acknowledgement ? { response: 'ack' } : {}) }),
   text: async () => JSON.stringify(body),
+}) as unknown as HttpRequest
+const rankRequest = (board = 'curated-v1', difficulty = 'hard', week?: number) => ({
+  method: 'GET', headers: new Headers(), query: new URLSearchParams({ board, difficulty, response: 'rank', ...(week === undefined ? {} : { week: String(week) }) }),
+  text: async () => '',
 }) as unknown as HttpRequest
 type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string; creatorKey?: string; moderated?: boolean }
 function setup() {
@@ -48,20 +53,24 @@ function setup() {
     fetchAll: async () => {
       const time = spec.parameters.find(p => p.name === '@time')?.value
       const car = spec.parameters.find(p => p.name === '@car')?.value
+      const id = spec.parameters.find(p => p.name === '@id')?.value
       const selected = [...rows.values()].filter(r => r.leaderboardId === options.partitionKey && r.kind === 'casual-cup-best' && (car === undefined || r.car === car) &&
+        (typeof id !== 'string' || r.id === id) &&
         (typeof time !== 'number' || (spec.query.includes('c.timeMs <') ? r.timeMs < time : r.timeMs > time)))
       if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
+      if (typeof id === 'string') return { resources: selected.slice(0, 1) }
       if (!spec.query.includes('ORDER BY c.timeMs')) throw new Error('Expected elapsed-time index')
       return { resources: selected.sort((a, b) => spec.query.includes('DESC') ? b.timeMs - a.timeMs : a.timeMs - b.timeMs).slice(0, spec.query.includes('TOP 1 ') ? 1 : spec.query.includes('TOP 2 ') ? 2 : 25) }
     },
   }))
+  const pointRead = vi.fn(async (id: string, pk: string) => ({ resource: rows.get(key(id, pk)) }))
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { query, create: async (row: Row) => {
       if (rows.has(key(row.id, row.leaderboardId))) throw { statusCode: 409 }
       save(row)
     } },
     item: (id: string, pk: string) => ({
-      read: async () => ({ resource: rows.get(key(id, pk)) }),
+      read: () => pointRead(id, pk),
       replace: async (row: Row, options: { accessCondition: { condition: string } }) => {
         if (rows.get(key(id, pk))?._etag !== options.accessCondition.condition) throw { statusCode: 412 }
         save(row)
@@ -72,7 +81,7 @@ function setup() {
   const publish = (name: string, points: number, timeMs: number, difficulty = 'hard') => cupLeaderboardHandler(request('POST', {
     action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name, userId: '999', run: { board: 'curated-v1', difficulty, car: 'red', rounds: Array.from({ length: 3 }, () => ({ points, timeMs })) },
   }, difficulty), context)
-  return { rows, query, publish, blocks, suspended, report, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
+  return { rows, query, pointRead, publish, blocks, suspended, report, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
 }
 it('requires authentication before reading or writing Cup records', async () => {
   const f = setup()
@@ -99,6 +108,56 @@ it('keeps the fastest per account regardless of placement points, isolates diffi
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
   expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'First', mine: false }], personalBest: null })
+})
+
+it('returns rank only with exact tie handling and no public preview queries', async () => {
+  const f = setup()
+  await f.publish('Faster', 10, 10000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Tied', 10, 10000)
+  f.query.mockClear()
+  f.pointRead.mockClear()
+  const result = await cupLeaderboardHandler(rankRequest(), context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toEqual({ ranking: CUP_RANKING, rank: 1 })
+  expect(f.query).toHaveBeenCalledTimes(2) // narrow own-row projection + one strict-faster count
+  const rankRead = f.query.mock.calls.find(([spec]) => spec.query.includes('c.id = @id'))?.[0]
+  expect(rankRead?.query).toContain('SELECT TOP 1')
+  expect(rankRead?.query).toContain('c.kind = @kind')
+  expect(rankRead?.query).not.toContain('ghosts')
+  expect(rankRead?.query).not.toContain('creatorKey')
+  expect(f.pointRead).not.toHaveBeenCalled()
+  expect(f.query.mock.calls.find(([spec]) => spec.query.includes('COUNT(1)'))?.[0].query).toContain('c.timeMs < @time')
+  vi.mocked(gameUser).mockResolvedValue('333')
+  const unranked = await cupLeaderboardHandler(rankRequest(), context)
+  expect(unranked.jsonBody).toEqual({ ranking: CUP_RANKING, rank: null })
+  expect(f.query).toHaveBeenCalledTimes(3) // unranked viewer needs only the narrow own-row projection
+})
+
+it('uses the frozen weekly featured car when counting rank', async () => {
+  const f = setup()
+  const week = weeklyCupId(Date.now())
+  const event = weeklyCup(week)
+  await cupLeaderboardHandler({ method: 'POST', headers: new Headers(),
+    query: new URLSearchParams({ board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week: String(week) }),
+    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Me', run: {
+      board: SOLO_WEEKLY_BOARD, difficulty: 'normal', week, car: event.car,
+      rounds: event.trackIds.map(() => ({ points: 10, timeMs: 20000 })),
+    } }),
+  } as unknown as HttpRequest, context)
+  const boardId = digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, 'normal', week]))
+  const wrongCar = event.car === 'blue' ? 'red' : 'blue'
+  f.rows.set(boardId + ':' + digest('ineligible'), { id: digest('ineligible'), leaderboardId: boardId,
+    kind: 'casual-cup-best', name: 'Ineligible', car: wrongCar, points: 30, timeMs: 1, rankKey: 0 })
+  f.query.mockClear()
+  f.pointRead.mockClear()
+  const rank = await cupLeaderboardHandler(rankRequest(SOLO_WEEKLY_BOARD, 'normal', week), context)
+  expect(rank.jsonBody).toEqual({ ranking: CUP_RANKING, rank: 1 })
+  expect(f.query).toHaveBeenCalledTimes(2)
+  const ownRead = f.query.mock.calls.find(([spec]) => spec.query.includes('c.id = @id'))?.[0]
+  expect(ownRead?.parameters).toContainEqual({ name: '@car', value: event.car })
+  expect(ownRead?.query).not.toContain('ghosts')
+  expect(f.pointRead).not.toHaveBeenCalled()
 })
 
 it('acknowledges committed mutations without depending on leaderboard preview reads', async () => {

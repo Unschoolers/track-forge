@@ -12,6 +12,7 @@ import { digest, isDigest } from './trackBackup.js'
 import { cupPlayerName } from './playerNames.js'
 import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
+import { isCarId } from '../../../src/domain/carId.js'
 
 interface CupRecord extends CupContent {
   leaderboardId: string
@@ -24,6 +25,7 @@ interface CupRecord extends CupContent {
   ghosts?: readonly WeeklyRoundGhost[]
   _etag?: string
 }
+type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
 const projection = 'c.id, c.kind, c.name, c.creatorKey, c.moderated, c._etag, c.car, c.points, c.timeMs'
 function entry(row: CupRecord, id: string, hidden: boolean): CupBoardEntry {
   const mine = row.id === id
@@ -50,7 +52,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
       throw new HttpError(400, 'Invalid Cup week.')
     const requiredCar = board === SOLO_WEEKLY_BOARD && week !== undefined ? weeklyCup(week).car : undefined
-    const eligible = (row: CupRecord | null): row is CupRecord => row !== null && (requiredCar === undefined || row.car === requiredCar)
+    const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
     const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
     const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]
     const leaderboardId = digest(JSON.stringify(['casual-cup', board, difficulty, ...(week === undefined ? [] : [week])]))
@@ -74,6 +76,34 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         if (row && (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag)) throw new Error('Invalid Cup record.')
         return row as CupRecord | null
       } catch (error) { if (isNotFoundError(error)) return null; throw error }
+    }
+    const readRankRecord = async (): Promise<CupRankRecord | null> => {
+      const result = await withCosmosRetry(() => container.items.query<CupRankRecord>({
+        query: 'SELECT TOP 1 c.id, c.leaderboardId, c.kind, c._etag, c.car, c.timeMs FROM c WHERE c.id = @id AND (c.kind = @kind OR c.kind = @withdrawnKind)' + eligibilityClause,
+        parameters: [{ name: '@id', value: id }, { name: '@kind', value: 'casual-cup-best' },
+          { name: '@withdrawnKind', value: WITHDRAWN_CUP_RANK }, ...eligibilityParameters],
+      }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
+      const row = result.resources[0]
+      if (!row || row.kind === WITHDRAWN_CUP_RANK) return null
+      if (row.kind !== 'casual-cup-best' || row.id !== id || row.leaderboardId !== leaderboardId || !row._etag ||
+          !isCarId(row.car) || !Number.isSafeInteger(row.timeMs) || row.timeMs < 1 || row.timeMs > 4 * 3_600_000) {
+        throw new Error('Invalid Cup record.')
+      }
+      return row
+    }
+    const count = async (before?: number): Promise<number> => {
+      const result = await withCosmosRetry(() => container.items.query<number>({
+        query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind' + eligibilityClause + (before === undefined ? '' : ' AND c.timeMs < @time'),
+        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
+      }, { partitionKey: leaderboardId }).fetchAll())
+      const total = result.resources[0]
+      if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
+      return total
+    }
+    if (request.method === 'GET' && request.query.get('response') === 'rank') {
+      const mine = await readRankRecord()
+      const rank = eligible(mine) ? (await count(mine.timeMs)) + 1 : null
+      return response(200, { ranking: CUP_RANKING, rank }, origin)
     }
     if (request.method === 'GET' && request.query.get('response') === 'leader-ghost') {
       if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
@@ -174,15 +204,6 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
       read().then(row => eligible(row) ? row : null),
     ])
-    const count = async (before?: number): Promise<number> => {
-      const result = await withCosmosRetry(() => container.items.query<number>({
-        query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind' + eligibilityClause + (before === undefined ? '' : ' AND c.timeMs < @time'),
-        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
-      }, { partitionKey: leaderboardId }).fetchAll())
-      const total = result.resources[0]
-      if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
-      return total
-    }
     const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
     const personalRank = faster === null ? null : faster + 1
     let nearby: CupRecord[] = []

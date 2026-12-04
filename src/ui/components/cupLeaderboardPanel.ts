@@ -32,15 +32,19 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
     number.classList.toggle('is-ranked', value.startsWith('#'))
   }
   const owner = cloud?.snapshot()?.userId
+  const ownerEpoch = cloud?.accountEpoch?.()
   if (!owner || cloud?.requiresReconnect?.()) show('—', 'Connect to rank')
-  else if (!cloud?.cupLeaderboard) show('—', 'Rank unavailable')
+  else if (!cloud?.cupRank && !cloud?.cupLeaderboard) show('—', 'Rank unavailable')
   else {
     show('—', 'Loading rank…')
     const load = async () => {
       try {
-        const result = await cloud.cupLeaderboard!(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
+        const result = cloud.cupRank
+          ? await cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
+          : await cloud.cupLeaderboard!(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
         if (controller.signal.aborted) return
-        if (cloud.snapshot()?.userId !== owner || cloud.requiresReconnect?.()) {
+        if (cloud.snapshot()?.userId !== owner ||
+            (ownerEpoch !== undefined && cloud.accountEpoch?.() !== ownerEpoch) || cloud.requiresReconnect?.()) {
           show('—', 'Connect to rank')
           return
         }
@@ -48,11 +52,11 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
           show('—', 'Rank unavailable')
           return
         }
-        if (!result.personalBest) {
+        const rank = 'rank' in result ? result.rank : result.personalBest ? personalRank(result) : null
+        if (rank === null) {
           show('Unranked', 'World rank')
           return
         }
-        const rank = personalRank(result)
         if (rank === undefined) show('—', 'Rank unavailable')
         else show('#' + rank.toLocaleString('en-US'), 'World rank')
       } catch {

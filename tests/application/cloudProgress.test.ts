@@ -28,6 +28,27 @@ it('does not silently fall back to local writes if the server fails', async () =
   await expect(client.initialize(newQuestLedger(0))).rejects.toThrow('503')
 })
 
+it('requests a rank-only Cup response and decodes exact rank or unranked status', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', rank: 7 })))
+  await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: 7 })
+  expect(String(transport.mock.calls.at(-1)?.[0])).toContain('response=rank')
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', rank: null })))
+  await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: null })
+})
+
+it('adapts an older full-board Cup response for the rank hero', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(new Response(JSON.stringify({ ranking: 'time-v1', entries: [],
+    personalBest: { name: 'Me', car: 'blue', points: 30, timeMs: 80000, mine: true },
+    personalRank: 12, totalPlayers: 40, neighbors: [] })))
+  await expect(client.cupRank('weekly-v2', 'normal', undefined, 20700)).resolves.toEqual({ ranking: 'time-v1', rank: 12 })
+})
+
 it('requests mutation acknowledgements and accepts both acknowledgements and legacy boards', async () => {
   const transport = vi.fn<typeof fetch>(async () => reply())
   const client = new CloudProgressClient('https://game.example/api', identity(), transport)

@@ -140,6 +140,19 @@ describe('Weekly Cup hero rank', () => {
     } finally { cleanup() }
   })
 
+  it('uses the rank-only Cup request for the hub badge', async () => {
+    const modal = hero()
+    const cupRank = vi.fn(async () => ({ ranking: CUP_RANKING, rank: 1576 }))
+    const cupLeaderboard = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '123' }), cupRank, cupLeaderboard } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    try {
+      await vi.waitFor(() => expect(modal.querySelector('.cup-featured-rank')?.textContent).toBe('#1,576'))
+      expect(cupRank).toHaveBeenCalledExactlyOnceWith('weekly-v2', 'normal', expect.any(AbortSignal), week)
+      expect(cupLeaderboard).not.toHaveBeenCalled()
+    } finally { cleanup() }
+  })
+
   it('does not treat a failed leaderboard read as unranked', async () => {
     const modal = hero()
     const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn().mockRejectedValue(new Error('Offline')) } as unknown as CloudProgressPort
@@ -173,6 +186,40 @@ describe('Weekly Cup hero rank', () => {
     finish({ ranking: CUP_RANKING, entries: [row], personalBest: row })
     await Promise.resolve()
     expect(modal.textContent).not.toContain('#1')
+  })
+
+  it('cancels the rank-only request when leaving the hub', async () => {
+    const modal = hero()
+    let finish: (value: unknown) => void = () => {}
+    const cupRank = vi.fn((_board: string, _difficulty: string, _signal: AbortSignal, _week: number) => new Promise(resolve => { finish = resolve }))
+    const cloud = { snapshot: () => ({ userId: '123' }), cupRank } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    cleanup()
+    const signal = cupRank.mock.calls[0]?.[2]
+    if (!signal) throw new Error('Missing rank cancellation signal')
+    expect(signal.aborted).toBe(true)
+    finish({ ranking: CUP_RANKING, rank: 1 })
+    await Promise.resolve()
+    expect(modal.textContent).not.toContain('#1')
+  })
+
+  it('does not display a rank after the connected account changes', async () => {
+    const modal = hero()
+    let owner = '123'
+    let epoch = 1
+    let finish: (value: unknown) => void = () => {}
+    const cupRank = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const cloud = { snapshot: () => ({ userId: owner }), accountEpoch: () => epoch, cupRank } as unknown as CloudProgressPort
+    const cleanup = attachWeeklyCupHeroRank(modal, cloud)
+    owner = '456'
+    epoch++
+    owner = '123' // returning to the same account must not revive the earlier request
+    epoch++
+    finish({ ranking: CUP_RANKING, rank: 1 })
+    try {
+      await vi.waitFor(() => expect(modal.textContent).toContain('Connect to rank'))
+      expect(modal.textContent).not.toContain('#1')
+    } finally { cleanup() }
   })
 })
 
