@@ -37,45 +37,61 @@ function lapCount(value: unknown): value is 1 | 2 | 3 {
 /** External challenge data is untrusted and must stay within replay/storage bounds. */
 export function decodeCreatorGhostChallenge(value: unknown): CreatorGhostChallenge | undefined {
   const input = object(value)
-  if (!input || !isCarId(input.car) || !lapCount(input.laps) ||
-      !finite(input.time) || input.time <= 0 || input.time > MAX_CREATOR_GHOST_SECONDS ||
-      !Array.isArray(input.frames) || input.frames.length < 2 ||
-      input.frames.length > MAX_CREATOR_GHOST_FRAMES) return undefined
+  if (!input || !validChallengeHeader(input)) return undefined
+  const frames = decodeChallengeFrames(input.frames, input.time)
+  if (!frames) return undefined
+  const splits = decodeChallengeSplits(input.splits, input.time)
+  if (splits === null) return undefined
+  return { car: input.car, laps: input.laps, time: input.time, frames,
+    ...(splits ? { splits } : {}) }
+}
 
+function validChallengeHeader(input: Record<string, unknown>): input is Record<string, unknown> & {
+  car: CarId; laps: 1 | 2 | 3; time: number; frames: unknown
+} {
+  return isCarId(input.car) && lapCount(input.laps) && finite(input.time) && input.time > 0 &&
+    input.time <= MAX_CREATOR_GHOST_SECONDS && Array.isArray(input.frames) && input.frames.length >= 2 &&
+    input.frames.length <= MAX_CREATOR_GHOST_FRAMES
+}
+
+function decodeChallengeFrames(raw: unknown, time: number): CreatorGhostChallenge['frames'] | undefined {
+  if (!Array.isArray(raw)) return undefined
   const frames: CreatorGhostChallenge['frames'][number][] = []
-  for (let index = 0; index < input.frames.length; index++) {
-    const frame = object(input.frames[index])
+  for (let index = 0; index < raw.length; index++) {
+    const frame = object(raw[index])
     const structureRunId = frame?.structureRunId
-    if (structureRunId !== null &&
-        (typeof structureRunId !== 'string' || structureRunId.length > 96)) return undefined
-    if (!frame || !finite(frame.t) || !finite(frame.x) || !finite(frame.y) ||
-        !finite(frame.angle) || !finite(frame.z) || Math.abs(frame.angle) > 1_000_000 ||
-        Math.abs(frame.z) > 1_000_000 || frame.t < 0 || frame.t > input.time ||
-        Math.abs(frame.x) > 10_000_000 || Math.abs(frame.y) > 10_000_000 ||
-        (frame.cut !== undefined && typeof frame.cut !== 'boolean') ||
-        (index === 0 ? frame.t !== 0 : frame.t <= (frames[index - 1]?.t ?? -1))) return undefined
+    if (structureRunId !== null && (typeof structureRunId !== 'string' || structureRunId.length > 96)) return undefined
+    if (!validChallengeFrame(frame, index, frames, time)) return undefined
     frames.push({
       t: frame.t, x: frame.x, y: frame.y, angle: frame.angle, z: frame.z,
       structureRunId: structureRunId ?? null,
       ...(frame.cut === true ? { cut: true } : {}),
     })
   }
-  if (frames.at(-1)?.t !== input.time) return undefined
+  return frames.at(-1)?.t === time ? frames : undefined
+}
 
-  let splits: number[] | undefined
-  if (input.splits !== undefined) {
-    if (!Array.isArray(input.splits) || input.splits.length === 0 ||
-        input.splits.length > MAX_CREATOR_GHOST_SPLITS) return undefined
-    splits = []
-    for (let index = 0; index < input.splits.length; index++) {
-      const split = input.splits[index]
-      if (!finite(split) || split <= 0 || split > input.time ||
-          (index > 0 && split < (splits[index - 1] ?? 0))) return undefined
-      splits.push(split)
-    }
+function validChallengeFrame(frame: Record<string, unknown> | undefined, index: number,
+  frames: CreatorGhostChallenge['frames'][number][], time: number): frame is Record<string, unknown> & {
+    t: number; x: number; y: number; angle: number; z: number
+  } {
+  if (!frame || !finite(frame.t) || !finite(frame.x) || !finite(frame.y) || !finite(frame.angle) || !finite(frame.z)) return false
+  return Math.abs(frame.angle) <= 1_000_000 && Math.abs(frame.z) <= 1_000_000 && frame.t >= 0 && frame.t <= time &&
+    Math.abs(frame.x) <= 10_000_000 && Math.abs(frame.y) <= 10_000_000 &&
+    (frame.cut === undefined || typeof frame.cut === 'boolean') &&
+    (index === 0 ? frame.t === 0 : frame.t > (frames[index - 1]?.t ?? -1))
+}
+
+function decodeChallengeSplits(raw: unknown, time: number): number[] | null | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_CREATOR_GHOST_SPLITS) return null
+  const splits: number[] = []
+  for (let index = 0; index < raw.length; index++) {
+    const split = raw[index]
+    if (!finite(split) || split <= 0 || split > time || (index > 0 && split < (splits[index - 1] ?? 0))) return null
+    splits.push(split)
   }
-  return { car: input.car, laps: input.laps, time: input.time, frames,
-    ...(splits ? { splits } : {}) }
+  return splits
 }
 
 export function isCreatorGhostChallenge(value: unknown): value is CreatorGhostChallenge {
