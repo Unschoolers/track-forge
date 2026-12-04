@@ -19,7 +19,7 @@ import { CupFlow } from '@/application/race/cupFlow'
 import { normalizeEditorSceneryChoice } from '@/application/appState'
 import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race/raceRecords'
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
-import { decideTrackSelection } from '@/application/race/trackSelectionPolicy'
+import { decideTrackSelection, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { DEFAULT_CUP_TRACK_IDS, completedCupSubmission, recordCupResult, retryCupRace, type CircuitCup } from '@/application/race/circuitCup'
 import type {
@@ -55,7 +55,7 @@ import type {
   AppSnapshot,
   OverlayReturn,
 } from '@/application/appState'
-import type { RaceSessionPort } from '@/application/race/raceSession'
+import type { RaceSessionPort, RaceSessionSnapshot } from '@/application/race/raceSession'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { EditorSession } from '@/application/editor/editorSession'
 import { EditorExitFlow } from '@/application/editor/editorExitFlow'
@@ -261,58 +261,76 @@ export class AppController {
         this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
       }
     })
-    this.unsubscribeRace = dependencies.raceSession.subscribe((snapshot) => {
-      if (!snapshot.result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
-      if (this.state.overlay.type === 'results' ||
-          (this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results')) {
-        const { cup } = this.state
-        const { standings } = snapshot.result
-        if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
-          const updated = recordCupResult(retryCupRace(cup), standings, cup.completedAt ?? this.now())
-          const { progress, notice } = this.cupFlow.persistCup(updated)
-          this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
-        }
-        return
-      }
-      if (snapshot.result.featureLab) {
-        this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
-        return
-      }
-      const questEvent = questEventForRace(snapshot.result)
-      if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
-        this.lastQuestRunId = snapshot.runId
-        this.recordQuestActivity(questEvent)
-      }
-      if (snapshot.result.mode === 'nearby') this.recordNearbyQuestWin()
-      if (snapshot.result.mode === 'nearby' || snapshot.result.mode === 'boost-practice') {
-        this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
-        return
-      }
-      let cup = this.state.cup ? recordCupResult(this.state.cup, snapshot.result.standings, this.now()) : null
-      if (cup?.solo && cup.weeklyId !== undefined && cup.rounds.length === cup.index + 1 && snapshot.track && snapshot.setup) {
-        const track = snapshot.track
-        const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
-        const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay },
-          cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs)
-        const rounds = [...(cup.roundGhosts ?? Array.from({ length: cup.index }, () => null))].slice(0, cup.index)
-        cup = { ...cup, roundGhosts: [...rounds, ghost ?? null] }
-      }
-      const scores = this.scoresForTracks(this.state.tracks)
-      const track = this.state.currentTrack
-      const previousMedal = track ? timeMedal(track, this.state.scoresByTrack[track.id] ?? []) : null
-      const earnedMedal = track ? timeMedal(track, scores[track.id] ?? []) : null
-      const savedCup = cup ? this.cupFlow.persistCup(cup) : null
-      this.update({
-        ...this.state,
-        paused: true,
-        scoresByTrack: scores,
-        newTimeMedal: promotedTimeMedal(previousMedal, earnedMedal),
-        cupProgress: savedCup?.progress ?? this.state.cupProgress,
-        cup,
-        overlay: { type: 'results' },
-        notice: savedCup?.notice ?? this.state.notice,
-      })
+    this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => this.handleRaceSnapshot(snapshot))
+  }
+
+  private handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
+    const result = snapshot.result
+    if (!result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
+    if (this.isRaceResultAlreadyPresented()) {
+      this.updateCupRaceResult(result)
+      return
+    }
+    if (result.featureLab) {
+      this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
+      return
+    }
+    const questEvent = questEventForRace(result)
+    if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
+      this.lastQuestRunId = snapshot.runId
+      this.recordQuestActivity(questEvent)
+    }
+    if (result.mode === 'nearby') this.recordNearbyQuestWin()
+    if (result.mode === 'nearby' || result.mode === 'boost-practice') {
+      this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
+      return
+    }
+    this.saveFinishedRaceResult(snapshot, result)
+  }
+
+  private isRaceResultAlreadyPresented(): boolean {
+    return this.state.overlay.type === 'results' ||
+      (this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results')
+  }
+
+  private updateCupRaceResult(result: NonNullable<RaceSessionSnapshot['result']>): void {
+    const { cup } = this.state
+    const { standings } = result
+    if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
+      const updated = recordCupResult(retryCupRace(cup), standings, cup.completedAt ?? this.now())
+      const { progress, notice } = this.cupFlow.persistCup(updated)
+      this.update({ ...this.state, cup: updated, cupProgress: progress, notice })
+    }
+  }
+
+  private saveFinishedRaceResult(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): void {
+    const cup = this.completedRaceCup(snapshot, result)
+    const scores = this.scoresForTracks(this.state.tracks)
+    const track = this.state.currentTrack
+    const previousMedal = track ? timeMedal(track, this.state.scoresByTrack[track.id] ?? []) : null
+    const earnedMedal = track ? timeMedal(track, scores[track.id] ?? []) : null
+    const savedCup = cup ? this.cupFlow.persistCup(cup) : null
+    this.update({
+      ...this.state,
+      paused: true,
+      scoresByTrack: scores,
+      newTimeMedal: promotedTimeMedal(previousMedal, earnedMedal),
+      cupProgress: savedCup?.progress ?? this.state.cupProgress,
+      cup,
+      overlay: { type: 'results' },
+      notice: savedCup?.notice ?? this.state.notice,
     })
+  }
+
+  private completedRaceCup(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): CircuitCup | null {
+    let cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.now()) : null
+    if (!cup?.solo || cup.weeklyId === undefined || cup.rounds.length !== cup.index + 1 || !snapshot.track || !snapshot.setup) return cup
+    const track = snapshot.track
+    const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
+    const ghost = decodeWeeklyRoundGhost({ trackId: track.id, revision: track.raceRevision ?? track.updatedAt, replay },
+      cup.weeklyId, cup.index, cup.rounds[cup.index]?.find(driver => driver.id === 'player')?.finishTimeMs)
+    const rounds = [...(cup.roundGhosts ?? Array.from({ length: cup.index }, () => null))].slice(0, cup.index)
+    return { ...cup, roundGhosts: [...rounds, ghost ?? null] }
   }
 
   snapshot(): AppSnapshot {
@@ -1215,72 +1233,82 @@ case 'select-track-for-race':
       nearbyHostAvailable: validation.ready && overlay.type === 'track-library' && overlay.purpose === 'nearby-host' &&
         this.dependencies.nearby?.snapshot().phase === 'idle',
     })
-    if (decision.type === 'invalid') {
-      this.update({
-        ...this.state,
-        ...this.librarySnapshot(),
-        ...(this.state.mode === 'editor' ? { overlay: { type: 'none' as const } } : {}),
-        notice: validation.message,
-      })
-      return
-    }
-    if (decision.type === 'cup') {
-      const returnTo = overlay.type === 'track-library' && overlay.purpose === 'cup'
-        ? overlay.cupReturnTo
-        : undefined
-      const cupView = overlay.type === 'track-library' && overlay.purpose === 'cup' ? overlay.cupView : undefined
-      const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}), ...(cupView ? { view: cupView } : {}) }
-      const lineup = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
-      if (decision.lineupFull) {
-        this.update({ ...this.state, overlay: cupOverlay, notice: 'Cup is limited to 12 races.' })
-      } else {
-        this.cupFlow.setCupLineup([...lineup, track.id])
-        this.update({ ...this.state, overlay: cupOverlay })
-      }
-      return
-    }
-    if (decision.type === 'nearby-rematch') {
-      if (this.dependencies.nearby?.selectNextTrack(track)) {
-        this.update({ ...this.state, overlay: { type: 'results' }, notice: null })
-        this.dependencies.nearby.start()
-      }
-      return
-    }
-    if (decision.type === 'nearby-host') {
-      const nearby = this.dependencies.nearby
-      if (!nearby || !decision.available) {
-        this.update({ ...this.state, notice: 'Nearby hosting is unavailable. Try again.' })
+    this.applyTrackSelection(decision, track, overlay, validation.message)
+  }
+
+  private applyTrackSelection(decision: TrackSelectionDecision, track: Track, overlay: AppSnapshot['overlay'], message: string): void {
+    switch (decision.type) {
+      case 'invalid':
+        this.update({
+          ...this.state,
+          ...this.librarySnapshot(),
+          ...(this.state.mode === 'editor' ? { overlay: { type: 'none' as const } } : {}),
+          notice: message,
+        })
         return
-      }
-      this.editorSession.discardPendingSave()
-      this.update({
-        ...this.state,
-        currentTrack: track,
-        editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
-        raceLighting: track.lighting,
-        overlay: { type: 'nearby' },
-        notice: null,
-      })
-      nearby.host({
-        track, car: this.state.preferences.car, lighting: track.lighting,
-        laps: track.routeKind === 'point-to-point' ? 1 : this.state.preferences.raceLaps ?? 2,
-      })
+      case 'cup':
+        this.selectCupTrack(track, overlay, decision.lineupFull)
+        return
+      case 'nearby-rematch':
+        this.selectNearbyRematch(track)
+        return
+      case 'nearby-host':
+        this.selectNearbyHost(track, decision.available)
+        return
+      case 'solo':
+        this.selectSoloRaceTrack(track)
+        return
+    }
+  }
+
+  private selectCupTrack(track: Track, overlay: AppSnapshot['overlay'], lineupFull: boolean): void {
+    const returnTo = overlay.type === 'track-library' && overlay.purpose === 'cup' ? overlay.cupReturnTo : undefined
+    const cupView = overlay.type === 'track-library' && overlay.purpose === 'cup' ? overlay.cupView : undefined
+    const cupOverlay = { type: 'cup' as const, ...(returnTo ? { returnTo } : {}), ...(cupView ? { view: cupView } : {}) }
+    const lineup = this.state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS
+    if (lineupFull) {
+      this.update({ ...this.state, overlay: cupOverlay, notice: 'Cup is limited to 12 races.' })
+      return
+    }
+    this.cupFlow.setCupLineup([...lineup, track.id])
+    this.update({ ...this.state, overlay: cupOverlay })
+  }
+
+  private selectNearbyRematch(track: Track): void {
+    if (!this.dependencies.nearby?.selectNextTrack(track)) return
+    this.update({ ...this.state, overlay: { type: 'results' }, notice: null })
+    this.dependencies.nearby.start()
+  }
+
+  private selectNearbyHost(track: Track, available: boolean): void {
+    const nearby = this.dependencies.nearby
+    if (!nearby || !available) {
+      this.update({ ...this.state, notice: 'Nearby hosting is unavailable. Try again.' })
       return
     }
     this.editorSession.discardPendingSave()
-    const library = this.librarySnapshot()
+    this.update({
+      ...this.state,
+      currentTrack: track,
+      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
+      raceLighting: track.lighting,
+      overlay: { type: 'nearby' },
+      notice: null,
+    })
+    nearby.host({
+      track, car: this.state.preferences.car, lighting: track.lighting,
+      laps: track.routeKind === 'point-to-point' ? 1 : this.state.preferences.raceLaps ?? 2,
+    })
+  }
+
+  private selectSoloRaceTrack(track: Track): void {
+    this.editorSession.discardPendingSave()
     this.update({
       ...this.state,
       overlay: { type: 'race-setup' },
       currentTrack: track,
-      ...library,
-      editor: createEditorState(
-        track.points,
-        track.trees,
-        track.start,
-        track.terrain,
-        track,
-      ),
+      ...this.librarySnapshot(),
+      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
       raceLighting: track.lighting,
       notice: null,
     })
@@ -1356,115 +1384,114 @@ case 'select-track-for-race':
 
   private closeOverlay(): void {
     const overlay = this.state.overlay
+    if (this.closePrimaryOverlay(overlay) || this.closeNearbyOverlay(overlay) ||
+      this.closeCupOverlay(overlay) || this.closeNameAndPauseOverlay(overlay) ||
+      this.closeTrackLibraryOverlay(overlay) || this.closeRaceSetupAndOptions(overlay)) return
+    this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+  }
+
+  private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'garage') {
-      this.update({ ...this.state, overlay: overlay.returnTo === 'race-setup' ? { type: 'race-setup' } : overlay.returnTo === 'cup' ? { type: 'cup', view: 'weekly' } : { type: 'none' }, notice: null })
-      return
+      const next = overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
+      this.update({ ...this.state, overlay: next, notice: null })
+      return true
     }
     if (overlay.type === 'editor-exit') {
       this.editorExitFlow.resolve('cancel')
-      return
+      return true
     }
     if (overlay.type === 'track-market') {
       this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
-      return
+      return true
     }
     if (overlay.type === 'track-publication' || overlay.type === 'track-share' || overlay.type === 'track-delete') {
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
-      return
+      return true
     }
-    if (overlay.type === 'nearby' && overlay.shareReturnTo) {
+    return false
+  }
+
+  private closeNearbyOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type !== 'nearby') return false
+    if (overlay.shareReturnTo) {
       this.update({ ...this.state, overlay: overlay.shareReturnTo, notice: null })
       if (this.state.mode === 'race') this.dependencies.nearby?.close()
-      return
+      return true
     }
-    if (overlay.type === 'nearby') {
-      // All dismiss paths (including platform Back/Escape) share this policy.
-      // Keep the overlay type unchanged so update() does not close the room.
-      if (overlay.confirmLeave) {
-        this.update({ ...this.state, overlay: { type: 'nearby' } })
-        return
-      }
-      const status = this.dependencies.nearby?.snapshot()
-      const connectedRace = status?.purpose === 'race' &&
-        (status.phase === 'hosting' || status.phase === 'waiting' ||
-          status.phase === 'preparing' || status.phase === 'lobby' || status.phase === 'staging')
-      if (connectedRace || (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined)) {
-        this.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
-        return
-      }
+    if (overlay.confirmLeave) {
+      this.update({ ...this.state, overlay: { type: 'nearby' } })
+      return true
     }
+    const status = this.dependencies.nearby?.snapshot()
+    const connectedRace = status?.purpose === 'race' &&
+      (status.phase === 'hosting' || status.phase === 'waiting' || status.phase === 'preparing' ||
+        status.phase === 'lobby' || status.phase === 'staging')
+    if (connectedRace || (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined)) {
+      this.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
+    }
+    return true
+  }
+
+  private closeCupOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'cup-final' || overlay.type === 'results') {
       this.dispatch({ type: 'go-home' })
-      return
+      return true
     }
-    if (overlay.type === 'cup') {
-      this.update({ ...this.state, overlay: overlay.returnTo === 'nearby' ? { type: 'nearby' } : overlay.view ? { type: 'cup' } : { type: 'none' }, notice: null })
-      return
-    }
+    if (overlay.type !== 'cup') return false
+    const next = overlay.returnTo === 'nearby' ? { type: 'nearby' as const } : overlay.view ? { type: 'cup' as const } : { type: 'none' as const }
+    this.update({ ...this.state, overlay: next, notice: null })
+    return true
+  }
+
+  private closeNameAndPauseOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'player-name') {
-      if (overlay.saving) return
+      if (overlay.saving) return true
       if (overlay.returnTo) this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       else if (this.state.preferences.displayName) this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
-      return
+      return true
     }
     if (overlay.type === 'track-name') {
-      this.update({
-        ...this.state,
-        overlay: overlay.returnTo,
-        notice: null,
-      })
-      return
+      this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      return true
     }
     if (overlay.type === 'pause' && this.beforeNearbyTrack !== undefined) {
       this.dispatch({ type: 'resume-race' })
-      return
+      return true
     }
-    if (overlay.type === 'track-library' && overlay.purpose === 'cup') {
-      this.update({ ...this.state, overlay: { type: 'cup',
-        ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}), ...(overlay.cupView ? { view: overlay.cupView } : {}) }, notice: null })
-      return
+    return false
+  }
+
+  private closeTrackLibraryOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type !== 'track-library') return false
+    if (overlay.purpose === 'cup') {
+      this.update({ ...this.state, overlay: { type: 'cup', ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}), ...(overlay.cupView ? { view: overlay.cupView } : {}) }, notice: null })
+      return true
     }
-    if (overlay.type === 'track-library' && overlay.purpose === 'nearby') {
+    if (overlay.purpose === 'nearby') {
       this.update({ ...this.state, overlay: { type: 'results' }, notice: null })
-      return
+      return true
     }
-    if (overlay.type === 'track-library' && overlay.purpose === 'nearby-host') {
+    if (overlay.purpose === 'nearby-host') {
       this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
-      return
+      return true
     }
+    return false
+  }
+
+  private closeRaceSetupAndOptions(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'race-setup') {
       this.update({
         ...this.state,
-        // A quick race started from the editor returns there, not to the picker.
-        overlay: this.state.mode === 'editor'
-          ? { type: 'none' }
-          : { type: 'track-library', purpose: 'race' },
+        overlay: this.state.mode === 'editor' ? { type: 'none' } : { type: 'track-library', purpose: 'race' },
         notice: null,
       })
-      return
+      return true
     }
-    if (overlay.type === 'options') {
-      this.cloudError = null
-      this.update({
-        ...this.state,
-        ...(this.state.mode === 'home' && this.dependencies.personalSync ? this.librarySnapshot() : {}),
-        overlay:
-          overlay.returnTo === 'race-setup'
-            ? { type: 'race-setup' }
-            : overlay.returnTo === 'race'
-              ? { type: 'pause' }
-              : overlay.returnTo === 'editor'
-                ? { type: 'editor-menu' }
-                : { type: 'none' },
-        notice: null,
-      })
-      return
-    }
-    this.update({
-      ...this.state,
-      overlay: { type: 'none' },
-      notice: null,
-    })
+    if (overlay.type !== 'options') return false
+    this.cloudError = null
+    const next = overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'race' ? { type: 'pause' as const } : overlay.returnTo === 'editor' ? { type: 'editor-menu' as const } : { type: 'none' as const }
+    this.update({ ...this.state, ...(this.state.mode === 'home' && this.dependencies.personalSync ? this.librarySnapshot() : {}), overlay: next, notice: null })
+    return true
   }
 
   private overlayReturn(): OverlayReturn {
@@ -1617,16 +1644,24 @@ case 'select-track-for-race':
     const cloud = this.dependencies.cloudProgress
     const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
     const history = owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
-    const { pendingActivities, pendingRewards, queueError } = this.pendingCloudQueueCounts(owner)
+    const queues = this.pendingCloudQueueCounts(owner)
+    return this.createCloudSyncInfo(owner, history, queues)
+  }
+
+  private createCloudSyncInfo(
+    owner: string | undefined,
+    history: NonNullable<AppController['syncHistory']> | undefined,
+    queues: ReturnType<AppController['pendingCloudQueueCounts']>,
+  ): CloudSyncInfo {
     return {
       enabled: this.dependencies.personalSync?.enabled() ?? false,
       busy: this.cloudBusy,
       lastAttempt: history?.lastAttempt ?? null,
       lastSuccess: history?.lastSuccess ?? null,
-      lastError: queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
+      lastError: queues.queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
       lastResult: history?.lastResult ?? null,
-      pendingActivities,
-      pendingRewards,
+      pendingActivities: queues.pendingActivities,
+      pendingRewards: queues.pendingRewards,
       rewardIntegrity: this.rewardHistory?.owner === owner ? this.rewardHistory?.integrity ?? null : null,
       startupFollowupPending: this.startupFollowupPending && this.followupOwner === owner,
       nextRetryAt: this.followupOwner === owner ? this.followupRetryAt : null,
@@ -2024,46 +2059,70 @@ case 'select-track-for-race':
   }
 
   private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
-    this.runCloudMutation(async cloud => {
-      const userId = cloud.snapshot()?.userId
-      const epoch = cloud.accountEpoch?.()
-      const rewards = new Map<PaintReward['color'], number>()
-      const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
-      try {
-        for (const claim of claims) {
-          if (this.destroyed || !this.economyAvailable() || this.state.overlay.type !== 'quests' || !sameAccount()) break
-          const before = cloud.snapshot()?.progress
-          if (!before || before.ledger[claim.period].id !== claim.periodId ||
-              before.ledger[claim.period].claimed.includes(claim.reward)) break
-          const result = await cloud.claim(claim)
-          if (!sameAccount() || result.userId !== userId) break
-          const transaction = result.transaction
-          if (!transaction) {
-            if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
-              throw new Error('Claim committed without a ledger receipt. Check your paint history.')
-            }
-            break
-          }
-          if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
-            throw new Error('Claim returned an unexpected ledger receipt.')
-          }
-          for (const color of PAINT_IDS) {
-            const count = transaction.delta[color] ?? 0
-            if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
-          }
-        }
-      } finally {
-        if (!this.destroyed && this.state.overlay.type === 'quests' && sameAccount()) {
-          const receipt = PAINT_IDS.flatMap(color => {
-            const count = rewards.get(color)
-            return count ? [{ color, count }] : []
-          })
-          if (period || receipt.length) this.update({ ...this.state,
-            ...(period ? { overlay: { type: 'quests' as const, period } } : {}),
-            ...(receipt.length ? { questRedemption: receipt } : {}) })
-        }
+    this.runCloudMutation(cloud => this.processCloudQuestClaims(cloud, claims, period))
+  }
+
+  private async processCloudQuestClaims(cloud: CloudProgressPort, claims: readonly QuestClaim[], period?: QuestPeriod): Promise<void> {
+    const userId = cloud.snapshot()?.userId
+    const epoch = cloud.accountEpoch?.()
+    const rewards = new Map<PaintReward['color'], number>()
+    const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
+    try {
+      for (const claim of claims) {
+        if (!this.canContinueQuestClaims(sameAccount)) break
+        const shouldContinue = await this.claimOneQuestReward(cloud, claim, userId, sameAccount, rewards)
+        if (!shouldContinue) break
       }
+    } finally {
+      this.publishQuestClaimReceipt(sameAccount, rewards, period)
+    }
+  }
+
+  private canContinueQuestClaims(sameAccount: () => boolean): boolean {
+    return !this.destroyed && this.economyAvailable() && this.state.overlay.type === 'quests' && sameAccount()
+  }
+
+  private async claimOneQuestReward(
+    cloud: CloudProgressPort,
+    claim: QuestClaim,
+    userId: string | undefined,
+    sameAccount: () => boolean,
+    rewards: Map<PaintReward['color'], number>,
+  ): Promise<boolean> {
+    const before = cloud.snapshot()?.progress
+    if (!before || before.ledger[claim.period].id !== claim.periodId || before.ledger[claim.period].claimed.includes(claim.reward)) return false
+    const result = await cloud.claim(claim)
+    if (!sameAccount() || result.userId !== userId) return false
+    const transaction = result.transaction
+    if (!transaction) {
+      if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
+        throw new Error('Claim committed without a ledger receipt. Check your paint history.')
+      }
+      return false
+    }
+    if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
+      throw new Error('Claim returned an unexpected ledger receipt.')
+    }
+    for (const color of PAINT_IDS) {
+      const count = transaction.delta[color] ?? 0
+      if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
+    }
+    return true
+  }
+
+  private publishQuestClaimReceipt(
+    sameAccount: () => boolean,
+    rewards: Map<PaintReward['color'], number>,
+    period: QuestPeriod | undefined,
+  ): void {
+    if (this.destroyed || this.state.overlay.type !== 'quests' || !sameAccount()) return
+    const receipt = PAINT_IDS.flatMap(color => {
+      const count = rewards.get(color)
+      return count ? [{ color, count }] : []
     })
+    if (period || receipt.length) this.update({ ...this.state,
+      ...(period ? { overlay: { type: 'quests' as const, period } } : {}),
+      ...(receipt.length ? { questRedemption: receipt } : {}) })
   }
 
   private runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
@@ -2189,7 +2248,17 @@ case 'select-track-for-race':
   }
 
   private update(state: AppSnapshot): void {
-    // Every ordinary state transition ends the temporary slider preview.
+    const normalizedEditor = this.normalizeEditorState(state)
+    const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
+    const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
+    const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
+    const restoredTrack = this.restoreNearbyTrack(normalizedEditor, leavingRace)
+    const normalized = this.attachQuestPresentation(restoredTrack)
+    this.state = normalized
+    this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
+  }
+
+  private normalizeEditorState(state: AppSnapshot): AppSnapshot {
     if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
     let editorUi = state.editorUi
     const readOnly = state.mode === 'editor' && isSharedTrack(state.currentTrack)
@@ -2197,7 +2266,7 @@ case 'select-track-for-race':
     if (readOnly && editorUi.tool !== 'pan') {
       editorUi = { ...editorUi, tool: 'pan' }
     } else if ((leavingPreview && editorUi.tool === 'pan') ||
-        (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
+      (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
       editorUi = { ...editorUi, tool: 'draw' }
     }
     if (editorUi.selectedScenery && (state.mode !== 'editor' || editorUi.tool !== 'tree' || readOnly ||
@@ -2205,49 +2274,65 @@ case 'select-track-for-race':
       editorUi = { ...editorUi, selectedScenery: null }
     }
     if (editorUi.sceneryChoice !== undefined) {
-      editorUi = {
-        ...editorUi,
-        sceneryChoice: normalizeEditorSceneryChoice(editorUi.sceneryChoice, state.editor.environmentId),
-      }
+      editorUi = { ...editorUi, sceneryChoice: normalizeEditorSceneryChoice(editorUi.sceneryChoice, state.editor.environmentId) }
     }
-    let normalized = editorUi === state.editorUi ? state : { ...state, editorUi }
-    const enteringHome = this.state.mode !== 'home' && normalized.mode === 'home'
-    const leavingRace = this.state.mode === 'race' && normalized.mode !== 'race'
-    const leavingLobby = this.state.overlay.type === 'nearby' && normalized.overlay.type !== 'nearby' && normalized.mode !== 'race'
-    if (leavingRace && this.beforeNearbyTrack !== undefined) {
-      normalized = { ...normalized, currentTrack: this.beforeNearbyTrack }
-      this.beforeNearbyTrack = undefined
-    }
+    return editorUi === state.editorUi ? state : { ...state, editorUi }
+  }
+
+  private restoreNearbyTrack(state: AppSnapshot, leavingRace: boolean): AppSnapshot {
+    if (!leavingRace || this.beforeNearbyTrack === undefined) return state
+    const restored = { ...state, currentTrack: this.beforeNearbyTrack }
+    this.beforeNearbyTrack = undefined
+    return restored
+  }
+
+  private attachQuestPresentation(state: AppSnapshot): AppSnapshot {
     const quests = this.gameplayQuests()
     const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
     const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
     const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
-    normalized = { ...normalized, quests, featureLab: this.hasFeatureLab(),
-      ...(!quests && normalized.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
-      ...(completed ? { questCompletion: { count: newlyReady } } : {}) }
-    // Only a confirmed cloud award can open the reveal, and never during play or another dialog.
+    let normalized: AppSnapshot = {
+      ...state,
+      quests,
+      featureLab: this.hasFeatureLab(),
+      ...(!quests && state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
+      ...(completed ? { questCompletion: { count: newlyReady } } : {}),
+    }
     const owner = this.dependencies.cloudProgress?.snapshot()?.userId
-    if (normalized.overlay.type === 'racer-reward' && owner !== normalized.overlay.owner) {
-      normalized = { ...normalized, overlay: { type: 'none' } }
-    }
-    if (normalized.mode === 'home' && normalized.overlay.type === 'none' && this.cloudForeground &&
-        owner && quests && !quests.readOnly && !quests.error) {
-      const pending = quests.racerCards?.filter(card => !card.revealed &&
-        !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
-      if (pending) {
-        this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
-        normalized = { ...normalized, overlay: { type: 'racer-reward', owner, week: pending.week } }
-      }
-    }
-    this.state = normalized
+    normalized = this.reconcileRacerRewardOverlay(normalized, owner)
+    return this.presentPendingRacerReward(normalized, owner, quests)
+  }
+
+  private reconcileRacerRewardOverlay(state: AppSnapshot, owner: string | undefined): AppSnapshot {
+    if (state.overlay.type !== 'racer-reward' || owner === state.overlay.owner) return state
+    return { ...state, overlay: { type: 'none' } }
+  }
+
+  private presentPendingRacerReward(state: AppSnapshot, owner: string | undefined, quests: QuestSnapshot | undefined): AppSnapshot {
+    if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.cloudForeground || !owner ||
+      !quests || quests.readOnly || quests.error) return state
+    const pending = quests.racerCards?.filter(card => !card.revealed &&
+      !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
+    if (!pending) return state
+    this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
+    return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
+  }
+
+  private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, leavingLobby: boolean): void {
     if (!this.canRunAutomaticSync()) this.pauseAutomaticSync()
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
-    this.events.publish({ type: 'state-changed', snapshot: normalized })
-    if (this.startupFollowupPending && normalized.mode === 'home' && normalized.overlay.type === 'none') {
+    this.events.publish({ type: 'state-changed', snapshot: state })
+    if (this.startupFollowupPending && state.mode === 'home' && state.overlay.type === 'none') {
       queueMicrotask(() => this.drainStartupFollowup())
-    } else if (enteringHome && this.usesCloudProgress() && (this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync)) {
+    } else if (enteringHome && this.shouldRequestStartupFollowup()) {
       queueMicrotask(() => { if (!this.destroyed) this.requestStartupFollowup() })
     }
+  }
+
+  private shouldRequestStartupFollowup(): boolean {
+    return this.usesCloudProgress() && Boolean(
+      this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync,
+    )
   }
 }
