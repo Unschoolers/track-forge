@@ -1,29 +1,36 @@
 import { CAR_IDS } from '../carId.js'
-import { RACER_CARD_RARITIES, racerCardOutfit, type RacerCardRarity } from './racerCards.js'
-import { VEHICLE_SKINS, VINTAGE_SKIN_ID, type VehicleSkinId } from './vehicleSkins.js'
-import { WEEKLY_EVENTS } from '../race/weeklyEvents.js'
+import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './racerCards.js'
+import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
+import { WEEKLY_EVENT_FEATURES } from '../race/weeklyEvents.js'
+import { PODIUM_AVATAR_FEATURE } from './outfits.js'
+import type { SeasonalFeature } from './seasonalFeature.js'
 
-/** Synthetic ranks are presentation inputs, never a persisted RacerCardAward. */
-export const FEATURE_LAB_CARD_RANKS = {
-  Common: 26, Rare: 6, 'Super Rare': 4, Legendary: 1,
-} as const satisfies Record<RacerCardRarity, number>
-export const FEATURE_LAB_CARD_ENTRANTS = 100
-
-/** Every seasonal skin must explicitly describe its practice adapter. */
-export const FEATURE_LAB_SKINS = {
-  [VINTAGE_SKIN_ID]: { practice: 'vintage', description: 'Cosmetic body for Yellow; identical physics and performance.' },
-} as const satisfies Record<VehicleSkinId, { practice: string; description: string }>
+/** The registry assembles authoritative production definitions, not a second seasonal catalog. */
+export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = []): readonly SeasonalFeature[] {
+  const features: SeasonalFeature[] = [...Object.values(VEHICLE_SKIN_FEATURES),
+    ...RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]), PODIUM_AVATAR_FEATURE,
+    ...WEEKLY_EVENT_FEATURES, ...quests]
+  const ids = new Set<string>()
+  for (const feature of features) {
+    const key = feature.kind + ':' + feature.id
+    if (ids.has(key)) throw new Error('Duplicate seasonal feature: ' + key)
+    ids.add(key)
+  }
+  return features
+}
 
 export function featureLabCatalog() {
   return {
     cards: CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => ({
-      id: racerCardOutfit(car, rarity), car, rarity, rank: FEATURE_LAB_CARD_RANKS[rarity], entrants: FEATURE_LAB_CARD_ENTRANTS,
+      id: racerCardOutfit(car, rarity), car, rarity, ...RACER_CARD_FEATURES[rarity].preview,
     }))),
-    skins: (Object.keys(FEATURE_LAB_SKINS) as VehicleSkinId[]).map(id => ({ id: id as VehicleSkinId, ...VEHICLE_SKINS[id], ...FEATURE_LAB_SKINS[id] })),
-    weeklyEvents: WEEKLY_EVENTS,
+    skins: (Object.keys(VEHICLE_SKIN_FEATURES) as VehicleSkinId[]).map(id => ({
+      id: id as VehicleSkinId, ...VEHICLE_SKIN_FEATURES[id].definition, ...VEHICLE_SKIN_FEATURES[id].preview,
+    })),
+    weeklyEvents: WEEKLY_EVENT_FEATURES.map(feature => feature.definition),
   }
 }
 
 export function isFeatureLabSkin(value: unknown): value is VehicleSkinId {
-  return typeof value === 'string' && Object.hasOwn(FEATURE_LAB_SKINS, value)
+  return typeof value === 'string' && Object.hasOwn(VEHICLE_SKIN_FEATURES, value)
 }

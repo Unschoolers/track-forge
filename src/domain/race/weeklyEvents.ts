@@ -1,3 +1,4 @@
+import type { SeasonalFeature } from '../progression/seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
 
@@ -17,17 +18,18 @@ export type WeeklyEventDefinition = {
 } & ({ readonly kind: 'special'; readonly car: CarId } | { readonly kind: 'standard'; readonly car?: CarId })
 
 /** Append future events here. Never edit an active or historical week. */
-export const WEEKLY_EVENTS: readonly WeeklyEventDefinition[] = [
+export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
   {
-    date: '2026-12-07',
-    id: 'vintage',
-    kind: 'special',
-    title: 'Vintage Cup',
-    car: 'yellow',
-    trackIds: ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly'],
-    extraReward: { skinId: 'yellow:vintage', topRank: 3 },
+    kind: 'weekly-cup', id: 'vintage',
+    definition: {
+      date: '2026-12-07', id: 'vintage', kind: 'special', title: 'Vintage Cup', car: 'yellow',
+      trackIds: ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly'],
+      extraReward: { skinId: 'yellow:vintage', topRank: 3 },
+    },
+    preview: { mode: 'placement' },
   },
 ]
+export const WEEKLY_EVENTS = WEEKLY_EVENT_FEATURES.map(feature => feature.definition)
 
 // The first standard cycle was explicitly reordered; later cycles retain CAR_IDS.
 const FIRST_STANDARD_CYCLE: readonly CarId[] = ['blue', 'yellow', 'green', 'red']

@@ -1,10 +1,17 @@
+import type { SeasonalFeature } from './seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 export type OutfitSelection = Readonly<Partial<Record<CarId, string>>>
 export const MAX_COLLECTIBLE_OUTFITS = 128
 
 export function defaultOutfit(car: CarId): string { return car + ':default' }
-export function podiumOutfit(car: CarId): string { return car + ':podium-racer' }
+export const PODIUM_AVATAR_FEATURE = {
+  kind: 'podium-avatar', id: 'podium-racer',
+  definition: { suffix: 'podium-racer', topRank: 3, rarity: 'Legendary' },
+  preview: { description: 'Worldwide Weekly Cup podium reward; cosmetic avatar.' },
+} as const satisfies SeasonalFeature<'podium-avatar'>
+export function podiumOutfit(car: CarId): string { return car + ':' + PODIUM_AVATAR_FEATURE.definition.suffix }
+export function qualifiesForPodiumAvatar(rank: number): boolean { return rank <= PODIUM_AVATAR_FEATURE.definition.topRank }
 export function isRetiredParticipationOutfit(id: unknown): boolean {
   return typeof id === 'string' && /^(blue|red|green|yellow):world-cup-racer$/.test(id)
 }
