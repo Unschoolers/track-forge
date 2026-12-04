@@ -96,6 +96,7 @@ export function createResultsModal(
       `Ghost · ${result.ghostPlayerTuning.revision} · ${playerTuningLabel(result.ghostPlayerTuning)}`))
     frame.body.append(builds)
   }
+  function appendRaceDetails(): void {
   const detailsBar = element('div', 'results-details-bar')
   addSplitsDetails(frame, result, detailsBar)
   if (result.scoreSaveFailed) {
@@ -137,6 +138,8 @@ export function createResultsModal(
     detailsBar.append(replayStatus)
   }
   frame.body.append(detailsBar)
+  }
+  appendRaceDetails()
   // A single freshly recorded time repeats the finish/standings. Keep history
   // available only when there is another run worth comparing.
   if (result.highScores.some(score => result.playerTime === null || Math.abs(score.time - result.playerTime) > 0.0005)) {
