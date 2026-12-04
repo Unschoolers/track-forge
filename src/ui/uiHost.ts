@@ -65,6 +65,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
+  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
 
@@ -109,6 +110,10 @@ export class DomUiHost implements UiHost {
   private lastUpdateCheckAt = Number.NEGATIVE_INFINITY
   private updateCheckGeneration = 0
   private previousOverlayType: AppSnapshot['overlay']['type'] = 'none'
+  private marketAccount: string | undefined
+  private marketEpoch: number | undefined
+  private marketBackupsAllowed: boolean | undefined
+  private marketMode: AppSnapshot['mode'] | undefined
   private trackLibraryViewState: TrackLibraryViewState | undefined
   private nearbyLobbyViewState: NearbyLobbyViewState | undefined
   private readonly noticeTimers = new Set<ReturnType<typeof setTimeout>>()
@@ -372,6 +377,12 @@ export class DomUiHost implements UiHost {
     }
     this.syncNotices(state, previous)
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
+    if (previous?.overlay.type === 'track-market' && state.overlay.type === 'track-market' &&
+        this.marketAccount === this.runtime.cloudProgress?.snapshot()?.userId &&
+        this.marketEpoch === this.runtime.cloudProgress?.accountEpoch?.() &&
+        this.marketBackupsAllowed === this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed &&
+        this.marketMode === state.mode && previous.mode === state.mode &&
+        this.root.querySelector('.track-market-modal')) return
     // Preserve the in-progress flip through inventory refreshes for the same award.
     if (previous?.overlay.type === 'racer-reward' && state.overlay.type === 'racer-reward' &&
         previous.overlay.owner === state.overlay.owner && previous.overlay.week === state.overlay.week &&
@@ -746,8 +757,15 @@ export class DomUiHost implements UiHost {
         frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
         return frame.overlay
       }
-      case 'track-market':
-        return createTrackMarketModal(this.runtime.cloudProgress, close, content => this.controller.dispatch({ type: 'import-track', content, preserveUi: true }))
+      case 'track-market': {
+        this.marketAccount = this.runtime.cloudProgress?.snapshot()?.userId
+        this.marketEpoch = this.runtime.cloudProgress?.accountEpoch?.()
+        this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
+        this.marketMode = state.mode
+        return createTrackMarketModal(this.runtime.cloudProgress, close,
+          (content, owner, epoch, isCurrent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent) ??
+            Promise.reject(new Error('Track import is unavailable.')))
+      }
       case 'track-publication': {
         const track = state.overlay.track
         const path = this.runtime.geometry.get(track).path

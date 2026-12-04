@@ -319,14 +319,25 @@ export class AppController {
   /** Import a native file and resolve only after its library write and UI update finish. */
   importIncomingTrack(content: string): Promise<void> {
     const operation = this.incomingTrackImports.then(async () => {
-      await this.waitForImportAvailability()
       if (this.destroyed) return
-      return this.importTrack(content, this.shouldPreserveNativeImportUi())
+      return this.importTrack(content, () => this.shouldPreserveNativeImportUi())
     })
     this.incomingTrackImports = operation.catch((error: unknown) => {
       console.error('Incoming track import failed unexpectedly.', error)
     })
     return operation
+  }
+
+  /** Marketplace imports are account-bound and resolve only after the shared import commits. */
+  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+    const cloud = this.dependencies.cloudProgress
+    const sameAccount = (): boolean => {
+      const account = cloud?.snapshot()
+      return Boolean(account?.userId === owner && account.trackBackupsAllowed && cloud?.accountEpoch?.() === epoch)
+    }
+    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent())
+    if (!result.ok) throw new Error(result.message)
+    if (!this.destroyed && sameAccount() && isCurrent()) this.update({ ...this.state, ...this.librarySnapshot() })
   }
 
   async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
@@ -362,33 +373,49 @@ export class AppController {
     })
   }
 
-  private importTrack(content: string, preserveUi = false): Promise<void> {
-    if (this.destroyed) return Promise.resolve()
-    if (this.persistencePending || this.state.cupPublishing) {
-      return this.waitForImportAvailability().then(() => this.importTrack(content, preserveUi))
-    }
-    const overlay = this.state.overlay
+  private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
+    onStart?: () => void): Promise<TrackMutationResult> {
+    await this.waitForImportAvailability()
+    if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
+    // Multiple waiters can wake together; only the first may claim the released gate.
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart)
+    if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
+    // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
-    this.update({ ...this.state, notice: preserveUi ? 'Opening track file…' : 'Saving track library…' })
-    const imported = parseSharedTrackImport(content).then((parsed): Persistence<TrackMutationResult> => {
+    try {
+      onStart?.()
+      const parsed = await parseSharedTrackImport(content)
       if (!parsed.ok) return parsed
-      if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
       const track = {
         ...parsed.track,
         ...(parsed.signedSource ? { signedSource: parsed.signedSource } : {}),
         ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}),
       }
-      return this.library.importShared(track)
-    })
-    return imported.then(result => {
+      if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
+      if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
+      return await this.library.importShared(track)
+    } finally {
+      finishPersistence()
+    }
+  }
+
+  private importTrack(content: string, keepUi: boolean | (() => boolean) = false): Promise<void> {
+    if (this.destroyed) return Promise.resolve()
+    let keepCurrentUi = typeof keepUi === 'boolean' ? keepUi : false
+    let overlay: AppSnapshot['overlay'] | undefined
+    return this.importSharedTrack(content, undefined, () => {
+      overlay = this.state.overlay
+      keepCurrentUi = typeof keepUi === 'function' ? keepUi() : keepUi
+      this.update({ ...this.state, notice: keepCurrentUi ? 'Opening track file…' : 'Saving track library…' })
+    }).then(result => {
       if (this.destroyed) return
-      if (preserveUi) {
+      if (keepCurrentUi) {
         this.update({
           ...this.state,
           ...(result.ok ? this.librarySnapshot() : {}),
           notice: result.ok ? `Imported "${result.track.name}" to your library.` : result.message,
         })
-      } else if (result.ok && result.track.creatorChallenge && this.state.overlay === overlay &&
+      } else if (result.ok && result.track.creatorChallenge && overlay !== undefined && this.state.overlay === overlay &&
           overlay.type === 'track-library' && overlay.purpose === 'race') {
         this.selectTrackForRace(result.track.id)
       } else {
@@ -397,7 +424,7 @@ export class AppController {
     }).catch((error: unknown) => {
       console.error('Incoming track import transaction failed unexpectedly.', error)
       if (!this.destroyed) this.update({ ...this.state, notice: 'Track import failed. Try opening the file again from Files.' })
-    }).finally(finishPersistence)
+    })
   }
 
   private shouldPreserveNativeImportUi(): boolean {
@@ -426,7 +453,8 @@ export class AppController {
 
   dispatch(command: AppCommand): void {
     // Do not allow another edit, navigation or share response to race a commit.
-    if (this.persistencePending || this.destroyed || this.state.cupPublishing) return
+    const closeMarketDuringCommit = this.persistencePending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
+    if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.editorExitFlow.intercept(command)) return
     switch (command.type) {
       case 'go-home':

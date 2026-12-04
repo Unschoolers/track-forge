@@ -2,8 +2,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CloudProgressPort, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
+import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { Preferences } from '@/application/ports/storage'
+import { createEditorState } from '@/domain/editor/editorState'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { asTrackId } from '@/domain/model'
+import { DomUiHost, type UiControllerPort } from '@/ui/uiHost'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
+import { createUiRuntime } from './uiRuntime'
 
 vi.mock('@/infrastructure/export/trackExport', () => ({ serializeSharedTrack: vi.fn(async () => 'signed track') }))
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
@@ -41,7 +48,7 @@ function control(root: HTMLElement, action: string): HTMLButtonElement {
 }
 function browse() {
   const { cloud, client } = fixture()
-  const importCopy = vi.fn()
+  const importCopy = vi.fn(async () => undefined)
   const root = createTrackMarketModal(client, vi.fn(), importCopy)
   document.body.append(root)
   return { root, cloud, importCopy }
@@ -94,20 +101,112 @@ it('sets, reverses and withdraws one vote, updating the score after server ackno
   expect(cloud.votePublicTrack).toHaveBeenLastCalledWith(other.trackId, other.revision, 0)
 })
 
-it('downloads through the existing import path and cancels if the screen closes', async () => {
+it('downloads through the existing import path and ignores a late response after close', async () => {
   const { root, cloud, importCopy } = browse()
   const download = 'market-download-' + other.trackId
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   control(root, download).click()
-  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded'))
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function)))
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   let finish!: (item: PublicTrackListing & { content: string }) => void
   cloud.downloadPublicTrack.mockImplementation(() => new Promise(resolve => { finish = resolve }))
   control(root, download).click()
   root.remove()
   finish({ ...other, content: 'cancelled' })
-  await vi.waitFor(() => expect(root.textContent).toContain('cancelled'))
+  await vi.waitFor(() => expect(cloud.downloadPublicTrack).toHaveBeenCalledTimes(2))
   expect(importCopy).toHaveBeenCalledTimes(1)
+  expect(root.textContent).not.toContain('cancelled')
+})
+
+it('keeps the filtered second page, focus and scroll through a deferred failed import, then allows retry', async () => {
+  const { root, cloud, importCopy } = browse()
+  cloud.listPublicTracks.mockImplementation(async (cursor, _sort, search = '') => ({
+    items: cursor && search === 'alex' ? [{ ...other, name: 'Alex Coast' }] : [mine],
+    ...(cursor ? {} : { cursor: 'page-2' }),
+  }))
+  await vi.waitFor(() => expect(root.querySelectorAll('.track-card')).toHaveLength(1))
+  control(root, 'market-search-toggle').click()
+  const search = root.querySelector<HTMLInputElement>('[data-action="market-search-input"]')
+  if (!search) throw new Error('Missing search input')
+  search.value = 'alex'
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex'))
+  await vi.waitFor(() => expect(control(root, 'market-more').disabled).toBe(false))
+  control(root, 'market-more').click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Page 2'))
+  const download = control(root, 'market-download-' + other.trackId)
+  const body = root.querySelector<HTMLElement>('.modal-body')
+  if (!body) throw new Error('Missing marketplace body')
+  body.scrollTop = 147
+  download.focus()
+  let rejectImport!: (error: Error) => void
+  importCopy.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectImport = reject }))
+  download.click()
+  await vi.waitFor(() => expect(download.getAttribute('aria-disabled')).toBe('true'))
+  expect(root.querySelector('[data-action="market-search-input"]')).toBe(search)
+  expect(document.activeElement).toBe(download)
+  expect(body.scrollTop).toBe(147)
+  expect(root.textContent).toContain('Page 2')
+  expect(search.value).toBe('alex')
+  rejectImport(new Error('Library write failed.'))
+  await vi.waitFor(() => expect(root.textContent).toContain('Library write failed.'))
+  expect(root.querySelector('[data-action="market-search-input"]')).toBe(search)
+  expect(control(root, 'market-download-' + other.trackId)).toBe(download)
+  expect(root.textContent).toContain('Page 2')
+  expect(search.value).toBe('alex')
+  expect(download.hasAttribute('aria-disabled')).toBe(false)
+  importCopy.mockImplementationOnce(async () => undefined)
+  download.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Imported a read-only copy'))
+})
+
+it('keeps the mounted marketplace node while its host receives import progress', async () => {
+  const { client } = fixture()
+  let canBackUp = true
+  const hostClient = { ...client, snapshot: () => ({ userId: '123', trackBackupsAllowed: canBackUp }) } as CloudProgressPort
+  const route = createStarterTrack(asTrackId('market-host'), 1)
+  const preferences: Preferences = { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
+  let state: AppSnapshot = {
+    mode: 'home', paused: false, overlay: { type: 'track-market' }, tracks: [route], currentTrack: route,
+    editor: createEditorState(route.points, route.trees),
+    editorUi: { tool: 'draw', surface: 'street', structure: 'overpass', terrainBrush: { mode: 'raise', radius: 48 }, grid: false, cameraRequest: null, selectedCrossing: null, selectedPoint: null },
+    preferences, scoresByTrack: {}, notice: null,
+  }
+  let changed!: (next: AppSnapshot) => void
+  let finishImport!: () => void
+  const controller: UiControllerPort = {
+    snapshot: () => state,
+    dispatch: vi.fn<(command: AppCommand) => void>(),
+    importMarketplaceTrack: vi.fn(() => new Promise<void>(resolve => { finishImport = resolve })),
+    subscribe: listener => { changed = listener; return () => undefined },
+  }
+  const root = document.createElement('div')
+  document.body.append(root)
+  const runtime = { ...createUiRuntime(), cloudProgress: hostClient }
+  const host = new DomUiHost(root, controller, runtime)
+  host.mount()
+  try {
+    const modal = root.querySelector('.track-market-modal')
+    await vi.waitFor(() => expect(control(root, 'market-download-' + other.trackId).disabled).toBe(false))
+    control(root, 'market-download-' + other.trackId).click()
+    await vi.waitFor(() => expect(controller.importMarketplaceTrack).toHaveBeenCalled())
+    state = { ...state, notice: 'Import is committing.' }
+    changed(state)
+    expect(root.querySelector('.track-market-modal')).toBe(modal)
+    expect(root.textContent).toContain('Page 1')
+    finishImport()
+    await vi.waitFor(() => expect(control(root, 'market-download-' + other.trackId).disabled).toBe(false))
+    canBackUp = false
+    state = { ...state, notice: 'Capability changed.' }
+    changed(state)
+    const unavailableModal = root.querySelector('.track-market-modal')
+    expect(unavailableModal).not.toBe(modal)
+    expect(unavailableModal?.textContent).toContain('Marketplace unavailable')
+    canBackUp = true
+    state = { ...state, mode: 'editor' }
+    changed(state)
+    expect(root.querySelector('.track-market-modal')).not.toBe(unavailableModal)
+  } finally { host.destroy() }
 })
 
 it('publishes the selected track without a dropdown, and unpublishes the exact owned listing', async () => {
@@ -165,7 +264,7 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
       ...other, trackId: String(start + i).padStart(64, '0'), name: 'Circuit ' + (start + i),
     })), ...(start + 25 < 10_000 ? { cursor: String(start + 25) } : {}) }
   })
-  const root = createTrackMarketModal({ ...client, listPublicTracks }, vi.fn(), vi.fn())
+  const root = createTrackMarketModal({ ...client, listPublicTracks }, vi.fn(), vi.fn(async () => undefined))
   document.body.append(root)
   await vi.waitFor(() => expect(control(root, 'market-more').disabled).toBe(false))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)
