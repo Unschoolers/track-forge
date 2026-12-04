@@ -7,7 +7,8 @@ import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleO
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
-import { earnedSeasonalAvatars, type SeasonalProgress } from './seasonal.js';
+import type { SeasonalProgress } from './seasonal.js';
+import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
 
 export interface PlayerProgress {
   id: "progress";
@@ -152,4 +153,15 @@ export function publicProgress(current: PlayerProgress) {
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}) };
+}
+
+/** Read-only presentation metadata; legacy completed events keep a Common reveal. */
+function earnedSeasonalAvatars(current: PlayerProgress): AvatarReward[] {
+  const rewards = new Map<string, AvatarReward>()
+  for (const event of current.seasonalProgress ?? []) {
+    const id = event.rewardOutfitId
+    if (!event.completed || !id || !current.ownedOutfits.includes(id) || isRetiredParticipationOutfit(id)) continue
+    rewards.set(id, event.avatarReward ?? { outfitId: id, label: id.split(':')[1] ?? id, rarity: 'Common' })
+  }
+  return [...rewards.values()]
 }

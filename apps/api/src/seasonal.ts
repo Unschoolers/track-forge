@@ -61,13 +61,3 @@ export function advanceSeasonal(current: PlayerProgress, catalog: readonly Seaso
 }
 
 
-/** Read-only presentation metadata; legacy completed events keep a Common reveal. */
-export function earnedSeasonalAvatars(current: PlayerProgress): AvatarReward[] {
-  const rewards = new Map<string, AvatarReward>()
-  for (const event of current.seasonalProgress ?? []) {
-    const id = event.rewardOutfitId
-    if (!event.completed || !id || !current.ownedOutfits.includes(id)) continue
-    rewards.set(id, event.avatarReward ?? { outfitId: id, label: id.split(':')[1] ?? id, rarity: 'Common' })
-  }
-  return [...rewards.values()]
-}

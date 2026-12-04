@@ -1,9 +1,9 @@
 import { seasonalFeatureRegistry, isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { visitSeasonalFeature, type SeasonalFeature, type SeasonalFeatureAdapters } from '@/domain/progression/seasonalFeature'
-import { advanceSeasonalQuestCount, seasonalQuestRarity } from '@/domain/progression/seasonalQuest'
+import { advanceSeasonalQuestCount, seasonalAvatarReward } from '@/domain/progression/seasonalQuest'
 import { cardRewardReveal, podiumAvatarReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { racerCardOutfit } from '@/domain/progression/racerCards'
-import { outfitCar, qualifiesForPodiumAvatar } from '@/domain/progression/outfits'
+import { qualifiesForPodiumAvatar } from '@/domain/progression/outfits'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
@@ -69,8 +69,6 @@ function cupPreview(feature: SeasonalFeature<'weekly-cup'>, reveal: Reveal): HTM
 function questPreview(feature: SeasonalFeature<'seasonal-quest'>, reveal: Reveal): HTMLElement {
   const event = feature.definition
   const section = createUiSurface('section', 'admin-case', 'dense')
-  const car = outfitCar(event.outfitId)
-  if (!car) throw new Error('Invalid seasonal avatar: ' + event.outfitId)
   let count = 0
   const status = element('p', 'modal-subtitle')
   const activity: QuestEvent = event.activity === 'build' ? { kind: 'build', trackId: 'preview' } : { kind: 'race', activities: [event.activity] }
@@ -84,7 +82,7 @@ function questPreview(feature: SeasonalFeature<'seasonal-quest'>, reveal: Reveal
     update()
   }, 'tf-menu-action')
   const inspect = button('Reveal avatar', 'lab-quest-reveal-' + event.id, () => {
-    reveal(seasonalAvatarReveal(car, event.outfitId, event.title, seasonalQuestRarity(event), false, true), inspect)
+    reveal(seasonalAvatarReveal(seasonalAvatarReward(event), false, true), inspect)
   }, 'tf-menu-action')
   const reset = button('Reset simulation', 'lab-quest-reset-' + event.id, () => { count = 0; update() }, 'tf-menu-action')
   section.append(element('h3', '', event.title),
