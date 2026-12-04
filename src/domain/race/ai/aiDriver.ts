@@ -198,6 +198,35 @@ function pursuitSteering(vehicle: RaceVehicle, ai: AiDriverState, desiredAngle: 
   return { unclampedSteering, desiredSteer, steer }
 }
 
+function planPursuitTarget(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, difficulty: DifficultyId, hardProfile: CarDrivingProfile, tuning: { lookAhead: number }, arcadePavement: boolean, sweep: number, racingPace: number, reversed: boolean, corner: ReturnType<typeof planCornerTactics>) {
+  // A dynamic chassis needs a speed-scaled pursuit point on the road. When an
+  // AI misses the surface, shorten the target so it returns instead of drawing
+  // an enormous high-speed arc around a distant point.
+  const hardLookAhead = difficulty === 'hard'
+    ? hardProfile.hardLookAheadSamples : HARD_LOOKAHEAD_SAMPLES
+  const lookAheadSamples = Math.round(
+    context.onRoad
+      ? clamp(5 + vehicle.speed / 18 + tuning.lookAhead + hardLookAhead, 5, 22)
+      : 3,
+  )
+  const basePace = 1 - racingPace
+  const extraSamples = arcadePavement ? Math.round(
+    (HARD_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * SWEEP_LOOKAHEAD_SAMPLES) * basePace +
+    (RACING_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * RACING_PAVEMENT_SWEEP_SAMPLES) * racingPace,
+  ) : 0
+  const edgeRisk = pursuitEdgeRisk(vehicle, context, difficulty)
+  const pursuitSamples = Math.max(1, Math.round(
+    (lookAheadSamples + extraSamples) *
+      (1 - 0.5 * edgeRisk * (difficulty === 'hard' ? hardProfile.hardEdgeAvoidanceScale ?? 1 : 1)) *
+      corner.pursuitScale * technicalCornerScale(corner.bend, hardProfile.technicalCornerPursuitByDifficulty?.[difficulty] ?? hardProfile.technicalCornerPursuitScale, hardProfile.technicalCornerActivation),
+  ))
+  const rawTargetIndex = context.nearest.index + (reversed ? -pursuitSamples : pursuitSamples)
+  const targetIndex = path.closed
+    ? ((rawTargetIndex % path.points.length) + path.points.length) % path.points.length
+    : clamp(rawTargetIndex, 0, path.points.length - 1)
+  return { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex }
+}
+
 export function stepAiVehicle(
   vehicle: RaceVehicle,
   path: RoadPath,
@@ -260,31 +289,7 @@ export function stepAiVehicle(
   const corner = planCornerTactics(path, context.nearest.index, reversed,
     vehicle.speed, slipAngle, roadOffset, ROAD_GEOMETRY.onRoadRadius, lateralVelocity)
   const { sweep, racingPace } = pavementPace(vehicle, path, context, reversed, direction, arcadePavement)
-  // A dynamic chassis needs a speed-scaled pursuit point on the road. When an
-  // AI misses the surface, shorten the target so it returns instead of drawing
-  // an enormous high-speed arc around a distant point.
-  const hardLookAhead = difficulty === 'hard'
-    ? hardProfile.hardLookAheadSamples : HARD_LOOKAHEAD_SAMPLES
-  const lookAheadSamples = Math.round(
-    context.onRoad
-      ? clamp(5 + vehicle.speed / 18 + tuning.lookAhead + hardLookAhead, 5, 22)
-      : 3,
-  )
-  const basePace = 1 - racingPace
-  const extraSamples = arcadePavement ? Math.round(
-    (HARD_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * SWEEP_LOOKAHEAD_SAMPLES) * basePace +
-    (RACING_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * RACING_PAVEMENT_SWEEP_SAMPLES) * racingPace,
-  ) : 0
-  const edgeRisk = pursuitEdgeRisk(vehicle, context, difficulty)
-  const pursuitSamples = Math.max(1, Math.round(
-    (lookAheadSamples + extraSamples) *
-      (1 - 0.5 * edgeRisk * (difficulty === 'hard' ? hardProfile.hardEdgeAvoidanceScale ?? 1 : 1)) *
-      corner.pursuitScale * technicalCornerScale(corner.bend, hardProfile.technicalCornerPursuitByDifficulty?.[difficulty] ?? hardProfile.technicalCornerPursuitScale, hardProfile.technicalCornerActivation),
-  ))
-  const rawTargetIndex = context.nearest.index + (reversed ? -pursuitSamples : pursuitSamples)
-  const targetIndex = path.closed
-    ? ((rawTargetIndex % path.points.length) + path.points.length) % path.points.length
-    : clamp(rawTargetIndex, 0, path.points.length - 1)
+  const { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex } = planPursuitTarget(vehicle, path, context, difficulty, hardProfile, tuning, arcadePavement, sweep, racingPace, reversed, corner)
   const target = path.points[targetIndex]
   if (!target) return { ...vehicle, ai }
   const { bend, occupied, pursuitLane } = selectPursuitLane(vehicle, path, context, direction, ai, difficulty, relaxedAiRivals, traffic, relevantTraffic)
