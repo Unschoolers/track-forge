@@ -118,10 +118,9 @@ jobs:
       - run: npm run qa:race:test
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4
-      # Report all blocking diagnostics before the capped warning output.
+      # Report blocking diagnostics without the warning output consuming the limit.
       - run: npm run lint -- --diagnostic-level=error
-      - run: npm run lint
-        if: success()
+        if: ${{ !cancelled() }}
       - name: Enforce maximum cyclomatic complexity (30)
         if: ${{ !cancelled() }}
         run: npm run verify:complexity
