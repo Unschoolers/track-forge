@@ -174,27 +174,56 @@ export class NearbyRaceDiagnostics {
         controlPoints: context.course && Array.isArray(context.course.track.points)
           ? context.course.track.points.map(point => [point.x, point.y]) : [],
       },
-      players: [...slots].sort((a, b) => a - b).map(slot => {
-        const racer = context.racers.get(slot)
-        const prepared = readyBySlot.get(slot)
-        const local = slot === context.slot
-        const identity = racer?.identity ?? prepared?.identity ?? (local ? context.localIdentity : null)
-        return {
-          id: `slot-${slot}`, slot, local,
-          // A slot is stable across devices within a race. Raw Nearby endpoint
-          // identifiers and pairing codes are intentionally not exported.
-          connectionRole: local ? 'local' : slot === 0 ? 'host' : 'guest',
-          name: racer?.name ?? prepared?.name ?? (local ? context.localDisplayName : undefined) ?? null,
-          car: racer?.ghost.car ?? prepared?.car ?? (local ? (context.role === 'host' ? context.course?.car ?? context.localCar : context.localCar) : null),
-          icon: identity?.icon ?? null, color: identity?.color ?? null,
-          paint: racer?.paint ?? prepared?.paint ?? null,
-          finishedSeconds: racer?.time ?? null,
-          finished: typeof racer?.time === 'number',
-          left: racer?.left ?? false,
-          receive: streams[slot],
-          presentation: !local && racer ? racer.ghost.presentationDiagnostics() : null,
-        }
-      }),
+      players: [...slots].sort((a, b) => a - b).map(slot =>
+        this.capturePlayerDiagnostics(slot, context, streams, readyBySlot)),
     }
+  }
+
+  private capturePlayerDiagnostics(
+    slot: number,
+    context: DiagnosticContext,
+    streams: ReturnType<NearbyNetworkTelemetry['snapshot']>,
+    readyBySlot: ReadonlyMap<number, NonNullable<ReturnType<NearbyLobby['peer']>>>,
+  ): Record<string, unknown> {
+    const racer = context.racers.get(slot)
+    const prepared = readyBySlot.get(slot)
+    const local = slot === context.slot
+    const identity = this.playerIdentity(racer, prepared, local, context)
+    return {
+      id: `slot-${slot}`, slot, local,
+      // A slot is stable across devices within a race. Raw Nearby endpoint
+      // identifiers and pairing codes are intentionally not exported.
+      connectionRole: this.connectionRole(local, slot),
+      name: this.playerName(racer, prepared, local, context),
+      car: this.playerCar(racer, prepared, local, context),
+      icon: identity?.icon ?? null, color: identity?.color ?? null,
+      paint: racer?.paint ?? prepared?.paint ?? null,
+      finishedSeconds: racer?.time ?? null,
+      finished: typeof racer?.time === 'number',
+      left: racer?.left ?? false,
+      receive: streams[slot],
+      presentation: this.playerPresentation(local, racer),
+    }
+  }
+
+  private playerIdentity(racer: PoseRacer | undefined, prepared: ReturnType<NearbyLobby['peer']>, local: boolean, context: DiagnosticContext) {
+    return racer?.identity ?? prepared?.identity ?? (local ? context.localIdentity : null)
+  }
+
+  private connectionRole(local: boolean, slot: number): 'local' | 'host' | 'guest' {
+    return local ? 'local' : slot === 0 ? 'host' : 'guest'
+  }
+
+  private playerName(racer: PoseRacer | undefined, prepared: ReturnType<NearbyLobby['peer']>, local: boolean, context: DiagnosticContext) {
+    return racer?.name ?? prepared?.name ?? (local ? context.localDisplayName : undefined) ?? null
+  }
+
+  private playerCar(racer: PoseRacer | undefined, prepared: ReturnType<NearbyLobby['peer']>, local: boolean, context: DiagnosticContext) {
+    const localCar = context.role === 'host' ? context.course?.car ?? context.localCar : context.localCar
+    return racer?.ghost.car ?? prepared?.car ?? (local ? localCar : null)
+  }
+
+  private playerPresentation(local: boolean, racer: PoseRacer | undefined) {
+    return !local && racer ? racer.ghost.presentationDiagnostics() : null
   }
 }
