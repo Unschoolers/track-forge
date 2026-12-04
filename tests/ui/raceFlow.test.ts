@@ -384,6 +384,29 @@ describe('race UI flow', () => {
     expect(lights.dataset.signal).toBe('green')
   })
 
+  it('keeps the hidden boost action disabled outside boost practice', () => {
+    const { root, controls } = setup()
+    const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')
+    if (!boost) throw new Error('Missing boost button')
+    expect(boost.disabled).toBe(true)
+
+    boost.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    expect(controls.setBoostKeyboard).not.toHaveBeenCalled()
+  })
+
+  it('does not mutate the HUD for a repeated identical race snapshot', () => {
+    const { root, updateRace } = setup()
+    const snapshot = raceSnapshot()
+    updateRace(snapshot)
+    const observer = new MutationObserver(() => undefined)
+    observer.observe(root, { attributes: true, childList: true, characterData: true, subtree: true })
+
+    updateRace(snapshot)
+
+    expect(observer.takeRecords()).toHaveLength(0)
+    observer.disconnect()
+  })
+
   it('keeps the final lap notice visible when an overtake follows it', () => {
     const { root, updateRace } = setup()
     const banner = requiredElement(root, '.race-event-banner')

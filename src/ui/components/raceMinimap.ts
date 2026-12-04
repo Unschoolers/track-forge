@@ -92,7 +92,7 @@ export function createRaceMinimap(): {
 	const markers = new Map<string, Marker>()
 
 	function clearMap(): void {
-		root.replaceChildren()
+		if (root.childNodes.length > 0) root.replaceChildren()
 		svg = undefined
 		route = undefined
 		markerLayer = undefined
