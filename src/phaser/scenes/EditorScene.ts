@@ -4,7 +4,7 @@ import Phaser from 'phaser'
 import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
-import type { TrackId } from '@/domain/model'
+import type { TerrainCell, TrackId } from '@/domain/model'
 import {
   renderEditorGrid,
   renderEditorOverlay,
@@ -570,7 +570,7 @@ export class EditorScene extends Phaser.Scene {
       renderTerrainPreview(this.terrainPreviewGraphics, this.editorInput?.terrainCellPreview() ?? null, night, palette)
       return
     }
-    const preview = this.editorInput?.terrainPreview() ?? null
+    const preview = this.editorInput?.terrainImpactPreview() ?? null
     if (!preview) {
       this.compiledTerrainPreviewRevision = undefined
       this.terrainPreviewImpacts = []
@@ -584,27 +584,26 @@ export class EditorScene extends Phaser.Scene {
     ) {
       const committed = this.trackGeometry().path
       const snapshot = this.currentSnapshot
-      this.terrainPreviewImpacts = buildTerrainPreviewRegions(preview).map(
-        (region): TerrainPreviewImpact => {
-          const candidate = this.geometry.get({
-            routeKind: snapshot.editor.routeKind,
-            points: snapshot.editor.points,
-            terrain: region.terrain,
-            ...(snapshot.editor.start
-              ? { start: snapshot.editor.start }
-              : {}),
-          }).path
-          return {
-            surface: candidate.terrainSurface,
-            bounds: region.bounds,
-            roadSegments: buildTerrainPreviewRoadSegments(
-              committed,
-              candidate,
-              region.bounds,
-            ),
-          }
-        },
-      )
+      const regions = buildTerrainPreviewRegions(preview)
+      if (regions.length === 0) {
+        this.terrainPreviewImpacts = []
+      } else {
+        const candidateCells = new Map<string, TerrainCell>()
+        for (const region of regions) {
+          for (const cell of region.terrain.cells) candidateCells.set(`${cell.column}:${cell.row}`, cell)
+        }
+        const candidate = this.geometry.get({
+          routeKind: snapshot.editor.routeKind,
+          points: snapshot.editor.points,
+          terrain: { cellSize: preview.baseTerrain.cellSize, cells: [...candidateCells.values()] },
+          ...(snapshot.editor.start ? { start: snapshot.editor.start } : {}),
+        }).path
+        this.terrainPreviewImpacts = regions.map((region): TerrainPreviewImpact => ({
+          surface: candidate.terrainSurface,
+          bounds: region.bounds,
+          roadSegments: buildTerrainPreviewRoadSegments(committed, candidate, region.bounds),
+        }))
+      }
       this.compiledTerrainPreviewRevision = preview.revision
     }
     for (const impact of this.terrainPreviewImpacts) {
@@ -619,7 +618,7 @@ export class EditorScene extends Phaser.Scene {
     }
     renderTerrainPreview(
       this.terrainPreviewGraphics,
-      preview,
+      this.editorInput?.terrainCellPreview() ?? null,
       night,
       palette,
     )

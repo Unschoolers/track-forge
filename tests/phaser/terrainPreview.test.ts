@@ -1,35 +1,136 @@
 import { describe, expect, it, vi } from 'vitest'
 import { TERRAIN_LIMITS } from '@/domain/config'
-import type { TerrainPreview } from '@/phaser/input/editorInput'
+import { terrainPreviewBucketKey, type TerrainImpactPreview, type TerrainCellPreview } from '@/phaser/input/editorInput'
 import {
   buildTerrainPreviewRegions,
   buildTerrainPreviewRoadSegments,
+  terrainPreviewSegmentIntersectsBounds,
   TERRAIN_PREVIEW_LIMITS,
 } from '@/phaser/rendering/terrainPreview'
-import { normalizeTerrain } from '@/domain/terrain/terrainField'
+import { normalizeTerrain, planTerrainPaint, type TerrainCellCoordinate } from '@/domain/terrain/terrainField'
+import type { TerrainCell } from '@/domain/model'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { renderTerrainImpactPreview } from '@/phaser/rendering/terrainRenderer'
 import { renderTerrainPreview } from '@/phaser/rendering/terrainRenderer'
 
 function preview(
-  cells: TerrainPreview['cells'],
-  dirtyCells: TerrainPreview['dirtyCells'] = cells,
-): TerrainPreview {
+  cells: TerrainCellPreview['cells'],
+  dirtyCells: TerrainCellPreview['dirtyCells'] = cells,
+): TerrainImpactPreview {
   const terrain = normalizeTerrain({
     cells: cells.map((cell) => ({ ...cell, kind: 'hill' })),
   })
+  return impactPreview(terrain, cells, dirtyCells, 'hill')
+}
+
+function impactPreview(
+  baseTerrain: TerrainImpactPreview['baseTerrain'],
+  cells: readonly TerrainCellCoordinate[],
+  dirtyCells: readonly TerrainCellCoordinate[],
+  kind: TerrainCellPreview['kind'],
+): TerrainImpactPreview {
+  const baseCellsByBucket = new Map<string, TerrainCell[]>()
+  for (const cell of baseTerrain.cells) {
+    const key = terrainPreviewBucketKey(cell.column, cell.row)
+    const bucket = baseCellsByBucket.get(key) ?? []
+    bucket.push(cell)
+    baseCellsByBucket.set(key, bucket)
+  }
+  const changedCellsByBucket = new Map<string, TerrainCellCoordinate[]>()
+  for (const cell of cells) {
+    const key = terrainPreviewBucketKey(cell.column, cell.row)
+    const bucket = [...(changedCellsByBucket.get(key) ?? [])]
+    bucket.push(cell)
+    changedCellsByBucket.set(key, bucket)
+  }
   return {
     revision: 1,
     position: { x: 16, y: 16 },
     radius: 48,
-    kind: 'hill',
+    kind,
     cells,
     dirtyCells,
-    terrain,
+    baseTerrain,
+    baseCellsByBucket,
+    changedCellsByBucket,
   }
 }
 
 describe('terrain editor impact preview', () => {
+  it('applies sparse disjoint water and level-two edits exactly within each padded region', () => {
+    const baseTerrain = normalizeTerrain({
+      cells: [
+        { column: -20, row: 0, kind: 'water' },
+        { column: 30, row: 0, kind: 'hill' },
+        { column: 31, row: 0, kind: 'water' },
+      ],
+    })
+    const changed = [{ column: -20, row: 0 }, { column: 30, row: 0 }, { column: 31, row: 0 }]
+    for (const kind of ['water', 'hill2', 'ground'] as const) {
+      const sparse = impactPreview(baseTerrain, changed, changed, kind)
+      const plan = planTerrainPaint(baseTerrain, changed, kind)
+      if (!plan.ok) throw new Error(`Expected ${kind} edits to fit`)
+      const expected = plan.terrain
+      const regions = buildTerrainPreviewRegions(sparse)
+      expect(regions).toHaveLength(2)
+      for (const region of regions) {
+        expect(region.terrain.cells).toEqual(
+          expected.cells.filter((cell) =>
+            cell.column >= region.terrainBounds.minimumColumn &&
+            cell.column <= region.terrainBounds.maximumColumn &&
+            cell.row >= region.terrainBounds.minimumRow &&
+            cell.row <= region.terrainBounds.maximumRow,
+          ),
+        )
+      }
+      expect(buildTerrainPreviewRegions(preview(expected.cells, changed)).map(({ bounds }) => bounds)).toEqual(
+        regions.map(({ bounds }) => bounds),
+      )
+    }
+  })
+
+  it('preserves height, contour and road-grade output around disjoint shared-surface windows', () => {
+    const service = new TrackGeometryService()
+    const baseTerrain = normalizeTerrain({ cells: [] })
+    const changed = [{ column: -24, row: 0 }, { column: 28, row: 0 }]
+    const sparse = impactPreview(baseTerrain, changed, changed, 'hill2')
+    const regions = buildTerrainPreviewRegions(sparse)
+    expect(regions).toHaveLength(2)
+    const cells = new Map<string, (typeof regions)[number]['terrain']['cells'][number]>()
+    for (const region of regions) {
+      for (const cell of region.terrain.cells) cells.set(`${cell.column}:${cell.row}`, cell)
+    }
+    const points = [
+      { x: -1800, y: 16, surface: 'street' as const },
+      { x: 1800, y: 16, surface: 'street' as const },
+    ]
+    const shared = service.get({ points, terrain: { cellSize: 32, cells: [...cells.values()] } }).path
+    const plan = planTerrainPaint(baseTerrain, changed, 'hill2')
+    if (!plan.ok) throw new Error('Expected sparse hills to fit')
+    const exact = service.get({ points, terrain: plan.terrain }).path
+    const committed = service.get({ points, terrain: baseTerrain }).path
+    for (const region of regions) {
+      const samples = [
+        { x: region.bounds.left + 16, y: region.bounds.top + 16 },
+        { x: region.bounds.right - 16, y: region.bounds.bottom - 16 },
+      ]
+      for (const position of samples) {
+        expect(shared.terrainSurface.heightSampleAt(position)).toEqual(exact.terrainSurface.heightSampleAt(position))
+      }
+      const contourEdges = (surface: typeof shared.terrainSurface) => surface.contours.flatMap((contour) =>
+        contour.points.flatMap((start, index) => {
+          const end = contour.points[(index + 1) % contour.points.length]
+          if (!end || !terrainPreviewSegmentIntersectsBounds(start, end, region.bounds)) return []
+          return [`${contour.kind}:${start.x},${start.y}:${end.x},${end.y}`]
+        }),
+      )
+      expect(contourEdges(shared.terrainSurface)).toEqual(contourEdges(exact.terrainSurface))
+      expect(buildTerrainPreviewRoadSegments(committed, shared, region.bounds)).toEqual(
+        buildTerrainPreviewRoadSegments(committed, exact, region.bounds),
+      )
+    }
+  })
+
   it('keeps level-two cells in the bounded impact region and previews them as terrain', () => {
     const terrain = normalizeTerrain({
       cells: Array.from({ length: 16 }, (_, index) => ({
@@ -39,7 +140,7 @@ describe('terrain editor impact preview', () => {
         level: 2,
       })),
     })
-    const candidate = { ...preview([{ column: 1, row: 1 }]), terrain, kind: 'hill2' as never }
+    const candidate = impactPreview(terrain, [{ column: 1, row: 1 }], [{ column: 1, row: 1 }], 'hill2')
     const region = buildTerrainPreviewRegions(candidate)[0]
     if (!region) throw new Error('Expected a level-two preview region')
     expect(region.terrain.cells).toContainEqual({ column: 1, row: 1, kind: 'hill', level: 2 })
@@ -87,7 +188,7 @@ describe('terrain editor impact preview', () => {
 
     for (const region of buildTerrainPreviewRegions(candidate)) {
       expect(region.terrain.cells).toEqual(
-        candidate.terrain.cells.filter(
+        candidate.baseTerrain.cells.filter(
           (cell) =>
             cell.column >= region.terrainBounds.minimumColumn &&
             cell.column <= region.terrainBounds.maximumColumn &&
@@ -148,10 +249,7 @@ describe('terrain editor impact preview', () => {
         kind: 'hill',
       })),
     })
-    const candidate: TerrainPreview = {
-      ...preview([{ column: 0, row: 0 }]),
-      terrain,
-    }
+    const candidate = impactPreview(terrain, [{ column: 0, row: 0 }], [{ column: 0, row: 0 }], 'hill')
     const region = buildTerrainPreviewRegions(candidate)[0]
     if (!region) throw new Error('Expected a terrain preview region')
     const full = service.get({ points, terrain }).path

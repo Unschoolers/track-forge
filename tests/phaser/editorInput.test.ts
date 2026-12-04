@@ -12,6 +12,7 @@ import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { TERRAIN_LIMITS } from '@/domain/config'
+import { buildTerrainPreviewRegions } from '@/phaser/rendering/terrainPreview'
 
 describe('EditorInputController', () => {
   it('previews and commits a level-two terrain stroke as one gesture', () => {
@@ -29,8 +30,8 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
-    const preview = input.terrainPreview()
-    expect(preview?.terrain.cells.find(cell => cell.column === 0 && cell.row === 0)).toMatchObject({
+    const preview = input.terrainImpactPreview()
+    expect(preview && buildTerrainPreviewRegions(preview)[0]?.terrain.cells.find(cell => cell.column === 0 && cell.row === 0)).toMatchObject({
       column: 0,
       row: 0,
       kind: 'hill',
@@ -67,8 +68,9 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
-    expect(input.terrainPreview()?.dirtyCells).toContainEqual({ column: 0, row: 0 })
-    expect(input.terrainPreview()?.terrain.cells).toContainEqual({
+    expect(input.terrainImpactPreview()?.dirtyCells).toContainEqual({ column: 0, row: 0 })
+    const preview = input.terrainImpactPreview()
+    expect(preview && buildTerrainPreviewRegions(preview).flatMap(({ terrain }) => terrain.cells)).toContainEqual({
       column: 0,
       row: 0,
       kind: 'hill',
@@ -597,11 +599,11 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
-    const atOneX = input.terrainPreview()
+    const atOneX = input.terrainImpactPreview()
     camera.zoom = 2
     input.pointerMove({ id: 1, x: 32, y: 32 })
 
-    expect(input.terrainPreview()).toEqual(atOneX)
+    expect(input.terrainImpactPreview()).toEqual(atOneX)
   })
 
   it('commits one deduplicated terrain batch before ending on pointer-up', () => {
@@ -655,7 +657,7 @@ describe('EditorInputController', () => {
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerCancel(1)
 
-    expect(input.terrainPreview()).toBeNull()
+    expect(input.terrainImpactPreview()).toBeNull()
     expect(editor.terrain).toEqual(EMPTY_TERRAIN)
     expect(editor.history).toEqual([])
     expect(reduceEditor(editor, { type: 'undo' })).toBe(editor)
@@ -682,7 +684,7 @@ describe('EditorInputController', () => {
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerDown({ id: 2, x: 48, y: 48 })
 
-    expect(input.terrainPreview()).toBeNull()
+    expect(input.terrainImpactPreview()).toBeNull()
     expect(editor.terrain).toEqual(EMPTY_TERRAIN)
     expect(editor.history).toEqual([])
     expect(reduceEditor(editor, { type: 'undo' })).toBe(editor)
@@ -709,7 +711,7 @@ describe('EditorInputController', () => {
     input.pointerDown({ id: 7, x: 16, y: 16 })
     input.cancelActiveGesture()
 
-    expect(input.terrainPreview()).toBeNull()
+    expect(input.terrainImpactPreview()).toBeNull()
     expect(editor.gestureStart).toBeNull()
     expect(editor.terrain).toEqual(EMPTY_TERRAIN)
   })
@@ -730,7 +732,7 @@ describe('EditorInputController', () => {
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
     input.pointerMove({ id: 1, x: 336, y: 16 })
-    const preview = input.terrainPreview()
+    const preview = input.terrainImpactPreview()
     input.pointerUp({ id: 1, x: 336, y: 16 })
 
     const columns = new Set(
@@ -742,7 +744,7 @@ describe('EditorInputController', () => {
       expect(columns.has(column)).toBe(true)
     }
     expect(preview?.cells).toHaveLength(editor.terrain.cells.length)
-    expect(preview?.terrain).toEqual(editor.terrain)
+    expect(preview && planTerrainPaint(preview.baseTerrain, preview.cells, preview.kind)).toMatchObject({ terrain: editor.terrain })
     expect(preview?.dirtyCells.length).toBeGreaterThan(0)
     expect(preview?.revision).toBeGreaterThan(1)
     expect(editor.history).toHaveLength(1)
@@ -763,10 +765,10 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
-    const firstRevision = input.terrainPreview()?.revision
+    const firstRevision = input.terrainImpactPreview()?.revision
     input.pointerCancel(1)
     input.pointerDown({ id: 2, x: 336, y: 16 })
-    const secondRevision = input.terrainPreview()?.revision
+    const secondRevision = input.terrainImpactPreview()?.revision
 
     expect(firstRevision).toBeDefined()
     expect(secondRevision).toBeGreaterThan(firstRevision ?? 0)
@@ -803,7 +805,7 @@ describe('EditorInputController', () => {
     expect(editor.history).toEqual([])
   })
 
-  it('materializes terrain previews with an ordered merge instead of rebuilding a key map', () => {
+  it('reuses cached sparse cells on unchanged terrain preview revisions', () => {
     const terrain = normalizeTerrain({
       cells: Array.from({ length: 100 }, (_, index) => ({
         column: index % 10,
@@ -826,11 +828,17 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
+    expect(iteration).not.toHaveBeenCalled()
+    input.terrainImpactPreview()
+    expect(iteration).toHaveBeenCalledTimes(1)
     iteration.mockClear()
     input.pointerMove({ id: 1, x: 48, y: 16 })
 
     expect(iteration).not.toHaveBeenCalled()
-    expect(input.terrainPreview()?.terrain.cells).toHaveLength(106)
+    const firstPreview = input.terrainImpactPreview()
+    const secondPreview = input.terrainImpactPreview()
+    expect(firstPreview?.cells).toHaveLength(12)
+    expect(secondPreview?.cells).toBe(firstPreview?.cells)
     expect(iteration).not.toHaveBeenCalled()
   })
 
@@ -866,16 +874,16 @@ describe('EditorInputController', () => {
         },
       })
       input.pointerDown({ id: 1, x: 16, y: 16 })
-      const preview = input.terrainPreview()
+      const preview = input.terrainImpactPreview()
       if (!preview) throw new Error('Expected terrain preview')
       const plan = planTerrainPaint(terrain, preview.cells, kind)
 
       expect(plan.ok).toBe(true)
       if (!plan.ok) continue
       expect(preview.cells).toEqual(plan.changedCells)
-      expect(preview.terrain).toEqual(plan.terrain)
+      expect(planTerrainPaint(preview.baseTerrain, preview.cells, kind)).toEqual(plan)
       if (kind === 'hill' && preview.cells.length === 0) {
-        expect(preview.terrain).toBe(terrain)
+        expect(planTerrainPaint(preview.baseTerrain, preview.cells, kind)).toEqual({ ok: true, terrain, changedCells: [] })
       }
     }
   })
