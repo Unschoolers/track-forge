@@ -1,7 +1,7 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, PODIUM_CUP_START, weeklyCup } from '../race/cupLeaderboard.js'
 
-import { type RacerCardRarity, type SeasonalFeature } from './seasonalFeature.js'
+import { RACER_CARD_RARITIES, type RacerCardRarity, type SeasonalFeature } from './seasonalFeature.js'
 export { RACER_CARD_RARITIES, type RacerCardRarity } from './seasonalFeature.js'
 
 export const RACER_CARD_FEATURES = {
@@ -25,7 +25,8 @@ export interface RacerCardAward {
 }
 
 export function racerCardRarity(rank: number, entrants: number): RacerCardRarity {
-  for (const feature of [RACER_CARD_FEATURES.Legendary, RACER_CARD_FEATURES['Super Rare'], RACER_CARD_FEATURES.Rare]) {
+  for (const rarity of [...RACER_CARD_RARITIES].reverse()) {
+    const feature = RACER_CARD_FEATURES[rarity]
     if (qualifies(rank, entrants, feature)) return feature.definition.rarity
   }
   return RACER_CARD_FEATURES.Common.definition.rarity

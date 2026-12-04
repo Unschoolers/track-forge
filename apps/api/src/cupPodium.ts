@@ -1,3 +1,4 @@
+import { qualifiesForPodiumAvatar } from '../../../src/domain/progression/outfits.js'
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
@@ -66,12 +67,12 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   const award: RacerCardAward = { car: cup.car, week, rank, entrants, revealed: false }
   await changeProgress(config, userId, current => {
     const next = grantRacerCard(current, award)
-    if (rank > 3) return next
+    if (!qualifiesForPodiumAvatar(rank)) return next
     const podium = grantCollectibleOutfit(next, cup.podiumReward)
     const reward = cup.extraReward
     return reward && rank <= reward.topRank ? skinGrants[reward.skinId](podium) : podium
   })
-  return rank <= 3 ? cup.podiumReward : awardOutfit(award)
+  return qualifiesForPodiumAvatar(rank) ? cup.podiumReward : awardOutfit(award)
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {
