@@ -6,9 +6,13 @@ import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
 import { registerPodiumCandidate, settlePodium } from './cupPodium.js'
-import { CUP_RANKING } from '../../../src/domain/race/cupLeaderboard.js'
+import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
+import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafety.js'
+import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
+import { CUP_RANKING, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('./publicContentSafety.js', { spy: true })
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
@@ -21,11 +25,21 @@ const request = (method: string, body?: unknown, difficulty = 'hard', acknowledg
   method, headers: new Headers(), query: new URLSearchParams({ board: 'curated-v1', difficulty, ...(acknowledgement ? { response: 'ack' } : {}) }),
   text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
-type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string }
+type Row = { id: string; leaderboardId: string; kind: string; name: string; car: string; points: number; timeMs: number; rankKey: number; _etag?: string; creatorKey?: string; moderated?: boolean }
 function setup() {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' })
   vi.mocked(gameUser).mockResolvedValue('111')
+  const blocks = new Map<string, { key: string; name: string }[]>()
+  const suspended = new Set<string>()
+  const report = vi.fn(async () => {})
+  vi.mocked(cosmosPublicContentSafety).mockReturnValue({
+    blocked: async user => blocks.get(user) ?? [],
+    suspended: async key => suspended.has(key),
+    suspendedAmong: async keys => new Set(keys.filter(key => suspended.has(key))),
+    setBlock: async (user, creator) => { if (typeof creator !== 'string') blocks.set(user, [creator]) },
+    report,
+  } as unknown as ReturnType<typeof cosmosPublicContentSafety>)
   const rows = new Map<string, Row>()
   let version = 0
   const key = (id: string, pk: string) => pk + ':' + id
@@ -38,7 +52,7 @@ function setup() {
         (typeof time !== 'number' || (spec.query.includes('c.timeMs <') ? r.timeMs < time : r.timeMs > time)))
       if (spec.query.includes('COUNT(1)')) return { resources: [selected.length] }
       if (!spec.query.includes('ORDER BY c.timeMs')) throw new Error('Expected elapsed-time index')
-      return { resources: selected.sort((a, b) => spec.query.includes('DESC') ? b.timeMs - a.timeMs : a.timeMs - b.timeMs).slice(0, spec.query.includes('TOP 2 ') ? 2 : 25) }
+      return { resources: selected.sort((a, b) => spec.query.includes('DESC') ? b.timeMs - a.timeMs : a.timeMs - b.timeMs).slice(0, spec.query.includes('TOP 1 ') ? 1 : spec.query.includes('TOP 2 ') ? 2 : 25) }
     },
   }))
   vi.mocked(cosmosContainer).mockReturnValue({
@@ -56,9 +70,9 @@ function setup() {
     }),
   } as unknown as ReturnType<typeof cosmosContainer>)
   const publish = (name: string, points: number, timeMs: number, difficulty = 'hard') => cupLeaderboardHandler(request('POST', {
-    action: 'publish', name, userId: '999', run: { board: 'curated-v1', difficulty, car: 'red', rounds: Array.from({ length: 3 }, () => ({ points, timeMs })) },
+    action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name, userId: '999', run: { board: 'curated-v1', difficulty, car: 'red', rounds: Array.from({ length: 3 }, () => ({ points, timeMs })) },
   }, difficulty), context)
-  return { rows, query, publish, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
+  return { rows, query, publish, blocks, suspended, report, read: (difficulty = 'hard') => cupLeaderboardHandler(request('GET', undefined, difficulty), context) }
 }
 it('requires authentication before reading or writing Cup records', async () => {
   const f = setup()
@@ -80,7 +94,7 @@ it('keeps the fastest per account regardless of placement points, isolates diffi
   const result = await f.read()
   expect(result.jsonBody).toEqual({ ranking: CUP_RANKING, entries: [
     { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true },
-    { name: 'First', car: 'red', points: 18, timeMs: 54000, mine: false },
+    { name: 'First', car: 'red', points: 18, timeMs: 54000, mine: false, moderation: expect.objectContaining({ entryId: expect.any(String), revision: expect.any(String) }) },
   ], personalBest: { name: 'Second', car: 'red', points: 18, timeMs: 30000, mine: true }, personalRank: 1, totalPlayers: 2, neighbors: [] })
   expect((await f.publish('Invalid', 99, 10000)).status).toBe(400)
   expect((await cupLeaderboardHandler(request('POST', { action: 'withdraw', userId: '111' }), context)).status).toBe(200)
@@ -91,7 +105,7 @@ it('acknowledges committed mutations without depending on leaderboard preview re
   const f = setup()
   f.query.mockImplementationOnce(() => ({ fetchAll: async () => { throw new Error('ranking read failed') } }))
   const publish = await cupLeaderboardHandler(request('POST', {
-    action: 'publish', name: 'Racer', run: { board: 'curated-v1', difficulty: 'hard', car: 'red',
+    action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Racer', run: { board: 'curated-v1', difficulty: 'hard', car: 'red',
       rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 10000 })) },
   }, 'hard', true), context)
   expect(publish.status).toBe(200)
@@ -162,7 +176,7 @@ it('retires participation claims and registers only published podium candidates 
   const f = setup()
   const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal') => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
-    text: async () => JSON.stringify({ action, name: 'Weekly Racer', run: { board, week: id, difficulty,
+    text: async () => JSON.stringify({ action, policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run: { board, week: id, difficulty,
       car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
   vi.mocked(settlePodium).mockResolvedValueOnce('blue:podium-racer')
@@ -214,7 +228,7 @@ it('invalidates wrong-car weekly records and lets slower eligible times replace 
   const f = setup()
   const weekly = (method: string, car = 'blue', timeMs = 20000) => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week) }),
-    text: async () => JSON.stringify({ action: 'publish', name: 'Weekly Racer', run: { board: 'weekly-v2', week, difficulty: 'normal',
+    text: async () => JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run: { board: 'weekly-v2', week, difficulty: 'normal',
       car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs })) } }),
   } as unknown as HttpRequest, context)
   expect((await weekly('POST', 'red')).status).toBe(400)
@@ -226,4 +240,89 @@ it('invalidates wrong-car weekly records and lets slower eligible times replace 
   expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [], personalBest: null, personalRank: null, totalPlayers: 0 })
   expect((await weekly('POST', 'blue', 30000)).status).toBe(200)
   expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [{ car: 'blue', timeMs: 90000 }], personalBest: { car: 'blue', timeMs: 90000 }, personalRank: 1, totalPlayers: 1 })
+})
+
+it('rejects an outdated consent version before storing public Cup content', async () => {
+  const f = setup()
+  const result = await cupLeaderboardHandler(request('POST', {
+    action: 'publish', name: 'Racer', policyVersion: 'older',
+    run: { board: 'curated-v1', difficulty: 'hard', car: 'red',
+      rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 10000 })) },
+  }), context)
+  expect(result.status).toBe(409)
+  expect(f.rows.size).toBe(0)
+})
+
+it('reports and blocks the viewed entry without changing real world ranks', async () => {
+  const f = setup()
+  await f.publish('Public Name', 10, 10000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Viewer', 10, 20000)
+  const before = await f.read()
+  const target = (before.jsonBody as { entries: { moderation: { entryId: string; revision: string } }[] }).entries[0]!.moderation
+  const post = (body: unknown) => cupLeaderboardHandler(request('POST', body), context)
+  expect((await post({ action: 'report', ...target, revision: 'a'.repeat(64), kind: 'cup-entry', reason: 'harassment' })).status).toBe(409)
+  expect(f.report).not.toHaveBeenCalled()
+  expect((await post({ action: 'report', ...target, kind: 'cup-entry', reason: 'harassment' })).status).toBe(204)
+  expect(f.report).toHaveBeenCalledWith('222', target.entryId, creatorSafetyKey('111'),
+    expect.objectContaining({ kind: 'cup-entry', revision: target.revision, cupBoardId: expect.any(String) }), expect.any(Number))
+  expect((await post({ action: 'block', ...target })).status).toBe(204)
+  expect(f.blocks.get('222')).toEqual([{ key: creatorSafetyKey('111'), name: 'Public Name' }])
+  expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: 30000 }, { name: 'Viewer' }], personalRank: 2, totalPlayers: 2 })
+  expect((await f.read()).jsonBody).not.toHaveProperty('entries.0.moderation')
+  f.suspended.add(creatorSafetyKey('111'))
+  vi.mocked(gameUser).mockResolvedValue('333')
+  expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer' }, { name: 'Viewer' }] })
+  vi.mocked(gameUser).mockResolvedValue('111')
+  expect((await f.publish('New Name', 10, 9000)).status).toBe(403)
+})
+
+it('moderates the legacy entry without guessing the account behind an old rank', async () => {
+  const f = setup()
+  await f.publish('Historic Name', 10, 10000)
+  const row = [...f.rows.values()][0]!
+  delete row.creatorKey
+  vi.mocked(gameUser).mockResolvedValue('222')
+  const target = { entryId: row.id, revision: cupRevision(row) }
+  const post = (body: unknown) => cupLeaderboardHandler(request('POST', body), context)
+  expect((await post({ action: 'report', ...target, kind: 'creator', reason: 'privacy' })).status).toBe(204)
+  expect(f.report).toHaveBeenCalledWith('222', row.id, legacyCupCreator(row),
+    expect.objectContaining({ cupLegacy: true, cupBoardId: row.leaderboardId }), expect.any(Number))
+  expect((await post({ action: 'block', ...target })).status).toBe(204)
+  expect(f.blocks.get('222')).toEqual([{ key: legacyCupCreator(row), name: row.name }])
+  expect((await f.read()).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: 30000 }] })
+})
+
+it('hides the reviewed Weekly leader replay on every read without changing podium standings', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const now = Date.UTC(2026, 11, 7)
+  vi.setSystemTime(now)
+  const week = now / 86400000
+  const { trackIds, car } = weeklyCup(week)
+  const f = setup()
+  const ghosts = trackIds.map(trackId => ({ trackId, revision: 0,
+    replay: { car, laps: 1, time: 20, frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 20, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }] },
+  }))
+  const weekly = (method: string, leader = false, body?: unknown) => cupLeaderboardHandler({
+    method, headers: new Headers(), query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week),
+      ...(leader ? { response: 'leader-ghost' } : {}) }),
+    text: async () => JSON.stringify(body),
+  } as unknown as HttpRequest, context)
+  const publish = await weekly('POST', false, { action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION,
+    name: 'Weekly Leader', run: { board: 'weekly-v2', week, difficulty: 'normal', car,
+      rounds: trackIds.map(() => ({ points: 10, timeMs: 20000 })) }, ghosts })
+  expect(publish.status, JSON.stringify(publish.jsonBody)).toBe(200)
+  const row = [...f.rows.values()][0]!
+  const records = vi.mocked(cosmosContainer).mock.results[0]!.value
+  const revision = cupRevision(row)
+  await expect(hideCupContent(records, row.leaderboardId, row.id, 'a'.repeat(64))).rejects.toMatchObject({ status: 409 })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  expect((await weekly('GET', true)).jsonBody).toMatchObject({ leader: { name: 'Weekly Leader' } })
+  f.blocks.set('222', [{ key: creatorSafetyKey('111'), name: 'Weekly Leader' }])
+  expect((await weekly('GET', true)).jsonBody).toEqual({ leader: null })
+  f.blocks.clear()
+  await hideCupContent(records, row.leaderboardId, row.id, revision)
+  await hideCupContent(records, row.leaderboardId, row.id, revision)
+  expect((await weekly('GET', true)).jsonBody).toEqual({ leader: null })
+  expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: 60000 }], totalPlayers: 1 })
 })

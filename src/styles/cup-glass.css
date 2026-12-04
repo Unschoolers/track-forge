@@ -272,3 +272,23 @@
 }
 #app .cup-leaderboard .cup-track-name { min-width: 0; overflow-wrap: anywhere; }
 #app .cup-leaderboard .cup-lineup-count { text-align: right; }
+
+/* Dense rows keep a painted overflow action; the open report form is one shared surface. */
+#app .cup-leaderboard .track-mini-button[data-action="cup-moderate-entry"] {
+  flex: 0 0 auto;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+#app .cup-safety-panel { display: grid; gap: .5rem; min-inline-size: 0; padding: .65rem; }
+#app .cup-safety-panel[hidden] { display: none; }
+#app .cup-safety-select {
+  min-block-size: 44px;
+  min-inline-size: 0;
+  width: 100%;
+  color: inherit;
+  background: #17222e;
+  border: 1px solid #d8eaff40;
+  border-radius: .5rem;
+  padding-inline: .5rem;
+}
+#app .cup-safety-panel bdi { overflow-wrap: anywhere; }
