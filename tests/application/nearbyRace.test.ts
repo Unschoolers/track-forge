@@ -19,7 +19,191 @@ async function readyEveryone(host: NearbyRace, guests: readonly NearbyRace[]): P
   host.setLobbyReady(true)
 }
 
+async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<void> {
+  host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+  guest.scan('red')
+  await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+  guest.connect('host')
+  await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+  await readyEveryone(host, [guest])
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+  host.sceneReady(); guest.sceneReady()
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+}
+
 describe('Nearby Arcade', () => {
+  it('tracks simultaneous host relays per racer and gates rematch until delivery completes', async () => {
+    const failedSlots = new Set<number>()
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      const message = decodeControl(bytes)
+      if (sender === 'host' && recipient === 'guest-c' && message?.type === 'finish' &&
+          (message.slot === 1 || message.slot === 2) && !failedSlots.has(message.slot)) {
+        failedSlots.add(message.slot)
+        throw new Error('transient relay failure')
+      }
+    })
+    const devices = ['host', 'guest-a', 'guest-b', 'guest-c'].map(id =>
+      new NearbyRace(network.endpoint(id), () => true))
+    const [host, a, b, c] = devices
+    assert(host && a && b && c)
+    try {
+      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      for (const guest of [a, b, c]) {
+        guest.scan('red')
+        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+        guest.connect('host')
+        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      }
+      await vi.waitFor(() => expect(host.snapshot().players).toBe(4), { interval: 5 })
+      await readyEveryone(host, [a, b, c])
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+      host.sceneReady(); a.sceneReady(); b.sceneReady(); c.sceneReady()
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+      a.finish(39); b.finish(40); host.finish(41); c.finish(42)
+      expect(host.snapshot().canRematch).toBe(false)
+      await vi.waitFor(() => {
+        expect(host.snapshot().canRematch).toBe(true)
+        expect(c.standings().map(racer => racer.time)).toEqual([39, 40, 41, 42])
+      }, { interval: 5, timeout: 5000 })
+      expect(failedSlots).toEqual(new Set([1, 2]))
+      const relayedToC = network.packets.filter(packet => {
+        const message = decodeControl(packet.bytes)
+        return packet.from === 'host' && packet.to.includes('guest-c') && message?.type === 'finish' &&
+          (message.slot === 1 || message.slot === 2)
+      })
+      expect(relayedToC).toHaveLength(4)
+    } finally {
+      for (const device of devices) device.destroy()
+    }
+  }, 7000)
+
+  it('reports exhausted result delivery and keeps the host from rematching', async () => {
+    let attempts = 0
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      if (sender === 'guest' && recipient === 'host' && decodeControl(bytes)?.type === 'finish') {
+        attempts++
+        throw new Error('unavailable')
+      }
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true)
+    const guest = new NearbyRace(network.endpoint('guest'), () => true)
+    try {
+      await startPairInRace(host, guest)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      guest.finish(39)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(attempts).toBe(3)
+      expect(guest.snapshot().error).toContain('Reconnect')
+      expect(host.snapshot().canRematch).toBe(false)
+    } finally {
+      host.destroy(); guest.destroy(); vi.useRealTimers()
+    }
+  })
+
+  it('cancels result backoff and deadline when the room closes', async () => {
+    let backoffAttempts = 0
+    let stalledAttempts = 0
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      const message = decodeControl(bytes)
+      if (sender === 'host' && recipient === 'guest-b' && message?.type === 'finish' && message.slot === 1) {
+        backoffAttempts++
+        throw new Error('temporary failure')
+      }
+      if (sender === 'host' && recipient === 'guest-b' && message?.type === 'finish' && message.slot === 0) {
+        stalledAttempts++
+        await new Promise<void>(() => {})
+      }
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true)
+    const first = new NearbyRace(network.endpoint('guest-a'), () => true)
+    const second = new NearbyRace(network.endpoint('guest-b'), () => true)
+    try {
+      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      for (const guest of [first, second]) {
+        guest.scan('red')
+        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+        guest.connect('host')
+        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      }
+      await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
+      await readyEveryone(host, [first, second])
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+      host.sceneReady(); first.sceneReady(); second.sceneReady()
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      first.finish(39)
+      host.finish(40)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(backoffAttempts).toBe(1)
+      expect(stalledAttempts).toBe(1)
+      host.close()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(backoffAttempts).toBe(1)
+      expect(stalledAttempts).toBe(1)
+    } finally {
+      host.destroy(); first.destroy(); second.destroy(); vi.useRealTimers()
+    }
+  }, 7000)
+
+  it('retries finish delivery independently for the sender and host relay, then converges once', async () => {
+    let failGuestFinish = true
+    let failHostRelay = true
+    const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
+      const message = decodeControl(bytes)
+      if (sender === 'guest-a' && recipient === 'host' && message?.type === 'finish' && failGuestFinish) {
+        failGuestFinish = false
+        throw new Error('transient radio failure')
+      }
+      if (sender === 'host' && recipient === 'guest-b' && message?.type === 'finish' && failHostRelay) {
+        failHostRelay = false
+        await new Promise<void>(() => {})
+      }
+    })
+    const host = new NearbyRace(network.endpoint('host'), () => true)
+    const first = new NearbyRace(network.endpoint('guest-a'), () => true)
+    const second = new NearbyRace(network.endpoint('guest-b'), () => true)
+    try {
+      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      for (const guest of [first, second]) {
+        guest.scan('red')
+        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+        guest.connect('host')
+        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      }
+      await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
+      await readyEveryone(host, [first, second])
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+      host.sceneReady(); first.sceneReady(); second.sceneReady()
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('racing'), { interval: 5 })
+      first.finish(39)
+      host.finish(40)
+      second.finish(41)
+      await vi.waitFor(() => {
+        expect(host.snapshot().canRematch).toBe(true)
+        expect(second.standings().map(racer => racer.time)).toEqual([39, 40, 41])
+      }, { interval: 5, timeout: 5000 })
+      expect(network.packets.filter(packet => packet.from === 'guest-a' && packet.to.includes('host') &&
+        decodeControl(packet.bytes)?.type === 'finish')).toHaveLength(2)
+      expect(network.packets.filter(packet => packet.from === 'host' && packet.to.includes('guest-b') &&
+        decodeControl(packet.bytes)?.type === 'finish')).toHaveLength(3)
+      const finishPacket = network.packets.find(packet => packet.from === 'guest-a' &&
+        decodeControl(packet.bytes)?.type === 'finish')
+      assert(finishPacket)
+      const relayCount = network.packets.filter(packet => packet.from === 'host' && packet.to.includes('guest-b') &&
+        decodeControl(packet.bytes)?.type === 'finish').length
+      await network.endpoint('guest-a').send(['host'], finishPacket.bytes)
+      expect(network.packets.filter(packet => packet.from === 'host' && packet.to.includes('guest-b') &&
+        decodeControl(packet.bytes)?.type === 'finish')).toHaveLength(relayCount)
+      expect(host.standings().map(racer => racer.time)).toEqual([39, 40, 41])
+    } finally {
+      host.destroy(); first.destroy(); second.destroy()
+    }
+  }, 6000)
+
   it.each([2, 3])('bounds staging when %i clock replies are unusable', async unavailable => {
     const probes: number[] = []
     const network = new NearbyNetwork((sender, _recipient, bytes) => {
@@ -912,6 +1096,9 @@ describe('Nearby track sharing and rematches', () => {
       guest.finish(35)
       host.finish(40)
       await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true), { interval: 5 })
+      expect(host.cupStandings()).toEqual([{ slot: 1, points: 10 }, { slot: 0, points: 6 }])
+      guest.finish(34)
+      host.finish(39)
       expect(host.cupStandings()).toEqual([{ slot: 1, points: 10 }, { slot: 0, points: 6 }])
       expect(guest.cupStandings()).toEqual(host.cupStandings())
       expect(host.selectNextTrack(nextTrack)).toBe(false) // Host cannot override the Cup schedule.
