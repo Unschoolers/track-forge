@@ -43,14 +43,7 @@ export class EditorSession {
       (!editor.recoveryCheckpoints.length || (editor.environmentId === savedGesture.start.environmentId &&
         editor.scenery === savedGesture.start.scenery))
     if (previous.gestureStart && !editor.gestureStart) this.gestureRevision = null
-    const sceneryChanged = editor.environmentId !== previous.environmentId ||
-      editor.scenery !== previous.scenery
-    const raceChanged = editor.points !== previous.points ||
-      editor.trees !== previous.trees || editor.start !== previous.start ||
-      editor.terrain !== previous.terrain || editor.routeKind !== previous.routeKind ||
-      editor.recoveryCheckpoints !== previous.recoveryCheckpoints ||
-      editor.autoCheckpoints !== previous.autoCheckpoints ||
-      (editor.recoveryCheckpoints.length > 0 && sceneryChanged)
+    const { sceneryChanged, raceChanged } = editorContentChanges(previous, editor)
     const contentChanged = raceChanged || sceneryChanged
     if (!contentChanged && !(restoresGesture && previousRevision !== savedGesture.revision)) {
       return { editor }
