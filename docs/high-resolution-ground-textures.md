@@ -12,13 +12,17 @@ The editor, race and Canvas flyover share this layout; race preparation
 registers the base alongside the existing decorative variant cache.
 The race and flyover retain the existing visible tile budget and overview fallback.
 The editor uses the same pooled sprites while within the budget; beyond it,
-a world-aligned repeating ground pass retains the material without increasing
-sprite count. The 8 × 8 variant hash repeats exactly, so the padded decorative
-art can be composited once into a 2048 × 2048 texture. Medium/High still use
-the original HD base as a separate repeat; Low uses the existing standard art.
-The editor retains at most one extra 16 MiB RGBA repeat (plus GPU copy),
-releases it on material change or scene shutdown, and uses at most two
-viewport-sized TileSprites for the overview. No world-sized backing surface.
+a world-aligned macro tile pass retains the material with a viewport-bounded
+sprite pool. The 8 × 8 variant hash repeats exactly, so the padded decorative
+art and, when selected, the filtered HD base are composited into a 2048 × 2048
+repeat once per material. Power-of-two macro groups prefilter this repeat into
+1024 × 1024 canvases as zoom decreases; ordinary batched images cover the
+viewport with tiles at least 256 logical screen pixels wide. The overview
+uses one registered texture at a time, with the 16 MiB CPU repeat retained
+and one 4 MiB macro canvas (or the repeat itself at factor one), plus GPU
+storage. No world-sized backing surface or separate full-screen repeat shader.
+Normal zoom retains the native HD pass. Filtering at overview scale is not
+an art removal policy; detail below the output pixel footprint is averaged.
 The normal base uses a second pooled sprite per visible tile in Phaser.
 
 Day and night artwork is still decoded and prepared at startup. Each
