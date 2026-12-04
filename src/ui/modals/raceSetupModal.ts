@@ -136,6 +136,7 @@ export function createRaceSetupModal(
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     lab.hidden = !state.featureLab || !actions.previewSkin
+    function updateMode() {
     const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
     const ghostTime = ghost.kind === 'exact' ? ghost.time : null
     const ghostAvailable = ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0
@@ -171,6 +172,10 @@ export function createRaceSetupModal(
         ? `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
         : 'Finish a race on this layout to save a ghost.'
 
+      return { ghost, creatorChallenge, openRoute, raceMode }
+    }
+    const { ghost, creatorChallenge, openRoute, raceMode } = updateMode()
+    function updateLaps() {
     const laps = state.preferences.raceLaps ?? 2
     const savedSetups = availableSetups ?? (creatorChallenge
       ? [{ car: creatorChallenge.car, laps: creatorChallenge.laps }]
@@ -190,6 +195,9 @@ export function createRaceSetupModal(
     lapHint.textContent = ghostLaps.length ? 'Ghost available: ' + ghostLaps.map(lapLabel).join(', ') : ''
     lapHint.hidden = ghostLaps.length === 0
 
+      return savedSetups
+    }
+    const savedSetups = updateLaps()
     const lighting = state.raceLighting ?? state.currentTrack?.lighting ?? 'day'
     updateLightingToggle(lightingToggle, lighting)
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
@@ -200,6 +208,7 @@ export function createRaceSetupModal(
       else frame.body.prepend(preview)
     } else if (!preview) previousPreview?.remove()
 
+    function updateCarPicker(): void {
     const vintage = state.quests?.vintageSkin === 'equipped'
     const pickerKey = state.preferences.car + ':' + vintage + ':' + JSON.stringify(savedSetups)
     if (pickerKey !== previousPickerKey) {
@@ -228,6 +237,8 @@ export function createRaceSetupModal(
       const summary = fresh.querySelector('.car-summary')
       if (summary) picker?.querySelector('.car-summary')?.replaceWith(summary)
     }
+    }
+    updateCarPicker()
     const startLabel = raceMode === 'boost-practice' ? 'Start Boost Practice'
       : raceMode === 'ghost' ? 'Start Ghost Race' : raceMode === 'time-trial' ? 'Start Time Trial' : 'Start Race'
     if (start.textContent !== startLabel) {
