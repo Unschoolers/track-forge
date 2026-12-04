@@ -160,7 +160,8 @@ export function createRaceSetupModal(
     modeButton.dataset.raceMode = raceMode
     modeButton.dataset.availableModes = available.map(([id]) => id).join(' ')
     paintCycle(modeButton, modes.find(([id]) => id === raceMode)?.[1] ?? 'Normal Race', 'Race mode', next?.[1])
-    description.textContent = raceMode === 'boost-practice'
+    function describeMode(): string {
+    return raceMode === 'boost-practice'
     ? 'Solo, unranked Arcade run. Tap and release BRAKE while turning at speed to drift and charge boost.'
     : creatorChallenge && ghost.kind === 'exact'
       ? `Creator challenge: ${formatRaceTime(creatorChallenge.time)} · ${CAR_SPECS[creatorChallenge.car].name} · ${creatorChallenge.laps} ${creatorChallenge.laps === 1 ? 'lap' : 'laps'}. Ghost Race is solo against this replay; your selected car can differ.`
@@ -172,6 +173,8 @@ export function createRaceSetupModal(
         ? `Saved ghost: ${CAR_SPECS[ghost.setup.car].name} · ${openRoute ? 'single run' : `${ghost.setup.laps} ${ghost.setup.laps === 1 ? 'lap' : 'laps'}`}.`
         : 'Finish a race on this layout to save a ghost.'
 
+    }
+    description.textContent = describeMode()
       return { ghost, creatorChallenge, openRoute, raceMode }
     }
     const { ghost, creatorChallenge, openRoute, raceMode } = updateMode()
