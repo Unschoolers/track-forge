@@ -643,7 +643,9 @@ describe('AppController', () => {
   it.each([false, true])('dismisses the idle multiplayer menu (transport available: %s)', (available) => {
     const network = new NearbyNetwork()
     const nearby = available ? new NearbyRace(network.endpoint('guest'), () => true) : undefined
-    const { controller } = setup(undefined, false, undefined, nearby)
+    // Without native transport, the cloud marketplace is the reason Multiplayer is available.
+    const cloud = available ? undefined : { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, undefined, nearby, undefined, undefined, cloud)
     try {
       controller.dispatch({ type: 'open-nearby' })
       expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
