@@ -409,11 +409,9 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     if (!loaded || requirement || !ghost || !consent.checked) return
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
-    const item = await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
+    await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
-    published = item
-    consent.checked = false
-    status.textContent = 'Published to the marketplace.'
+    close()
   }), 'primary')
   const unpublish = button('Unpublish', 'publication-unpublish', () => run(async () => {
     if (!published) return
