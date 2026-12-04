@@ -228,10 +228,7 @@ export function patchEditorState(
   }
 }
 
-export function applyEditorCommand(
-  state: EditorState,
-  command: EditorCommand,
-): EditorCommandResult {
+function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
   const authoredTransform = command.type === 'transform-scenery' ? command.transform
     : command.type === 'add-tree' ? command.tree
     : command.type === 'add-scenery-prop' ? command.prop : undefined
@@ -260,6 +257,14 @@ export function applyEditorCommand(
     const rejection = treePlacementRejection(state.terrain, position)
     if (rejection) return { state, rejection }
   }
+}
+
+export function applyEditorCommand(
+  state: EditorState,
+  command: EditorCommand,
+): EditorCommandResult {
+  const sceneryResult = validateSceneryCommand(state, command)
+  if (sceneryResult) return sceneryResult
   if (command.type === 'paint-terrain') {
     const plan = planTerrainPaint(state.terrain, command.cells, command.kind)
     if (!plan.ok) {
@@ -318,371 +323,388 @@ export function reduceEditor(
   return applyEditorCommand(state, command).state
 }
 
-function reduceEditorUnchecked(
-  state: EditorState,
-  command: EditorCommand,
-): EditorState {
-  switch (command.type) {
-    case 'set-route-kind':
-      return state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
-    case 'toggle-recovery-checkpoint': {
-      const updated = toggleAuthoredCheckpoint(state.recoveryCheckpoints, command.ratio)
-      return updated ? patchEditorState(state, { recoveryCheckpoints: updated }) : state
+type CommandsByType = { [Kind in EditorCommand['type']]: Extract<EditorCommand, { type: Kind }> }
+type EditorCommandHandlers = {
+  [Kind in EditorCommand['type']]: (state: EditorState, command: CommandsByType[Kind]) => EditorState
+}
+
+const editorCommandHandlers: EditorCommandHandlers = {
+  'set-route-kind'(state, command) {
+    return state.routeKind === command.routeKind ? state : patchEditorState(state, { routeKind: command.routeKind })
+  },
+  'toggle-recovery-checkpoint'(state, command) {
+    const updated = toggleAuthoredCheckpoint(state.recoveryCheckpoints, command.ratio)
+    return updated ? patchEditorState(state, { recoveryCheckpoints: updated }) : state
+  },
+  'move-recovery-checkpoint'(state, command) {
+    const updated = moveAuthoredCheckpoint(state.recoveryCheckpoints, command.from, command.to)
+    return updated ? patchEditorState(state, { recoveryCheckpoints: updated }) : state
+  },
+  'begin-gesture'(state) {
+    return state.gestureStart
+      ? state
+      : {
+          ...state,
+          gestureStart: snapshot(state),
+          gestureChanged: false,
+        }
+  },
+  'add-point'(state, command) {
+    const points = [...state.points, command.point]
+    return patchEditorState(state, {
+      points,
+      ...(state.autoCheckpoints ? {
+        recoveryCheckpoints: extendAutoRecoveryCheckpoints(
+          state.points, points, state.recoveryCheckpoints, state.terrain, state.routeKind,
+        ),
+      } : {}),
+    })
+  },
+  'move-point'(state, command) {
+    const current = state.points[command.index]
+    if (!current) return state
+    const points = [...state.points]
+    points[command.index] = { ...current, ...command.point }
+    return patchEditorState(state, { points })
+  },
+  'paint-point'(state, command) {
+    const current = state.points[command.index]
+    if (!current) return state
+    const points = [...state.points]
+    points[command.index] = { ...current, surface: command.surface }
+    return patchEditorState(state, { points })
+  },
+  'paint-section-structure'(state, command) {
+    const points = updateSectionStructures(
+      state.points,
+      command.structure,
+      (_, index) => index === command.index,
+    )
+    return points === state.points
+      ? state
+      : patchEditorState(state, { points })
+  },
+  'paint-terrain'(state, command) {
+    const terrain = paintTerrain(state.terrain, command.cells, command.kind)
+    return terrain === state.terrain ? state : patchEditorState(state, { terrain })
+  },
+  'erase-point'(state, command) {
+    return state.points[command.index]
+      ? patchEditorState(state, {
+          points: state.points.filter((_, index) => index !== command.index),
+        })
+      : state
+  },
+  'set-point-curve'(state, command) {
+    const current = state.points[command.index]
+    if (!current) return state
+    const points = [...state.points]
+    points[command.index] = { ...current, curve: command.curve }
+    return patchEditorState(state, { points })
+  },
+  'set-point-tension'(state, command) {
+    const current = state.points[command.index]
+    if (!current || !Number.isFinite(command.tension)) return state
+    const points = [...state.points]
+    points[command.index] = {
+      ...current,
+      tension: Math.max(0, Math.min(1, command.tension)),
     }
-    case 'move-recovery-checkpoint': {
-      const updated = moveAuthoredCheckpoint(state.recoveryCheckpoints, command.from, command.to)
-      return updated ? patchEditorState(state, { recoveryCheckpoints: updated }) : state
-    }
-    case 'begin-gesture':
-      return state.gestureStart
-        ? state
-        : {
-            ...state,
-            gestureStart: snapshot(state),
-            gestureChanged: false,
-          }
-    case 'add-point': {
-      const points = [...state.points, command.point]
-      return patchEditorState(state, {
-        points,
-        ...(state.autoCheckpoints ? {
-          recoveryCheckpoints: extendAutoRecoveryCheckpoints(
-            state.points, points, state.recoveryCheckpoints, state.terrain, state.routeKind,
-          ),
-        } : {}),
-      })
-    }
-    case 'move-point': {
-      const current = state.points[command.index]
-      if (!current) return state
-      const points = [...state.points]
-      points[command.index] = { ...current, ...command.point }
-      return patchEditorState(state, { points })
-    }
-    case 'paint-point': {
-      const current = state.points[command.index]
-      if (!current) return state
-      const points = [...state.points]
-      points[command.index] = { ...current, surface: command.surface }
-      return patchEditorState(state, { points })
-    }
-    case 'paint-section-structure': {
-      const points = updateSectionStructures(
-        state.points,
-        command.structure,
-        (_, index) => index === command.index,
-      )
-      return points === state.points
-        ? state
-        : patchEditorState(state, { points })
-    }
-    case 'paint-terrain': {
-      const terrain = paintTerrain(state.terrain, command.cells, command.kind)
-      return terrain === state.terrain ? state : patchEditorState(state, { terrain })
-    }
-    case 'erase-point':
-      return state.points[command.index]
-        ? patchEditorState(state, {
-            points: state.points.filter((_, index) => index !== command.index),
-          })
-        : state
-    case 'set-point-curve': {
-      const current = state.points[command.index]
-      if (!current) return state
-      const points = [...state.points]
-      points[command.index] = { ...current, curve: command.curve }
-      return patchEditorState(state, { points })
-    }
-    case 'set-point-tension': {
-      const current = state.points[command.index]
-      if (!current || !Number.isFinite(command.tension)) return state
-      const points = [...state.points]
-      points[command.index] = {
-        ...current,
-        tension: Math.max(0, Math.min(1, command.tension)),
-      }
-      return patchEditorState(state, { points })
-    }
-    case 'insert-point': {
-      const index = Math.max(0, Math.min(state.points.length, command.index))
-      return patchEditorState(state, {
-        points: [
-          ...state.points.slice(0, index),
-          command.point,
-          ...state.points.slice(index),
-        ],
-      })
-    }
-    case 'set-environment':
-      return state.environmentId === command.environmentId ? state : patchEditorState(state, { environmentId: command.environmentId })
-    case 'transform-scenery': {
-      const { target } = command
-      const transform = normalizeSceneryTransform(command.transform)
-      const item = target.type === 'tree' ? state.trees[target.index] : state.scenery[target.index]
-      if (!item || !transform || (item.rotation ?? 0) === (transform.rotation ?? 0) && (item.scale ?? 1) === (transform.scale ?? 1)) return state
-      if (target.type === 'tree') {
-        const trees = state.trees.map((tree, index) => index === target.index ? { x: tree.x, y: tree.y, ...transform, ...(tree.season ? { season: tree.season } : {}) } : tree)
-        return patchEditorState(state, { trees })
-      }
-      const prop = state.scenery[target.index]
-      if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return state
-      const scenery = state.scenery.map((entry, index) => index === target.index ? { kind: entry.kind, x: entry.x, y: entry.y, ...transform } : entry)
-      return patchEditorState(state, { scenery })
-    }
-    case 'add-scenery-prop':
-      return patchEditorState(state, { scenery: [...state.scenery, command.prop] })
-    case 'move-scenery-prop': {
-      const prop = state.scenery[command.index]
-      if (!prop || (prop.x === command.position.x && prop.y === command.position.y)) return state
-      const scenery = [...state.scenery]
-      scenery[command.index] = { ...prop, ...command.position }
-      return patchEditorState(state, { scenery })
-    }
-    case 'erase-scenery-prop': {
-      const prop = state.scenery[command.index]
-      return prop && sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)
-        ? patchEditorState(state, { scenery: state.scenery.filter((_, index) => index !== command.index) }) : state
-    }
-    case 'move-tree': {
-      const tree = state.trees[command.index]
-      if (!tree || (tree.x === command.position.x && tree.y === command.position.y)) return state
-      const trees = [...state.trees]
-      trees[command.index] = { ...tree, ...command.position }
+    return patchEditorState(state, { points })
+  },
+  'insert-point'(state, command) {
+    const index = Math.max(0, Math.min(state.points.length, command.index))
+    return patchEditorState(state, {
+      points: [
+        ...state.points.slice(0, index),
+        command.point,
+        ...state.points.slice(index),
+      ],
+    })
+  },
+  'set-environment'(state, command) {
+    return state.environmentId === command.environmentId ? state : patchEditorState(state, { environmentId: command.environmentId })
+  },
+  'transform-scenery'(state, command) {
+    const { target } = command
+    const transform = normalizeSceneryTransform(command.transform)
+    const item = target.type === 'tree' ? state.trees[target.index] : state.scenery[target.index]
+    if (!item || !transform || (item.rotation ?? 0) === (transform.rotation ?? 0) && (item.scale ?? 1) === (transform.scale ?? 1)) return state
+    if (target.type === 'tree') {
+      const trees = state.trees.map((tree, index) => index === target.index ? { x: tree.x, y: tree.y, ...transform, ...(tree.season ? { season: tree.season } : {}) } : tree)
       return patchEditorState(state, { trees })
     }
-    case 'set-tree-season': {
-      const tree = state.trees[command.index]
-      if (!tree || !isTreeSeason(command.season) || (tree.season ?? 'summer') === command.season) return state
-      const rest = { x: tree.x, y: tree.y, ...normalizeSceneryTransform(tree) }
-      return patchEditorState(state, { trees: state.trees.map((entry, index) =>
-        index === command.index ? { ...rest, ...(command.season !== 'summer' ? { season: command.season } : {}) } : entry) })
-    }
-    case 'add-tree':
-      return patchEditorState(state, {
-        trees: [...state.trees, command.tree],
-      })
-    case 'erase-tree':
-      return state.trees[command.index]
-        ? patchEditorState(state, {
-            trees: state.trees.filter((_, index) => index !== command.index),
-          })
-        : state
-    case 'set-crossing-sections': {
-      const firstSegment = Math.min(
-        command.firstSegment,
-        command.secondSegment,
-      )
-      const secondSegment = Math.max(
-        command.firstSegment,
-        command.secondSegment,
-      )
-      if (
-        firstSegment < 0 ||
-        firstSegment === secondSegment ||
-        !state.points[firstSegment] ||
-        !state.points[secondSegment] ||
-        (command.upperSegment !== null &&
-          command.upperSegment !== firstSegment &&
-          command.upperSegment !== secondSegment)
-      ) {
-        return state
-      }
-      let points = updateSectionStructures(
-        state.points,
-        'surface',
-        (_, index) => index === firstSegment || index === secondSegment,
-        true,
-      )
-      if (command.upperSegment !== null) {
-        points = updateSectionStructures(
-          points,
-          'overpass',
-          (_, index) => index === command.upperSegment,
-        )
-      }
-      return points === state.points
-        ? state
-        : patchEditorState(state, { points })
-    }
-    case 'set-track-start':
-      return state.routeKind === 'circuit' && Number.isFinite(command.ratio)
-        ? patchEditorState(state, {
-            start: {
-              ratio: Math.max(0, Math.min(0.999_999, command.ratio)),
-              reversed: state.start?.reversed ?? false,
-            },
-          })
-        : state
-    case 'reverse-track-direction':
-      if (state.routeKind !== 'circuit') return state
-      return patchEditorState(state, {
-        start: {
-          ratio: state.start?.ratio ?? 0,
-          reversed: !(state.start?.reversed ?? false),
-        },
-      })
-    case 'apply-track-repair': {
-      const repair = command.repair
-      if (repair.type === 'remove-road-after-closed-circuit') {
-        if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
-        const count = recoverableCircuitPointCount(state)
-        return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
-      }
-      if (repair.type === 'smooth-point') {
-        const point = state.points[repair.index]
-        if (!point) return state
-        const points = [...state.points]
-        points[repair.index] = {
-          ...point,
-          curve: 'smooth',
-          tension: 0.35,
-        }
-        return patchEditorState(state, { points })
-      }
-      if (repair.type === 'remove-tree') {
-        if (!state.trees[repair.index]) return state
-        return patchEditorState(state, {
-          trees: state.trees.filter((_, index) => index !== repair.index),
+    const prop = state.scenery[target.index]
+    if (!prop || !sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)) return state
+    const scenery = state.scenery.map((entry, index) => index === target.index ? { kind: entry.kind, x: entry.x, y: entry.y, ...transform } : entry)
+    return patchEditorState(state, { scenery })
+  },
+  'add-scenery-prop'(state, command) {
+    return patchEditorState(state, { scenery: [...state.scenery, command.prop] })
+  },
+  'move-scenery-prop'(state, command) {
+    const prop = state.scenery[command.index]
+    if (!prop || (prop.x === command.position.x && prop.y === command.position.y)) return state
+    const scenery = [...state.scenery]
+    scenery[command.index] = { ...prop, ...command.position }
+    return patchEditorState(state, { scenery })
+  },
+  'erase-scenery-prop'(state, command) {
+    const prop = state.scenery[command.index]
+    return prop && sceneryKindBelongsToEnvironment(prop.kind, state.environmentId)
+      ? patchEditorState(state, { scenery: state.scenery.filter((_, index) => index !== command.index) }) : state
+  },
+  'move-tree'(state, command) {
+    const tree = state.trees[command.index]
+    if (!tree || (tree.x === command.position.x && tree.y === command.position.y)) return state
+    const trees = [...state.trees]
+    trees[command.index] = { ...tree, ...command.position }
+    return patchEditorState(state, { trees })
+  },
+  'set-tree-season'(state, command) {
+    const tree = state.trees[command.index]
+    if (!tree || !isTreeSeason(command.season) || (tree.season ?? 'summer') === command.season) return state
+    const rest = { x: tree.x, y: tree.y, ...normalizeSceneryTransform(tree) }
+    return patchEditorState(state, { trees: state.trees.map((entry, index) =>
+      index === command.index ? { ...rest, ...(command.season !== 'summer' ? { season: command.season } : {}) } : entry) })
+  },
+  'add-tree'(state, command) {
+    return patchEditorState(state, {
+      trees: [...state.trees, command.tree],
+    })
+  },
+  'erase-tree'(state, command) {
+    return state.trees[command.index]
+      ? patchEditorState(state, {
+          trees: state.trees.filter((_, index) => index !== command.index),
         })
-      }
-      if (repair.type === 'move-start') {
-        if (state.routeKind !== 'circuit') return state
-        return patchEditorState(state, {
+      : state
+  },
+  'set-crossing-sections'(state, command) {
+    const firstSegment = Math.min(
+      command.firstSegment,
+      command.secondSegment,
+    )
+    const secondSegment = Math.max(
+      command.firstSegment,
+      command.secondSegment,
+    )
+    if (
+      firstSegment < 0 ||
+      firstSegment === secondSegment ||
+      !state.points[firstSegment] ||
+      !state.points[secondSegment] ||
+      (command.upperSegment !== null &&
+        command.upperSegment !== firstSegment &&
+        command.upperSegment !== secondSegment)
+    ) {
+      return state
+    }
+    let points = updateSectionStructures(
+      state.points,
+      'surface',
+      (_, index) => index === firstSegment || index === secondSegment,
+      true,
+    )
+    if (command.upperSegment !== null) {
+      points = updateSectionStructures(
+        points,
+        'overpass',
+        (_, index) => index === command.upperSegment,
+      )
+    }
+    return points === state.points
+      ? state
+      : patchEditorState(state, { points })
+  },
+  'set-track-start'(state, command) {
+    return state.routeKind === 'circuit' && Number.isFinite(command.ratio)
+      ? patchEditorState(state, {
           start: {
-            ratio: Math.max(0, Math.min(0.999_999, repair.ratio)),
+            ratio: Math.max(0, Math.min(0.999_999, command.ratio)),
             reversed: state.start?.reversed ?? false,
           },
         })
+      : state
+  },
+  'reverse-track-direction'(state) {
+    if (state.routeKind !== 'circuit') return state
+    return patchEditorState(state, {
+      start: {
+        ratio: state.start?.ratio ?? 0,
+        reversed: !(state.start?.reversed ?? false),
+      },
+    })
+  },
+  'apply-track-repair'(state, command) {
+    const repair = command.repair
+    if (repair.type === 'remove-road-after-closed-circuit') {
+      if (roadControlLength(state) <= MAX_ROAD_CONTROL_LENGTH) return state
+      const count = recoverableCircuitPointCount(state)
+      return count === undefined ? state : patchEditorState(state, { points: state.points.slice(0, count) })
+    }
+    if (repair.type === 'smooth-point') {
+      const point = state.points[repair.index]
+      if (!point) return state
+      const points = [...state.points]
+      points[repair.index] = {
+        ...point,
+        curve: 'smooth',
+        tension: 0.35,
       }
-      if (repair.type === 'raise-road-sections') {
-        const sectionIds = new Set(repair.sectionIds)
-        const points = updateSectionStructures(
-          state.points,
-          'overpass',
-          (point, index) =>
-            sectionIds.has(trackPointSectionId(point, index)),
-        )
-        return points === state.points
-          ? state
-          : patchEditorState(state, { points })
-      }
+      return patchEditorState(state, { points })
+    }
+    if (repair.type === 'remove-tree') {
+      if (!state.trees[repair.index]) return state
+      return patchEditorState(state, {
+        trees: state.trees.filter((_, index) => index !== repair.index),
+      })
+    }
+    if (repair.type === 'move-start') {
+      if (state.routeKind !== 'circuit') return state
+      return patchEditorState(state, {
+        start: {
+          ratio: Math.max(0, Math.min(0.999_999, repair.ratio)),
+          reversed: state.start?.reversed ?? false,
+        },
+      })
+    }
+    if (repair.type === 'raise-road-sections') {
+      const sectionIds = new Set(repair.sectionIds)
       const points = updateSectionStructures(
         state.points,
-        'surface',
-        (_, index) =>
-          index === repair.firstSegment || index === repair.secondSegment,
-        true,
+        'overpass',
+        (point, index) =>
+          sectionIds.has(trackPointSectionId(point, index)),
       )
       return points === state.points
         ? state
         : patchEditorState(state, { points })
     }
-    case 'clear':
-      return patchEditorState(state, {
-        points: [],
-        trees: [],
-        scenery: [],
-        recoveryCheckpoints: [],
-        terrain: EMPTY_TERRAIN,
-      })
-    case 'finalize-draw': {
-      const points = finalizeDrawGesture(
-        state.points,
-        command.startIndex,
-        command.zoom,
-      )
-      return points === state.points
-        ? state
-        : patchEditorState(state, { points })
-    }
-    case 'normalize-loop': {
-      if (state.routeKind !== 'circuit') return state
-      const points = normalizeClosedLoop(state.points)
-      return points === state.points
-        ? state
-        : patchEditorState(state, { points })
-    }
-    case 'expand':
+    const points = updateSectionStructures(
+      state.points,
+      'surface',
+      (_, index) =>
+        index === repair.firstSegment || index === repair.secondSegment,
+      true,
+    )
+    return points === state.points
+      ? state
+      : patchEditorState(state, { points })
+  },
+  'clear'(state) {
+    return patchEditorState(state, {
+      points: [],
+      trees: [],
+      scenery: [],
+      recoveryCheckpoints: [],
+      terrain: EMPTY_TERRAIN,
+    })
+  },
+  'finalize-draw'(state, command) {
+    const points = finalizeDrawGesture(
+      state.points,
+      command.startIndex,
+      command.zoom,
+    )
+    return points === state.points
+      ? state
+      : patchEditorState(state, { points })
+  },
+  'normalize-loop'(state) {
+    if (state.routeKind !== 'circuit') return state
+    const points = normalizeClosedLoop(state.points)
+    return points === state.points
+      ? state
+      : patchEditorState(state, { points })
+  },
+  'expand'(state, command) {
+    const terrain = planTerrainExpansionAroundBoundsCenter(
+      state.points,
+      state.trees,
+      state.terrain,
+      command.factor,
+      state.scenery,
+    )
+    if (!terrain.ok) return state
+    return patchEditorState(
+      state,
       {
-        const terrain = planTerrainExpansionAroundBoundsCenter(
+        ...expandAroundBoundsCenter(
           state.points,
           state.trees,
-          state.terrain,
           command.factor,
           state.scenery,
-        )
-        if (!terrain.ok) return state
-      return patchEditorState(
-        state,
-        {
-          ...expandAroundBoundsCenter(
-            state.points,
-            state.trees,
-            command.factor,
-            state.scenery,
-          ),
-          terrain: terrain.terrain,
-        },
-      )
-      }
-    case 'cancel-gesture':
-      // A second finger turns the active edit into a navigation gesture.
-      // Restore the pre-touch snapshot without creating an undo/redo entry.
-      return state.gestureStart
-        ? {
-            ...state.gestureStart,
-            history: state.history,
-            future: state.future,
-            gestureStart: null,
-            gestureChanged: false,
-          }
-        : state
-    case 'end-gesture': {
-      if (!state.gestureStart) return state
+        ),
+        terrain: terrain.terrain,
+      },
+    )
+  },
+  'cancel-gesture'(state) {
+    // A second finger turns the active edit into a navigation gesture.
+    // Restore the pre-touch snapshot without creating an undo/redo entry.
+    return state.gestureStart
+      ? {
+          ...state.gestureStart,
+          history: state.history,
+          future: state.future,
+          gestureStart: null,
+          gestureChanged: false,
+        }
+      : state
+  },
+  'end-gesture'(state) {
+    if (!state.gestureStart) return state
+    return {
+      ...snapshot(state),
+      history: state.gestureChanged
+        ? [...state.history, state.gestureStart].slice(-50)
+        : state.history,
+      future: state.gestureChanged ? [] : state.future,
+      gestureStart: null,
+      gestureChanged: false,
+    }
+  },
+  'undo'(state) {
+    if (state.gestureStart) {
       return {
-        ...snapshot(state),
-        history: state.gestureChanged
-          ? [...state.history, state.gestureStart].slice(-50)
-          : state.history,
-        future: state.gestureChanged ? [] : state.future,
+        ...state.gestureStart,
+        history: state.history,
+        future: [snapshot(state), ...state.future],
         gestureStart: null,
         gestureChanged: false,
       }
     }
-    case 'undo': {
-      if (state.gestureStart) {
-        return {
-          ...state.gestureStart,
-          history: state.history,
+    const previous = state.history.at(-1)
+    return previous
+      ? {
+          ...previous,
+          history: state.history.slice(0, -1),
           future: [snapshot(state), ...state.future],
           gestureStart: null,
           gestureChanged: false,
         }
-      }
-      const previous = state.history.at(-1)
-      return previous
-        ? {
-            ...previous,
-            history: state.history.slice(0, -1),
-            future: [snapshot(state), ...state.future],
-            gestureStart: null,
-            gestureChanged: false,
-          }
-        : state
-    }
-    case 'redo': {
-      // A retained redo stack is only actionable after the gesture ends.
-      if (state.gestureStart) return state
-      const next = state.future[0]
-      return next
-        ? {
-            ...next,
-            history: [...state.history, snapshot(state)].slice(-50),
-            future: state.future.slice(1),
-            gestureStart: null,
-            gestureChanged: false,
-          }
-        : state
-    }
-  }
+      : state
+  },
+  'redo'(state) {
+    // A retained redo stack is only actionable after the gesture ends.
+    if (state.gestureStart) return state
+    const next = state.future[0]
+    return next
+      ? {
+          ...next,
+          history: [...state.history, snapshot(state)].slice(-50),
+          future: state.future.slice(1),
+          gestureStart: null,
+          gestureChanged: false,
+        }
+      : state
+  },
+}
+
+function reduceEditorUnchecked<Kind extends EditorCommand['type']>(
+  state: EditorState,
+  command: CommandsByType[Kind] & { readonly type: Kind },
+): EditorState {
+  return editorCommandHandlers[command.type](state, command)
 }
