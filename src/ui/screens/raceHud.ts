@@ -14,9 +14,27 @@ import { driftCue } from '@/ui/screens/driftCue'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { upcomingRaceTurnCue } from '@/ui/components/raceTurnCue'
 import type { RoadPath } from '@/domain/track/pathBuilder'
+import { RaceHudAnnouncements } from '@/ui/screens/raceHudAnnouncements'
 
-// Keep race-position celebrations stable without delaying the live position HUD.
-const POSITION_CHANGE_HOLD_MS = 600
+function setTextIfChanged(node: Node & { textContent: string | null }, value: string): void {
+  if (node.textContent !== value) node.textContent = value
+}
+
+function setAttributeIfChanged(node: Element, name: string, value: string): void {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value)
+}
+
+function setHiddenIfChanged(node: HTMLElement, hidden: boolean): void {
+  if (node.hidden !== hidden) node.hidden = hidden
+}
+
+function setDisabledIfChanged(node: HTMLButtonElement, disabled: boolean): void {
+  if (node.disabled !== disabled) node.disabled = disabled
+}
+
+function setPressedIfChanged(node: HTMLElement, pressed: boolean): void {
+  if (node.classList.contains('pressed') !== pressed) node.classList.toggle('pressed', pressed)
+}
 
 export interface RaceHudMount {
   readonly element: HTMLElement
@@ -171,12 +189,13 @@ export function createRaceHud(
 
   const updateControls = (): void => {
     const input = controls.snapshot()
-    steering.setAttribute('aria-valuenow', input.steering.toFixed(2))
-    steeringThumb.style.transform = `translateX(${input.steering * STEERING_RANGE_PX}px)`
-    left.classList.toggle('pressed', input.steering < 0)
-    right.classList.toggle('pressed', input.steering > 0)
-    brake.classList.toggle('pressed', input.braking)
-    throttle.classList.toggle('pressed', input.throttle > 0)
+    setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
+    const thumbTransform = `translateX(${input.steering * STEERING_RANGE_PX}px)`
+    if (steeringThumb.style.transform !== thumbTransform) steeringThumb.style.transform = thumbTransform
+    setPressedIfChanged(left, input.steering < 0)
+    setPressedIfChanged(right, input.steering > 0)
+    setPressedIfChanged(brake, input.braking)
+    setPressedIfChanged(throttle, input.throttle > 0)
   }
   const steeringBinding = bindRacePointer(
     steering, 'steering', controls, updateControls,
@@ -272,40 +291,64 @@ export function createRaceHud(
   window.addEventListener('blur', onBlur)
   document.addEventListener('visibilitychange', onVisibility)
 
-  let confirmedPosition: number | null = null
-  let pendingPosition: { value: number; since: number } | null = null
+  const announcements = new RaceHudAnnouncements()
   let lastRunId = raceSession.snapshot().runId
-  let lastLap: number | null = null
-  let bannerUntil = 0
   let previousPaused: boolean | undefined
   let previousPhase: RaceSessionSnapshot['telemetry']['phase'] | undefined
   let cuePath: RoadPath | undefined
   let cueIndex = -1
   let cueReversed = false
-  const announce = (
-    label: string,
-    title: string,
-    detail: string,
-    kind: 'gain' | 'lead' | 'loss' | 'lap',
-    now: number,
-    duration: number,
-  ): void => {
-    raceBanner.dataset.kind = kind
+  const announce = (announcement: NonNullable<ReturnType<RaceHudAnnouncements['update']>>): void => {
+    setAttributeIfChanged(raceBanner, 'data-kind', announcement.kind)
     // Fresh children restart the one-shot motion even for quick consecutive passes.
     raceBanner.replaceChildren(
-      element('span', 'race-event-kicker', label),
-      element('strong', 'race-event-title', title),
-      element('span', 'race-event-detail', detail),
+      element('span', 'race-event-kicker', announcement.label),
+      element('strong', 'race-event-title', announcement.title),
+      element('span', 'race-event-detail', announcement.detail),
     )
-    bannerUntil = now + duration
+  }
+  const renderRaceTiming = (snapshot: RaceSessionSnapshot): void => {
+    const { setup, telemetry } = snapshot
+    const mode = setup?.mode
+    const nearby = mode === 'nearby'
+    const ghostRace = (mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
+    const openRoute = telemetry.routeKind === 'point-to-point'
+    const timeTrial = mode === 'time-trial'
+    setTextIfChanged(positionValue, nearby && !telemetry.positionKnown ? 'LIVE' : ghostRace
+      ? formatRaceTime(snapshot.ghostTime ?? 0)
+      : timeTrial ? 'SOLO'
+      : `${telemetry.position}/${Math.max(telemetry.position, telemetry.vehicleCount)}`)
+    setTextIfChanged(positionLabel, nearby ? 'NEARBY' : ghostRace ? (setup?.weeklyGhostName ?? 'GHOST TARGET') : timeTrial ? 'TIME TRIAL' : 'POSITION')
+    setTextIfChanged(lapValue, openRoute ? `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * 100)}%` : `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`)
+    setTextIfChanged(timeValue, formatRaceTime(telemetry.elapsed))
+    const bestLap = telemetry.bestLapTime
+    setTextIfChanged(lapTimes, openRoute || bestLap == null || ghostRace ? '' : `BEST ${formatRaceTime(bestLap)}`)
+    setHiddenIfChanged(lapTimes, !lapTimes.textContent)
+    const split = telemetry.latestSplit
+    const splitLabel = split && split.gate === telemetry.finishGate ? (openRoute ? 'FINISH' : `LAP ${split.lap + 1}`) : `CP ${split?.gate ?? ''}`
+    setTextIfChanged(splitTime, split ? `${splitLabel} ${formatRaceTime(split.time)}` : '')
+    setHiddenIfChanged(splitTime, !splitTime.textContent)
+    const delta = telemetry.ghostGap
+    setTextIfChanged(gap, ghostRace && delta != null
+      ? `GAP ${delta >= 0 ? '+' : '−'}${formatRaceTime(Math.abs(delta))}` : '')
+    setHiddenIfChanged(gap, !gap.textContent)
+    const countdownText =
+      telemetry.waitingForStart
+        ? 'WAIT'
+        : telemetry.phase === 'countdown'
+          ? String(countdownCue(telemetry.countdown)).toUpperCase()
+        : telemetry.phase === 'running' && telemetry.elapsed < 0.7
+          ? 'GO'
+          : ''
+    if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
+    setAttributeIfChanged(countdown, 'data-signal', countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : '')
+    countdown.classList.toggle('visible', countdownText !== '')
+    if (roundIntro) setHiddenIfChanged(roundIntro, telemetry.phase !== 'countdown')
   }
   const update = (snapshot: RaceSessionSnapshot): void => {
     if (snapshot.runId !== lastRunId) {
       lastRunId = snapshot.runId
-      confirmedPosition = null
-      pendingPosition = null
-      lastLap = null
-      bannerUntil = 0
+      announcements.reset()
     }
     const paused = snapshot.state?.paused ?? false
     const phase = snapshot.telemetry.phase
@@ -315,33 +358,34 @@ export function createRaceHud(
     }
     previousPaused = paused
     previousPhase = phase
-    left.disabled = paused || phase === 'finished'
-    right.disabled = paused || phase === 'finished'
-    throttle.disabled = paused || phase === 'finished'
-    brake.disabled = paused || phase === 'finished'
+    setDisabledIfChanged(left, paused || phase === 'finished')
+    setDisabledIfChanged(right, paused || phase === 'finished')
+    setDisabledIfChanged(throttle, paused || phase === 'finished')
+    setDisabledIfChanged(brake, paused || phase === 'finished')
     const boostPractice = String(snapshot.setup?.mode) === 'boost-practice'
-    boostControl.hidden = !boostPractice
-    throttle.hidden = state.preferences.pedalMode !== 'manual'
+    setHiddenIfChanged(boostControl, !boostPractice)
+    setHiddenIfChanged(throttle, state.preferences.pedalMode !== 'manual')
     pedals.classList.toggle('manual', state.preferences.pedalMode === 'manual')
     updateControls()
-    recover.disabled = snapshot.state?.phase !== 'running' || snapshot.state.paused ||
-      manualRecoveryTicksRemaining(snapshot.state.vehicles.find(vehicle => vehicle.player), snapshot.state.tick) > 0
+    setDisabledIfChanged(recover, snapshot.state?.phase !== 'running' || snapshot.state.paused ||
+      manualRecoveryTicksRemaining(snapshot.state.vehicles.find(vehicle => vehicle.player), snapshot.state.tick) > 0)
     const telemetry = snapshot.telemetry
     const missed = snapshot.state?.missedCheckpoint
-    checkpointWarning.hidden = !missed || phase !== 'running' || paused
-    resetNow.disabled = checkpointWarning.hidden
+    setHiddenIfChanged(checkpointWarning, !missed || phase !== 'running' || paused)
+    setDisabledIfChanged(resetNow, checkpointWarning.hidden !== false)
     if (missed && !checkpointWarning.hidden) {
       const message = missed.gate === (snapshot.state?.timingGates?.length ?? 0) + 1
         ? 'MISSED FINISH LINE' : `MISSED CHECKPOINT ${missed.gate}`
       if (checkpointMessage.textContent !== message) {
-        checkpointMessage.textContent = message
-        checkpointAnnouncement.textContent = `${message}. Return to the line or reset now.`
+        setTextIfChanged(checkpointMessage, message)
+        setTextIfChanged(checkpointAnnouncement, `${message}. Return to the line or reset now.`)
       }
       const timerLabel = `Reset in ${Math.max(0, Math.ceil(missed.remainingSeconds))} s`
-      if (checkpointTimer.textContent !== timerLabel) checkpointTimer.textContent = timerLabel
+      setTextIfChanged(checkpointTimer, timerLabel)
     } else {
-      if (checkpointMessage.textContent) checkpointMessage.textContent = ''
-      if (checkpointAnnouncement.textContent) checkpointAnnouncement.textContent = ''
+      setTextIfChanged(checkpointMessage, '')
+      setTextIfChanged(checkpointAnnouncement, '')
+      setTextIfChanged(checkpointTimer, '')
     }
     const player = snapshot.state?.vehicles.find((car) => car.player)
     minimap.update(snapshot, snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : [])
@@ -353,107 +397,39 @@ export function createRaceHud(
       cueIndex = index
       cueReversed = reversed
       const cue = path && player ? upcomingRaceTurnCue(path, index, reversed) : null
-      turnCue.hidden = !cue
-      turnCue.textContent = cue?.direction === 'left' ? '↰' : cue?.direction === 'right' ? '↱' : ''
-      if (cue) turnCue.setAttribute('aria-label', `Turn ${cue.direction} ahead`)
-      else turnCue.removeAttribute('aria-label')
+      setHiddenIfChanged(turnCue, !cue)
+      setTextIfChanged(turnCue, cue?.direction === 'left' ? '↰' : cue?.direction === 'right' ? '↱' : '')
+      if (cue) setAttributeIfChanged(turnCue, 'aria-label', `Turn ${cue.direction} ahead`)
+      else if (turnCue.hasAttribute('aria-label')) turnCue.removeAttribute('aria-label')
     }
-    const boostSnapshot = (player as { readonly driftBoost?: { readonly charge: number; readonly phase: string } } | undefined)?.driftBoost
-    const boostCharge = Math.max(0, Math.min(1, boostSnapshot?.charge ?? 0))
-    boost.disabled = !boostPractice || paused || phase !== 'running' || boostSnapshot?.phase !== 'ready'
-    boostMeter.setAttribute('aria-valuenow', String(Math.round(boostCharge * 100)))
-    boostMeter.setAttribute('aria-valuetext', boostSnapshot?.phase === 'ready'
-      ? 'Ready' : `${Math.round(boostCharge * 100)} percent charged`)
-    boostMeter.dataset.phase = boostSnapshot?.phase ?? 'charging'
-    boostFill.style.transform = `scaleX(${boostCharge})`
-    boostStatus.textContent = boostSnapshot?.phase === 'active' ? 'BOOST ACTIVE' :
-      boostSnapshot?.phase === 'ready' ? 'BOOST READY' :
-        boostSnapshot?.phase === 'returning' ? 'RETURNING' : `CHARGING ${Math.round(boostCharge * 100)}%`
+    const boostSnapshot = player?.driftBoost
+    setDisabledIfChanged(boost, !boostPractice || paused || phase !== 'running' || boostSnapshot?.phase !== 'ready')
+    if (boostPractice) {
+      const boostCharge = Math.max(0, Math.min(1, boostSnapshot?.charge ?? 0))
+      const chargePercent = Math.round(boostCharge * 100)
+      setAttributeIfChanged(boostMeter, 'aria-valuenow', String(chargePercent))
+      setAttributeIfChanged(boostMeter, 'aria-valuetext', boostSnapshot?.phase === 'ready'
+        ? 'Ready' : `${chargePercent} percent charged`)
+      setAttributeIfChanged(boostMeter, 'data-phase', boostSnapshot?.phase ?? 'charging')
+      const fillTransform = `scaleX(${boostCharge})`
+      if (boostFill.style.transform !== fillTransform) boostFill.style.transform = fillTransform
+      setTextIfChanged(boostStatus, boostSnapshot?.phase === 'active' ? 'BOOST ACTIVE' :
+        boostSnapshot?.phase === 'ready' ? 'BOOST READY' :
+          boostSnapshot?.phase === 'returning' ? 'RETURNING' : `CHARGING ${chargePercent}%`)
+    }
     const cue = driftCue(player, telemetry.phase, snapshot.state?.paused ?? false)
-    slide.textContent = cue ?? ''
+    setTextIfChanged(slide, cue ?? '')
     slide.classList.toggle('visible', cue !== null)
     const now = performance.now()
+    const announcement = announcements.update(snapshot, now)
+    if (announcement) announce(announcement)
     const racing = phase === 'running' && !paused && telemetry.elapsed >= 0.7
-    const nearby = snapshot.setup?.mode === 'nearby'
-    const canAnnouncePosition = telemetry.vehicleCount > 1 &&
-      ((snapshot.setup?.mode ?? 'normal') === 'normal' || (nearby && telemetry.positionKnown))
-    if (!racing || !canAnnouncePosition) {
-      // Countdown, pause, finish and unknown Nearby ranks establish a fresh baseline.
-      // They must not create fictitious passes when gameplay resumes.
-      confirmedPosition = canAnnouncePosition ? telemetry.position : null
-      pendingPosition = null
-    } else if (confirmedPosition === null) {
-      confirmedPosition = telemetry.position
-    } else if (telemetry.position === confirmedPosition) {
-      // Briefly swapping ranks at the timing line is not a confirmed overtake.
-      pendingPosition = null
-    } else if (pendingPosition?.value !== telemetry.position) {
-      pendingPosition = { value: telemetry.position, since: now }
-    }
-    if (!racing) {
-      bannerUntil = 0
-    } else if (telemetry.routeKind !== 'point-to-point' && lastLap !== null && telemetry.lap > lastLap &&
-      telemetry.lap + 1 === telemetry.totalLaps) {
-      announce('THE DECIDING LAP', 'FINAL LAP!', 'EVERY SECOND COUNTS', 'lap', now, 1450)
-    } else if (
-      confirmedPosition !== null &&
-      pendingPosition !== null &&
-      now - pendingPosition.since >= POSITION_CHANGE_HOLD_MS &&
-      now >= bannerUntil
-    ) {
-      // Do not restart a visible animation; confirm only the rank that still holds.
-      const nextPosition = pendingPosition.value
-      const gained = confirmedPosition - nextPosition
-      confirmedPosition = nextPosition
-      pendingPosition = null
-      const count = Math.abs(gained)
-      const detail = `${count} PLACE${count === 1 ? '' : 'S'} ${gained > 0 ? 'GAINED' : 'LOST'} · P${nextPosition}/${telemetry.vehicleCount}`
-      if (gained > 0) {
-        const lead = nextPosition === 1
-        announce(lead ? 'YOU OWN THE FRONT' : 'NICE MOVE', lead ? 'LEAD TAKEN!' : 'OVERTAKE!', detail, lead ? 'lead' : 'gain', now, 1650)
-      } else {
-        announce('FIGHT BACK', 'YOU GOT PASSED!', detail, 'loss', now, 1400)
-      }
-    }
     const checkpointHasPriority = !checkpointWarning.hidden
-    const showBanner = racing && now < bannerUntil && !checkpointHasPriority
-    raceBanner.hidden = checkpointHasPriority
+    const showBanner = racing && announcements.isActive(now) && !checkpointHasPriority
+    setHiddenIfChanged(raceBanner, checkpointHasPriority)
     raceBanner.classList.toggle('visible', showBanner)
-    if ((!racing || now >= bannerUntil) && raceBanner.textContent) raceBanner.replaceChildren()
-    lastLap = telemetry.lap
-    const ghostRace = (snapshot.setup?.mode === 'ghost' || snapshot.setup?.showBestGhost || snapshot.setup?.weeklyGhost != null) && snapshot.ghostTime !== undefined
-    const openRoute = telemetry.routeKind === 'point-to-point'
-    const timeTrial = snapshot.setup?.mode === 'time-trial'
-    positionValue.textContent = nearby && !telemetry.positionKnown ? 'LIVE' : ghostRace
-      ? formatRaceTime(snapshot.ghostTime ?? 0)
-      : timeTrial ? 'SOLO'
-      : `${telemetry.position}/${Math.max(telemetry.position, telemetry.vehicleCount)}`
-    positionLabel.textContent = nearby ? 'NEARBY' : ghostRace ? (snapshot.setup?.weeklyGhostName ?? 'GHOST TARGET') : timeTrial ? 'TIME TRIAL' : 'POSITION'
-    lapValue.textContent = openRoute ? `${Math.round(Math.max(0, Math.min(1, telemetry.routeProgress ?? 0)) * 100)}%` : `${Math.min(telemetry.lap + 1, telemetry.totalLaps)}/${telemetry.totalLaps}`
-    timeValue.textContent = formatRaceTime(telemetry.elapsed)
-    const bestLap = telemetry.bestLapTime
-    lapTimes.textContent = openRoute || bestLap == null || ghostRace ? '' : `BEST ${formatRaceTime(bestLap)}`
-    lapTimes.hidden = !lapTimes.textContent
-    const split = telemetry.latestSplit
-    const splitLabel = split && split.gate === telemetry.finishGate ? (openRoute ? 'FINISH' : `LAP ${split.lap + 1}`) : `CP ${split?.gate ?? ''}`
-    splitTime.textContent = split ? `${splitLabel} ${formatRaceTime(split.time)}` : ''
-    splitTime.hidden = !splitTime.textContent
-    const delta = telemetry.ghostGap
-    gap.textContent = ghostRace && delta != null
-      ? `GAP ${delta >= 0 ? '+' : '−'}${formatRaceTime(Math.abs(delta))}` : ''
-    gap.hidden = !gap.textContent
-    const countdownText =
-      telemetry.waitingForStart
-        ? 'WAIT'
-        : telemetry.phase === 'countdown'
-          ? String(countdownCue(telemetry.countdown)).toUpperCase()
-        : telemetry.phase === 'running' && telemetry.elapsed < 0.7
-          ? 'GO'
-          : ''
-    if (countdownValue.textContent !== countdownText) countdownValue.textContent = countdownText
-    countdown.dataset.signal = countdownText === 'GO' ? 'green' : countdownText === '3' ? 'red' : countdownText ? 'yellow' : ''
-    countdown.classList.toggle('visible', countdownText !== '')
-    if (roundIntro) roundIntro.hidden = telemetry.phase !== 'countdown'
+    if ((!racing || !announcements.isActive(now)) && raceBanner.childNodes.length > 0) raceBanner.replaceChildren()
+    renderRaceTiming(snapshot)
   }
   update(raceSession.snapshot())
   let unsubscribe: Unsubscribe | undefined = raceSession.subscribe(update)
