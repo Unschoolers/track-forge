@@ -81,3 +81,31 @@ it('routes raised births above the deck without doubling the live shape budget',
   expect(pools.reduce((sum, pool) => sum + pool.alive, 0)).toBe(116)
   native.destroy()
 })
+
+it.each([false, true])('keeps cloud lifetime and drift quality-aware (low=%s)', low => {
+  const lifetimes: number[] = []
+  const velocities: { velocityX: number; velocityY: number }[] = []
+  const scene = {
+    textures: { exists: () => true },
+    add: { particles: () => {
+      const emitter = { setDepth: () => emitter, setActive: () => emitter,
+        preUpdate: vi.fn(), setParticleTint: vi.fn(), getAliveParticleCount: () => 0,
+        setParticleLifespan: (life: number) => { lifetimes.push(life) },
+        emitParticleAt: () => {
+          const velocity = { velocityX: 0, velocityY: 0 }
+          velocities.push(velocity)
+          return velocity
+        }, destroy: vi.fn() }
+      return emitter
+    } },
+  } as unknown as Phaser.Scene
+  const native = new NativeRaceParticles(scene, 6, false, low)
+  native.render({ particles: [{ ...particle(2), kind: 'tire-smoke' }], skids: [], previousTires: {} }, 0)
+  expect(lifetimes).toEqual([low ? 500 : 825])
+  if (low) expect(velocities).toEqual([{ velocityX: 1, velocityY: 2 }])
+  else {
+    expect(velocities).toHaveLength(1)
+    expect(velocities[0]).not.toEqual({ velocityX: 1, velocityY: 2 })
+  }
+  native.destroy()
+})

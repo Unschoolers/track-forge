@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import type { RaceEffectsState, RaceParticle } from '@/domain/race/effects'
 import { raceParticleStyle, type ParticleShape } from '@/phaser/rendering/raceParticleStyle'
+import { CLOUD_TEXTURE_SIZE, cloudTexturePixels, cloudExpansion, cloudOpacity, cloudMotion } from './cloudParticleArt'
 
 /** Feed each live emission to Phaser once, including emissions from skipped simulation ticks. */
 export class ParticleEmissionCursor {
@@ -26,24 +27,24 @@ interface Appearance {
   readonly age: number
   readonly growth: number
   readonly angle: number
+  readonly cloud: boolean
+  readonly spin: number
 }
 
 const BUDGETS = { puff: 116, debris: 40, wind: 24 } as const
 const SHAPES = ['puff', 'debris', 'wind'] as const
 
 function particleTexture(scene: Phaser.Scene, shape: ParticleShape): string {
-  const key = 'trackforge-particle-' + shape
+  const key = `trackforge-particle-${shape === 'puff' ? 'cloud-v1' : shape}`
   if (scene.textures.exists(key)) return key
-  const texture = scene.textures.createCanvas(key, shape === 'wind' ? 64 : 16, 16)
+  const size = shape === 'puff' ? CLOUD_TEXTURE_SIZE : 16
+  const texture = scene.textures.createCanvas(key, shape === 'wind' ? 64 : size, size)
   if (!texture) throw new Error('Could not create race particle texture: ' + shape)
   const ctx = texture.context
   if (shape === 'puff') {
-    const gradient = ctx.createRadialGradient(8, 8, 0, 8, 8, 8)
-    gradient.addColorStop(0, '#ffffff')
-    gradient.addColorStop(0.4, 'rgba(255,255,255,0.85)')
-    gradient.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, 16, 16)
+    const pixels = ctx.createImageData(size, size)
+    pixels.data.set(cloudTexturePixels())
+    ctx.putImageData(pixels, 0, 0)
   } else if (shape === 'wind') {
     const gradient = ctx.createLinearGradient(0, 8, 64, 8)
     gradient.addColorStop(0, 'rgba(255,255,255,0)')
@@ -67,7 +68,7 @@ export class NativeRaceParticles {
   private readonly upperEmitters = new Map<ParticleShape, Phaser.GameObjects.Particles.ParticleEmitter>()
   private readonly cursor = new ParticleEmissionCursor()
   private readonly appearance = new WeakMap<Phaser.GameObjects.Particles.Particle, Appearance>()
-  private pending: Appearance = { scale: 1, alpha: 1, age: 0, growth: 0, angle: 0 }
+  private pending: Appearance = { scale: 1, alpha: 1, age: 0, growth: 0, angle: 0, cloud: false, spin: 0 }
   private tick: number | undefined
 
   constructor(private readonly scene: Phaser.Scene, depth: number, private readonly desert = false, private readonly low = false, private readonly upperDepth = depth) {
@@ -86,22 +87,41 @@ export class NativeRaceParticles {
         scale: {
           onEmit: particle => {
             if (particle) this.appearance.set(particle, this.pending)
-            return this.pending.scale * (1 + this.pending.growth * this.pending.age)
+            return this.scaleAt(this.pending, 0)
           },
           onUpdate: (particle, _key, t, value) => {
             const item = this.appearance.get(particle)
-            return item ? item.scale * (1 + item.growth * (item.age + (1 - item.age) * t)) : value
+            return item ? this.scaleAt(item, t) : value
           },
         },
         alpha: {
-          onEmit: () => this.pending.alpha,
+          onEmit: () => this.alphaAt(this.pending, 0),
           onUpdate: (particle, _key, t, value) => {
             const item = this.appearance.get(particle)
-            return item ? item.alpha * (1 - t) : value
+            return item ? this.alphaAt(item, t) : value
           },
         },
-        rotate: { onEmit: () => this.pending.angle },
+        rotate: {
+          onEmit: () => this.pending.angle + this.pending.spin * this.pending.age,
+          onUpdate: (particle, _key, t, value) => {
+            const item = this.appearance.get(particle)
+            return item ? item.angle + item.spin * this.ageAt(item, t) : value
+          },
+        },
       }).setDepth(depth).setActive(false)
+  }
+
+  private ageAt(item: Appearance, t: number): number {
+    return Math.max(0, Math.min(1, item.age + (1 - item.age) * t))
+  }
+
+  private scaleAt(item: Appearance, t: number): number {
+    const age = this.ageAt(item, t)
+    return item.scale * (1 + item.growth * (item.cloud ? cloudExpansion(age) : age))
+  }
+
+  private alphaAt(item: Appearance, t: number): number {
+    return item.alpha * (item.cloud ? cloudOpacity(this.ageAt(item, t)) : 1 - t)
   }
 
   render(effects: RaceEffectsState, tick: number): void {
@@ -112,33 +132,47 @@ export class NativeRaceParticles {
       }
     }
     this.tick = tick
-    for (const item of this.cursor.update(effects)) {
-      if (this.low && (item.emissionId ?? 0) % 2 !== 0) continue
-      const style = raceParticleStyle(item, this.desert)
-      const lower = this.emitters.get(style.shape)
-      if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
-      let upper = this.upperEmitters.get(style.shape)
-      // Both height layers share the original live budget for this shape.
-      if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) continue
-      if (item.raised && !upper) {
-        upper = this.createEmitter(style.shape, this.upperDepth)
-        this.upperEmitters.set(style.shape, upper)
-      }
-      const emitter = item.raised && upper ? upper : lower
-      this.pending = {
-        scale: style.size / 8 * (style.shape === 'wind' ? 1.6 : 1),
-        alpha: item.life / item.maxLife * style.opacity,
-        age: 1 - item.life / item.maxLife,
-        growth: style.growth,
-        angle: style.angle,
-      }
-      emitter.setParticleLifespan(item.life * 1000)
-      emitter.setParticleTint(style.color)
-      const particle = emitter.emitParticleAt(item.x, item.y, 1)
-      if (particle) {
-        particle.velocityX = item.vx
-        particle.velocityY = item.vy
-      }
+    for (const item of this.cursor.update(effects)) this.emitBirth(item)
+  }
+
+  private emitBirth(item: RaceParticle): void {
+    if (this.low && (item.emissionId ?? 0) % 2 !== 0) return
+    const style = raceParticleStyle(item, this.desert)
+    const lower = this.emitters.get(style.shape)
+    if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
+    let upper = this.upperEmitters.get(style.shape)
+    // Both height layers share the original live budget for this shape.
+    if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) return
+    if (item.raised && !upper) {
+      upper = this.createEmitter(style.shape, this.upperDepth)
+      this.upperEmitters.set(style.shape, upper)
+    }
+    const emitter = item.raised && upper ? upper : lower
+    this.emitStyledParticle(item, style, emitter)
+  }
+
+  private emitStyledParticle(item: RaceParticle, style: ReturnType<typeof raceParticleStyle>,
+    emitter: Phaser.GameObjects.Particles.ParticleEmitter): void {
+    const cloud = !this.low && style.shape === 'puff' &&
+      (item.kind === 'tire-smoke' || item.kind === 'dirt' || item.kind === 'grass' || item.kind === 'landing-dust')
+    const motion = cloud ? cloudMotion(item.emissionId ?? 0) : { angle: style.angle, spin: 0, driftX: 0, driftY: 0 }
+    const lifetime = item.maxLife * (cloud ? (item.kind === 'tire-smoke' ? 1.65 : 1.3) : 1)
+    const age = (item.maxLife - item.life) / lifetime
+    this.pending = {
+      scale: style.size / (style.shape === 'puff' ? CLOUD_TEXTURE_SIZE / 2 : 8) * (style.shape === 'wind' ? 1.6 : 1),
+      alpha: cloud ? style.opacity : item.life / item.maxLife * style.opacity,
+      age,
+      growth: cloud ? style.growth + 1.1 : style.growth,
+      angle: motion.angle,
+      cloud,
+      spin: motion.spin,
+    }
+    emitter.setParticleLifespan(lifetime * (1 - age) * 1000)
+    emitter.setParticleTint(style.color)
+    const particle = emitter.emitParticleAt(item.x, item.y, 1)
+    if (particle) {
+      particle.velocityX = item.vx * (cloud ? .65 : 1) + motion.driftX
+      particle.velocityY = item.vy * (cloud ? .65 : 1) + motion.driftY
     }
   }
 
