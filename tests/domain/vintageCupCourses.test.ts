@@ -30,7 +30,7 @@ it('preserves the authored course revisions, terrain, checkpoints and starting d
   expect(tracks.map(track => track.terrain.cells.length)).toEqual([124, 7972, 0])
   expect(tracks.map(track => track.recoveryCheckpoints?.length)).toEqual([7, 16, 8])
   expect(tracks.map(track => track.raceRevision)).toEqual([1796352786932, 1794955523695, 1796354339128])
-  expect(tracks.map(track => track.start.reversed)).toEqual([true, false, false])
+  expect(tracks.map(track => track.start?.reversed)).toEqual([true, false, false])
   expect(tracks.map(track => track.routeKind)).toEqual(['circuit', 'point-to-point', 'circuit'])
   for (const track of tracks) {
     const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
