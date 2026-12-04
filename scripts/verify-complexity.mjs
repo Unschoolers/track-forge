@@ -9,8 +9,17 @@ const limit = 30
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 
-function sourceFiles() {
-  return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+const apiPaths = [
+  'apps/api',
+  'src/domain',
+  'src/application/library/trackImport.ts',
+  'src/application/library/trackSignature.ts',
+  'src/application/race/ghostRecording.ts',
+  'src/application/race/ghostReplay.ts',
+]
+
+function sourceFiles(paths = []) {
+  return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths], {
     cwd: root,
     encoding: 'utf8',
   }).split('\0').filter(path => sourceExtension.test(path) && existsSync(resolve(root, path)))
@@ -44,7 +53,9 @@ const checker = new ESLint({
 })
 
 const requested = process.argv.slice(2)
-const files = [...new Set(requested.length ? requested : sourceFiles())]
+const files = [...new Set(requested.length === 1 && requested[0] === '--api'
+  ? sourceFiles(apiPaths)
+  : requested.length ? requested : sourceFiles())]
 if (!files.length) throw new Error('No JavaScript or TypeScript source files found.')
 const results = await checker.lintFiles(files)
 for (const result of results) {
