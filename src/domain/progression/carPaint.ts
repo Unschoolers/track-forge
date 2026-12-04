@@ -47,8 +47,9 @@ export const VINTAGE_CUP_WEEK = Date.UTC(2026, 11, 7) / 86_400_000
 /** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
 export function featuredPaintCar(weeklyId: number): CarId {
   const calendarWeek = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
-  if (calendarWeek === 1) return 'yellow' // Vintage Cup does not consume a standard slot.
-  const week = calendarWeek > 1 ? calendarWeek - 1 : calendarWeek
+  const vintageWeek = (VINTAGE_CUP_WEEK - FEATURED_START_WEEK) / 7
+  if (calendarWeek === vintageWeek) return 'yellow' // Special events do not consume a standard slot.
+  const week = calendarWeek > vintageWeek ? calendarWeek - 1 : calendarWeek
   // Preserve the previously requested Red/Yellow exchange for the first standard cycle.
   if (week === 1) return 'yellow'
   if (week === 3) return 'red'
