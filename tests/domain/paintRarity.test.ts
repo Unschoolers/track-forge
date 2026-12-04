@@ -7,11 +7,11 @@ const start = Date.UTC(2026, 10, 30)
 const week = 7 * 86_400_000
 
 describe('paint rarity', () => {
-  it('rotates sequentially at Monday UTC midnight, including year rollover', () => {
+  it('swaps the two December events and resumes the normal rotation at Monday UTC midnight', () => {
     const featuredAt = (now: number) => featuredPaintCar(periodIds(now).weekly)
     expect(featuredAt(start - 1)).toBe('yellow')
     expect(featuredAt(start)).toBe('blue')
-    for (const [index, car] of CAR_IDS.entries()) {
+    for (const [index, car] of ['blue', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'].entries()) {
       const reset = start + index * week
       expect(featuredAt(reset)).toBe(car)
       expect(featuredAt(reset + week - 1)).toBe(car)
