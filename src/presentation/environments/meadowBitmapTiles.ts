@@ -10,7 +10,7 @@ import { buildTerrainPresentation, type RegionalTerrainMeshCache } from '@/phase
 import { paintHarborOilSlicks } from './harborOilSlicks'
 import { roadTextureRepeat } from './roadTextureVariants'
 import { buildBridgePresentation, bridgeRenderPasses, type BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
-import { projectSunShadow, type TrackShadowMode } from '@/phaser/rendering/lighting'
+import { projectSunShadow, terrainRoadShadowAlpha, type TrackShadowMode } from '@/phaser/rendering/lighting'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
@@ -309,6 +309,11 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
     const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
     if (alpha > 0) {
       context.fillStyle = `rgba(${color >> 16},${(color >> 8) & 255},${color & 255},${alpha})`
+      fillRoadPolygon(context, quad.road)
+    }
+    const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
+    if (shadow > 0) {
+      context.fillStyle = `rgba(8,18,13,${shadow})`
       fillRoadPolygon(context, quad.road)
     }
   }
@@ -686,9 +691,9 @@ function paintHillBitmap(
       for (const item of items) {
         if (item.kind === 'hill-upper-shadow') appendTriangle(target, item.triangle)
       }
-      target.fillStyle = 'rgba(8,18,13,0.22)'
+      target.fillStyle = night ? 'rgba(8,18,13,0.11)' : 'rgba(8,18,13,0.28)'
       target.fill()
-      bankStroke(target, items, 16, '#172218', 0.18, 'hill-upper-bank')
+      bankStroke(target, items, 16, '#172218', night ? 0.09 : 0.18, 'hill-upper-bank')
       target.restore()
     }
   }
@@ -707,7 +712,7 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
         appendTriangle(context, item.triangle)
       }
     }
-    context.fillStyle = night ? 'rgba(8,18,13,0.08)' : 'rgba(8,18,13,0.12)'
+    context.fillStyle = night ? 'rgba(8,18,13,0.10)' : 'rgba(8,18,13,0.22)'
     context.fill()
   }
   const palette = art.terrainPalette

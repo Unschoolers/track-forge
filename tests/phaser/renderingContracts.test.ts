@@ -180,7 +180,10 @@ describe('race rendering contracts', () => {
     expect(airborne.alpha).toBeLessThan(ground.alpha)
     expect(airborne.width).toBeGreaterThan(ground.width)
     expect(ground.width).toBeCloseTo((15 + getVehicleGeometry('blue').wheelbase * 0.24) * VEHICLE_VISUAL_SCALE)
-    expect(projectVehicleShadow(vehicle, terrainSurface, true)).toBeNull()
+    const contact = projectVehicleShadow({ ...vehicle, z: 0 }, terrainSurface, true)
+    expect(contact?.center).toEqual({ x: vehicle.x, y: vehicle.y })
+    expect(contact?.alpha).toBeGreaterThan(0)
+    expect(contact?.alpha).toBeLessThan(ground.alpha)
   })
 
   it('projects hill shadows from clearance above the local terrain', () => {

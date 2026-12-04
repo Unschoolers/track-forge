@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import { environmentRoadStrokes } from '@/presentation/environments/environmentRoadStrokes'
+import { terrainRoadShadowAlpha } from '@/phaser/rendering/lighting'
 import { roadGradeLight } from '@/presentation/environments/roadGradeTreatment'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { SurfaceId, Vector2 } from '@/domain/model'
@@ -69,9 +70,15 @@ function renderRoadRibbonPass(
   if (pass === 'road') {
     for (const quad of quads) {
       const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
-      if (alpha <= 0) continue
-      graphics.fillStyle(color, alpha)
-      fillQuad(graphics, quad.road)
+      if (alpha > 0) {
+        graphics.fillStyle(color, alpha)
+        fillQuad(graphics, quad.road)
+      }
+      const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
+      if (shadow > 0) {
+        graphics.fillStyle(0x08120d, shadow)
+        fillQuad(graphics, quad.road)
+      }
     }
   }
 }

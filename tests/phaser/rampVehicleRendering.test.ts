@@ -423,7 +423,7 @@ it('makes an intentional airborne car visibly larger and gives it a night shadow
   expect(draw).toHaveBeenNthCalledWith(2, flying.car, flying.x, flying.y, flying.angle,
     expect.any(Number), expect.any(Number), 5)
   expect(draw.mock.calls[1]?.[4]).toBeGreaterThan(draw.mock.calls[0]?.[4] ?? 0)
-  expect(projectVehicleShadow(grounded, path.terrainSurface, true)).toBeNull()
+  expect(projectVehicleShadow(grounded, path.terrainSurface, true)?.center).toEqual({ x: grounded.x, y: grounded.y })
   expect(projectVehicleShadow(flying, path.terrainSurface, true)?.alpha).toBeGreaterThan(0)
 })
 
