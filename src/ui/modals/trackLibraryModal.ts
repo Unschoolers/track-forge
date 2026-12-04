@@ -205,6 +205,7 @@ export function createTrackLibraryModal(
     favorite.title = favorites.has(track.id) ? 'Remove favorite' : 'Add favorite'
     card.append(favorite)
 
+    function appendCardActions(): void {
     if (!official && !choosingNearby) {
       const options = element('details', 'track-card-overflow')
       const trigger = element('summary', 'track-menu-trigger', '⋯')
@@ -241,6 +242,8 @@ export function createTrackLibraryModal(
         card.append(options)
       }
     }
+    }
+    appendCardActions()
     return card
   }
 
