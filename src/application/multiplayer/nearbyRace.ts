@@ -855,7 +855,18 @@ export class NearbyRace {
     const guestSlot = this.guests.get(id)
     if (!fromHost && guestSlot === undefined &&
         !(this.purpose === 'share' && this.role === 'host' && this.pendingPairs.has(id))) return
-    if (this.phase === 'racing' && bytes[0] === Packet.Progress) {
+    if (this.receiveProgress(id, bytes, fromHost, guestSlot)) return
+    if (this.receivePose(bytes, fromHost, guestSlot)) return
+    if (this.receiveTrack(bytes, fromHost)) return
+    if (bytes[0] !== Packet.Control) return
+    const message = decodeControl(bytes)
+    if (!message) return
+    if (this.purpose === 'share') this.receiveShareControl(id, message, fromHost, guestSlot)
+    else this.receiveRaceControl(id, message, fromHost, guestSlot)
+  }
+
+  private receiveProgress(id: string, bytes: Uint8Array<ArrayBuffer>, fromHost: boolean, guestSlot: number | undefined): boolean {
+    if (this.phase !== 'racing' || bytes[0] !== Packet.Progress) return false
       const packet = decodeProgress(bytes)
       const racer = packet && this.racers.get(packet.slot)
       if (packet && racer && packet.slot !== this.slot && !racer.left &&
@@ -867,22 +878,25 @@ export class NearbyRace {
           this.publishRanking()
         }
       }
-      return
-    }
-    if (this.phase === 'racing' &&
-        this.poseSync.receive(bytes, fromHost, guestSlot, this.slot, this.racers)) {
+    return true
+  }
+
+  private receivePose(bytes: Uint8Array<ArrayBuffer>, fromHost: boolean, guestSlot: number | undefined): boolean {
+    if (this.phase !== 'racing' || !this.poseSync.receive(bytes, fromHost, guestSlot, this.slot, this.racers)) return false
       // Once the host has finished, its RaceSession no longer calls update().
       // Keep relaying active guest poses even while the results overlay is open.
       if (this.role === 'host' && guestSlot !== undefined && bytes[0] === Packet.Pose &&
           this.racers.get(this.slot)?.time !== undefined) {
         this.poseSync.relayRemaining(this.endpoints(), this.racers)
       }
-      return
-    }
-    if (bytes[0] === Packet.Track && fromHost && this.phase === 'preparing' && this.receiver) {
-      const active = this.generation
-      const receiver = this.receiver
-      void receiver.receive(bytes).then((track) => {
+    return true
+  }
+
+  private receiveTrack(bytes: Uint8Array<ArrayBuffer>, fromHost: boolean): boolean {
+    if (bytes[0] !== Packet.Track || !fromHost || this.phase !== 'preparing' || !this.receiver) return false
+    const active = this.generation
+    const receiver = this.receiver
+    void receiver.receive(bytes).then((track) => {
         if (!track || active !== this.generation || this.receiver !== receiver) return
         this.receiver = null
         if (this.purpose === 'share') {
@@ -899,17 +913,8 @@ export class NearbyRace {
         this.sendLobbyChoice()
       }).catch((error: unknown) => {
         if (active === this.generation) this.fail(error instanceof Error ? error.message : 'Could not load the nearby track.', 'receive_track', error)
-      })
-      return
-    }
-    if (bytes[0] !== Packet.Control) return
-    const message = decodeControl(bytes)
-    if (!message) return
-    if (this.purpose === 'share') {
-      this.receiveShareControl(id, message, fromHost, guestSlot)
-    } else {
-      this.receiveRaceControl(id, message, fromHost, guestSlot)
-    }
+    })
+    return true
   }
 
   private receiveShareControl(id: string, message: Control, fromHost: boolean, guestSlot: number | undefined): void {
@@ -929,12 +934,25 @@ export class NearbyRace {
 
   private receiveRaceControl(id: string, message: Control, fromHost: boolean, guestSlot: number | undefined): void {
     const incomingRound = 'round' in message ? message.round ?? 0 : 0
-    if (fromHost && message.type === 'prepare' &&
-        (this.phase === 'waiting' && incomingRound === this.round ||
-         this.phase === 'racing' && incomingRound === ((this.round + 1) & 0xffff))) {
+    if (this.receivePrepare(message, fromHost, incomingRound)) return
+    if (this.receiveReady(id, message, guestSlot, incomingRound)) return
+    if (this.receiveRoster(message, fromHost, incomingRound)) return
+    if (this.receiveLineup(message, fromHost, incomingRound)) return
+    if (this.receiveClockProbe(id, message, guestSlot, incomingRound)) return
+    if (this.receiveClockReply(message, fromHost, incomingRound)) return
+    if (this.receiveRanking(message, fromHost, incomingRound)) return
+    if (this.receiveArmed(id, message, guestSlot, incomingRound)) return
+    if (this.receiveStart(message, fromHost, incomingRound)) return
+    this.receiveResult(id, message, fromHost, guestSlot, incomingRound)
+  }
+
+  private receivePrepare(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || message.type !== 'prepare' ||
+        !(this.phase === 'waiting' && incomingRound === this.round ||
+          this.phase === 'racing' && incomingRound === ((this.round + 1) & 0xffff))) return false
       if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION) {
         this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return
+        return true
       }
       if (this.phase === 'racing') {
         this.clearRound()
@@ -949,67 +967,98 @@ export class NearbyRace {
       this.receiver = new TrackReceiver()
       this.setPhase('preparing')
       this.armTimeout('The host did not start the race in time.')
-    } else if (guestSlot !== undefined && this.phase === 'lobby' &&
-        message.type === 'ready' && incomingRound === this.round) {
+    return true
+  }
+
+  private receiveReady(id: string, message: Control, guestSlot: number | undefined, incomingRound: number): boolean {
+    if (guestSlot === undefined || this.phase !== 'lobby' || message.type !== 'ready' || incomingRound !== this.round) return false
       if (message.protocolVersion !== NEARBY_WIRE_PROTOCOL_VERSION) {
         this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return
+        return true
       }
       if (message.accepted === undefined || message.choice === undefined) {
         this.fail(INCOMPATIBLE_RACE_VERSION, 'protocol')
-        return
+        return true
       }
       if (!this.lobby.receiveChoice(id, { car: message.car, identity: message.identity,
         ...(message.name ? { name: message.name } : {}),
         ...(message.paint ? { paint: message.paint } : {}),
-        accepted: message.accepted, choice: message.choice })) return
+        accepted: message.accepted, choice: message.choice })) return true
       if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
       this.publishLobby()
       this.startHost()
-    } else if (fromHost && this.phase === 'lobby' && message.type === 'lobby' &&
-        incomingRound === this.round) {
+    return true
+  }
+
+  private receiveRoster(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || this.phase !== 'lobby' || message.type !== 'lobby' || incomingRound !== this.round) return false
       if (this.lobby.receiveRoster(message.revision, message.players, this.slot)) {
         if (!this.lobby.readyPending(this.slot) && !this.lobby.unlockPending) this.clearTimeout()
         this.changed()
       }
-    } else if (fromHost && this.phase === 'lobby' && message.type === 'lineup' &&
-        incomingRound === this.round && this.course &&
-        (this.lobby.localAccepted || this.lobby.unlockPending) && message.cars[0] && message.cars[this.slot] === this.localCar) {
+    return true
+  }
+
+  private receiveLineup(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || this.phase !== 'lobby' || message.type !== 'lineup' || incomingRound !== this.round ||
+        !this.course || !(this.lobby.localAccepted || this.lobby.unlockPending) ||
+        !message.cars[0] || message.cars[this.slot] !== this.localCar) return false
       this.stage(this.course, message.cars, message.identities, message.positions, message.names, message.paints)
-    } else if (guestSlot !== undefined && message.type === 'clock-probe' && incomingRound === this.round &&
-        (this.phase === 'staging' && message.probe < CLOCK_PROBE_COUNT ||
-         this.phase === 'racing' && message.probe >= CLOCK_PROBE_COUNT)) {
+    return true
+  }
+
+  private receiveClockProbe(id: string, message: Control, guestSlot: number | undefined, incomingRound: number): boolean {
+    if (guestSlot === undefined || message.type !== 'clock-probe' || incomingRound !== this.round ||
+        !(this.phase === 'staging' && message.probe < CLOCK_PROBE_COUNT ||
+          this.phase === 'racing' && message.probe >= CLOCK_PROBE_COUNT)) return false
       const receivedAt = this.now()
       this.sendControl([id], { type: 'clock-reply', round: this.round, probe: message.probe,
         receivedAt, sentAt: this.now() })
-    } else if (fromHost && this.phase === 'staging' && message.type === 'clock-reply' &&
-        incomingRound === this.round && this.localSceneReady) {
+    return true
+  }
+
+  private receiveClockReply(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || message.type !== 'clock-reply' || incomingRound !== this.round) return false
+    if (this.phase === 'staging' && this.localSceneReady) {
       if (this.clock.receive(message.probe, message.receivedAt, message.sentAt, this.now())) {
         clearTimeout(this.clockProbeTimer)
         this.probeClock()
       }
-    } else if (fromHost && this.phase === 'racing' && message.type === 'clock-reply' &&
-        incomingRound === this.round && this.clockAuditDeadline !== null && this.now() <= this.clockAuditDeadline) {
+    } else if (this.phase === 'racing' && this.clockAuditDeadline !== null && this.now() <= this.clockAuditDeadline) {
       if (this.clockAudit.receive(message.probe, message.receivedAt, message.sentAt, this.now())) this.sendAuditProbe()
-    } else if (fromHost && this.phase === 'racing' && message.type === 'ranking' &&
-        incomingRound === this.round) {
-      if (message.order.length && (message.order.length !== this.racers.size ||
-          message.order.some(slot => !this.racers.has(slot)))) return
+    }
+    return true
+  }
+
+  private receiveRanking(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || this.phase !== 'racing' || message.type !== 'ranking' || incomingRound !== this.round) return false
+    if (message.order.length && (message.order.length !== this.racers.size ||
+        message.order.some(slot => !this.racers.has(slot)))) return true
       this.ranking.receive(message.sequence, message.order, this.now())
-    } else if (guestSlot !== undefined && this.phase === 'staging' &&
-        message.type === 'armed' && incomingRound === this.round) {
+    return true
+  }
+
+  private receiveArmed(id: string, message: Control, guestSlot: number | undefined, incomingRound: number): boolean {
+    if (guestSlot === undefined || this.phase !== 'staging' || message.type !== 'armed' || incomingRound !== this.round) return false
       this.armed.add(id)
       this.scheduleHostCountdown()
-    } else if (fromHost && this.phase === 'staging' && message.type === 'start' &&
-        incomingRound === this.round && this.course &&
-        message.cars[0] && message.cars[this.slot] === this.localCar && this.localSceneReady) {
+    return true
+  }
+
+  private receiveStart(message: Control, fromHost: boolean, incomingRound: number): boolean {
+    if (!fromHost || this.phase !== 'staging' || message.type !== 'start' || incomingRound !== this.round ||
+        !this.course || !message.cars[0] || message.cars[this.slot] !== this.localCar || !this.localSceneReady) return false
       const estimate = this.clock.estimate
       if (!estimate) {
         this.fail('Multiplayer clock synchronization incomplete.', 'clock')
-        return
+        return true
       }
       this.beginCountdown(message.hostStartsAt - estimate.offsetMs)
-    } else if (this.phase === 'racing' && incomingRound === this.round && message.type === 'finish' &&
+    return true
+  }
+
+  private receiveResult(id: string, message: Control, fromHost: boolean, guestSlot: number | undefined, incomingRound: number): void {
+    if (this.phase === 'racing' && incomingRound === this.round && message.type === 'finish' &&
         message.slot !== this.slot && (fromHost || message.slot === guestSlot)) {
       if (this.canRecordFinish(message.slot)) {
         if (!fromHost) this.sendControl(this.endpoints(id), message)
