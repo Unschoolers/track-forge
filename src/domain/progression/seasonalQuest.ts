@@ -19,7 +19,7 @@ export function decodeSeasonalQuestFeatures(value: unknown): SeasonalFeature<'se
         ids.has(event.id) || typeof event.title !== 'string' || !event.title.trim() || event.title.length > 80 ||
         typeof event.startsAt !== 'number' || !Number.isSafeInteger(event.startsAt) || event.startsAt < 0 ||
         typeof event.endsAt !== 'number' || !Number.isSafeInteger(event.endsAt) ||
-        event.endsAt <= event.startsAt || event.endsAt - event.startsAt > 90 * DAY_MS ||
+        event.endsAt <= event.startsAt || event.endsAt > 8_640_000_000_000_000 || event.endsAt - event.startsAt > 90 * DAY_MS ||
         typeof event.target !== 'number' || !Number.isSafeInteger(event.target) || event.target < 1 || event.target > 1000 ||
         !QUEST_KINDS.some(kind => kind === event.activity) || !isCollectibleOutfit(event.outfitId) ||
         (event.rarity !== undefined && !isRacerRarity(event.rarity))) {

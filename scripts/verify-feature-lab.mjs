@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { parseSync } from 'rolldown/utils'
 
-const seasonal = /^(?:src\/domain\/progression\/(?:racerCards|vehicleSkins|outfits|seasonalFeature|seasonalQuest|rewardReveal|featureLab)\.ts$|src\/domain\/race\/(?:weeklyEvents|cupLeaderboard)\.ts$|src\/presentation\/racerArtwork\.ts$|src\/assets\/avatars\/s\d+-|src\/assets\/vehicles\/.*vintage|apps\/api\/src\/(?:seasonal|cupPodium)\.ts$)/
+const seasonal = /^(?:src\/domain\/progression\/(?:racerCards|vehicleSkins|outfits|seasonalFeature|seasonalQuest|rewardReveal|featureLab|weeklyPlacementReward|carPaint)\.ts$|src\/domain\/race\/(?:weeklyEvents|cupLeaderboard)\.ts$|src\/presentation\/racerArtwork\.ts$|src\/assets\/avatars\/s\d+-|src\/assets\/vehicles\/.*vintage|apps\/api\/src\/(?:seasonal|cupPodium)\.ts$)/
 const coverage = /^(?:tests\/ui\/featureLab\.test\.ts|apps\/api\/src\/adminFeatureLabRoutes\.test\.ts|tests\/application\/featureLab[^/]*\.test\.ts)$/
 export function requiresFeatureLabCoverage(changed) {
   return changed.some(path => seasonal.test(path)) && !changed.some(path => coverage.test(path))

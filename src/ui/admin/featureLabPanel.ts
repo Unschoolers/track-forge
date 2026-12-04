@@ -4,7 +4,7 @@ import { visitSeasonalFeature, type SeasonalFeature, type SeasonalFeatureAdapter
 import { advanceSeasonalQuestCount, seasonalAvatarReward } from '@/domain/progression/seasonalQuest'
 import { cardRewardReveal, podiumAvatarReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { racerCardOutfit } from '@/domain/progression/racerCards'
-import { qualifiesForPodiumAvatar } from '@/domain/progression/outfits'
+import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementReward'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
@@ -54,9 +54,9 @@ function cupPreview(feature: SeasonalFeature<'weekly-cup'>, reveal: Reveal): HTM
   const ranks = [1, 4, 6, 26]
   for (const rank of ranks) {
     const control = button('Simulate #' + rank, 'lab-cup-' + feature.id + '-' + rank, () => {
-      const card = cardRewardReveal({ car: cup.car, week: cup.week, rank, entrants: 100, revealed: false }, true)
-      const skin = cup.extraReward && qualifiesForPodiumAvatar(rank) && rank <= cup.extraReward.topRank ? cup.extraReward.skinId : undefined
-      result.textContent = card.rarity + ' card' + (qualifiesForPodiumAvatar(rank) ? ' · Podium avatar' : '') + (skin ? ' · ' + skin : '')
+      const reward = weeklyPlacementReward(cup.week, rank, 100)
+      const card = cardRewardReveal(reward.award, true)
+      result.textContent = card.rarity + ' card' + (reward.podiumOutfitId ? ' · Podium avatar' : '') + (reward.skinId ? ' · ' + reward.skinId : '')
       reveal(card, control)
     }, 'tf-menu-action')
     section.append(control)

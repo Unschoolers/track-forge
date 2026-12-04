@@ -1,3 +1,4 @@
+import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementReward'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
@@ -50,7 +51,7 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
   expect(panel.textContent).toContain('Normal: 70/20/9/1% · Featured: 68/20/9/3%')
   control('lab-boost-yellow').click()
   const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
-  expect(boost?.textContent).toContain('Super rare 3%')
+  expect(boost?.textContent).toMatch(/Yellow[^/]*Super rare 3%/i)
   const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
   const firstWeek = rotation?.textContent
   control('lab-rotation-next').click()
@@ -92,6 +93,21 @@ it('gives every car and rarity identical card and avatar animation behavior', ()
       expect(art?.getAttribute('data-revealed')).toBe('true')
       expect(reveal.querySelector('.racer-reveal-foil')).not.toBeNull()
       expect(reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+    }
+  }
+})
+
+it('uses the actual production settlement for every registered special Cup placement', () => {
+  for (const event of WEEKLY_EVENTS) {
+    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    const podium = weeklyPlacementReward(week, 1, 100)
+    expect(podium.podiumOutfitId).toBeDefined()
+    expect(podium.skinId).toBe(event.extraReward?.skinId)
+    for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
+      const reward = weeklyPlacementReward(week, rank, 100)
+      expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
+      expect(reward.podiumOutfitId).toBeUndefined()
+      expect(reward.skinId).toBeUndefined()
     }
   }
 })
