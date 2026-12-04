@@ -93,13 +93,16 @@ function validRound(value: unknown): boolean {
 function validProtocolVersion(value: unknown): boolean {
   // Missing means a legacy client: decode it so the race owner can explicitly
   // fail with an actionable update message before starting the race.
-  return value === undefined || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 255)
+  return value === undefined || isIntegerInRange(value, 1, 255)
 }
 
 function validCupMetadata(index: unknown, total: unknown): boolean {
   return (index === undefined && total === undefined) ||
-    (Number.isInteger(total) && (total as number) >= 1 && (total as number) <= 12 &&
-      Number.isInteger(index) && (index as number) >= 0 && (index as number) < (total as number))
+    (isIntegerInRange(total, 1, 12) && isIntegerInRange(index, 0, total - 1))
+}
+
+function isIntegerInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
 }
 
 function validChoice(value: unknown): value is number {
@@ -131,60 +134,85 @@ function validProbe(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= CLOCK_PROBE_MASK
 }
 
+type ControlRecord = Record<string, unknown>
+
+function isControlRecord(value: unknown): value is ControlRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validPrepare(message: ControlRecord): boolean {
+  return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
+    isIntegerInRange(message.laps, 1, 5) &&
+    (message.lighting === 'day' || message.lighting === 'night') &&
+    validCupMetadata(message.cupIndex, message.cupTotal) &&
+    validProtocolVersion(message.protocolVersion)
+}
+
+function validReady(message: ControlRecord): boolean {
+  return isCar(message.car) && isPlayerIdentity(message.identity) &&
+    (message.paint === undefined || validPaint(message.paint)) &&
+    validProtocolVersion(message.protocolVersion) &&
+    (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&
+    ((message.accepted === undefined && message.choice === undefined) ||
+      (typeof message.accepted === 'boolean' && validChoice(message.choice)))
+}
+
+function validLineup(message: ControlRecord): boolean {
+  const cars = message.cars
+  const identities = message.identities
+  const positions = message.positions
+  if (!validCars(cars) || !Array.isArray(identities) ||
+      identities.length !== MAX_PLAYERS || !Array.isArray(positions)) return false
+  return identities.every((identity, index) => cars[index] === null
+    ? identity === null : isPlayerIdentity(identity)) &&
+    validLineupPositions(cars, positions) && validLineupNames(message.names, cars) &&
+    validLineupPaints(message.paints, cars)
+}
+
+function validClockReply(message: ControlRecord): boolean {
+  return message.round !== undefined && validProbe(message.probe) &&
+    validClockTime(message.receivedAt) && validClockTime(message.sentAt) &&
+    message.sentAt >= message.receivedAt
+}
+
+function validRanking(message: ControlRecord): boolean {
+  if (message.round === undefined || !isIntegerInRange(message.sequence, 0, 65_535) ||
+      !Array.isArray(message.order) || message.order.length > MAX_PLAYERS) return false
+  const order = message.order as unknown[]
+  return new Set(order).size === order.length &&
+    order.every(slot => isIntegerInRange(slot, 0, MAX_PLAYERS - 1))
+}
+
+function validFinish(message: ControlRecord): boolean {
+  return isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
+    (message.time === null || (typeof message.time === 'number' &&
+      Number.isFinite(message.time) && message.time > 0 && message.time < 86_400))
+}
+
+function validLeft(message: ControlRecord): boolean {
+  return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1)
+}
+
 function isControl(value: unknown): value is Control {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const message = value as Record<string, unknown>
-  if (!validRound(message.round)) return false
+  if (!isControlRecord(value) || !validRound(value.round)) return false
+  const message = value
   switch (message.type) {
     case 'share-offer':
     case 'share-ready': return true
     case 'share-result': return message.status === 'saved' || message.status === 'declined'
-    case 'prepare':
-      return typeof message.slot === 'number' && Number.isInteger(message.slot) &&
-        message.slot > 0 && message.slot < MAX_PLAYERS &&
-        typeof message.laps === 'number' && Number.isInteger(message.laps) &&
-        message.laps >= 1 && message.laps <= 5 &&
-        (message.lighting === 'day' || message.lighting === 'night') &&
-        validCupMetadata(message.cupIndex, message.cupTotal) &&
-        validProtocolVersion(message.protocolVersion)
-    case 'ready':
-      return isCar(message.car) && isPlayerIdentity(message.identity) &&
-        (message.paint === undefined || validPaint(message.paint)) &&
-        validProtocolVersion(message.protocolVersion) &&
-        (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&
-        ((message.accepted === undefined && message.choice === undefined) ||
-          (typeof message.accepted === 'boolean' && validChoice(message.choice)))
+    case 'prepare': return validPrepare(message)
+    case 'ready': return validReady(message)
     case 'lobby':
       return message.round !== undefined && validChoice(message.revision) && validLobbyPlayers(message.players)
-    case 'lineup': {
-      const cars = message.cars
-      const identities = message.identities
-      const positions = message.positions
-      if (!validCars(cars) || !Array.isArray(identities) ||
-        identities.length !== MAX_PLAYERS || !Array.isArray(positions)) return false
-      return identities.every((identity, index) => cars[index] === null
-        ? identity === null : isPlayerIdentity(identity)) &&
-        validLineupPositions(cars, positions) && validLineupNames(message.names, cars) && validLineupPaints(message.paints, cars)
-    }
+    case 'lineup': return validLineup(message)
     case 'clock-probe': return message.round !== undefined && validProbe(message.probe)
-    case 'clock-reply': return message.round !== undefined && validProbe(message.probe) &&
-      validClockTime(message.receivedAt) && validClockTime(message.sentAt) && message.sentAt >= message.receivedAt
-    case 'ranking': return message.round !== undefined && typeof message.sequence === 'number' &&
-      Number.isInteger(message.sequence) && message.sequence >= 0 && message.sequence <= 65535 &&
-      Array.isArray(message.order) && message.order.length <= MAX_PLAYERS &&
-      new Set(message.order).size === message.order.length && message.order.every(slot =>
-        typeof slot === 'number' && Number.isInteger(slot) && slot >= 0 && slot < MAX_PLAYERS)
+    case 'clock-reply': return validClockReply(message)
+    case 'ranking': return validRanking(message)
     case 'armed': return true
     case 'start':
       return message.round !== undefined && validCars(message.cars) && validClockTime(message.hostStartsAt)
-    case 'finish':
-      return typeof message.slot === 'number' && Number.isInteger(message.slot) &&
-        message.slot >= 0 && message.slot < MAX_PLAYERS &&
-        (message.time === null || (typeof message.time === 'number' &&
-          Number.isFinite(message.time) && message.time > 0 && message.time < 86_400))
-    case 'left':
-      return typeof message.slot === 'number' && Number.isInteger(message.slot) &&
-        message.slot > 0 && message.slot < MAX_PLAYERS
+    case 'finish': return validFinish(message)
+    case 'left': return validLeft(message)
     default: return false
   }
 }
