@@ -184,7 +184,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       skin.alt = 'Vintage 1920 vehicle skin'
       skin.style.objectFit = 'contain'
       details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', 'Vintage 1920'), element('p', 'cup-format-note', 'Top 3 final standings unlock this permanent Yellow vehicle skin, in addition to racer cards. Same vehicle stats.'))
-      special.append(details, skin)
+      special.append(dateRange.cloneNode(true), details, skin)
       frame.body.append(special)
     }
     frame.body.append(reward)

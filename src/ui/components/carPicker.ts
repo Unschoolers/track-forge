@@ -5,9 +5,9 @@ import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { button, element } from '@/ui/dom'
 
-function carSilhouette(car: CarId): HTMLImageElement {
+function carSilhouette(car: CarId, vintage = false): HTMLImageElement {
   const image = document.createElement('img')
-  image.src = vehicleBitmapUrl(car)
+  image.src = vehicleBitmapUrl(car, vintage)
   image.alt = ''
   image.setAttribute('aria-hidden', 'true')
   image.classList.add('car-silhouette')
@@ -18,7 +18,7 @@ function carSilhouette(car: CarId): HTMLImageElement {
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
-  options: { disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined } = {},
+  options: { disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined } = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
@@ -32,7 +32,7 @@ export function createCarPicker(
       `car-choice${car === selected ? ' active' : ''}`,
     )
     choice.disabled = options.disabled ?? false
-    choice.prepend(carSilhouette(car))
+    choice.prepend(carSilhouette(car, options.vintage))
     choice.dataset.car = car
     choice.style.setProperty('--car-color', spec.color)
     choice.setAttribute(

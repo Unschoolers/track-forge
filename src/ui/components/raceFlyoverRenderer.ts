@@ -43,7 +43,7 @@ export function createRaceFlyoverRenderer(
   geometry: TrackGeometry,
   track: Track,
   lighting: LightingMode,
-): (ctx: CanvasRenderingContext2D, width: number, height: number, elapsedSeconds: number, car: CarId, ghost: boolean) => void {
+): (ctx: CanvasRenderingContext2D, width: number, height: number, elapsedSeconds: number, car: CarId, ghost: boolean, vintage?: boolean) => void {
   const path = geometry.path
   const points = path.points
   const reverse = geometry.start.reversed
@@ -141,7 +141,7 @@ export function createRaceFlyoverRenderer(
     for (let at = 0; at < path.totalLength; at += lampSpacing) lamps.push(pointAt(at))
   }
 
-  function drawCar(ctx: CanvasRenderingContext2D, position: RoutePosition, carId: CarId, lane: number): void {
+  function drawCar(ctx: CanvasRenderingContext2D, position: RoutePosition, carId: CarId, lane: number, vintage = false): void {
     ctx.save()
     ctx.translate(position.x - Math.sin(position.angle) * lane, position.y + Math.cos(position.angle) * lane)
     ctx.rotate(position.angle)
@@ -154,11 +154,11 @@ export function createRaceFlyoverRenderer(
       )
     }
     // The same body, roof, windows, wheels, bed and fixtures as the real race.
-    drawVehicleArtworkOnCanvas(ctx, carId)
+    drawVehicleArtworkOnCanvas(ctx, carId, false, vintage)
     ctx.restore()
   }
 
-  return (ctx, width, height, elapsedSeconds, car, ghost) => {
+  return (ctx, width, height, elapsedSeconds, car, ghost, vintage = false) => {
     if (width <= 0 || height <= 0) return
     const travel = 45 + Math.max(0, elapsedSeconds) * 70
     const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
@@ -344,7 +344,7 @@ export function createRaceFlyoverRenderer(
       drawCar(ctx, position(distance + direction * 100), car === 'red' ? 'yellow' : 'red', -14)
       drawCar(ctx, position(distance - direction * 95), car === 'green' ? 'blue' : 'green', 14)
     }
-    drawCar(ctx, player, car, 0)
+    drawCar(ctx, player, car, 0, vintage)
     ctx.restore()
   }
 }

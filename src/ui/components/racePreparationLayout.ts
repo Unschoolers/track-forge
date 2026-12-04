@@ -7,6 +7,7 @@ interface RacePreparationOptions {
   readonly car: CarId
   readonly selectCar: (car: CarId) => void
   readonly carLocked?: boolean
+  readonly vintage?: boolean
   readonly ghostSetups?: readonly GhostSetup[] | undefined
   readonly preview?: HTMLElement | undefined
   readonly metadata: string
@@ -19,7 +20,7 @@ export function populateRacePreparation(body: HTMLElement, options: RacePreparat
   if (options.preview) body.append(options.preview)
   body.append(element('p', 'modal-subtitle race-preparation-meta', options.metadata))
   const columns = element('div', 'race-preparation-columns')
-  const picker = createCarPicker(options.car, options.selectCar, { disabled: options.carLocked ?? false, ghostSetups: options.ghostSetups })
+  const picker = createCarPicker(options.car, options.selectCar, { disabled: options.carLocked ?? false, ghostSetups: options.ghostSetups, vintage: options.vintage })
   picker.classList.add('race-preparation-picker')
   const sections = element('div', 'race-preparation-sections')
   sections.append(...options.sections)
