@@ -23,6 +23,23 @@ export function paintDelta(before: PaintInventory, after: PaintInventory): Paint
   }))
 }
 
+function validEarnedAt(earnedAt: unknown, type: unknown, timestamp: number): boolean {
+  return earnedAt === undefined || (type === 'quest-reward' && typeof earnedAt === 'number' &&
+    Number.isSafeInteger(earnedAt) && earnedAt >= 0 && earnedAt <= timestamp)
+}
+
+function decodePaintDelta(raw: unknown, type: PaintTransaction['type']): PaintTransaction['delta'] | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const delta: Partial<Record<PaintColor, number>> = {}
+  for (const [color, amount] of Object.entries(raw)) {
+    if (!isPaintColor(color) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || !amount ||
+        (type === 'paint-purchase' ? amount > 0 : amount < 0)) return null
+    delta[color] = amount
+  }
+  if (type !== 'opening-balance' && !Object.keys(delta).length) return null
+  return delta
+}
+
 export function decodePaintTransaction(value: unknown): PaintTransaction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
@@ -30,17 +47,11 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.id !== 'string' || !v.id.startsWith('paint:') ||
       typeof v.sequence !== 'number' || !Number.isSafeInteger(v.sequence) || v.sequence < 1 ||
       typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 || v.timestamp > 8_640_000_000_000_000 ||
-      (v.earnedAt !== undefined && (v.type !== 'quest-reward' || typeof v.earnedAt !== 'number' || !Number.isSafeInteger(v.earnedAt) || v.earnedAt < 0 || v.earnedAt > v.timestamp)) ||
+      !validEarnedAt(v.earnedAt, v.type, v.timestamp) ||
       typeof v.sourceId !== 'string' || !v.sourceId ||
-      (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase') ||
-      !v.delta || typeof v.delta !== 'object' || Array.isArray(v.delta)) return null
-  const delta: Partial<Record<PaintColor, number>> = {}
-  for (const [color, amount] of Object.entries(v.delta)) {
-    if (!isPaintColor(color) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || !amount ||
-        (v.type === 'paint-purchase' ? amount > 0 : amount < 0)) return null
-    delta[color] = amount
-  }
-  if (v.type !== 'opening-balance' && !Object.keys(delta).length) return null
+      (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase')) return null
+  const delta = decodePaintDelta(v.delta, v.type)
+  if (!delta) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
     timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }

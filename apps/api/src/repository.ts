@@ -295,7 +295,6 @@ function rewardId(spec: RewardSpec): string {
   return spec.source === 'weekly-cup' ? 'reward:cup:' + spec.week : 'reward:quest:' + spec.period + ':' + spec.periodId + ':' + spec.reward;
 }
 function validateReward(row: RewardEntitlement, userId: string, id: string): RewardEntitlement {
-  const spec = row.spec;
   if (row.kind !== 'reward-entitlement' || row.schemaVersion !== 1 || row.userId !== userId || row.id !== id ||
       !row._etag || !Number.isSafeInteger(row.recordedAt) || row.recordedAt < 0 ||
       (row.status !== 'pending' && row.status !== 'granted') ||
@@ -303,12 +302,17 @@ function validateReward(row: RewardEntitlement, userId: string, id: string): Rew
       (row.lastAttemptAt !== undefined && (!Number.isSafeInteger(row.lastAttemptAt) || row.lastAttemptAt < 0)) ||
       (row.lastFailure !== undefined && row.lastFailure !== 'conflict' && row.lastFailure !== 'unavailable') ||
       (row.status === 'granted' && (!Number.isSafeInteger(row.grantedAt) || row.grantedAt! < row.recordedAt)) ||
-      !spec || (spec.source === 'weekly-cup' ? !isWeeklyCupId(spec.week) || weeklyCup(spec.week).reward !== spec.outfitId
-        : spec.source !== 'quest' || (spec.period !== 'daily' && spec.period !== 'weekly') ||
-          !Number.isSafeInteger(spec.periodId) || !Number.isSafeInteger(spec.earnedAt) ||
-          periodIds(spec.earnedAt)[spec.period] !== spec.periodId || !QUEST_REWARDS.includes(spec.reward)) ||
-      rewardId(spec) !== id) throw new Error('Invalid reward entitlement.');
+      !validRewardSpec(row.spec, id)) throw new Error('Invalid reward entitlement.');
   return row;
+}
+
+function validRewardSpec(spec: RewardSpec | undefined, id: string): boolean {
+  if (!spec) return false
+  if (spec.source === 'weekly-cup') return isWeeklyCupId(spec.week) && weeklyCup(spec.week).reward === spec.outfitId && rewardId(spec) === id
+  if (spec.source !== 'quest' || (spec.period !== 'daily' && spec.period !== 'weekly') ||
+      !Number.isSafeInteger(spec.periodId) || !Number.isSafeInteger(spec.earnedAt) ||
+      periodIds(spec.earnedAt)[spec.period] !== spec.periodId || !QUEST_REWARDS.includes(spec.reward)) return false
+  return rewardId(spec) === id
 }
 async function readReward(config: ApiConfig, userId: string, id: string): Promise<RewardEntitlement | null> {
   try {

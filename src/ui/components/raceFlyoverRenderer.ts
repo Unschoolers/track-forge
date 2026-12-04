@@ -158,48 +158,7 @@ export function createRaceFlyoverRenderer(
     ctx.restore()
   }
 
-  return (ctx, width, height, elapsedSeconds, car, ghost, vintage = false) => {
-    if (width <= 0 || height <= 0) return
-    const travel = 45 + Math.max(0, elapsedSeconds) * 70
-    const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
-    const distance = geometry.start.distance + direction * (!path.closed && routeLength > 0 ? travel % routeLength : travel)
-    const player = position(distance)
-    const ahead = position(distance + direction * 75)
-    const cameraAngle = Math.atan2(ahead.y - player.y, ahead.x - player.x)
-    const heading = Number.isFinite(cameraAngle) ? cameraAngle : player.angle
-    const drift = Math.sin(elapsedSeconds * 0.45)
-    const altitude = Math.cos(elapsedSeconds * 0.36)
-    const baseScale = Math.max(0.23, Math.min(0.44, height / 440))
-    const scale = baseScale * (1 + altitude * 0.035)
-    const rotation = -heading - Math.PI / 2 + drift * 0.05
-    const focusX = width * (0.5 + drift * 0.03)
-    const focusY = height * (0.66 + altitude * 0.02)
-    const radius = Math.hypot(width, height) / scale + 200
-    const visible = (x: number, y: number) => Math.abs(x - player.x) < radius && Math.abs(y - player.y) < radius
-
-    ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = palette.flyoverGround
-    ctx.fillRect(0, 0, width, height)
-    ctx.save()
-    ctx.translate(focusX, focusY)
-    // The camera follows the road with a slight drifting yaw, like a hovering drone.
-    ctx.rotate(rotation)
-    ctx.scale(scale, scale)
-    ctx.translate(-player.x, -player.y)
-    // Map the viewport center back to world space because the car sits below it.
-    const offsetX = (width / 2 - focusX) / scale
-    const offsetY = (height / 2 - focusY) / scale
-    const worldView: GroundViewport = {
-      centerX: player.x + Math.cos(rotation) * offsetX + Math.sin(rotation) * offsetY,
-      centerY: player.y - Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY,
-      width,
-      height,
-      zoom: scale,
-      rotation,
-      minimumZoom: baseScale * (1 - 0.035),
-    }
-    drawGroundTexture(ctx, worldView, night, environmentId)
-
+  function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     const cellSize = track.terrain.cellSize
     for (let i = 0; i < runs.length; i++) {
       const run = runs[i]
@@ -241,29 +200,11 @@ export function createRaceFlyoverRenderer(
       }
       ctx.globalAlpha = 1
     }
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    for (const edge of [true, false]) {
-      for (const section of sections) {
-        if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
-        const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-        ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
-        ctx.lineWidth = edge ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
-        ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
-        ctx.stroke()
-      }
-    }
-    // Road markings and warm pools make the direction and night scene readable at small sizes.
-    ctx.setLineDash([20, 26])
-    ctx.lineWidth = 2
-    for (const section of sections) {
-      if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
-      const spec = roadColorsForEnvironment(section.a.surface, environmentId)
-      ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
-      ctx.lineDashOffset = -section.a.distance
-      ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
-    }
-    ctx.setLineDash([])
+  }
+
+  function drawScenery(
+    ctx: CanvasRenderingContext2D, player: Vector2, radius: number, visible: (x: number, y: number) => boolean,
+  ): void {
     const left = Math.floor((player.x - radius) / GROUND_TILE_SIZE)
     const right = Math.ceil((player.x + radius) / GROUND_TILE_SIZE)
     const top = Math.floor((player.y - radius) / GROUND_TILE_SIZE)
@@ -317,6 +258,79 @@ export function createRaceFlyoverRenderer(
       }
       ctx.restore()
     }
+  }
+
+  function drawRoad(ctx: CanvasRenderingContext2D, visible: (x: number, y: number) => boolean): void {
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (const edge of [true, false]) {
+      for (const section of sections) {
+        if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
+        const spec = roadColorsForEnvironment(section.a.surface, environmentId)
+        ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y)
+        ctx.lineWidth = edge ? ROAD_GEOMETRY.edgeWidth : ROAD_GEOMETRY.surfaceWidth
+        ctx.strokeStyle = edge ? (night ? spec.nightEdge : spec.edge) : (night ? spec.nightRoad : spec.road)
+        ctx.stroke()
+      }
+    }
+    // Road markings and warm pools make the direction and night scene readable at small sizes.
+    ctx.setLineDash([20, 26])
+    ctx.lineWidth = 2
+    for (const section of sections) {
+      if (!visible(section.a.x, section.a.y) && !visible(section.b.x, section.b.y)) continue
+      const spec = roadColorsForEnvironment(section.a.surface, environmentId)
+      ctx.strokeStyle = night ? spec.nightStripe : spec.stripe
+      ctx.lineDashOffset = -section.a.distance
+      ctx.beginPath(); ctx.moveTo(section.a.x, section.a.y); ctx.lineTo(section.b.x, section.b.y); ctx.stroke()
+    }
+    ctx.setLineDash([])
+  }
+
+  return (ctx, width, height, elapsedSeconds, car, ghost, vintage = false) => {
+    if (width <= 0 || height <= 0) return
+    const travel = 45 + Math.max(0, elapsedSeconds) * 70
+    const routeLength = Math.abs((geometry.finish?.distance ?? geometry.start.distance) - geometry.start.distance)
+    const distance = geometry.start.distance + direction * (!path.closed && routeLength > 0 ? travel % routeLength : travel)
+    const player = position(distance)
+    const ahead = position(distance + direction * 75)
+    const cameraAngle = Math.atan2(ahead.y - player.y, ahead.x - player.x)
+    const heading = Number.isFinite(cameraAngle) ? cameraAngle : player.angle
+    const drift = Math.sin(elapsedSeconds * 0.45)
+    const altitude = Math.cos(elapsedSeconds * 0.36)
+    const baseScale = Math.max(0.23, Math.min(0.44, height / 440))
+    const scale = baseScale * (1 + altitude * 0.035)
+    const rotation = -heading - Math.PI / 2 + drift * 0.05
+    const focusX = width * (0.5 + drift * 0.03)
+    const focusY = height * (0.66 + altitude * 0.02)
+    const radius = Math.hypot(width, height) / scale + 200
+    const visible = (x: number, y: number) => Math.abs(x - player.x) < radius && Math.abs(y - player.y) < radius
+
+    ctx.clearRect(0, 0, width, height)
+    ctx.fillStyle = palette.flyoverGround
+    ctx.fillRect(0, 0, width, height)
+    ctx.save()
+    ctx.translate(focusX, focusY)
+    // The camera follows the road with a slight drifting yaw, like a hovering drone.
+    ctx.rotate(rotation)
+    ctx.scale(scale, scale)
+    ctx.translate(-player.x, -player.y)
+    // Map the viewport center back to world space because the car sits below it.
+    const offsetX = (width / 2 - focusX) / scale
+    const offsetY = (height / 2 - focusY) / scale
+    const worldView: GroundViewport = {
+      centerX: player.x + Math.cos(rotation) * offsetX + Math.sin(rotation) * offsetY,
+      centerY: player.y - Math.sin(rotation) * offsetX + Math.cos(rotation) * offsetY,
+      width,
+      height,
+      zoom: scale,
+      rotation,
+      minimumZoom: baseScale * (1 - 0.035),
+    }
+    drawGroundTexture(ctx, worldView, night, environmentId)
+
+    drawTerrain(ctx, player, radius)
+    drawRoad(ctx, visible)
+    drawScenery(ctx, player, radius, visible)
     // Keep canonical bridge shapes and themed materials without bitmap bakes.
     for (const item of bridge) {
       if (item.points.some(p => visible(p.x, p.y))) paintBridgeCanvas(ctx, item.commands)

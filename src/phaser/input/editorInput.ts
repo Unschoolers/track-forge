@@ -40,6 +40,8 @@ import {
   type TerrainCellCoordinate,
 } from '@/domain/terrain/terrainField'
 import type { TerrainCell, TerrainMap } from '@/domain/model'
+
+type RoadCrossing = NonNullable<RoadPath['crossings']>[number]
 import {
   TERRAIN_CAPACITY_REJECTION,
   TERRAIN_COORDINATE_BOUNDS_REJECTION,
@@ -740,164 +742,118 @@ export class EditorInputController {
     }
   }
 
-  private applyTool(
-    pointer: PointerSample,
-    phase: 'down' | 'move',
-  ): void {
+  private applyTool(pointer: PointerSample, phase: 'down' | 'move'): void {
     const world = this.worldPosition(pointer)
     switch (this.dependencies.tool()) {
-      case 'draw':
-        this.drawRoadAt(world)
-        break
-      case 'insert': {
-        if (phase !== 'down') break
-        const editor = this.dependencies.editor()
-        const segment = nearestSegmentIndex(editor.points, world, this.dependencies.camera.zoom)
-        if (segment < 0) break
-        const insertion = planPointInsertion(editor.points, segment, world)
-        if (insertion) this.dependencies.dispatch({ type: 'insert-point', ...insertion })
-        break
-      }
-      case 'tree':
-        if (this.dependencies.sceneryChoice) {
-          if (phase === 'down') this.beginSceneryGesture(pointer, world)
-          else this.updateSceneryGesture(pointer)
-          break
-        }
-        if (phase === 'down') {
-          const rejection = treePlacementRejection(
-            this.dependencies.editor().terrain,
-            world,
-          )
-          if (rejection) {
-            this.dependencies.onRejected?.(rejection)
-          } else if (!this.dependencies.sceneryChoice) {
-            this.dependencies.dispatch({ type: 'add-tree', tree: world })
-          }
-        }
-        break
-      case 'start':
-        if (this.dependencies.editor().routeKind !== 'circuit') break
-        if (phase === 'down') {
-          const path = this.dependencies.path?.()
-          if (!path) break
-          const nearest = nearestPathPoint(path, world)
-          if (nearest && path.totalLength > 0) {
-            this.dependencies.dispatch({
-              type: 'set-track-start',
-              ratio: nearest.point.distance / path.totalLength,
-            })
-          }
-        }
-        break
+      case 'draw': this.drawRoadAt(world); break
+      case 'insert': this.insertPointAt(world, phase); break
+      case 'tree': this.applyTreeTool(pointer, world, phase); break
+      case 'start': this.applyStartTool(world, phase); break
       case 'checkpoint':
         if (phase === 'down') this.beginCheckpointGesture(pointer, world)
         else this.updateCheckpointGesture(pointer)
         break
-      case 'select':
-        if (phase === 'down') {
-          const editor = this.dependencies.editor()
-          const point = nearestControlPoint(
-            editor.points,
-            world,
-            this.dependencies.camera.zoom,
-          )
-          // Phaser supplies the live hit shape; the pure geometry fallback
-          // keeps headless editor command tests independent of a canvas.
-          const contains = this.dependencies.polygonContains ?? pointInPolygon
-          const crossings = this.dependencies.path?.().crossings ?? []
-          let crossing: { candidate: (typeof crossings)[number]; distance: number } | undefined
-          for (const candidate of crossings) {
-            if (!contains(world, candidate.polygon)) continue
-            const distance = Math.hypot(candidate.position.x - world.x, candidate.position.y - world.y)
-            if (!crossing || distance < crossing.distance) crossing = { candidate, distance }
-          }
-          const control = point >= 0 ? editor.points[point] : undefined
-          const controlDistance = control
-            ? Math.hypot(control.x - world.x, control.y - world.y)
-            : Number.POSITIVE_INFINITY
-          if (crossing && crossing.distance < controlDistance) {
-            this.selectedPoint = -1
-            this.dependencies.onCrossingSelected?.(crossing.candidate.key)
-            this.dependencies.onPointSelected?.(null)
-          } else {
-            this.selectedPoint = point
-            this.selectionPoints = editor.points
-            this.dependencies.onCrossingSelected?.(null)
-            this.dependencies.onPointSelected?.(point >= 0 ? point : null)
-          }
-        } else if (this.selectedPoint >= 0) {
-          this.roadPreview = { index: this.selectedPoint, position: world }
-        }
-        break
-      case 'paint': {
-        const editor = this.dependencies.editor()
-        const index = nearestSegmentIndex(
-          editor.points,
-          world,
-          this.dependencies.camera.zoom,
-        )
-        if (index >= 0) {
-          this.dependencies.dispatch({
-            type: 'paint-point',
-            index,
-            surface: surfaceForIndex(
-              this.dependencies.surface(),
-              index,
-            ),
-          })
-        }
-        break
-      }
-      case 'structure': {
-        const editor = this.dependencies.editor()
-        const index = nearestSegmentIndex(
-          editor.points,
-          world,
-          this.dependencies.camera.zoom,
-        )
-        if (index >= 0) {
-          this.dependencies.dispatch({
-            type: 'paint-section-structure',
-            index,
-            structure: this.dependencies.structure?.() ?? 'overpass',
-          })
-        }
-        break
-      }
-      case 'terrain':
-        this.paintTerrainAt(world)
-        break
-      case 'erase':
-        if (phase === 'down') {
-          const editor = this.dependencies.editor()
-          const point = nearestControlPoint(
-            editor.points,
-            world,
-            this.dependencies.camera.zoom,
-          )
-          if (point >= 0) {
-            this.dependencies.dispatch({
-              type: 'erase-point',
-              index: point,
-            })
-          } else {
-            const tree = nearestTree(
-              editor.trees,
-              world,
-              this.dependencies.camera.zoom,
-            )
-            if (tree >= 0) {
-              this.dependencies.dispatch({
-                type: 'erase-tree',
-                index: tree,
-              })
-            }
-          }
-        }
-        break
-      case 'pan':
-        break
+      case 'select': this.applySelectTool(world, phase); break
+      case 'paint': this.applyPaintTool(world); break
+      case 'structure': this.applyStructureTool(world); break
+      case 'terrain': this.paintTerrainAt(world); break
+      case 'erase': this.eraseAt(world, phase); break
+      case 'pan': break
     }
+  }
+
+  private insertPointAt(world: Vector2, phase: 'down' | 'move'): void {
+    if (phase !== 'down') return
+    const editor = this.dependencies.editor()
+    const segment = nearestSegmentIndex(editor.points, world, this.dependencies.camera.zoom)
+    if (segment < 0) return
+    const insertion = planPointInsertion(editor.points, segment, world)
+    if (insertion) this.dependencies.dispatch({ type: 'insert-point', ...insertion })
+  }
+
+  private applyTreeTool(pointer: PointerSample, world: Vector2, phase: 'down' | 'move'): void {
+    if (this.dependencies.sceneryChoice) {
+      if (phase === 'down') this.beginSceneryGesture(pointer, world)
+      else this.updateSceneryGesture(pointer)
+      return
+    }
+    if (phase !== 'down') return
+    const rejection = treePlacementRejection(this.dependencies.editor().terrain, world)
+    if (rejection) this.dependencies.onRejected?.(rejection)
+    else if (!this.dependencies.sceneryChoice) this.dependencies.dispatch({ type: 'add-tree', tree: world })
+  }
+
+  private applyStartTool(world: Vector2, phase: 'down' | 'move'): void {
+    if (phase !== 'down' || this.dependencies.editor().routeKind !== 'circuit') return
+    const path = this.dependencies.path?.()
+    if (!path) return
+    const nearest = nearestPathPoint(path, world)
+    if (nearest && path.totalLength > 0) {
+      this.dependencies.dispatch({ type: 'set-track-start', ratio: nearest.point.distance / path.totalLength })
+    }
+  }
+
+  private applySelectTool(world: Vector2, phase: 'down' | 'move'): void {
+    if (phase !== 'down') {
+      if (this.selectedPoint >= 0) this.roadPreview = { index: this.selectedPoint, position: world }
+      return
+    }
+    const editor = this.dependencies.editor()
+    const point = nearestControlPoint(editor.points, world, this.dependencies.camera.zoom)
+    const crossing = this.nearestCrossing(world)
+    const control = point >= 0 ? editor.points[point] : undefined
+    const controlDistance = control
+      ? Math.hypot(control.x - world.x, control.y - world.y)
+      : Number.POSITIVE_INFINITY
+    if (crossing && crossing.distance < controlDistance) {
+      this.selectedPoint = -1
+      this.dependencies.onCrossingSelected?.(crossing.candidate.key)
+      this.dependencies.onPointSelected?.(null)
+      return
+    }
+    this.selectedPoint = point
+    this.selectionPoints = editor.points
+    this.dependencies.onCrossingSelected?.(null)
+    this.dependencies.onPointSelected?.(point >= 0 ? point : null)
+  }
+
+  private nearestCrossing(world: Vector2): { candidate: RoadCrossing; distance: number } | undefined {
+    const crossings = this.dependencies.path?.().crossings ?? []
+    const contains = this.dependencies.polygonContains ?? pointInPolygon
+    let nearest: { candidate: RoadCrossing; distance: number } | undefined
+    for (const candidate of crossings) {
+      if (!contains(world, candidate.polygon)) continue
+      const distance = Math.hypot(candidate.position.x - world.x, candidate.position.y - world.y)
+      if (!nearest || distance < nearest.distance) nearest = { candidate, distance }
+    }
+    return nearest
+  }
+
+  private applyPaintTool(world: Vector2): void {
+    const editor = this.dependencies.editor()
+    const index = nearestSegmentIndex(editor.points, world, this.dependencies.camera.zoom)
+    if (index < 0) return
+    this.dependencies.dispatch({ type: 'paint-point', index, surface: surfaceForIndex(this.dependencies.surface(), index) })
+  }
+
+  private applyStructureTool(world: Vector2): void {
+    const editor = this.dependencies.editor()
+    const index = nearestSegmentIndex(editor.points, world, this.dependencies.camera.zoom)
+    if (index < 0) return
+    this.dependencies.dispatch({
+      type: 'paint-section-structure', index, structure: this.dependencies.structure?.() ?? 'overpass',
+    })
+  }
+
+  private eraseAt(world: Vector2, phase: 'down' | 'move'): void {
+    if (phase !== 'down') return
+    const editor = this.dependencies.editor()
+    const point = nearestControlPoint(editor.points, world, this.dependencies.camera.zoom)
+    if (point >= 0) {
+      this.dependencies.dispatch({ type: 'erase-point', index: point })
+      return
+    }
+    const tree = nearestTree(editor.trees, world, this.dependencies.camera.zoom)
+    if (tree >= 0) this.dependencies.dispatch({ type: 'erase-tree', index: tree })
   }
 }

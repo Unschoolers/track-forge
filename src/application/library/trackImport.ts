@@ -156,22 +156,9 @@ export function decodeTrackExport(parsed: unknown): TrackImportResult {
   return decodeTrackPayload(source)
 }
 
-function decodeTrackPayload(payload: unknown): TrackImportResult {
-  const source = object(payload)
-  if (!source) return { ok: false, message: 'Track contents are missing.' }
-  const creatorChallenge: CreatorGhostChallenge | undefined = source.creatorChallenge === undefined
-    ? undefined : decodeCreatorGhostChallenge(source.creatorChallenge)
-  if (source.creatorChallenge !== undefined && !creatorChallenge) {
-    return { ok: false, message: 'The creator ghost challenge is invalid or oversized.' }
-  }
+function hasInvalidSharedGeometry(source: Record<string, unknown>): boolean {
   const { points, trees } = source
-  if (!validLegacyElevations(source.elevations, Array.isArray(points) ? points.length - 1 : 0)) {
-    return { ok: false, message: 'The shared track has invalid legacy crossing elevations.' }
-  }
-  if (creatorChallenge && source.routeKind === 'point-to-point' && creatorChallenge.laps !== 1) {
-    return { ok: false, message: 'A point-to-point creator ghost must use a single run.' }
-  }
-  if (typeof source.name !== 'string' || !source.name.trim() ||
+  return typeof source.name !== 'string' || !source.name.trim() ||
       !Array.isArray(points) || points.length > MAX_POINTS ||
       !Array.isArray(trees) || trees.length > MAX_TREES ||
       !validSharedTerrain(source.terrain) ||
@@ -185,7 +172,25 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
         source.recoveryCheckpoints.length > MAX_RECOVERY_CHECKPOINTS ||
         !source.recoveryCheckpoints.every(isRecoveryCheckpointRatio)
       )) ||
-      (source.autoCheckpoints !== undefined && typeof source.autoCheckpoints !== 'boolean')) {
+      (source.autoCheckpoints !== undefined && typeof source.autoCheckpoints !== 'boolean')
+}
+
+function decodeTrackPayload(payload: unknown): TrackImportResult {
+  const source = object(payload)
+  if (!source) return { ok: false, message: 'Track contents are missing.' }
+  const creatorChallenge: CreatorGhostChallenge | undefined = source.creatorChallenge === undefined
+    ? undefined : decodeCreatorGhostChallenge(source.creatorChallenge)
+  if (source.creatorChallenge !== undefined && !creatorChallenge) {
+    return { ok: false, message: 'The creator ghost challenge is invalid or oversized.' }
+  }
+  const { points } = source
+  if (!validLegacyElevations(source.elevations, Array.isArray(points) ? points.length - 1 : 0)) {
+    return { ok: false, message: 'The shared track has invalid legacy crossing elevations.' }
+  }
+  if (creatorChallenge && source.routeKind === 'point-to-point' && creatorChallenge.laps !== 1) {
+    return { ok: false, message: 'A point-to-point creator ghost must use a single run.' }
+  }
+  if (hasInvalidSharedGeometry(source)) {
     return { ok: false, message: 'The shared track has invalid or oversized geometry.' }
   }
   const now = Date.now()
