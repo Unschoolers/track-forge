@@ -10,8 +10,16 @@ is drawn below the existing transparent decorative variants, giving four
 texels per world unit without baking eight copies of each HD texture.
 The editor, race and Canvas flyover share this layout; race preparation
 registers the base alongside the existing decorative variant cache.
-The existing visible tile budget and overview fallback are unchanged.
-The base uses a second pooled sprite per visible tile in Phaser.
+The race and flyover retain the existing visible tile budget and overview fallback.
+The editor uses the same pooled sprites while within the budget; beyond it,
+a world-aligned repeating ground pass retains the material without increasing
+sprite count. The 8 × 8 variant hash repeats exactly, so the padded decorative
+art can be composited once into a 2048 × 2048 texture. Medium/High still use
+the original HD base as a separate repeat; Low uses the existing standard art.
+The editor retains at most one extra 16 MiB RGBA repeat (plus GPU copy),
+releases it on material change or scene shutdown, and uses at most two
+viewport-sized TileSprites for the overview. No world-sized backing surface.
+The normal base uses a second pooled sprite per visible tile in Phaser.
 
 Day and night artwork is still decoded and prepared at startup. Each
 1024² RGBA base occupies 4 MiB before GPU overhead; eight day/night
@@ -30,4 +38,9 @@ previous HD sessions may remain cached until the game is destroyed.
 This slice changes base ground only, not road resolution, props,
 terrain physics or track formats.
 Physical Android frame pacing, startup memory and visual seam checks
-are required before merging. Lazy loading and cache eviction are follow-ups if needed.
+are required before merging. For the editor compare Sandy Beach, Rally2,
+City Harbor, Figure Eight and Kids Room at identical quality, fit, pan,
+and zoom. Capture cold transition and warm pan/zoom separately; report p95
+frame time and texture memory. Check negative world coordinates, both lighting
+modes, and the transition between the pooled and repeating ground passes.
+The repeating pass is not a fix for road or terrain overview simplification. Lazy loading and cache eviction are follow-ups if needed.
