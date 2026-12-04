@@ -12,16 +12,21 @@ The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and
 
    The command uses the existing signed/unsigned track importer, validates all three courses, preserves geometry, terrain, start, checkpoints and attribution, strips source ghost/signature data, and writes immutable JSON course snapshots. Stable content-derived IDs and revisions prevent overwriting earlier courses. The printed IDs are ready to paste in the event catalog. New files under `src/domain/track/courses/` are discovered automatically.
 
-2. Append an entry to `WEEKLY_EVENTS`:
+2. Append a typed entry to `WEEKLY_EVENT_FEATURES` (the production `WEEKLY_EVENTS` list is derived from it):
 
    ```ts
    {
-     date: '2027-01-11', // Monday, 00:00 UTC
+     kind: 'weekly-cup',
      id: 'winter-challenge',
-     kind: 'special',
-     title: 'Winter Challenge',
-     car: 'green',
-     trackIds: ['official-harbor-grid', 'official-canyon-run', 'official-greenway'],
+     definition: {
+       date: '2027-01-11', // Monday, 00:00 UTC
+       id: 'winter-challenge',
+       kind: 'special',
+       title: 'Winter Challenge',
+       car: 'green',
+       trackIds: ['official-harbor-grid', 'official-canyon-run', 'official-greenway'],
+     },
+     preview: { mode: 'placement' },
    },
    ```
 
@@ -44,3 +49,5 @@ The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and
 - Keep dates, course order, server settlement, and reward registration shared. Duplicate dates/IDs, non-Mondays, invalid lineups and mismatched reward cars fail catalog validation; CI validates every referenced track exists and is race-ready.
 - No Cosmos migration or manual weekly entitlement edits are required for existing reward types. Do not silently fall back to another track.
 - Keep the classic, curated and automatic regular course pool unchanged unless deliberately designing a versioned new ruleset.
+
+Every registered Cup is automatically available in Feature Lab for placement simulation. New feature types must satisfy the [seasonal contract](admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).

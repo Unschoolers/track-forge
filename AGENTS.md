@@ -19,4 +19,4 @@ Before changing code, read [docs/README.md](docs/README.md), [docs/engineering-g
 
 ## Seasonal feature release contract
 
-Every new seasonal reward, car/skin, card tier, or event mechanic must be inspectable or playable in the owner-only Feature Lab before release. Add meaningful preview coverage (not a fake permanent grant), and extend the shared catalog and CI change guard for new seasonal subsystems. Preview runs must never write real progression, records or rewards. Follow [docs/admin-dashboard.md](docs/admin-dashboard.md).
+Every new seasonal reward, car/skin, card tier, or event mechanic must implement the typed SeasonalFeature contract and exhaustive registry/preview adapters before release. Production and Feature Lab consume the same registered definitions. All card/avatar reveals must use RewardReveal and createRewardReveal with the reward's actual rarity. Never add direct grant paths or a duplicate reveal animation. Add meaningful preview and isolation tests; no preview may write real progression, records or rewards. Follow [docs/admin-dashboard.md](docs/admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
