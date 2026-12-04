@@ -59,6 +59,19 @@ function driver(record) {
   return record.rows.find(row => row.vehicle_id === (record.focusVehicleId ?? record.driverVehicleId))
 }
 
+function invalidPhysicsRow(row, ids) {
+  const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+  return !object(row) || typeof row.vehicle_id !== 'string' || !row.vehicle_id ||
+        typeof row.car_type !== 'string' || !row.car_type || ids.has(row.vehicle_id) ||
+        !(row.finished_seconds === null || Number.isFinite(row.finished_seconds)) ||
+        !Number.isInteger(row.recoveries) || row.recoveries < 0 ||
+        !Number.isFinite(row.offroad_seconds) || row.offroad_seconds < 0 ||
+        !Number.isFinite(row.max_lane_error) || row.max_lane_error < 0 ||
+        !Number.isInteger(row.laps_completed) || row.laps_completed < 0 ||
+        !Number.isFinite(row.passing_seconds) || row.passing_seconds < 0 ||
+        !Number.isInteger(row.pass_attempts) || row.pass_attempts < 0
+}
+
 export function validatePhysicsRecord(record, label = 'physics') {
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
   if (!object(record) || !Array.isArray(record.rows) || record.rows.length === 0 ||
@@ -68,15 +81,7 @@ export function validatePhysicsRecord(record, label = 'physics') {
     throw new Error(`Incomplete ${label} physics result`)
   const ids = new Set()
   for (const row of record.rows) {
-    if (!object(row) || typeof row.vehicle_id !== 'string' || !row.vehicle_id ||
-        typeof row.car_type !== 'string' || !row.car_type || ids.has(row.vehicle_id) ||
-        !(row.finished_seconds === null || Number.isFinite(row.finished_seconds)) ||
-        !Number.isInteger(row.recoveries) || row.recoveries < 0 ||
-        !Number.isFinite(row.offroad_seconds) || row.offroad_seconds < 0 ||
-        !Number.isFinite(row.max_lane_error) || row.max_lane_error < 0 ||
-        !Number.isInteger(row.laps_completed) || row.laps_completed < 0 ||
-        !Number.isFinite(row.passing_seconds) || row.passing_seconds < 0 ||
-        !Number.isInteger(row.pass_attempts) || row.pass_attempts < 0)
+    if (invalidPhysicsRow(row, ids))
       throw new Error(`Invalid or duplicate ${label} physics row`)
     ids.add(row.vehicle_id)
   }
@@ -89,12 +94,8 @@ export function validatePhysicsRecord(record, label = 'physics') {
   }
 }
 
-export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allowPhysicsRevisionChange = false, requireZeroRecoveries = false } = {}) {
-  const old = driver(baseline)
-  const current = driver(candidate)
-  if (!old || !current || old.car_type !== current.car_type)
-    throw new Error('Missing comparable driver row')
-  if (old.track_fingerprint !== current.track_fingerprint ||
+function simulationContextDiffers(old, current, allowPhysicsRevisionChange) {
+  return old.track_fingerprint !== current.track_fingerprint ||
       old.seed !== current.seed || old.mode !== current.mode ||
       old.difficulty !== current.difficulty || old.start_ratio !== current.start_ratio ||
       old.reversed !== current.reversed || old.laps_requested !== current.laps_requested ||
@@ -105,7 +106,35 @@ export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allo
       old.focus_role !== current.focus_role ||
       old.policy_kind !== current.policy_kind ||
       old.duel_opponent_car !== current.duel_opponent_car ||
-      old.duel_opponent_speed_limit !== current.duel_opponent_speed_limit)
+      old.duel_opponent_speed_limit !== current.duel_opponent_speed_limit
+}
+
+function compareRivalSafety(baseline, candidate, reasons) {
+  // Traffic cannot be "optimized" by forcing competitors off the road.
+  const oldRivals = new Map(baseline.rows.map(row => [row.vehicle_id, row]))
+  const newRivals = new Map(candidate.rows.map(row => [row.vehicle_id, row]))
+  if (oldRivals.size !== baseline.rows.length || newRivals.size !== candidate.rows.length || oldRivals.size !== newRivals.size)
+    reasons.push('roster changed')
+  let recoveriesReduced = 0;
+  for (const rival of candidate.rows) {
+    const prior = oldRivals.get(rival.vehicle_id)
+    if (!prior) { reasons.push('roster changed'); continue }
+    if (rival.car_type !== prior.car_type) reasons.push('roster changed')
+    recoveriesReduced += prior.recoveries - rival.recoveries
+    if (rival.recoveries > prior.recoveries)
+      reasons.push(`new ${rival.car_type} recovery`)
+    if (rival.finished_seconds === null && prior.finished_seconds !== null)
+      reasons.push(`${rival.car_type} no longer finishes`)
+  }
+  return recoveriesReduced
+}
+
+export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allowPhysicsRevisionChange = false, requireZeroRecoveries = false } = {}) {
+  const old = driver(baseline)
+  const current = driver(candidate)
+  if (!old || !current || old.car_type !== current.car_type)
+    throw new Error('Missing comparable driver row')
+  if (simulationContextDiffers(old, current, allowPhysicsRevisionChange))
     throw new Error('Non-comparable simulations: context mismatch')
 
   const reasons = []
@@ -136,22 +165,7 @@ export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allo
     if (!row || count > row.recoveries || count > (oldRecoveryEvents.get(id) ?? 0))
       reasons.push(`new or unaccounted recovery event: ${id}`)
   }
-  // Traffic cannot be "optimized" by forcing competitors off the road.
-  const oldRivals = new Map(baseline.rows.map(row => [row.vehicle_id, row]))
-  const newRivals = new Map(candidate.rows.map(row => [row.vehicle_id, row]))
-  if (oldRivals.size !== baseline.rows.length || newRivals.size !== candidate.rows.length || oldRivals.size !== newRivals.size)
-    reasons.push('roster changed')
-  let recoveriesReduced = 0;
-  for (const rival of candidate.rows) {
-    const prior = oldRivals.get(rival.vehicle_id)
-    if (!prior) { reasons.push('roster changed'); continue }
-    if (rival.car_type !== prior.car_type) reasons.push('roster changed')
-    recoveriesReduced += prior.recoveries - rival.recoveries
-    if (rival.recoveries > prior.recoveries)
-      reasons.push(`new ${rival.car_type} recovery`)
-    if (rival.finished_seconds === null && prior.finished_seconds !== null)
-      reasons.push(`${rival.car_type} no longer finishes`)
-  }
+  const recoveriesReduced = compareRivalSafety(baseline, candidate, reasons)
   const improvement = old.finished_seconds === null || current.finished_seconds === null
     ? null : (old.finished_seconds - current.finished_seconds) / old.finished_seconds
   const gainSeconds = improvement === null ? null : old.finished_seconds - current.finished_seconds
