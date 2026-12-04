@@ -1,6 +1,6 @@
 import { isCollectibleOutfit } from './outfits.js'
 import { QUEST_KINDS, type QuestKind, type QuestEvent } from './quests.js'
-import { RACER_CARD_RARITIES, type RacerCardRarity, type SeasonalFeature, type SeasonalQuestDefinition } from './seasonalFeature.js'
+import { RACER_CARD_RARITIES, type RacerCardRarity, type SeasonalFeature, type SeasonalQuestDefinition, type AvatarReward } from './seasonalFeature.js'
 
 const MAX_EVENTS = 16
 const DAY_MS = 86_400_000
@@ -46,4 +46,23 @@ export function seasonalQuestMatchesActivity(event: SeasonalQuestDefinition, occ
 /** Same activity/time/count transition for verified production input and local simulation. */
 export function advanceSeasonalQuestCount(event: SeasonalQuestDefinition, count: number, occurredAt: number, activity: QuestEvent): number {
   return seasonalQuestMatchesActivity(event, occurredAt, activity) && count < event.target ? count + 1 : count
+}
+
+export function seasonalAvatarReward(event: SeasonalQuestDefinition): AvatarReward {
+  return { outfitId: event.outfitId, label: event.title, rarity: seasonalQuestRarity(event) }
+}
+
+/** Account payload is untrusted; metadata must reference an actual owned outfit. */
+export function decodeAvatarRewards(value: unknown, owned: readonly string[]): AvatarReward[] | undefined {
+  if (!Array.isArray(value) || value.length > 128) return undefined
+  const rewards: AvatarReward[] = []
+  const ids = new Set<string>()
+  for (const reward of value) {
+    if (!object(reward) || !isCollectibleOutfit(reward.outfitId) || !owned.includes(reward.outfitId) ||
+        ids.has(reward.outfitId) || typeof reward.label !== 'string' || !reward.label.trim() ||
+        reward.label.length > 80 || !isRacerRarity(reward.rarity)) return undefined
+    ids.add(reward.outfitId)
+    rewards.push({ outfitId: reward.outfitId, label: reward.label, rarity: reward.rarity })
+  }
+  return rewards
 }

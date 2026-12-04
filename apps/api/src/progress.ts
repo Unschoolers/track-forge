@@ -7,7 +7,7 @@ import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleO
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
-import type { SeasonalProgress } from './seasonal.js';
+import { earnedSeasonalAvatars, type SeasonalProgress } from './seasonal.js';
 
 export interface PlayerProgress {
   id: "progress";
@@ -146,8 +146,10 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 }
 
 export function publicProgress(current: PlayerProgress) {
+  const avatarRewards = earnedSeasonalAvatars(current);
   return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
-    legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}) };
+    legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
+    ...(avatarRewards.length ? { avatarRewards } : {}) };
 }

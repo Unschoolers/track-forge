@@ -1,6 +1,7 @@
 import type { CarId } from '../carId.js'
 import { racerCardRarity, type RacerCardAward, type RacerCardRarity } from './racerCards.js'
-import { PODIUM_AVATAR_FEATURE, podiumOutfit } from './outfits.js'
+import type { AvatarReward } from './seasonalFeature.js'
+import { PODIUM_AVATAR_FEATURE, podiumOutfit, outfitCar } from './outfits.js'
 
 interface RewardRevealBase {
   readonly car: CarId
@@ -23,6 +24,8 @@ export function podiumAvatarReveal(car: CarId, revealed: boolean, preview = fals
 }
 
 /** Configured event outfits currently use the car's existing avatar artwork. */
-export function seasonalAvatarReveal(car: CarId, outfitId: string, label: string, rarity: RacerCardRarity, revealed: boolean, preview = false): RewardReveal {
-  return { kind: 'avatar', car, outfitId, label, rarity, revealed, preview, artwork: 'racer' }
+export function seasonalAvatarReveal(avatar: AvatarReward, revealed: boolean, preview = false): RewardReveal {
+  const car = outfitCar(avatar.outfitId)
+  if (!car) throw new Error('Invalid avatar outfit: ' + avatar.outfitId)
+  return { kind: 'avatar', car, ...avatar, revealed, preview, artwork: 'racer' }
 }

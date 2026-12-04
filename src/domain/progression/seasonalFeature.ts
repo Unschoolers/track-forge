@@ -5,6 +5,12 @@ import type { QuestKind } from './quests.js'
 export const RACER_CARD_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
 export type RacerCardRarity = typeof RACER_CARD_RARITIES[number]
 
+export interface AvatarReward {
+  readonly outfitId: string
+  readonly label: string
+  readonly rarity: RacerCardRarity
+}
+
 export interface SeasonalQuestDefinition {
   readonly id: string
   readonly title: string

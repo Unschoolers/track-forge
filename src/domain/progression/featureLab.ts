@@ -3,13 +3,18 @@ import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './rac
 import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
 import { WEEKLY_EVENT_FEATURES } from '../race/weeklyEvents.js'
 import { PODIUM_AVATAR_FEATURE } from './outfits.js'
-import type { SeasonalFeature } from './seasonalFeature.js'
+import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
 
 /** The registry assembles authoritative production definitions, not a second seasonal catalog. */
 export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'seasonal-quest'>[] = []): readonly SeasonalFeature[] {
-  const features: SeasonalFeature[] = [...Object.values(VEHICLE_SKIN_FEATURES),
-    ...RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]), PODIUM_AVATAR_FEATURE,
-    ...WEEKLY_EVENT_FEATURES, ...quests]
+  const sources = {
+    'vehicle-skin': Object.values(VEHICLE_SKIN_FEATURES),
+    'racer-card': RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]),
+    'podium-avatar': [PODIUM_AVATAR_FEATURE],
+    'weekly-cup': WEEKLY_EVENT_FEATURES,
+    'seasonal-quest': quests,
+  } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }
+  const features: SeasonalFeature[] = Object.values(sources).flat()
   const ids = new Set<string>()
   for (const feature of features) {
     const key = feature.kind + ':' + feature.id
