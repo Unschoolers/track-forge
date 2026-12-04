@@ -30,10 +30,12 @@ function bounded(value: string | null, fallback: number, min: number, max: numbe
   return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback
 }
 
-/** Experimental opt-in; no change to baseline or night presentation. */
+/** Daytime race lighting follows graphics quality; overrides are for QA only. */
 export function raceSunConfig(search: string, night: boolean, lowQuality: boolean): RaceSunConfig | undefined {
-  const query = new URLSearchParams(search)
-  if (night || lowQuality || query.get('raceSun') !== '1') return undefined
+  if (night || lowQuality) return undefined
+  const params = new URLSearchParams(search)
+  const query = params.has('qa') ? params : new URLSearchParams()
+  if (query.get('raceSun') === '0') return undefined
   const direction = WORLD_LIGHTING.sunShadowDirection
   const defaultAngle = Math.atan2(-direction.y, -direction.x) * 180 / Math.PI
   return {

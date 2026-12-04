@@ -8,13 +8,13 @@ const output = 'race-sun-capture'
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] })
 try {
-  for (const [name, flag] of [['baseline', '0'], ['normal-mapped', '1']]) {
+  for (const [name, search] of [['baseline', '?qa&raceSun=0'], ['normal-mapped', '?qa']]) {
     const context = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1 })
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     try {
-      await page.goto('http://127.0.0.1:4174/?qa&raceSun=' + flag)
+      await page.goto('http://127.0.0.1:4174/' + search)
       await enterTrackForge(page)
       await page.getByRole('button', { name: 'Race', exact: true }).click()
       await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
