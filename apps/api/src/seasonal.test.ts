@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createProgress, refreshProgress } from './progress.js'
+import { createProgress, refreshProgress, publicProgress } from './progress.js'
 import { advanceSeasonal, decodeSeasonalCatalog, seasonalStatus } from './seasonal.js'
 import { activityReceipt } from './verifiedActivity.js'
 const now = Date.UTC(2026, 11, 1)
@@ -30,4 +30,16 @@ it('requires a real verified finish and canonicalizes receipt facts', () => {
   const first = activityReceipt('111', { id: 'race-1', occurredAt: now, event: win }, now)
   const second = activityReceipt('111', { id: 'race-1', occurredAt: now, event: { kind: 'race', activities: ['win', 'finish'] } }, now)
   expect(first).toEqual(second)
+})
+
+it('stores actual avatar rarity only when a verified seasonal reward completes', () => {
+  const rare = decodeSeasonalCatalog([{ ...event, rarity: 'Super Rare' }])
+  const player = createProgress('111', now)
+  const one = advanceSeasonal(player, rare, now, win)
+  expect(publicProgress(one).avatarRewards).toBeUndefined()
+  const done = advanceSeasonal(one, rare, now + 1, win)
+  expect(publicProgress(done).avatarRewards).toEqual([{ outfitId: event.outfitId, label: event.title, rarity: 'Super Rare' }])
+  expect(publicProgress(done).ownedOutfits).toEqual([event.outfitId])
+  expect(publicProgress(player).avatarRewards).toBeUndefined()
+  expect(() => decodeSeasonalCatalog([{ ...event, rarity: 'invented' }])).toThrow()
 })

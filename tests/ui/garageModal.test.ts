@@ -145,7 +145,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   expect(modal.querySelector('.racer-preview')?.getAttribute('alt')).toContain('locked')
   expect(control('garage-outfit-blue:podium-racer').disabled).toBe(true)
   expect(control('garage-outfit-blue:podium-racer').textContent).toContain('Locked')
-  expect(modal.querySelector('.racer-preview--unlocked')).toBeNull()
+  expect(modal.querySelector('[data-reward-kind="avatar"]')).toBeNull()
   expect(control('garage-outfit-blue:world-cup-racer')).toBeNull()
   control('garage-car-red').click()
   expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview')).not.toBeNull()
@@ -159,7 +159,7 @@ it('previews the four podium racers and never equips a locked or retired avatar'
   }
 })
 
-it('reveals the color once when a visible locked racer becomes owned', () => {
+it('uses the shared rarity reveal once when a visible locked avatar becomes owned', () => {
   const ledger = newQuestLedger(0)
   const snapshot = { ledger, error: null, ownedOutfits: [] as string[] }
   const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit: vi.fn() }, null, snapshot)
@@ -167,10 +167,19 @@ it('reveals the color once when a visible locked racer becomes owned', () => {
   expect(modal.querySelector('.garage-racer-card[data-locked="true"] > .racer-preview')).not.toBeNull()
   const owned = { ...snapshot, ownedOutfits: ['blue:podium-racer'] }
   refreshGarageModal(modal, owned, null)
-  expect(modal.querySelector('.garage-racer-card[data-locked="false"] > .racer-preview--unlocked')).not.toBeNull()
+  const card = modal.querySelector('.racer-reveal-card')
+  expect(card?.getAttribute('data-rarity')).toBe('Legendary')
+  expect(card?.getAttribute('data-revealed')).toBe('false')
+  refreshGarageModal(modal, owned, null)
+  expect(modal.querySelector('.racer-reveal-card')).toBe(card)
+  const flip = modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')
+  flip?.click()
+  expect(card?.getAttribute('data-revealed')).toBe('true')
+  flip?.click()
+  expect(modal.querySelector('.racer-reveal-card')).toBeNull()
   expect(modal.querySelector<HTMLButtonElement>('[data-action="garage-outfit-blue:podium-racer"]')?.disabled).toBe(false)
   refreshGarageModal(modal, owned, null)
-  expect(modal.querySelector('.racer-preview--unlocked')).toBeNull()
+  expect(modal.querySelector('.racer-reveal-card')).toBeNull()
 })
 
 it('reveals an earned Legendary card and keeps the best rank with repeat Cup history', () => {
@@ -237,4 +246,19 @@ it('shows the locked Vintage body only for Yellow and equips it after cloud owne
   expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:stock-vehicle')
   control('garage-car-blue').click()
   expect(control('garage-vintage-skin')).toBeNull()
+})
+
+it('uses the earned seasonal avatar rarity in the same reveal and never equips an unowned reward', () => {
+  const outfit = vi.fn()
+  const snapshot = { ledger: newQuestLedger(0), error: null, ownedOutfits: [] as string[] }
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), outfit }, null, snapshot, true)
+  const reward = { outfitId: 'blue:winter', label: 'Winter', rarity: 'Super Rare' as const }
+  refreshGarageModal(modal, { ...snapshot, ownedOutfits: [reward.outfitId], avatarRewards: [reward] }, null)
+  expect(modal.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Super Rare')
+  modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
+  expect(modal.querySelector('[data-reward-kind="avatar"]')?.textContent).toContain('Winter')
+  modal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.click()
+  expect(outfit).toHaveBeenCalledWith('blue', reward.outfitId)
+  refreshGarageModal(modal, snapshot, null)
+  expect(modal.querySelector('[data-action="garage-reveal-seasonal-blue:winter"]')).toBeNull()
 })

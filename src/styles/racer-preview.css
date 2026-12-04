@@ -14,15 +14,6 @@
 .garage-racer-card[data-locked='true'] > .racer-preview {
   filter: grayscale(1);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .garage-racer-card[data-locked='false'] > .racer-preview--unlocked {
-    animation: racer-unlock-color 650ms ease-out both;
-  }
-}
-@keyframes racer-unlock-color {
-  from { filter: grayscale(1); }
-  to { filter: grayscale(0); }
-}
 
 .racer-reveal { display: grid; justify-items: center; gap: .8rem; text-align: center; }
 .racer-reveal label { display: flex; align-items: center; gap: .5rem; }

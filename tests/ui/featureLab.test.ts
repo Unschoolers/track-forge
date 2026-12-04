@@ -1,6 +1,10 @@
+import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
+import { createRewardReveal } from '@/ui/components/racerReveal'
+import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
+import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import { featureLabCatalog, isFeatureLabSkin } from '@/domain/progression/featureLab'
+import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
 import { CAR_IDS } from '@/domain/carId'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
@@ -30,5 +34,54 @@ it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
     expect(panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
     panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
     expect(panel.querySelector('.racer-reveal-card')).toBeNull()
+  }
+})
+
+it('renders every registered seasonal feature, simulates real quest rules and Cup placement', () => {
+  const quests = decodeSeasonalQuestFeatures([{ id: 'winter', title: 'Winter', startsAt: 1, endsAt: 100, activity: 'win', target: 2, outfitId: 'blue:winter', rarity: 'Rare' }])
+  const panel = createFeatureLabPanel(quests)
+  const registered = seasonalFeatureRegistry(quests)
+  expect([...panel.querySelectorAll<HTMLElement>('[data-seasonal-feature]')].map(node => node.dataset.seasonalFeature)).toEqual(registered.map(feature => feature.kind + ':' + feature.id))
+  const control = (action: string) => {
+    const item = panel.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+    if (!item) throw new Error('Missing preview action: ' + action)
+    return item
+  }
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  control('lab-quest-step-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  control('lab-quest-step-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(false)
+  control('lab-quest-reveal-winter').click()
+  control('racer-reveal-flip').click()
+  expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Rare')
+  expect(panel.querySelector('[data-reward-kind="avatar"]')).not.toBeNull()
+  expect(control('racer-reveal-equip').hidden).toBe(true)
+  control('racer-reveal-flip').click()
+  control('lab-quest-reset-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  for (const event of WEEKLY_EVENTS) {
+    control('lab-cup-' + event.id + '-1').click()
+    control('racer-reveal-flip').click()
+    expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+    control('racer-reveal-flip').click()
+  }
+})
+
+it('gives every car and rarity identical card and avatar animation behavior', () => {
+  for (const card of featureLabCatalog().cards) {
+    const cardReward = cardRewardReveal({ car: card.car, week: PODIUM_CUP_START, rank: card.rank, entrants: card.entrants, revealed: false }, true)
+    const avatarReward = seasonalAvatarReveal({ outfitId: card.car + ':test', label: 'Test avatar', rarity: card.rarity }, false, true)
+    for (const reward of [cardReward, avatarReward]) {
+      const reveal = createRewardReveal(reward, () => undefined)
+      const art = reveal.querySelector('.racer-reveal-card')
+      expect(art?.getAttribute('data-rarity')).toBe(card.rarity)
+      expect(art?.getAttribute('data-revealed')).toBe('false')
+      reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
+      expect(art?.getAttribute('data-instant')).toBe('false')
+      expect(art?.getAttribute('data-revealed')).toBe('true')
+      expect(reveal.querySelector('.racer-reveal-foil')).not.toBeNull()
+      expect(reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+    }
   }
 })
