@@ -23,6 +23,10 @@ function fixture() {
     publishPublicTrack: vi.fn(async () => mine),
     unpublishPublicTrack: vi.fn(async () => {}),
     downloadPublicTrack: vi.fn(async () => ({ ...other, content: 'downloaded' })),
+    reportPublicTrack: vi.fn(async () => {}),
+    blockPublicCreator: vi.fn(async () => {}),
+    listBlockedCreators: vi.fn(async () => [{ key: 'd'.repeat(64), name: 'Alex' }]),
+    unblockPublicCreator: vi.fn(async () => {}),
     votePublicTrack: vi.fn(async (_trackId: string, _revision: string, value: PublicTrackVote) => {
       listing = { ...listing, myVote: value, score: listing.score - listing.myVote + value }
       return listing
@@ -108,10 +112,12 @@ it('downloads through the existing import path and cancels if the screen closes'
 
 it('publishes the selected track without a dropdown, and unpublishes the exact owned listing', async () => {
   const { root, cloud } = publication(ghost)
-  await vi.waitFor(() => expect(control(root, 'publication-publish').disabled).toBe(false))
+  await vi.waitFor(() => expect(control(root, 'publication-accept-rules').disabled).toBe(false))
+  expect(control(root, 'publication-publish').disabled).toBe(true)
   expect(root.querySelector('select')).toBeNull()
+  control(root, 'publication-accept-rules').click()
   control(root, 'publication-publish').click()
-  await vi.waitFor(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith('mine', 'signed track'))
+  await vi.waitFor(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith('mine', 'signed track', '2026-12-03'))
   expect(serializeSharedTrack).toHaveBeenCalledWith(track, ghost)
   await vi.waitFor(() => expect(control(root, 'publication-publish').textContent).toBe('Update publication'))
   control(root, 'publication-unpublish').click()
@@ -172,4 +178,25 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
   await vi.waitFor(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 1'))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)
   expect(root.querySelector('.track-card-name')?.textContent).toBe('Circuit 0')
+})
+
+it('reports a creator with the current revision and allows blocking and unblocking', async () => {
+  const { root, cloud } = browse()
+  const id = other.trackId
+  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
+  control(root, 'market-safety-' + id).click()
+  control(root, 'market-report-creator-' + id).click()
+  control(root, 'market-report-send-' + id).click()
+  await vi.waitFor(() => expect(cloud.reportPublicTrack).toHaveBeenCalledWith(id, other.revision, 'creator', 'harassment'))
+  await vi.waitFor(() => expect(root.textContent).toContain('Report sent for review.'))
+  await vi.waitFor(() => expect(control(root, 'market-safety-' + id).disabled).toBe(false))
+  control(root, 'market-safety-' + id).click()
+  control(root, 'market-block-' + id).click()
+  await vi.waitFor(() => expect(cloud.blockPublicCreator).toHaveBeenCalledWith(id))
+  await vi.waitFor(() => expect(control(root, 'market-blocked-creators').disabled).toBe(false))
+  control(root, 'market-blocked-creators').click()
+  const key = 'd'.repeat(64)
+  await vi.waitFor(() => expect(control(root, 'market-unblock-' + key).disabled).toBe(false))
+  control(root, 'market-unblock-' + key).click()
+  await vi.waitFor(() => expect(cloud.unblockPublicCreator).toHaveBeenCalledWith(key))
 })

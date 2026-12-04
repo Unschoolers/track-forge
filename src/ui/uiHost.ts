@@ -1,3 +1,4 @@
+import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
@@ -594,6 +595,22 @@ export class DomUiHost implements UiHost {
     return modal
   }
 
+  private publishCompletedCup(index?: number): void {
+    if (window.confirm('Publish this Cup result and accept the community rules?\n\n' + COMMUNITY_POLICY))
+      this.controller.dispatch({ type: 'cup-publish-completed', ...(index === undefined ? {} : { index }) })
+  }
+
+  private finishCup(state: AppSnapshot): void {
+    const cloud = this.runtime.cloudProgress
+    const cup = state.cup
+    const owner = cloud?.snapshot()?.userId
+    const canPublish = cup && completedCupSubmission(cup) && cupPublicationOpen(cup) &&
+      cup.index === cupRoundCount(cup) - 1 && owner && cloud?.publishCupResult && !cloud.requiresReconnect?.() &&
+      (!cupPublicationOwner(cup) || cupPublicationOwner(cup) === owner)
+    const localOnly = canPublish && !window.confirm('Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n' + COMMUNITY_POLICY)
+    this.controller.dispatch({ type: 'next-cup-race', ...(localOnly ? { localOnly: true } : {}) })
+  }
+
   private decorateCupFinish(modal: HTMLElement, state: AppSnapshot, archived = false): HTMLElement {
     const cup = archived ? state.cupProgress?.lastCompleted : state.cup
     const run = cup ? completedCupSubmission(cup) : undefined
@@ -613,7 +630,7 @@ export class DomUiHost implements UiHost {
         expired ? 'Weekly Cup closed · Result remains saved locally.' :
         wrongAccount ? 'Connect the original account to publish your result.' :
         archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
-        'Finish Cup saves your result and publishes your in-game name, car, Cup Score and time.'
+        'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
       else modal.querySelector('.modal-footer')?.prepend(status)
     }
@@ -638,7 +655,7 @@ export class DomUiHost implements UiHost {
       const expired = !cupPublicationOpen(cup)
       const bound = cupPublicationOwner(cup)
       const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
-      const retry = button('Retry', 'cup-pending-retry-' + index, () => this.controller.dispatch({ type: 'cup-publish-completed', index }), 'button')
+      const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
       retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
       const discard = button('Discard', 'cup-pending-discard-' + index, () => {
         if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
@@ -777,7 +794,7 @@ export class DomUiHost implements UiHost {
           const pending = pendingCupPublications(state.cupProgress)
           const latestKey = cupPublicationKey(latest)
           const modal = createCupFinalModal(latest,
-            () => this.controller.dispatch({ type: 'cup-publish-completed' }), state.preferences.displayName,
+            () => this.publishCompletedCup(), state.preferences.displayName,
             { close, retryable: pending.some(cup => cupPublicationKey(cup) === latestKey) })
           this.appendPendingCupResults(modal, state)
           return this.decorateCupFinish(modal, state, true)
@@ -806,7 +823,7 @@ export class DomUiHost implements UiHost {
         return modal
       }
       case 'cup-final':
-        return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.controller.dispatch({ type: 'next-cup-race' }), state.preferences.displayName), state) : undefined
+        return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
       case 'results': {
         const result = this.runtime.raceSession.snapshot().result
         if (!result) return undefined
@@ -840,7 +857,7 @@ export class DomUiHost implements UiHost {
           changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
           edit: () => this.controller.dispatch({ type: 'open-editor' }),
           home: () => this.controller.dispatch({ type: 'go-home' }),
-        }, state.cup ? { cup: state.cup, next: () => this.controller.dispatch({ type: 'next-cup-race' }) } : undefined, state.newTimeMedal, state.preferences.displayName)
+        }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
         const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
         if (standings && result.rivalsFinishing) {
           let previous = result

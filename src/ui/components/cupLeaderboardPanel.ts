@@ -1,6 +1,7 @@
+import { COMMUNITY_REPORT_REASONS } from '@/domain/community/publicContentPolicy'
 import type { DifficultyId } from '@/domain/model'
 import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCupId, isWeeklyCupId, WEEKLY_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type FixedCupBoard, type CupLeaderboard, type CupBoardEntry } from '@/domain/race/cupLeaderboard'
-import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 
@@ -111,9 +112,120 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   more.append(element('summary', 'cup-format-note', 'More standings · Top 25'), remaining)
   let active: AbortController | undefined
   let current: CupLeaderboard | undefined
+  let safetyBusy = false
+  let disposed = false
+  const owner = cloud?.snapshot()?.userId
+  const safetyPanel = createUiSurface('section', 'cup-safety-panel')
+  safetyPanel.hidden = true
+  const safetyStatus = element('p', 'modal-subtitle')
+  safetyStatus.setAttribute('role', 'status')
+  const managesBlocks = Boolean(cloud?.listBlockedCreators && cloud.unblockPublicCreator)
+  const manage = button('Blocked racers', 'cup-manage-blocks', () => {
+    if (!safetyPanel.hidden && safetyPanel.dataset.view === 'blocked') closeSafety(manage)
+    else void runSafety(showBlocked)
+  }, 'button cup-secondary-action')
+  manage.hidden = !managesBlocks || !owner
+
+  function currentBoard(): CupBoardContext {
+    return { board, difficulty: board === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level,
+      ...(isWeeklyCupBoard(board) ? { week } : {}) }
+  }
+  function currentAccount() {
+    return !disposed && owner !== undefined && cloud?.snapshot()?.userId === owner && !cloud.requiresReconnect?.()
+  }
+  function closeSafety(focus?: HTMLElement) {
+    safetyPanel.hidden = true
+    safetyPanel.replaceChildren()
+    delete safetyPanel.dataset.view
+    focus?.focus()
+  }
+  async function runSafety(operation: () => Promise<void>) {
+    if (safetyBusy || active || !currentAccount()) return
+    safetyBusy = true
+    controls(true)
+    safetyStatus.textContent = ''
+    try { await operation() }
+    catch (error) {
+      if (currentAccount()) safetyStatus.textContent = error instanceof Error ? error.message : 'Community action unavailable.'
+    } finally {
+      safetyBusy = false
+      if (!disposed) controls(Boolean(active))
+    }
+  }
+  async function showBlocked() {
+    const list = await cloud!.listBlockedCreators!()
+    if (!currentAccount()) return
+    safetyPanel.dataset.view = 'blocked'
+    safetyPanel.hidden = false
+    safetyPanel.replaceChildren(element('h3', 'cup-lineup-heading', 'Blocked racers'))
+    if (!list.length) safetyPanel.append(element('p', 'modal-subtitle', 'No blocked racers.'))
+    for (const racer of list) {
+      const actions = element('div', 'cup-track-actions')
+      actions.append(element('bdi', '', racer.name), button('Unblock', 'cup-unblock-racer', () => {
+        void runSafety(async () => {
+          await cloud!.unblockPublicCreator!(racer.key)
+          if (!currentAccount()) return
+          await request()
+          await showBlocked()
+          if (currentAccount()) safetyStatus.textContent = 'Racer unblocked.'
+        })
+      }, 'button'))
+      safetyPanel.append(actions)
+    }
+  }
+  function showEntrySafety(entry: CupBoardEntry, trigger: HTMLButtonElement) {
+    if (safetyBusy || active || !currentAccount() || !entry.moderation || !cloud?.moderateCupEntry) return
+    const target = entry.moderation
+    const selection = currentBoard()
+    const moderate = cloud.moderateCupEntry.bind(cloud)
+    const heading = element('h3', 'cup-lineup-heading', 'Report or block')
+    heading.append(' ', element('bdi', '', entry.name))
+    const kind = element('select', 'cup-safety-select')
+    kind.setAttribute('aria-label', 'What to report')
+    for (const [value, label] of [['cup-entry', 'Leaderboard entry'], ['creator', 'Racer']] as const) {
+      const option = element('option', '', label)
+      option.value = value
+      kind.append(option)
+    }
+    const reason = element('select', 'cup-safety-select')
+    reason.setAttribute('aria-label', 'Reason for report')
+    for (const [value, label] of COMMUNITY_REPORT_REASONS) {
+      const option = element('option', '', label)
+      option.value = value
+      reason.append(option)
+    }
+    const actions = element('div', 'cup-track-actions')
+    actions.append(button('Send report', 'cup-report-send', () => {
+      const code = COMMUNITY_REPORT_REASONS.find(([value]) => value === reason.value)?.[0]
+      if (code) void runSafety(async () => {
+        await moderate(selection, target, { type: 'report', kind: kind.value === 'creator' ? 'creator' : 'cup-entry', reason: code })
+        if (!currentAccount()) return
+        closeSafety(trigger)
+        safetyStatus.textContent = 'Report sent for review.'
+      })
+    }, 'button'),
+    button('Block racer', 'cup-block-racer', () => {
+      void runSafety(async () => {
+        await moderate(selection, target, { type: 'block' })
+        if (!currentAccount()) return
+        closeSafety()
+        clearStandings()
+        current = undefined
+        await request()
+        if (currentAccount()) safetyStatus.textContent = 'Racer blocked. Use Blocked racers to undo.'
+      })
+    }, 'button'), button('Cancel', 'cup-cancel-report', () => { if (!safetyBusy) closeSafety(trigger) }, 'button'))
+    safetyPanel.hidden = false
+    safetyPanel.dataset.view = 'entry'
+    safetyPanel.replaceChildren(heading, kind, reason, actions)
+    kind.focus()
+    safetyPanel.scrollIntoView?.({ block: 'nearest' })
+  }
   const connected = Boolean(cloud?.snapshot() && !cloud.requiresReconnect?.())
   const load = button('Retry leaderboard', 'cup-board-load', () => { void request() }, 'button cup-secondary-action')
   function controls(busy: boolean) {
+    manage.disabled = busy
+    for (const control of safetyPanel.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('button, select')) control.disabled = busy
     load.disabled = busy || !connected || !cloud?.cupLeaderboard
     load.hidden = busy || !connected || Boolean(current)
     for (const { value, choice } of boardChoices) {
@@ -151,6 +263,12 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       initial.setAttribute('aria-hidden', 'true')
       row.append(initial, element('span', 'cup-track-name', rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '') + ' · ' + entry.car),
         element('span', 'cup-lineup-count', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score · ' + formatRaceTime(entry.timeMs / 1000)))
+      if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
+        // Dense standings: use a painted control, with one glass surface for the opened actions.
+        const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
+        options.setAttribute('aria-label', 'Report or block ' + entry.name)
+        row.append(options)
+      }
       return row
     }
     const ranked = rankedEntries(result)
@@ -178,7 +296,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
   }
   async function request() {
-    if (active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
+    if (disposed || active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return
     const selectedBoard = board
     const selectedDifficulty = selectedBoard === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level
     const selectedWeek = isWeeklyCupBoard(selectedBoard) ? week : undefined
@@ -188,11 +306,11 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     status.textContent = 'Loading…'
     try {
       const result = await cloud.cupLeaderboard(selectedBoard, selectedDifficulty, controller.signal, selectedWeek)
-      if (!controller.signal.aborted && result) render(result)
+      if (!controller.signal.aborted && currentAccount() && result) render(result)
     } catch (error) {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : 'Cup leaderboard unavailable.'
     } finally {
-      if (active === controller) { active = undefined; controls(false) }
+      if (active === controller) { active = undefined; controls(safetyBusy) }
     }
   }
   function clearStandings() {
@@ -206,11 +324,13 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   function reset() {
     current = undefined
     clearStandings()
+    closeSafety()
+    safetyStatus.textContent = ''
     status.textContent = connected ? '' : 'Connect your account in Profile to view or publish online results.'
     controls(false)
     void request()
   }
-  root.append(boards, levels, weeklyLabel, weekNav, status, personal, topHeading, rows, nearbyHeading, nearby, more, load)
+  root.append(boards, levels, weeklyLabel, weekNav, status, manage, safetyStatus, safetyPanel, personal, topHeading, rows, nearbyHeading, nearby, more, load)
   reset()
-  return { element: root, cleanup: () => { active?.abort() } }
+  return { element: root, cleanup: () => { disposed = true; active?.abort() } }
 }

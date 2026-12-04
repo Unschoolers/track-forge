@@ -177,13 +177,13 @@ export class CupFlow {
             const archived = run ? this.archiveCompletion(progress, completed) : progress
             if (!archived || !this.commitProgress(archived)) break
             const canPublish = cupPublicationOpen(completed)
-            if (run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
+            if (!command.localOnly && run && this.dependencies.cloud?.publishCupResult && this.dependencies.cloud.snapshot()?.userId &&
                 !this.dependencies.cloud.requiresReconnect?.() && this.dependencies.isOnline() &&
                 canPublish) {
               void this.publish(completed, true)
             } else {
               this.dependencies.goHome()
-              this.update({ ...this.state, notice: run ? canPublish ? 'Cup saved locally. Open Completed Cups to publish when available.' : 'Weekly Cup ended. Result saved locally.' : null })
+              this.update({ ...this.state, notice: run ? canPublish ? 'Cup saved locally. Open Completed Cups to publish later.' : 'Weekly Cup ended. Result saved locally.' : null })
             }
           } else {
             if (this.state.cup.rounds.length <= this.state.cup.index) break

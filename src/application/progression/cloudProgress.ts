@@ -1,3 +1,4 @@
+import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
@@ -5,7 +6,7 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/c
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { decodeCupLeaderboard, type CupBoard, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { decodeCupLeaderboard, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
@@ -34,6 +35,7 @@ export interface CloudAccount {
   readonly transaction?: PaintTransaction
 }
 
+export interface CupBoardContext { readonly board: CupBoard; readonly difficulty: DifficultyId; readonly week?: number }
 export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
 export interface CupMutationAcknowledgement {
   readonly accepted: true
@@ -157,16 +159,22 @@ function credentialExpiry(token: string): number | null {
 
 export interface CloudProgressPort {
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
-  publishPublicTrack?(localTrackId: string, content: string): Promise<PublicTrackListing>
+  publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
   listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<PublicTrackPage>
   votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
   downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
+  reportPublicTrack?(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void>
+  blockPublicCreator?(trackId: string): Promise<void>
+  listBlockedCreators?(): Promise<readonly BlockedCreator[]>
+  unblockPublicCreator?(creatorKey: string): Promise<void>
   requestAccountDeletion?(): Promise<void>
   reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
+    action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
   weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
@@ -510,15 +518,16 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
-  async publishPublicTrack(localTrackId: string, content: string): Promise<PublicTrackListing> {
+  async publishPublicTrack(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing> {
     if (typeof localTrackId !== 'string' || !localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
+    if (policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Accept the current community rules before publishing.')
     validatePublicTrackContent(content)
     const generation = this.generation
     const owner = this.account?.userId
     const expectedRevision = await personalHash(content)
     if (generation !== this.generation || this.account?.userId !== owner) throw new Error('Account changed.')
     return this.accountRequest('tracks/public', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ localTrackId, content }) }, async response => {
+      body: JSON.stringify({ localTrackId, content, policyVersion }) }, async response => {
       const listing = decodePublicTrack(await response.json())
       if (listing.revision !== expectedRevision) throw new Error('Published track checksum does not match.')
       return listing
@@ -556,6 +565,36 @@ export class CloudProgressClient implements CloudProgressPort {
       const listing = decodePublicTrack(await response.json())
       if (listing.trackId !== trackId || listing.revision !== revision || listing.isOwner || listing.myVote !== value) throw new Error('Invalid vote acknowledgement.')
       return listing
+    })
+  }
+
+  async reportPublicTrack(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void> {
+    if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid public track.')
+    await this.communityAction('tracks/public/' + trackId + '/report', 'POST', { revision, kind, reason })
+  }
+  async blockPublicCreator(trackId: string): Promise<void> {
+    if (!isDigest(trackId)) throw new Error('Invalid public track.')
+    await this.communityAction('tracks/public/' + trackId + '/block-creator', 'POST')
+  }
+  async unblockPublicCreator(creatorKey: string): Promise<void> {
+    if (!isDigest(creatorKey)) throw new Error('Invalid creator.')
+    await this.communityAction('community/blocked/' + creatorKey, 'DELETE')
+  }
+  async listBlockedCreators(): Promise<readonly BlockedCreator[]> {
+    return this.accountRequest('community/blocked', { method: 'GET' }, async response => {
+      const value: unknown = await response.json()
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 200) throw new Error('Invalid blocked creators list.')
+      return value.items.map((item: unknown) => {
+        if (!object(item) || !isDigest(item.key) || typeof item.name !== 'string' || !item.name || item.name.length > 128) throw new Error('Invalid blocked creator.')
+        return { key: item.key, name: item.name }
+      })
+    })
+  }
+  private async communityAction(path: string, method: 'POST' | 'DELETE', body?: object): Promise<void> {
+    await this.accountRequest(path, { method, ...(body ? {
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    } : {}) }, async response => {
+      if (response.status !== 204) throw new Error('Invalid community action acknowledgement.')
     })
   }
 
@@ -654,9 +693,17 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
+  async moderateCupEntry(board: CupBoardContext, target: CupEntryModeration,
+    action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void> {
+    if (!isDigest(target.entryId) || !isDigest(target.revision)) throw new Error('Invalid Cup entry.')
+    const query = new URLSearchParams({ board: board.board, difficulty: board.difficulty, ...(board.week === undefined ? {} : { week: String(board.week) }) })
+    await this.communityAction('cup-leaderboard?' + query, 'POST', { ...target, action: action.type,
+      ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
+  }
+
   publishCupResult(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]) {
     return this.cupBoardRequest(run.board, run.difficulty, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'publish', policyVersion: COMMUNITY_POLICY_VERSION, run, name, ...(ghosts ? { ghosts } : {}) }) }, signal, run.week, 'publish')
   }
 
   withdrawCupResult(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {

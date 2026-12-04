@@ -70,7 +70,9 @@ export interface CupBoardEntry {
   readonly points: number
   readonly timeMs: number
   readonly mine: boolean
+  readonly moderation?: CupEntryModeration
 }
+export interface CupEntryModeration { readonly entryId: string; readonly revision: string }
 export interface RankedCupEntry extends CupBoardEntry { readonly rank: number }
 export interface CupLeaderboard {
   readonly entries: readonly CupBoardEntry[]
@@ -127,7 +129,11 @@ function decodeEntry(value: unknown): CupBoardEntry | undefined {
   if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || typeof value.points !== 'number' ||
     !Number.isInteger(value.points) || value.points < 0 || value.points > 40 || typeof value.timeMs !== 'number' ||
     !Number.isSafeInteger(value.timeMs) || value.timeMs < 1 || value.timeMs > 4 * MAX_ROUND_MS || typeof value.mine !== 'boolean') return undefined
-  return { name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
+  const target = value.moderation
+  const moderation = !value.mine && object(target) && typeof target.entryId === 'string' && /^[a-f0-9]{64}$/.test(target.entryId) &&
+    typeof target.revision === 'string' && /^[a-f0-9]{64}$/.test(target.revision)
+    ? { entryId: target.entryId, revision: target.revision } : undefined
+  return { ...(moderation ? { moderation } : {}), name: value.name, car: value.car, points: value.points, timeMs: value.timeMs, mine: value.mine }
 }
 export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined {
   if (!object(value) || !Array.isArray(value.entries) || value.entries.length > 25) return undefined
