@@ -211,3 +211,29 @@ it('opens the Cup report controls and reloads after a server-side block', async 
     expect(panel.element.querySelector('[data-action="cup-moderate-entry"]')).toBeNull()
   } finally { panel.cleanup() }
 })
+
+it('keeps the personal block list in a collapsed secondary section and still allows unblocking', async () => {
+  const key = 'd'.repeat(64)
+  const listBlockedCreators = vi.fn(async () => [{ key, name: 'Blocked Racer' }])
+  const unblockPublicCreator = vi.fn(async () => {})
+  const load = vi.fn(async () => ({ ranking: CUP_RANKING, entries: [], personalBest: null }))
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: load, listBlockedCreators, unblockPublicCreator } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'hard', 'curated-v1')
+  try {
+    const disclosure = panel.element.querySelector<HTMLDetailsElement>('.cup-community-safety')
+    const manage = disclosure?.querySelector<HTMLButtonElement>('[data-action="cup-manage-blocks"]')
+    if (!disclosure || !manage) throw new Error('Missing secondary block controls')
+    expect(disclosure.open).toBe(false)
+    expect(disclosure.hidden).toBe(false)
+    expect(listBlockedCreators).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(manage.disabled).toBe(false))
+    disclosure.open = true
+    manage.click()
+    await vi.waitFor(() => expect(disclosure.textContent).toContain('Blocked Racer'))
+    const unblock = disclosure.querySelector<HTMLButtonElement>('[data-action="cup-unblock-racer"]')
+    if (!unblock) throw new Error('Missing unblock control')
+    await vi.waitFor(() => expect(unblock.disabled).toBe(false))
+    unblock.click()
+    await vi.waitFor(() => expect(unblockPublicCreator).toHaveBeenCalledWith(key))
+  } finally { panel.cleanup() }
+})
