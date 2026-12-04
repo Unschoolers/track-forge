@@ -36,6 +36,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
       throw new Error("Invalid Track Forge progress document.");
     }
     if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+    if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
     if (resource.racerCards !== undefined) {
       const cards = decodeRacerCardAwards(resource.racerCards);
       if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
@@ -231,6 +232,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
+    ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
 }
 

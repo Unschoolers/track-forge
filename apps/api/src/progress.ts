@@ -1,3 +1,4 @@
+import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
 import { isCarId } from "../../../src/domain/carId.js";
@@ -15,6 +16,7 @@ export interface PlayerProgress {
   ledger: QuestLedger;
   ownedOutfits: string[];
   equippedOutfits?: OutfitSelection;
+  vintageSkin?: VintageSkinState;
   legacyImported: boolean;
   revision: number;
   activityWeek: number;
@@ -84,7 +86,17 @@ export function requireRevision(current: PlayerProgress, body: unknown): void {
   if (current.revision !== body.expectedRevision) throw new HttpError(409, "Inventory changed; refresh before retrying.");
 }
 
+export function grantVintageSkin(current: PlayerProgress): PlayerProgress {
+  return current.vintageSkin ? current : { ...current, vintageSkin: 'owned' };
+}
+
 export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgress {
+  // Reuse the revision-checked cosmetic endpoint, but keep vehicle and racer selections independent.
+  if (object(body) && (body.outfitId === VINTAGE_SKIN_ID || body.outfitId === STOCK_VEHICLE_ID)) {
+    if (body.car !== 'yellow' || body.revealWeek !== undefined || !current.vintageSkin) throw new HttpError(400, 'Vehicle skin is not owned for this car.');
+    const vintageSkin = body.outfitId === VINTAGE_SKIN_ID ? 'equipped' : 'owned';
+    return current.vintageSkin === vintageSkin ? current : { ...current, vintageSkin };
+  }
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
     throw new HttpError(400, "Outfit is not owned for this car.");
   }
@@ -136,5 +148,6 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 export function publicProgress(current: PlayerProgress) {
   return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
+    ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
     legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}) };
 }

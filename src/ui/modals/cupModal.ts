@@ -1,4 +1,5 @@
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
@@ -65,14 +66,17 @@ function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
 }
 
 function cupName(ids: readonly string[], weeklyId?: number): string {
-  if (weeklyId !== undefined) return titles.weekly
+  if (weeklyId !== undefined) return isWeeklyCupId(weeklyId) && weeklyCup(weeklyId).special === 'vintage' ? 'Vintage Cup' : titles.weekly
   const board = cupBoardFor(ids)
   return board === 'classic-v1' ? titles.classic : board === 'curated-v1' ? titles.curated : titles.custom
 }
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
   const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
-  const frame = createModalFrame(view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
+  const weekId = weeklyCupId(Date.now())
+  const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
+  const vintage = weekly?.special === 'vintage'
+  const frame = createModalFrame(view === 'weekly' && vintage ? 'Vintage Cup' : view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
   frame.overlay.dataset.modal = 'cup'
   frame.overlay.dataset.cupView = view ?? 'hub'
   const subtitle = frame.header.querySelector('.modal-subtitle')
@@ -85,8 +89,6 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   const tracks = [...OFFICIAL_COURSES.map(({ track }) => track), ...state.tracks]
   const findTrack = (id: string): Track | undefined => tracks.find(track => track.id === id)
   const checkpoint = state.cupProgress?.checkpoint
-  const weekId = weeklyCupId(Date.now())
-  const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
   const preview = (id: string | undefined): SVGSVGElement | undefined => {
     const track = id ? findTrack(id) : undefined
     return track && geometry ? createTrackPreview(geometry.get(track).path, track.points[0], track.environmentId) : undefined
@@ -125,13 +127,13 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       featured.dataset.featuredCar = weekly.car
       featured.dataset.week = String(weekly.week)
       const copy = element('span', 'cup-featured-copy')
-      copy.append(element('span', 'cup-eyebrow', 'Featured event'),
-        element('strong', 'cup-featured-title', titles.weekly),
+      copy.append(element('span', 'cup-eyebrow', vintage ? 'Special event' : 'Featured event'),
+        element('strong', 'cup-featured-title', vintage ? 'Vintage Cup' : titles.weekly),
         element('span', 'cup-format-note', capitalize(weekly.car) + ' only · ' + weekly.trackIds.length + ' solo time trials · Global competition'),
-        element('span', 'cup-featured-prize', weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
+        element('span', 'cup-featured-prize', vintage ? 'Exclusive Vintage vehicle · Top 3' : weekly.week >= PODIUM_CUP_START ? 'Racer cards · Top 3 Legendary' : 'Racer cards next week'))
       const art = element('span', 'cup-featured-art')
       art.append(cupIcon('weekly'), element('strong', 'cup-featured-rank', '—'), element('small', 'cup-featured-rank-label', 'World rank'))
-      const enter = element('span', 'cup-featured-enter', 'Enter World Cup')
+      const enter = element('span', 'cup-featured-enter', vintage ? 'Enter Vintage Cup' : 'Enter World Cup')
       enter.append(element('span', 'cup-chevron', '›'))
       featured.append(copy, art, enter)
       frame.body.append(featured)
@@ -173,6 +175,18 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
         'Publish a finish to earn a card. Top 3 · Legendary. Top 5% · Super Rare. Top 25% · Rare. All other finishers · Common. Results settle after ' + closes + '.'))
     if (actions.racerCards) copy.append(createMenuAction(unread ? 'Reveal new cards · ' + unread : 'Racer cards', 'cup-racer-cards', actions.racerCards))
     reward.append(dateRange, copy, portrait)
+    if (vintage) {
+      const special = createUiSurface('section', 'cup-weekly-reward')
+      special.dataset.featuredCar = 'yellow'
+      const details = element('div', 'cup-reward-copy')
+      const skin = element('img', 'cup-racer-preview racer-preview')
+      skin.src = VINTAGE_BITMAP_URL
+      skin.alt = 'Vintage 1920 vehicle skin'
+      skin.style.objectFit = 'contain'
+      details.append(element('span', 'cup-eyebrow', 'Limited special event'), element('h3', 'cup-reward-title', 'Vintage 1920'), element('p', 'cup-format-note', 'Top 3 final standings unlock this permanent Yellow vehicle skin, in addition to racer cards. Same vehicle stats.'))
+      special.append(details, skin)
+      frame.body.append(special)
+    }
     frame.body.append(reward)
   }
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)

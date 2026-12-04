@@ -1,3 +1,4 @@
+import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
@@ -17,6 +18,7 @@ export interface CloudProgress {
   readonly racerCards?: readonly RacerCardAward[]
   readonly ownedOutfits: readonly string[]
   readonly equippedOutfits: OutfitSelection
+  readonly vintageSkin?: VintageSkinState
   readonly revision: number
   readonly legacyImported: boolean
 }
@@ -891,10 +893,12 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (ledger.paintGarage !== undefined && !decodePaintGarage(ledger.paintGarage)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
+  if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
   const ownedOutfits: string[] = value.ownedOutfits
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(cards.length ? { racerCards: cards } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
+    ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }
 }
