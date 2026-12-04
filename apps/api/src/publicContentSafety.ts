@@ -105,6 +105,14 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
       }, { maxItemCount: 50 }).fetchAll())
       return result.resources
     },
+    // The dashboard aggregates the complete pending set, not just the oldest 50.
+    async pendingAll(): Promise<readonly Report[]> {
+      const result = await withCosmosRetry(() => players.items.query<Report>({
+        query: 'SELECT * FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
+        parameters: [{ name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' }],
+      }, { maxItemCount: 100 }).fetchAll())
+      return result.resources
+    },
     async byId(userId: string, id: string): Promise<Report | undefined> {
       const row = await read<Report>(players, id, userId)
       return row?.type === 'public-content-report' ? row : undefined

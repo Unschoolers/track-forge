@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
-import { getConfig } from './config.js'
+import { getConfig, type ApiConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { registeredPlayerName } from './playerNames.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
@@ -114,8 +114,8 @@ app.http('trackForgeUnblockPublicCreator', { methods: ['DELETE', 'OPTIONS'], aut
 export async function communityReviewHandler(request: HttpRequest, context: InvocationContext) {
   try {
     const config = getConfig()
-    const safety = cosmosPublicContentSafety(config)
     if (request.method === 'GET') {
+      const safety = cosmosPublicContentSafety(config)
       const marketplace = cosmosTrackMarketplace(config)
       const queue = await safety.pending()
       return response(200, { items: await Promise.all(queue.map(async ({ _etag: _, ...report }) => {
@@ -129,56 +129,7 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 512)
-    const { action } = body
-    if (action === 'unsuspend-creator') {
-      if (!isDigest(body.creatorKey)) throw new HttpError(400, 'Invalid creator.')
-      await safety.unsuspend(body.creatorKey)
-      return response(204)
-    }
-    if (action !== 'inspect' && action !== 'dismissed' && action !== 'track-hidden' && action !== 'cup-entry-hidden' && action !== 'creator-suspended') throw new HttpError(400, 'Invalid review action.')
-    if (typeof body.reporter !== 'string' || !/^[0-9]{1,128}$/.test(body.reporter) || !isDigest(body.reportId)) throw new HttpError(400, 'Invalid report.')
-    let report = await safety.byId(body.reporter, body.reportId)
-    if (action === 'inspect') {
-      if (!report) throw new HttpError(404, 'Report not found.')
-      if (report.cupBoardId) {
-        const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
-        if (!entry || cupRevision(entry) !== report.revision) throw new HttpError(409, 'The reported Cup entry has changed.')
-        return response(200, { entryId: entry.id, revision: report.revision, name: entry.name, timeMs: entry.timeMs, ...(entry.ghosts ? { ghosts: entry.ghosts } : {}) })
-      }
-      const track = await cosmosTrackMarketplace(config).read(report.trackId)
-      if (!track || track.revision !== report.revision) throw new HttpError(409, 'The reported revision is no longer available.')
-      const content = decodeContent(track.payload, MAX_TRACK_BYTES)
-      if (digest(content) !== track.revision) throw new Error('Published track content is corrupted.')
-      return response(200, { trackId: report.trackId, revision: report.revision, content })
-    }
-    if (!report) throw new HttpError(404, 'Report not found.')
-    if ((action === 'track-hidden' && report.cupBoardId) || (action === 'cup-entry-hidden' && !report.cupBoardId))
-      throw new HttpError(400, 'This decision does not match the reported content.')
-    if (action === 'creator-suspended' && report.cupLegacy) throw new HttpError(409, 'Legacy Cup entries cannot be tied to a creator account. Hide the entry instead.')
-    if (report.review === action) return response(204)
-    if (report.review !== 'pending') throw new HttpError(409, 'Report was already reviewed.')
-    if (!report.requestedReview) {
-      await safety.reviewState(report, { review: 'pending', requestedReview: action })
-      report = await safety.byId(body.reporter, body.reportId)
-      if (!report) throw new HttpError(404, 'Report not found.')
-    }
-    if (report.review === action) return response(204)
-    if (report.requestedReview !== action) throw new HttpError(409, 'A different review is already in progress.')
-    try {
-      if (action === 'track-hidden') await cosmosTrackMarketplace(config).hide!(report.trackId, report.revision)
-      if (action === 'cup-entry-hidden' && report.cupBoardId)
-        await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
-      if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
-    } catch (error) {
-      // A stale revision never gets modified; release this claim so the
-      // operator can dismiss it or review the creator instead.
-      if (error instanceof HttpError && error.status === 409 && (action === 'track-hidden' || action === 'cup-entry-hidden')) {
-        await safety.reviewState(report, { review: 'pending' })
-      }
-      throw error
-    }
-    await safety.reviewState(report, { review: action })
-    return response(204)
+    return await reviewCommunityReport(config, body)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message })
     context.error('Community moderation operation failed', error instanceof Error ? error.name : 'Unknown error')
@@ -186,3 +137,58 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
   }
 }
 app.http('trackForgeCommunityReview', { methods: ['GET', 'POST'], authLevel: 'function', route: 'trackforge/community/review', handler: communityReviewHandler })
+
+/** Shared operator decision path; callers must authenticate before invoking it. */
+export async function reviewCommunityReport(config: ApiConfig, body: Record<string, unknown>) {
+  const safety = cosmosPublicContentSafety(config)
+  const { action } = body
+  if (action === 'unsuspend-creator') {
+    if (!isDigest(body.creatorKey)) throw new HttpError(400, 'Invalid creator.')
+    await safety.unsuspend(body.creatorKey)
+    return response(204)
+  }
+  if (action !== 'inspect' && action !== 'dismissed' && action !== 'track-hidden' && action !== 'cup-entry-hidden' && action !== 'creator-suspended') throw new HttpError(400, 'Invalid review action.')
+  if (typeof body.reporter !== 'string' || !/^[0-9]{1,128}$/.test(body.reporter) || !isDigest(body.reportId)) throw new HttpError(400, 'Invalid report.')
+  let report = await safety.byId(body.reporter, body.reportId)
+  if (action === 'inspect') {
+    if (!report) throw new HttpError(404, 'Report not found.')
+    if (report.cupBoardId) {
+      const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
+      if (!entry || cupRevision(entry) !== report.revision) throw new HttpError(409, 'The reported Cup entry has changed.')
+      return response(200, { entryId: entry.id, revision: report.revision, name: entry.name, timeMs: entry.timeMs, ...(entry.ghosts ? { ghosts: entry.ghosts } : {}) })
+    }
+    const track = await cosmosTrackMarketplace(config).read(report.trackId)
+    if (!track || track.revision !== report.revision) throw new HttpError(409, 'The reported revision is no longer available.')
+    const content = decodeContent(track.payload, MAX_TRACK_BYTES)
+    if (digest(content) !== track.revision) throw new Error('Published track content is corrupted.')
+    return response(200, { trackId: report.trackId, revision: report.revision, content })
+  }
+  if (!report) throw new HttpError(404, 'Report not found.')
+  if ((action === 'track-hidden' && report.cupBoardId) || (action === 'cup-entry-hidden' && !report.cupBoardId))
+    throw new HttpError(400, 'This decision does not match the reported content.')
+  if (action === 'creator-suspended' && report.cupLegacy) throw new HttpError(409, 'Legacy Cup entries cannot be tied to a creator account. Hide the entry instead.')
+  if (report.review === action) return response(204)
+  if (report.review !== 'pending') throw new HttpError(409, 'Report was already reviewed.')
+  if (!report.requestedReview) {
+    await safety.reviewState(report, { review: 'pending', requestedReview: action })
+    report = await safety.byId(body.reporter, body.reportId)
+    if (!report) throw new HttpError(404, 'Report not found.')
+  }
+  if (report.review === action) return response(204)
+  if (report.requestedReview !== action) throw new HttpError(409, 'A different review is already in progress.')
+  try {
+    if (action === 'track-hidden') await cosmosTrackMarketplace(config).hide!(report.trackId, report.revision)
+    if (action === 'cup-entry-hidden' && report.cupBoardId)
+      await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
+    if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
+  } catch (error) {
+    // A stale revision never gets modified; release this claim so the
+    // operator can dismiss it or review the creator instead.
+    if (error instanceof HttpError && error.status === 409 && (action === 'track-hidden' || action === 'cup-entry-hidden')) {
+      await safety.reviewState(report, { review: 'pending' })
+    }
+    throw error
+  }
+  await safety.reviewState(report, { review: action })
+  return response(204)
+}

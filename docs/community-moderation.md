@@ -31,8 +31,7 @@ simply has no leader replay for that viewer.
 
 ## Review and takedown
 
-Before the Play test, assign a primary and backup reviewer. Check the queue every
-day during the closed test and once the marketplace is public. Escalate immediate
+For a solo operator, use the [admin dashboard](admin-dashboard.md) once daily during the closed test and public release. The terminal workflow below remains a fallback. Escalate immediate
 safety issues promptly. Do not expose the Azure function-specific key to a game
 client, put it in a URL, or paste it into chat. Send report identifiers only in the request body, not in URLs. Use the existing Function App's
 HTTPS host and a secure local terminal; the route has no browser CORS.
