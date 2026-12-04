@@ -1,7 +1,4 @@
 import { decodeTrack } from '@/domain/track/trackCodec'
-import vintageDesert from './courses/vintage-desert-sand.json'
-import vintageRally from './courses/vintage-rally.json'
-import vintageGhostly from './courses/vintage-ghostly.json'
 import { asTrackId, type RoadStructure, type RouteKind, type SurfaceId, type TerrainCell, type TerrainKind, type Track, type TrackPoint } from '@/domain/model'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeTerrain, terrainKindAt } from '@/domain/terrain/terrainField'
@@ -209,16 +206,18 @@ export const RALLY_FINALE = officialTrack({
 })
 
 // Frozen event courses are immutable built-ins, also available for practice.
-export const VINTAGE_COURSES = [vintageDesert, vintageRally, vintageGhostly].map(source => {
+const eventCourseSources = import.meta.glob<unknown>('./courses/*.json', { eager: true, import: 'default' })
+export const EVENT_COURSES = Object.entries(eventCourseSources).sort(([left], [right]) => left.localeCompare(right)).map(([file, source]) => {
   const track = decodeTrack(source, 0)
-  if (!track) throw new Error('Invalid built-in Vintage Cup course: ' + source.name)
+  if (!track || track.origin !== 'seeded' || !track.id.startsWith('official-'))
+    throw new Error('Invalid built-in event course: ' + file)
   return { track }
 })
 
 export const OFFICIAL_COURSES = [
   ...OFFICIAL_CIRCUITS,
   { track: RALLY_FINALE },
-  ...VINTAGE_COURSES,
+  ...EVENT_COURSES,
 ] as const
 
 // Provisional single-lap Arcade targets; recalibrate with 60 Hz physical runs.

@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest'
-import { OFFICIAL_COURSES, OFFICIAL_CIRCUITS, VINTAGE_COURSES } from '@/domain/track/officialCircuits'
-import { VINTAGE_CUP_TRACK_IDS, weeklyCup, matchesWeeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
-import { VINTAGE_CUP_WEEK } from '@/domain/progression/carPaint'
+import { OFFICIAL_COURSES, OFFICIAL_CIRCUITS, EVENT_COURSES } from '@/domain/track/officialCircuits'
+import { weeklyCup, matchesWeeklyCup, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
+const VINTAGE_CUP_WEEK = Date.UTC(2026, 11, 7) / 86_400_000
+const VINTAGE_CUP_TRACK_IDS = ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly']
+const VINTAGE_COURSES = VINTAGE_CUP_TRACK_IDS.map(id => {
+  const course = EVENT_COURSES.find(entry => entry.track.id === id)
+  if (!course) throw new Error('Missing Vintage course: ' + id)
+  return course
+})
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { validateTrack } from '@/domain/track/trackValidation'
 import { createSoloWeeklyCup, cupTrackIds } from '@/application/race/circuitCup'

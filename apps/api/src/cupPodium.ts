@@ -5,8 +5,13 @@ import { HttpError } from './http.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { digest } from './trackBackup.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from './progress.js'
+import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin, type PlayerProgress } from './progress.js'
+import type { VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
 import { PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, weeklyCup, isWeeklyCupId, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, type CupSubmission } from '../../../src/domain/race/cupLeaderboard.js'
+
+const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProgress> = {
+  'yellow:vintage': grantVintageSkin,
+}
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; _etag?: string }
@@ -63,7 +68,8 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
     const next = grantRacerCard(current, award)
     if (rank > 3) return next
     const podium = grantCollectibleOutfit(next, cup.podiumReward)
-    return cup.special === 'vintage' ? grantVintageSkin(podium) : podium
+    const reward = cup.extraReward
+    return reward && rank <= reward.topRank ? skinGrants[reward.skinId](podium) : podium
   })
   return rank <= 3 ? cup.podiumReward : awardOutfit(award)
 }

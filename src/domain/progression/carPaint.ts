@@ -1,4 +1,5 @@
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
+import { weeklyCalendar } from '../race/weeklyEvents.js'
 
 // Row-major order matches the 4×4 spray-can sprite atlas.
 export const PAINT_COLORS = {
@@ -41,22 +42,9 @@ export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefin
 
 const NORMAL_DROP_RATES = [70, 20, 9, 1] as const
 const FEATURED_DROP_RATES = [68, 20, 9, 3] as const
-const FEATURED_START_WEEK = Date.UTC(2026, 10, 30) / 86_400_000
-export const VINTAGE_CUP_WEEK = Date.UTC(2026, 11, 7) / 86_400_000
-
 /** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
 export function featuredPaintCar(weeklyId: number): CarId {
-  const calendarWeek = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
-  const vintageWeek = (VINTAGE_CUP_WEEK - FEATURED_START_WEEK) / 7
-  if (calendarWeek === vintageWeek) return 'yellow' // Special events do not consume a standard slot.
-  const week = calendarWeek > vintageWeek ? calendarWeek - 1 : calendarWeek
-  // Preserve the previously requested Red/Yellow exchange for the first standard cycle.
-  if (week === 1) return 'yellow'
-  if (week === 3) return 'red'
-  const index = ((week % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
-  const car = CAR_IDS[index]
-  if (!car) throw new Error('Invalid featured paint week')
-  return car
+  return weeklyCalendar.featuredCar(weeklyId)
 }
 
 function paintDropRates(car: CarId, featured: CarId): readonly number[] {
