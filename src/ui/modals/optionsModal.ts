@@ -266,6 +266,7 @@ export function createOptionsModal(
   steering.append(choices)
   if ((state.preferences.steeringLayout ?? 'drag') === 'drag') frame.body.append(steering)
   capture('controls', controlsStart)
+  function appendUpdateOptions(): void {
   const updatesStart = frame.body.children.length
   const supportsApkUpdates = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()
   if (supportsApkUpdates) {
@@ -496,6 +497,8 @@ export function createOptionsModal(
     if (navigation.availableUpdate) showAvailableUpdate(navigation.availableUpdate)
   }
   if (supportsApkUpdates || isPortableWindows()) capture('updates', updatesStart)
+  }
+  appendUpdateOptions()
   const tabs = element('nav', 'choice-row options-tab-list')
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', 'Options categories')
