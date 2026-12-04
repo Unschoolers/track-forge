@@ -4,7 +4,7 @@ import { gameUser, verifyGoogleUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { deletionPage, parseDeletionRequest } from './accountDeletionContract.js'
-import { accountDeletionEnabled, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
+import { accountDeletionEnabled, checkpointAccountDeletion, finishAccountDeletion, readyAccountDeletions, requestAccountDeletion, retryAccountDeletion } from './accountDeletionStore.js'
 import { purgeAccountData } from './accountPurge.js'
 
 function websiteOrigin(): string | undefined {
@@ -59,8 +59,10 @@ export async function processAccountDeletions(_timer: Timer, context: Invocation
     try {
       // Review any late-committed writes on the release pass as well. The
       // request's write fence remains in place until both sweeps succeed.
-      await purgeAccountData(config, job.userId)
-      await finishAccountDeletion(config, job, Date.now())
+      const checkpoint = await purgeAccountData(config, job.userId, job.checkpoint)
+      const now = Date.now()
+      if (checkpoint) await checkpointAccountDeletion(config, job, checkpoint, now)
+      else await finishAccountDeletion(config, job, now)
     } catch (error) {
       context.error('Track Forge account deletion processing failed', error instanceof Error ? error.name : 'Unknown error')
       try { await retryAccountDeletion(config, job, Date.now()) }
