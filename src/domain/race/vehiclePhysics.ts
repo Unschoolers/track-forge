@@ -48,6 +48,34 @@ export interface SpeedAssist {
   readonly ceiling: number
 }
 
+type BoostInput = { readonly rules: DriftBoostRules; readonly activated: boolean; readonly active: boolean; readonly speedCeilingMultiplier: number }
+type DynamicsParameters = Parameters<typeof stepVehicleDynamics>[2]
+
+interface VehicleMotionSetup {
+  readonly dt: number
+  readonly humanDriver: boolean
+  readonly driverPressure: number
+  readonly brakePressure: number
+  readonly aiSpeedBrake: boolean
+  readonly braking: boolean
+  readonly physicsSpeedLimit: number
+  readonly stockMaxSpeed: number
+  readonly maxSpeed: number
+  readonly car: CarPhysicsSpec
+  readonly surface: ReturnType<typeof getSurfaceSpec>
+  readonly terrain: TerrainPhysicsModifier
+  readonly terrainSpecs: Readonly<Record<SurfaceId | 'grass', TerrainPhysicsModifier>>
+  readonly physicsVehicle: RaceVehicle
+}
+
+interface DriftTapState {
+  readonly heldSeconds: number
+  readonly assistSeconds: number
+  readonly steeringDirection: number
+  readonly assisting: boolean
+  readonly slip: number
+}
+
 function getSurfaceSpec(surface: SurfaceId | 'grass') {
   return surface === 'grass' ? OFFROAD_SURFACE : SURFACE_SPECS[surface]
 }
@@ -59,202 +87,201 @@ export function stepVehicle(
   deltaSeconds: number,
   speedLimit = Number.POSITIVE_INFINITY,
   speedAssist?: SpeedAssist,
-  boost?: { readonly rules: DriftBoostRules; readonly activated: boolean; readonly active: boolean; readonly speedCeilingMultiplier: number },
+  boost?: BoostInput,
   playerPhysics?: PlayerPhysicsOverride,
 ): RaceVehicle {
   if (playerPhysics && !vehicle.player) throw new Error('Player physics cannot be applied to an AI vehicle')
-  if (vehicle.finishedAt !== null) {
-    return {
-      ...vehicle,
-      vx: 0,
-      vy: 0,
-      speed: 0,
-      yawRate: 0,
-      braking: false,
-    }
-  }
-  const dt = clamp(
-    deltaSeconds,
-    0,
-    VEHICLE_DYNAMICS_TUNING.integration.maximumDeltaSeconds,
+  if (vehicle.finishedAt !== null) return stopFinishedVehicle(vehicle)
+  const motion = resolveVehicleMotion(vehicle, input, context, deltaSeconds, speedLimit, speedAssist, boost, playerPhysics)
+  const drift = resolveDriftTap(vehicle, input, context, motion, boost)
+  const surfaceGrip = resolveSurfaceGrip(vehicle, context, motion)
+  const dynamics = stepVehicleDynamics(
+    { angle: motion.physicsVehicle.angle, vx: motion.physicsVehicle.vx, vy: motion.physicsVehicle.vy, yawRate: motion.physicsVehicle.yawRate },
+    { ...input, throttle: motion.braking ? 0 : input.throttle * (1 - motion.driverPressure), braking: motion.braking,
+      brakePressure: motion.brakePressure },
+    buildDynamicsParameters(vehicle, input, context, motion, drift, surfaceGrip, speedAssist, boost),
+    { grade: context.grade, roadTangent: context.tangent, contactLoad: vehicle.contactLoad },
+    motion.dt,
+    VEHICLE_DYNAMICS_TUNING,
   )
+  return applyVehicleDynamics(vehicle, input, context, motion, drift, surfaceGrip, dynamics, boost)
+}
+
+function stopFinishedVehicle(vehicle: RaceVehicle): RaceVehicle {
+  return { ...vehicle, vx: 0, vy: 0, speed: 0, yawRate: 0, braking: false }
+}
+
+function resolveVehicleMotion(
+  vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, deltaSeconds: number,
+  speedLimit: number, speedAssist: SpeedAssist | undefined, boost: BoostInput | undefined,
+  playerPhysics: PlayerPhysicsOverride | undefined,
+): VehicleMotionSetup {
+  const dt = clamp(deltaSeconds, 0, VEHICLE_DYNAMICS_TUNING.integration.maximumDeltaSeconds)
   const humanDriver = vehicle.player
-  const driverPressure = humanDriver
-    ? clamp(
-        (vehicle.brakePressure ?? 0) + (input.braking
-          ? dt / ARCADE_BRAKE_TIMING.pressSeconds
-          : -dt / ARCADE_BRAKE_TIMING.releaseSeconds),
-        0,
-        1,
-      )
-    : clamp(input.brakePressure ?? Number(input.braking), 0, 1)
+  const driverPressure = resolveDriverPressure(vehicle, input, dt, humanDriver)
   const aiSpeedBrake = !vehicle.player && vehicle.speed > speedLimit
   const brakePressure = Math.max(driverPressure, Number(aiSpeedBrake))
-  const car: CarPhysicsSpec = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
+  const car = playerPhysics?.car ?? CAR_SPECS[vehicle.car]
   const surface = getSurfaceSpec(context.surface)
   const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[vehicle.car]
-  const terrain: TerrainPhysicsModifier = terrainSpecs[context.surface]
+  const terrain = terrainSpecs[context.surface]
   const physicsSpeedLimit = vehicle.player ? Number.POSITIVE_INFINITY : speedLimit
   const stockMaxSpeed = car.max * surface.max * terrain.max
+  const maxSpeed = resolveEngineSpeed(stockMaxSpeed, physicsSpeedLimit, speedAssist, boost)
+  const physicsVehicle = applyBoostActivation(vehicle, input, stockMaxSpeed, boost)
+  return { dt, humanDriver, driverPressure, brakePressure, aiSpeedBrake, braking: input.braking || aiSpeedBrake,
+    physicsSpeedLimit, stockMaxSpeed, maxSpeed, car, surface, terrain, terrainSpecs, physicsVehicle }
+}
+
+function resolveDriverPressure(vehicle: RaceVehicle, input: DriverInput, dt: number, humanDriver: boolean): number {
+  if (!humanDriver) return clamp(input.brakePressure ?? Number(input.braking), 0, 1)
+  return clamp((vehicle.brakePressure ?? 0) + (input.braking
+    ? dt / ARCADE_BRAKE_TIMING.pressSeconds : -dt / ARCADE_BRAKE_TIMING.releaseSeconds), 0, 1)
+}
+
+function resolveEngineSpeed(
+  stockMaxSpeed: number, physicsSpeedLimit: number, speedAssist: SpeedAssist | undefined, boost: BoostInput | undefined,
+): number {
   const boostCeiling = boost ? stockMaxSpeed * boost.speedCeilingMultiplier : stockMaxSpeed
   const assistedSpeed = speedAssist
     ? Math.max(stockMaxSpeed, Math.min(stockMaxSpeed * speedAssist.multiplier, speedAssist.ceiling))
     : boost?.active ? boostCeiling : stockMaxSpeed
-  // Practice boost limits must not cap the existing AI catch-up assist.
   const engineSpeed = boost ? Math.min(boostCeiling, assistedSpeed) : assistedSpeed
-  const maxSpeed = Math.min(physicsSpeedLimit, engineSpeed)
-  let physicsVehicle = vehicle
-  if (boost?.activated && !input.braking) {
-    const headingX = Math.cos(vehicle.angle)
-    const headingY = Math.sin(vehicle.angle)
-    const longitudinal = vehicle.vx * headingX + vehicle.vy * headingY
-    const lateral = -vehicle.vx * headingY + vehicle.vy * headingX
-    const ceiling = stockMaxSpeed * boost.rules.speedCeilingMultiplier
-    const boostedLongitudinal = Math.min(ceiling, Math.max(0, longitudinal) * boost.rules.initialSpeedMultiplier)
-    physicsVehicle = {
-      ...vehicle,
-      vx: boostedLongitudinal * headingX - lateral * headingY,
-      vy: boostedLongitudinal * headingY + lateral * headingX,
-    }
-  }
-  const braking = input.braking || aiSpeedBrake
-  const driftTuning = BRAKE_TAP_DRIFT_TUNING
-  const driftAvailable = humanDriver && !!boost && !boost.active &&
-    boost.speedCeilingMultiplier === 1 && !boost.activated &&
-    vehicle.grounded && context.onRoad && context.surface !== 'grass'
-  const headingX = driftAvailable ? Math.cos(vehicle.angle) : 0
-  const headingY = driftAvailable ? Math.sin(vehicle.angle) : 0
+  return Math.min(physicsSpeedLimit, engineSpeed)
+}
+
+function applyBoostActivation(vehicle: RaceVehicle, input: DriverInput, stockMaxSpeed: number, boost: BoostInput | undefined): RaceVehicle {
+  if (!boost?.activated || input.braking) return vehicle
+  const headingX = Math.cos(vehicle.angle)
+  const headingY = Math.sin(vehicle.angle)
+  const longitudinal = vehicle.vx * headingX + vehicle.vy * headingY
+  const lateral = -vehicle.vx * headingY + vehicle.vy * headingX
+  const ceiling = stockMaxSpeed * boost.rules.speedCeilingMultiplier
+  const boostedLongitudinal = Math.min(ceiling, Math.max(0, longitudinal) * boost.rules.initialSpeedMultiplier)
+  return { ...vehicle, vx: boostedLongitudinal * headingX - lateral * headingY, vy: boostedLongitudinal * headingY + lateral * headingX }
+}
+
+function resolveDriftTap(
+  vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup,
+  boost: BoostInput | undefined,
+): DriftTapState {
+  const tuning = BRAKE_TAP_DRIFT_TUNING
+  const available = motion.humanDriver && !!boost && !boost.active && boost.speedCeilingMultiplier === 1 &&
+    !boost.activated && vehicle.grounded && context.onRoad && context.surface !== 'grass'
+  const headingX = available ? Math.cos(vehicle.angle) : 0
+  const headingY = available ? Math.sin(vehicle.angle) : 0
   const forward = vehicle.vx * headingX + vehicle.vy * headingY
   const sideways = -vehicle.vx * headingY + vehicle.vy * headingX
-  const slip = driftAvailable ? Math.atan2(sideways, forward) : 0
-  const canDrift = driftAvailable && forward >= driftTuning.minimumForwardSpeed
+  const slip = available ? Math.atan2(sideways, forward) : 0
+  const canDrift = available && forward >= tuning.minimumForwardSpeed
   const previousTap = vehicle.driftTap
   const steeringDirection = Math.sign(input.steering)
-  const turning = Math.abs(input.steering) >= driftTuning.minimumSteering
-  // An invalid press stays invalid until release; never re-arm midway through
-  // a held brake when the driver starts turning or returns to the road.
+  const turning = Math.abs(input.steering) >= tuning.minimumSteering
   const previousHeld = previousTap?.heldSeconds ?? 0
-  const validPress = canDrift && turning &&
-    (previousHeld === 0 || previousTap?.direction === steeringDirection)
-  const heldSeconds = input.braking
-    ? validPress
-      ? Math.min(driftTuning.maximumTapSeconds + 1, previousHeld + dt)
-      : driftTuning.maximumTapSeconds + 1
-    : 0
-  const tapReleased = canDrift && !input.braking && turning &&
-    previousTap?.direction === steeringDirection &&
-    previousHeld > 0 && previousHeld <= driftTuning.maximumTapSeconds + 1e-9
-  const assistSeconds = !canDrift || input.braking || !turning ? 0
-    : tapReleased ? driftTuning.assistSeconds
-    : previousTap?.direction === steeringDirection
-      ? Math.max(0, previousTap.assistSeconds - dt - 1e-9) : 0
-  const assisting = assistSeconds > 0
-  const tuning = VEHICLE_DYNAMICS_TUNING
+  const validPress = canDrift && turning && (previousHeld === 0 || previousTap?.direction === steeringDirection)
+  const heldSeconds = nextTapHeldSeconds(input, validPress, previousHeld, motion.dt, tuning.maximumTapSeconds)
+  const tapReleased = canDrift && !input.braking && turning && previousTap?.direction === steeringDirection &&
+    previousHeld > 0 && previousHeld <= tuning.maximumTapSeconds + 1e-9
+  const assistSeconds = nextTapAssistSeconds(canDrift, input, turning, tapReleased, previousTap, steeringDirection, motion.dt, tuning.assistSeconds)
+  return { heldSeconds, assistSeconds, steeringDirection, assisting: assistSeconds > 0, slip }
+}
+
+function nextTapHeldSeconds(input: DriverInput, validPress: boolean, previousHeld: number, dt: number, maximumTap: number): number {
+  if (!input.braking) return 0
+  return validPress ? Math.min(maximumTap + 1, previousHeld + dt) : maximumTap + 1
+}
+
+function nextTapAssistSeconds(
+  canDrift: boolean, input: DriverInput, turning: boolean, tapReleased: boolean,
+  previousTap: RaceVehicle['driftTap'], direction: number, dt: number, assistDuration: number,
+): number {
+  if (!canDrift || input.braking || !turning) return 0
+  if (tapReleased) return assistDuration
+  return previousTap?.direction === direction ? Math.max(0, previousTap.assistSeconds - dt - 1e-9) : 0
+}
+
+function resolveSurfaceGrip(vehicle: RaceVehicle, context: VehicleStepContext, motion: VehicleMotionSetup): number {
+  const terrain = motion.terrain
   const extraGrip = 1 + ((terrain.highSpeedGrip ?? 1) - 1) * clamp((vehicle.speed - 170) / 40, 0, 1)
-  const targetGrip = surface.grip * terrain.grip * extraGrip
-  const previousGrip = vehicle.speed === 0
-    ? targetGrip
-    : vehicle.surfaceGrip ??
-      getSurfaceSpec(vehicle.currentSurface).grip *
-        terrainSpecs[vehicle.currentSurface].grip
-  const surfaceGrip = context.surface !== vehicle.currentSurface && targetGrip > previousGrip ? targetGrip : targetGrip +
-    (previousGrip - targetGrip) * Math.exp(-dt / SURFACE_GRIP_TIME_CONSTANT)
-  const dynamics = stepVehicleDynamics(
-    {
-      angle: physicsVehicle.angle,
-      vx: physicsVehicle.vx,
-      vy: physicsVehicle.vy,
-      yawRate: physicsVehicle.yawRate,
-    },
-    {
-      ...input,
-      throttle: braking ? 0 : input.throttle * (1 - driverPressure),
-      braking,
-      brakePressure,
-    },
-    {
-      mass: car.mass,
-      wheelbase: car.wheelbase,
-      centerOfMassHeight: car.centerOfMassHeight,
-      yawInertia: car.yawInertia,
-      frontWeightBias: car.frontWeightBias,
-      cornerStiffness: car.cornerStiffness,
-      brakeForce: car.brakeForce,
-      brakingTractionScale: brakingTractionForSurface(car, context.surface),
-      lowSpeedBrakeCornerReserve: terrain.lowSpeedBrakeCornerReserve ?? 0,
-      ...(context.surface === 'grass' ? {} : {
-        brakeCornerResponse: BRAKE_CORNER_RESPONSE[vehicle.car][context.surface],
-      }),
-      recovery: car.recovery,
-      // Strong stability is a dry-road trait, not an ice/gravel cheat.
-      lateralStability: (1 + (car.lateralStability - 1) *
-        Math.min(1, surfaceGrip * surfaceGrip)) *
-        (assisting ? driftTuning.lateralStabilityScale : 1),
-      ...(assisting ? {
-        driftAssist: {
-          rearGripScale: driftTuning.rearGripScale,
-          // Stop adding yaw once the actual velocity/heading slip reaches the target.
-          yawRate: -slip * steeringDirection < driftTuning.targetSlipRadians
-            ? steeringDirection * driftTuning.yawRate : 0,
-        },
-      } : {}),
-      maxSpeed,
-      ...(boost ? { absoluteSpeedLimit: maxSpeed } : {}),
-      ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
-        accelerationMultiplier:
-          (boost?.active ? boost.rules.accelerationMultiplier : 1) *
-          (speedAssist?.accelerationMultiplier ?? 1),
-      } : {}),
-      safetySpeed: Math.min(physicsSpeedLimit, car.max),
-      engineAcceleration:
-        car.accel *
-        surface.accel *
-        terrain.accel,
-      maxSteerAngle:
-        car.steer * tuning.steering.maximumAngleScale,
-      ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),
-      grip:
-        car.grip *
-        surfaceGrip,
-      brakeGrip: car.brake * surface.brake * terrain.brake,
-      rollingResistance:
-        (context.onRoad
-          ? VEHICLE_DYNAMICS_TUNING.resistance.roadRolling
-          : VEHICLE_DYNAMICS_TUNING.resistance.offroadRolling) * terrain.drag,
-      aerodynamicResistance:
-        (VEHICLE_DYNAMICS_TUNING.resistance.aerodynamicBase +
-          Math.abs(input.steering) *
-            car.steerLoss *
-            VEHICLE_DYNAMICS_TUNING.resistance.steeringDragScale) *
-        terrain.drag,
-    },
-    {
-      grade: context.grade,
-      roadTangent: context.tangent,
-      contactLoad: vehicle.contactLoad,
-    },
-    dt,
-    tuning,
-  )
+  const targetGrip = motion.surface.grip * terrain.grip * extraGrip
+  const previousGrip = vehicle.speed === 0 ? targetGrip : vehicle.surfaceGrip ??
+    getSurfaceSpec(vehicle.currentSurface).grip * motion.terrainSpecs[vehicle.currentSurface].grip
+  return context.surface !== vehicle.currentSurface && targetGrip > previousGrip ? targetGrip :
+    targetGrip + (previousGrip - targetGrip) * Math.exp(-motion.dt / SURFACE_GRIP_TIME_CONSTANT)
+}
+
+function buildDynamicsParameters(
+  vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup,
+  drift: DriftTapState, surfaceGrip: number, speedAssist: SpeedAssist | undefined, boost: BoostInput | undefined,
+): DynamicsParameters {
+  const tuning = VEHICLE_DYNAMICS_TUNING
+  const { car, terrain, surface } = motion
+  const driftTuning = BRAKE_TAP_DRIFT_TUNING
+  const assist = drift.assisting
+  return {
+    mass: car.mass, wheelbase: car.wheelbase, centerOfMassHeight: car.centerOfMassHeight,
+    yawInertia: car.yawInertia, frontWeightBias: car.frontWeightBias, cornerStiffness: car.cornerStiffness,
+    brakeForce: car.brakeForce, brakingTractionScale: brakingTractionForSurface(car, context.surface),
+    lowSpeedBrakeCornerReserve: terrain.lowSpeedBrakeCornerReserve ?? 0,
+    ...(context.surface === 'grass' ? {} : { brakeCornerResponse: BRAKE_CORNER_RESPONSE[vehicle.car][context.surface] }),
+    recovery: car.recovery,
+    lateralStability: (1 + (car.lateralStability - 1) * Math.min(1, surfaceGrip * surfaceGrip)) *
+      (assist ? driftTuning.lateralStabilityScale : 1),
+    ...(assist ? { driftAssist: { rearGripScale: driftTuning.rearGripScale,
+      yawRate: -drift.slip * drift.steeringDirection < driftTuning.targetSlipRadians
+        ? drift.steeringDirection * driftTuning.yawRate : 0 } } : {}),
+    maxSpeed: motion.maxSpeed,
+    ...(boost ? { absoluteSpeedLimit: motion.maxSpeed } : {}),
+    ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
+      accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
+    } : {}),
+    safetySpeed: Math.min(motion.physicsSpeedLimit, car.max),
+    engineAcceleration: car.accel * surface.accel * terrain.accel,
+    maxSteerAngle: car.steer * tuning.steering.maximumAngleScale,
+    ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),
+    grip: car.grip * surfaceGrip, brakeGrip: car.brake * surface.brake * terrain.brake,
+    rollingResistance: (context.onRoad ? tuning.resistance.roadRolling : tuning.resistance.offroadRolling) * terrain.drag,
+    aerodynamicResistance: (tuning.resistance.aerodynamicBase + Math.abs(input.steering) * car.steerLoss *
+      tuning.resistance.steeringDragScale) * terrain.drag,
+  }
+}
+
+function applyVehicleDynamics(
+  vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup,
+  drift: DriftTapState, surfaceGrip: number, dynamics: ReturnType<typeof stepVehicleDynamics>, boost: BoostInput | undefined,
+): RaceVehicle {
   return {
     ...vehicle,
-    x: vehicle.x + dynamics.vx * dt,
-    y: vehicle.y + dynamics.vy * dt,
+    x: vehicle.x + dynamics.vx * motion.dt,
+    y: vehicle.y + dynamics.vy * motion.dt,
     angle: dynamics.angle,
     vx: dynamics.vx,
     vy: dynamics.vy,
     yawRate: dynamics.yawRate,
     speed: dynamics.speed,
     slip: Math.abs(dynamics.lateralSpeed),
-    braking: braking || brakePressure > 0,
-    ...(humanDriver ? { brakePressure: driverPressure } : {}),
-    ...(boost && humanDriver ? {
-      driftTap: { heldSeconds, assistSeconds, direction: assisting || (input.braking && validPress) ? steeringDirection : 0 },
+    braking: motion.braking || motion.brakePressure > 0,
+    ...(motion.humanDriver ? { brakePressure: motion.driverPressure } : {}),
+    ...(boost && motion.humanDriver ? {
+      driftTap: { heldSeconds: drift.heldSeconds, assistSeconds: drift.assistSeconds,
+        direction: drift.assisting || (input.braking && canDriftPress(vehicle, input, context, motion, boost)) ? drift.steeringDirection : 0 },
     } : vehicle.driftTap ? { driftTap: undefined } : {}),
     currentSurface: context.surface,
     surfaceGrip,
     onCurb: context.onCurb,
   }
+}
+
+function canDriftPress(vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup, boost: BoostInput): boolean {
+  const available = motion.humanDriver && !boost.active && boost.speedCeilingMultiplier === 1 && !boost.activated &&
+    vehicle.grounded && context.onRoad && context.surface !== 'grass'
+  const forward = available
+    ? vehicle.vx * Math.cos(vehicle.angle) + vehicle.vy * Math.sin(vehicle.angle) : 0
+  const turning = Math.abs(input.steering) >= BRAKE_TAP_DRIFT_TUNING.minimumSteering
+  const previous = vehicle.driftTap
+  const priorHeld = previous?.heldSeconds ?? 0
+  return available && forward >= BRAKE_TAP_DRIFT_TUNING.minimumForwardSpeed && turning &&
+    (priorHeld === 0 || previous?.direction === Math.sign(input.steering))
 }
 
 // Kept as the small surface-only adapter used by isolated callers. The race
