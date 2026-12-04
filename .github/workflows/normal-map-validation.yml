@@ -1,0 +1,37 @@
+name: Validate candidate normal maps
+
+on:
+  push:
+    branches: [feat/shared-normal-map-lighting]
+    paths:
+      - .github/workflows/normal-map-validation.yml
+      - scripts/validate-normal-maps.py
+
+permissions:
+  contents: write
+
+concurrency:
+  group: normal-map-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: feat/shared-normal-map-lighting
+      - name: Install offline validation dependencies
+        run: python3 -m pip install Pillow==12.2.0 numpy==2.2.6
+      - name: Validate committed maps and produce previews
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_normal_maps.py'
+          python3 scripts/validate-normal-maps.py --output docs/normal-map-review
+      - name: Publish review evidence on feature branch
+        run: |
+          git add docs/normal-map-review
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Record normal map validation and directional lighting previews'
+            git push origin HEAD:refs/heads/feat/shared-normal-map-lighting
+          fi
