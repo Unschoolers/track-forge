@@ -15,6 +15,20 @@ const STORAGE_KEY = 'trackforge-ghost-runs-v2'
 const LEGACY_STORAGE_KEY = 'trackforge-ghost-runs-v1'
 const MAX_RUNS = 20
 
+function cloneGhostRun(run: GhostRun): GhostRun {
+  return {
+    car: run.car,
+    time: run.time,
+    frames: run.frames.map(frame => ({
+      t: frame.t, x: frame.x, y: frame.y, angle: frame.angle, z: frame.z,
+      structureRunId: frame.structureRunId,
+      ...(frame.cut === undefined ? {} : { cut: frame.cut }),
+    })),
+    ...(run.splits === undefined ? {} : { splits: [...run.splits] }),
+    ...(run.playerTuning === undefined ? {} : { playerTuning: createPlayerTuning(run.playerTuning) }),
+  }
+}
+
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
@@ -43,28 +57,53 @@ function validRun(value: unknown): value is GhostRun {
 
 /** Best ghost for each exact car, track revision, direction and laps. */
 export class BrowserGhostRepository implements GhostStore {
+  private cache: {
+    readonly source: string | null
+    readonly legacySource?: string | null
+    readonly runs: Record<string, GhostRun>
+    readonly migrationPending: boolean
+    readonly legacyDependent: boolean
+  } | undefined
+
   constructor(private readonly storage: KeyValueStore) {}
 
-  private readBank(key: string): Record<string, unknown> {
-    try {
-      const parsed: unknown = JSON.parse(this.storage.get(key) ?? '{}')
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? parsed as Record<string, unknown> : {}
-    } catch { return {} }
-  }
-
   private write(runs: Record<string, GhostRun>): boolean {
-    return this.storage.set(STORAGE_KEY, JSON.stringify({ version: 2, runs }))
+    const serialized = JSON.stringify({ version: 2, runs })
+    if (!this.storage.set(STORAGE_KEY, serialized)) return false
+    // A normal write invalidates the prior snapshot; the next read validates
+    // the exact durable value without copying the whole bank here.
+    this.cache = undefined
+    return true
   }
 
   private all(): { runs: Record<string, GhostRun>; migrationPending: boolean } {
-    const current = this.readBank(STORAGE_KEY)
-    if (current.version === 2 && current.runs && typeof current.runs === 'object' &&
-        !Array.isArray(current.runs)) {
-      return { runs: Object.fromEntries(Object.entries(current.runs).filter(([, run]) => validRun(run))), migrationPending: false }
+    const source = this.storage.get(STORAGE_KEY)
+    const cache = this.cache
+    if (source === cache?.source) {
+      const legacySource = cache.legacyDependent ? this.storage.get(LEGACY_STORAGE_KEY) : undefined
+      if (!cache.migrationPending && (!cache.legacyDependent || legacySource === cache.legacySource)) {
+        return { runs: cache.runs, migrationPending: false }
+      }
+      if (cache.migrationPending && legacySource === cache.legacySource) {
+        const serialized = JSON.stringify({ version: 2, runs: cache.runs })
+        if (this.storage.set(STORAGE_KEY, serialized)) {
+          this.cache = { source: serialized, runs: cache.runs, migrationPending: false, legacyDependent: false }
+          return { runs: cache.runs, migrationPending: false }
+        }
+        return { runs: cache.runs, migrationPending: true }
+      }
     }
 
-    const legacy = this.readBank(LEGACY_STORAGE_KEY)
+    const current = this.readBankValue(source)
+    if (current.version === 2 && current.runs && typeof current.runs === 'object' &&
+        !Array.isArray(current.runs)) {
+      const runs = Object.fromEntries(Object.entries(current.runs).filter(([, run]) => validRun(run)))
+      this.cache = { source, runs, migrationPending: false, legacyDependent: false }
+      return { runs, migrationPending: false }
+    }
+
+    const legacySource = this.storage.get(LEGACY_STORAGE_KEY)
+    const legacy = this.readBankValue(legacySource)
     const merged = new Map<string, GhostRun>()
     for (const [key, run] of Object.entries(legacy)) {
       // Remove only the terminal Arcade ruleset component. Track IDs, revision,
@@ -88,12 +127,32 @@ export class BrowserGhostRepository implements GhostStore {
     const runs = Object.fromEntries(merged)
     // Preserve the complete migrated bank; do not evict ghosts to force
     // migration into a full storage quota. The original bank stays intact.
-    const migrationPending = Object.keys(legacy).length > 0 && !this.write(runs)
+    const shouldPersistMigration = Object.keys(legacy).length > 0
+    const serialized = shouldPersistMigration ? JSON.stringify({ version: 2, runs }) : null
+    const migrationPending = serialized !== null && !this.storage.set(STORAGE_KEY, serialized)
     if (migrationPending) console.warn('Track Forge: ghost migration not yet persisted.')
+    const cacheSource = serialized !== null && !migrationPending ? serialized : source
+    this.cache = {
+      source: cacheSource,
+      ...(legacySource === null ? { legacySource: null } : { legacySource }),
+      runs,
+      migrationPending,
+      legacyDependent: true,
+    }
     return { runs, migrationPending }
   }
 
-  cloudRuns(): Readonly<Record<string, GhostRun>> { return this.all().runs }
+  private readBankValue(source: string | null): Record<string, unknown> {
+    try {
+      const parsed: unknown = JSON.parse(source ?? '{}')
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown> : {}
+    } catch { return {} }
+  }
+
+  cloudRuns(): Readonly<Record<string, GhostRun>> {
+    return Object.fromEntries(Object.entries(this.all().runs).map(([key, run]) => [key, cloneGhostRun(run)]))
+  }
 
   mergeCloudRun(key: string, value: unknown): boolean {
     if (!validRun(value) || key.length > 512 || !key.match(/\|(forward|reverse)\|(blue|red|green|yellow)\|[1-3]$/) || !key.endsWith('|' + value.car + '|' + key.split('|').at(-1))) throw new Error('Invalid cloud ghost.')
@@ -135,14 +194,16 @@ export class BrowserGhostRepository implements GhostStore {
   }
 
   load(track: Track, setup: GhostSetup): GhostRun | null {
-    return this.all().runs[ghostRaceKey(track, setup)] ?? null
+    const run = this.all().runs[ghostRaceKey(track, setup)]
+    return run ? cloneGhostRun(run) : null
   }
 
   record(track: Track, setup: GhostSetup, time: number, frames: readonly GhostFrame[], splits?: readonly number[]): boolean {
     const run = { car: setup.car, time, frames, ...(splits ? { splits } : {}),
       ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
     if (!validRun(run)) return false
-    const { runs: all, migrationPending } = this.all()
+    const { runs, migrationPending } = this.all()
+    const all = { ...runs }
     const previousCount = Object.keys(all).length
     const key = ghostRaceKey(track, setup)
     if (all[key] && all[key].time <= time) return false

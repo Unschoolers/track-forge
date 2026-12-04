@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { randomPlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -8,10 +8,12 @@ import {
 } from '@/infrastructure/storage/preferencesRepository'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserTrackRepository } from '@/infrastructure/storage/trackRepository'
+import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import type { KeyValueStore } from '@/application/ports/storage'
 import {
   legacyTrack,
 } from '../fixtures/legacyStorage'
+import { ghostRaceKey } from '@/application/race/ghostReplay'
 
 class MemoryStore implements KeyValueStore {
   readonly values = new Map<string, string>()
@@ -42,6 +44,72 @@ it('does not read or write the obsolete lighting preference', () => {
   expect(loaded).not.toHaveProperty('lighting')
   expect(repository.save(loaded)).toBe(true)
   expect(memory.values.get('trackforge-lighting')).toBe('night')
+})
+
+it('decodes one stable ghost bank once, isolates references, and observes other writers', () => {
+  const storage = new MemoryStore()
+  const track = createStarterTrack(asTrackId('ghost-cache'), 1)
+  const setup = { car: 'blue' as const, laps: 1 }
+  const frames = [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 1, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
+  ]
+  const fasterFrames = [frames[0]!, { ...frames[1]!, t: 0.8 }]
+  const firstWriter = new BrowserGhostRepository(storage)
+  expect(firstWriter.record(track, setup, 1, frames)).toBe(true)
+
+  const reader = new BrowserGhostRepository(storage)
+  const parse = vi.spyOn(JSON, 'parse')
+  try {
+    expect(reader.load(track, setup)?.time).toBe(1)
+    for (let index = 0; index < 12; index++) {
+      reader.availability(track, { ...setup, car: index % 2 ? 'red' : 'blue' })
+      reader.load(track, setup)
+      reader.availableSetups(track)
+    }
+    expect(parse).toHaveBeenCalledTimes(1)
+  } finally {
+    parse.mockRestore()
+  }
+
+  const returned = reader.load(track, setup)
+  if (!returned) throw new Error('Expected saved ghost')
+  const returnedFrame = returned.frames[0] as unknown as { x: number } | undefined
+  if (!returnedFrame) throw new Error('Expected first ghost frame')
+  returnedFrame.x = 900
+  const cloudRuns = reader.cloudRuns() as unknown as Record<string, { frames: { x: number }[] }>
+  cloudRuns[ghostRaceKey(track, setup)]!.frames[0]!.x = 901
+  expect(reader.load(track, setup)?.frames[0]?.x).toBe(0)
+
+  expect(firstWriter.record(track, setup, 0.8, fasterFrames)).toBe(true)
+  expect(reader.load(track, setup)?.time).toBe(0.8)
+})
+
+it('keeps its cached ghost snapshot unchanged after a quota write failure', () => {
+  const storage = new MemoryStore()
+  let quota = Number.POSITIVE_INFINITY
+  const quotaStore: KeyValueStore = {
+    get: (key) => storage.get(key),
+    set: (key, value) => value.length <= quota && storage.set(key, value),
+    remove: (key) => storage.remove(key),
+  }
+  const repository = new BrowserGhostRepository(quotaStore)
+  const track = createStarterTrack(asTrackId('ghost-quota'), 1)
+  const setup = { car: 'blue' as const, laps: 1 }
+  const frames = [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 1, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
+  ]
+  const fasterFrames = [frames[0]!, { ...frames[1]!, t: 0.8 }]
+  expect(repository.record(track, setup, 1, frames)).toBe(true)
+  const old = storage.get('trackforge-ghost-runs-v2')
+  quota = (old?.length ?? 0) - 1
+  expect(repository.record(track, setup, 0.8, fasterFrames)).toBe(false)
+  expect(storage.get('trackforge-ghost-runs-v2')).toBe(old)
+  expect(repository.load(track, setup)?.time).toBe(1)
+  quota = Number.POSITIVE_INFINITY
+  expect(repository.record(track, setup, 0.8, fasterFrames)).toBe(true)
+  expect(repository.load(track, setup)?.time).toBe(0.8)
 })
 
 it('remembers multiplayer topper icon and color without reprompting and validates corrupt storage', () => {
