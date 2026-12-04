@@ -55,6 +55,7 @@ export function createRaceHud(
   positionValue.dataset.racePosition = ''
   const positionLabel = element('span', 'label', 'POSITION')
   position.append(positionValue, positionLabel)
+  if (raceSession.snapshot().setup?.previewSkin) position.append(element('span', 'label', 'ADMIN PREVIEW'))
   const minimap = createRaceMinimap()
   const turnCue = element('div', 'race-turn-cue')
   turnCue.setAttribute('role', 'img')

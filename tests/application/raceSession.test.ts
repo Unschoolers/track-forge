@@ -926,3 +926,25 @@ describe('RaceSession', () => {
     )
   })
 })
+
+// Feature Lab runs use real race physics but cannot enter the record/ghost stores.
+it('keeps an owner preview unranked, including retry', () => {
+  const scoreStore = { forTrack: vi.fn(() => []), record: vi.fn(() => true), removeTrack: vi.fn(() => true) }
+  const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
+  const step: RaceStep = state => ({ state: { ...state, phase: 'finished', vehicles: state.vehicles.map(vehicle => vehicle.player ? { ...vehicle, finishedAt: 12 } : vehicle) }, events: [{ type: 'race-finished', reason: 'finished' }] })
+  const session = new RaceSession({ scoreStore, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step })
+  const preview = { ...setup, car: 'yellow' as const, mode: 'normal' as const, previewSkin: 'yellow:vintage' as const }
+  session.start(track, preview)
+  expect(session.snapshot().state?.vehicles).toHaveLength(4)
+  session.advance(3.7, noInput)
+  session.advance(.02, noInput)
+  expect(session.snapshot().result).toMatchObject({ featureLab: true, playerTime: 12, newRecord: false, highScores: [] })
+  expect(session.creatorGhostChallenge(track, preview, true)).toBeNull()
+  session.restart()
+  expect(session.snapshot().setup?.previewSkin).toBe('yellow:vintage')
+  expect(scoreStore.record).not.toHaveBeenCalled()
+  expect(scoreStore.forTrack).not.toHaveBeenCalled()
+  expect(ghostStore.record).not.toHaveBeenCalled()
+  expect(ghostStore.load).not.toHaveBeenCalled()
+  session.destroy()
+})

@@ -42,7 +42,8 @@ export function createResultsModal(
       ? 'NEW RECORD'
       : timeTrial ? 'TIME TRIAL COMPLETE' : `FINISHED ${result.playerPlace}${ordinalSuffix(result.playerPlace)}`
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
-  const frame = createModalFrame(headline, result.trackName, undefined, 'results-modal')
+  const frame = createModalFrame(result.featureLab ? 'FEATURE LAB · TEST COMPLETE' : headline, result.trackName, undefined, 'results-modal')
+  if (result.featureLab) frame.body.append(element('p', 'modal-subtitle', 'Preview only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'
   frame.overlay.dataset.outcome = result.outcome
   if (result.playerTime !== null) {
