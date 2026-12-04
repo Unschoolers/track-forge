@@ -203,6 +203,14 @@ export function triangleIntersectsBounds(
     Math.min(a.y, b.y, c.y) <= bounds.bottom
 }
 
+function fillPreviewTriangle(
+  graphics: Phaser.GameObjects.Graphics,
+  triangle: TerrainTriangle,
+  bounds: TerrainPreviewBounds,
+): void {
+  if (triangleIntersectsBounds(triangle, bounds)) fillTriangle(graphics, triangle)
+}
+
 function renderTerrainImpactPrimitive(
   graphics: Phaser.GameObjects.Graphics,
   primitive: import('@/phaser/rendering/terrainMesh').TerrainPrimitive,
@@ -210,29 +218,26 @@ function renderTerrainImpactPrimitive(
   bounds: TerrainPreviewBounds,
   palette?: EnvironmentPalette,
 ): void {
-  const fillPreviewTriangle = (triangle: TerrainTriangle): void => {
-    if (triangleIntersectsBounds(triangle, bounds)) fillTriangle(graphics, triangle)
-  }
   switch (primitive.kind) {
     case 'water':
       graphics.fillStyle(palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6), 0.28)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
       break
     case 'shoreline':
       break
     case 'hill-shadow':
       graphics.fillStyle(0x08120d, night ? 0.1 : 0.14)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
       break
     case 'hill-slope':
       for (const facet of primitive.facets) {
         graphics.fillStyle(hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.22)
-        fillPreviewTriangle(facet.triangle)
+        fillPreviewTriangle(graphics, facet.triangle, bounds)
       }
       break
     case 'hill-plateau':
       graphics.fillStyle(hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
-      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(graphics, triangle, bounds)
       break
   }
 }
