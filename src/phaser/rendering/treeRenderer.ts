@@ -2,8 +2,8 @@ import { TREE_SIZE, sceneryScale, sceneryRotation, scenerySquareHalfExtent } fro
 import type Phaser from 'phaser'
 import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import { getMeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
-import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
 import { registerSceneryAtlas } from './sceneryAtlasTexture'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
@@ -170,6 +170,59 @@ export function renderStaticTreeCanopies(
 
 const treeSprites = new WeakMap<Phaser.GameObjects.Graphics, Phaser.GameObjects.Image[]>()
 
+function renderStaticTreePresentation(
+  graphics: Phaser.GameObjects.Graphics,
+  canopyGraphics: Phaser.GameObjects.Graphics,
+  texture: string,
+  atlas: SceneryAtlasSource | undefined,
+  bitmap: MeadowBitmapArt['tree'] | undefined,
+  primitives: readonly TreePrimitive[],
+  frameFor: (item: TreePrimitive) => string,
+): void {
+  for (const shadow of primitives) {
+    if (shadow.layer !== 'shadow') continue
+    graphics.fillStyle(shadow.color, shadow.alpha)
+    graphics.fillEllipse(shadow.x, shadow.y, shadow.radiusX * 2, shadow.radiusY * 2)
+  }
+  renderStaticTreeCanopies(graphics.scene, texture,
+    atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
+    atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
+    canopyGraphics.depth + 0.01, primitives.filter(item => item.layer === 'canopy'), frameFor)
+}
+
+function renderDynamicTreePresentation(
+  graphics: Phaser.GameObjects.Graphics,
+  canopyGraphics: Phaser.GameObjects.Graphics,
+  texture: string | undefined,
+  primitives: readonly TreePrimitive[],
+  frameFor: (item: TreePrimitive) => string,
+): void {
+  const sprites = treeSprites.get(graphics) ?? []
+  for (const sprite of sprites) sprite.setVisible(false)
+  let shown = 0
+  for (const primitive of primitives) {
+    if (texture && primitive.layer !== 'shadow') {
+      if (primitive.layer === 'highlight') continue
+      const frame = frameFor(primitive)
+      let sprite = sprites[shown]
+      if (!sprite) {
+        sprite = graphics.scene.add.image(primitive.x, primitive.y, texture, frame).setDepth(canopyGraphics.depth + 0.01)
+        sprites.push(sprite)
+        treeSprites.set(graphics, sprites)
+      }
+      sprite.setTexture(texture, frame).setPosition(primitive.x, primitive.y)
+        .setDisplaySize(primitive.radiusX * 2, primitive.radiusY * 2).setRotation(primitive.rotation ?? 0).setVisible(true)
+      shown++
+      continue
+    }
+    const target = primitive.layer === 'shadow' ? graphics : canopyGraphics
+    target.fillStyle(primitive.color, primitive.alpha)
+    target.fillEllipse(primitive.x, primitive.y, primitive.radiusX * 2, primitive.radiusY * 2)
+  }
+  // Keep only currently authored trees; no growing sprite pool after deletes.
+  for (const sprite of sprites.splice(shown)) sprite.destroy()
+}
+
 /** Releases the image sprites owned by a graphics layer before its scene ends. */
 export function destroyTreeSprites(graphics: Phaser.GameObjects.Graphics): void {
   const sprites = treeSprites.get(graphics)
@@ -205,45 +258,8 @@ export function renderTrees(
   }
   const frameFor = (item: TreePrimitive) => atlas ? treeSpriteKind(item.season) : '__BASE'
   if (texture && staticGpuBatch) {
-    const scene = graphics.scene
-    for (const shadow of primitives) {
-      if (shadow.layer !== 'shadow') continue
-      graphics.fillStyle(shadow.color, shadow.alpha)
-      graphics.fillEllipse(shadow.x, shadow.y, shadow.radiusX * 2, shadow.radiusY * 2)
-    }
-    renderStaticTreeCanopies(scene, texture, atlas ? SCENERY_SPRITE_SIZE : bitmap?.width ?? SCENERY_SPRITE_SIZE,
-      atlas ? SCENERY_SPRITE_SIZE : bitmap?.height ?? SCENERY_SPRITE_SIZE,
-      canopyGraphics.depth + 0.01, primitives.filter(item => item.layer === 'canopy'), frameFor)
+    renderStaticTreePresentation(graphics, canopyGraphics, texture, atlas, bitmap, primitives, frameFor)
     return
   }
-  const sprites = treeSprites.get(graphics) ?? []
-  for (const sprite of sprites) sprite.setVisible(false)
-  let shown = 0
-  for (const primitive of primitives) {
-    if (texture && primitive.layer !== 'shadow') {
-      if (primitive.layer === 'highlight') continue
-      const scene = graphics.scene
-      const frame = frameFor(primitive)
-      let sprite = sprites[shown]
-      if (!sprite) {
-        sprite = scene.add.image(primitive.x, primitive.y, texture, frame).setDepth(canopyGraphics.depth + 0.01)
-        sprites.push(sprite)
-        treeSprites.set(graphics, sprites)
-      }
-      sprite.setTexture(texture, frame).setPosition(primitive.x, primitive.y)
-        .setDisplaySize(primitive.radiusX * 2, primitive.radiusY * 2).setRotation(primitive.rotation ?? 0).setVisible(true)
-      shown++
-      continue
-    }
-    const target = primitive.layer === 'shadow' ? graphics : canopyGraphics
-    target.fillStyle(primitive.color, primitive.alpha)
-    target.fillEllipse(
-      primitive.x,
-      primitive.y,
-      primitive.radiusX * 2,
-      primitive.radiusY * 2,
-    )
-  }
-  // Keep only currently authored trees; no growing sprite pool after deletes.
-  for (const sprite of sprites.splice(shown)) sprite.destroy()
+  renderDynamicTreePresentation(graphics, canopyGraphics, texture, primitives, frameFor)
 }
