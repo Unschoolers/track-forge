@@ -2,7 +2,7 @@ import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementRewar
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
-import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
@@ -110,4 +110,19 @@ it('uses the actual production settlement for every registered special Cup place
       expect(reward.skinId).toBeUndefined()
     }
   }
+})
+
+it('preserves ranked Cup placement for the seasonal preview and rejects invalid standings', () => {
+  const mine = { name: 'Preview player', car: 'blue', points: 30, timeMs: 90000, mine: true }
+  const neighbor = { name: 'Preview rival', car: 'red', points: 30, timeMs: 89000, mine: false, rank: 3 }
+  const board = { entries: [mine], personalBest: mine, personalRank: 4, totalPlayers: 100,
+    neighbors: [neighbor], ranking: CUP_RANKING }
+  const decoded = decodeCupLeaderboard(board)
+  expect(decoded).toEqual(board)
+  if (!decoded?.personalRank || !decoded.totalPlayers) throw new Error('Missing ranked placement')
+  const reward = weeklyPlacementReward(PODIUM_CUP_START, decoded.personalRank, decoded.totalPlayers)
+  expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe('Super Rare')
+  expect(decodeCupLeaderboard({ ...board, personalRank: 101 })).toBeUndefined()
+  expect(decodeCupLeaderboard({ ...board, neighbors: [{ ...neighbor, mine: true }] })).toBeUndefined()
+  expect(decodeCupLeaderboard({ ...board, neighbors: undefined })).toBeUndefined()
 })
