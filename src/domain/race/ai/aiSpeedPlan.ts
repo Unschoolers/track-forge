@@ -66,8 +66,8 @@ export interface AiSpeedPlanDiagnostics {
   readonly aheadTtc: number | null
 }
 
-type SpeedCar = (typeof CAR_SPECS)[keyof typeof CAR_SPECS]
-type SpeedTerrain = (typeof VEHICLE_TERRAIN_SPECS)[keyof typeof VEHICLE_TERRAIN_SPECS]
+type SpeedCar = PlayerPhysicsOverride['car']
+type SpeedTerrain = PlayerPhysicsOverride['terrain']
 
 function baseCurveTarget({ vehicle, path, context, direction, arcadePavement, sweep, basePace, racingPace, reversed, tuning, difficulty, hardProfile, playerPhysics, bend, ai, slipAngle, roadOffset, lateralVelocity }: SpeedPlanContext, car: SpeedCar, terrain: SpeedTerrain) {
   // Leave more margin when the road changes direction repeatedly: a car
