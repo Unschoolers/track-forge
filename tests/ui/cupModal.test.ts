@@ -207,6 +207,7 @@ it('advertises the Vintage skin only during the special event', () => {
     const initial = { ...state([]), overlay: { type: 'cup' as const, view: 'weekly' as const } }
     const special = createCupModal(initial, actions())
     expect(special.textContent).toContain('Vintage Cup')
+    expect([...special.querySelectorAll('.cup-track-name')].map(node => node.textContent)).toEqual(['Desert sand', 'Rally', 'Ghostly'])
     expect(special.querySelector('img[alt="Vintage 1920 vehicle skin"]')).not.toBeNull()
     expect(special.textContent).toContain('Top 3 final standings')
     vi.setSystemTime(Date.UTC(2026, 11, 14))

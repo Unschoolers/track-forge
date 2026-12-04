@@ -19,6 +19,7 @@ export const PODIUM_CUP_START = WEEKLY_CUP_START
 const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
 const WEEKLY_TRACKS = [...CUP_BOARDS['classic-v1'], 'official-rally-finale'] as const
+export const VINTAGE_CUP_TRACK_IDS = ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly'] as const
 
 export function isWeeklyCupId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= WEEKLY_CUP_START &&
@@ -28,7 +29,8 @@ export function weeklyCupId(now: number): number { return periodIds(now).weekly 
 export function weeklyCup(week: number) {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Weekly Cup week.')
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
-  const trackIds = Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
+  const trackIds: string[] = week === VINTAGE_CUP_WEEK ? [...VINTAGE_CUP_TRACK_IDS]
+    : Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
   const car = featuredPaintCar(week)
   return { week, trackIds, car, special: week === VINTAGE_CUP_WEEK ? 'vintage' as const : null, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
