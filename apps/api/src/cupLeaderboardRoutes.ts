@@ -100,12 +100,12 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) throw new Error('Invalid Cup count.')
       return total
     }
-    if (request.method === 'GET' && request.query.get('response') === 'rank') {
+    const readRank = async () => {
       const mine = await readRankRecord()
       const rank = eligible(mine) ? (await count(mine.timeMs)) + 1 : null
       return response(200, { ranking: CUP_RANKING, rank }, origin)
     }
-    if (request.method === 'GET' && request.query.get('response') === 'leader-ghost') {
+    const readLeaderGhost = async () => {
       if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
       const top = await withCosmosRetry(() => container.items.query<CupRecord>({
         query: 'SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
@@ -117,115 +117,142 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       if (row?.ghosts && !leader) throw new Error('Invalid stored leader replay.')
       return response(200, { leader }, origin)
     }
-    if (request.method === 'POST') {
-      const body = await readBody(request, board === SOLO_WEEKLY_BOARD ? MAX_WEEKLY_GHOST_JSON + 16384 : 16384)
-      if (body.action === 'report' || body.action === 'block') {
-        if (!isDigest(body.entryId) || body.entryId === id || !isDigest(body.revision)) throw new HttpError(400, 'Invalid Cup entry.')
-        const target = await readCupContent(container, leaderboardId, body.entryId)
-        if (!target || target.moderated || cupRevision(target) !== body.revision) throw new HttpError(409, 'This Cup entry changed. Refresh the leaderboard.')
-        const creatorKey = target.creatorKey ?? legacyCupCreator(target)
-        if (body.action === 'block') await safety.setBlock(userId, { key: creatorKey, name: target.name })
-        else await safety.report(userId, target.id, creatorKey, {
-          ...reportSubmission({ kind: body.kind, reason: body.reason, revision: body.revision }, 'cup-entry'),
-          cupBoardId: leaderboardId, ...(target.creatorKey ? {} : { cupLegacy: true }),
-        }, now)
-        return response(204, undefined, origin)
-      }
-      if (body.action === 'withdraw') {
-        mutationAction = 'withdraw'
-        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek) {
-          const previous = await read()
-          if (previous) {
-            await settlePodium(config, userId, week, difficulty, now)
-            await item.replace({ id, leaderboardId, kind: WITHDRAWN_CUP_RANK, car: previous.car, timeMs: previous.timeMs },
-              { accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
-          }
-        } else {
-          try {
-            const previous = await read()
-            if (previous) await item.delete({ accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
-          } catch (error) { if (!isNotFoundError(error)) throw error }
-        }
-      } else if (body.action === 'claim-reward') {
-        mutationAction = 'claim-reward'
-        if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
-        if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
-        if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
-        weeklyReward = (await settlePodium(config, userId, week, difficulty, now)) ?? undefined
-        if (!weeklyReward) throw new HttpError(409, 'Publish a valid Weekly Cup finish to earn a racer card.')
-      } else {
-        const run = decodeCupSubmission(body.run)
-        const name = body.name
-        if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
-        if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
-        const creatorKey = creatorSafetyKey(userId)
-        if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
-        if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
-        if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
-        const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run)
-        if (body.ghosts !== undefined && !ghosts) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
-        // Register discovery before publishing so a successful result cannot lose its settlement path.
-        if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
-        const registeredName = await cupPlayerName(config, userId, name)
-        const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
-        let saved = false
-        for (let attempt = 0; attempt < 4; attempt++) {
-          const previous = await read()
-          if (isWeeklyCupBoard(board) && week !== weeklyCupId(Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
-          if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) { saved = true; break }
-          try {
-            if (previous) {
-              const updated = previous.moderated && previous.name === candidate.name ? { ...candidate, moderated: true } : candidate
-              if (!previous._etag) throw new Error('Cup record missing ETag.')
-              await item.replace(updated, { accessCondition: { type: 'IfMatch', condition: previous._etag } })
-            } else await container.items.create(candidate)
-            saved = true
-            break
-          } catch (error) {
-            if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
-          }
-        }
-        if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
-        mutationAction = 'publish'
-        // Eligibility is durable, but cosmetics unlock only after rollover via reward reconciliation.
-        // Legacy claim requests remain supported for closed seasons.
-      }
+    const reportOrBlock = async (body: Record<string, unknown>) => {
+      if (body.action !== 'report' && body.action !== 'block') return undefined
+      if (!isDigest(body.entryId) || body.entryId === id || !isDigest(body.revision)) throw new HttpError(400, 'Invalid Cup entry.')
+      const target = await readCupContent(container, leaderboardId, body.entryId)
+      if (!target || target.moderated || cupRevision(target) !== body.revision) throw new HttpError(409, 'This Cup entry changed. Refresh the leaderboard.')
+      const creatorKey = target.creatorKey ?? legacyCupCreator(target)
+      if (body.action === 'block') await safety.setBlock(userId, { key: creatorKey, name: target.name })
+      else await safety.report(userId, target.id, creatorKey, {
+        ...reportSubmission({ kind: body.kind, reason: body.reason, revision: body.revision }, 'cup-entry'),
+        cupBoardId: leaderboardId, ...(target.creatorKey ? {} : { cupLegacy: true }),
+      }, now)
+      return response(204, undefined, origin)
     }
+    const withdrawCup = async () => {
+      mutationAction = 'withdraw'
+      if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START && week < currentWeek) {
+        const previous = await read()
+        if (previous) {
+          await settlePodium(config, userId, week, difficulty, now)
+          await item.replace({ id, leaderboardId, kind: WITHDRAWN_CUP_RANK, car: previous.car, timeMs: previous.timeMs },
+            { accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
+        }
+        return
+      }
+      try {
+        const previous = await read()
+        if (previous) await item.delete({ accessCondition: { type: 'IfMatch', condition: previous._etag ?? '' } })
+      } catch (error) { if (!isNotFoundError(error)) throw error }
+    }
+    const claimCupReward = async () => {
+      mutationAction = 'claim-reward'
+      if (week === undefined) throw new HttpError(409, 'Weekly Cup required.')
+      if (week === currentWeek) throw new HttpError(409, 'Weekly Cup reward unlocks after the season ends.')
+      if (board !== SOLO_WEEKLY_BOARD || week < PODIUM_CUP_START) throw new HttpError(409, 'Participation and legacy AI rewards have been retired.')
+      weeklyReward = (await settlePodium(config, userId, week, difficulty, now)) ?? undefined
+      if (!weeklyReward) throw new HttpError(409, 'Publish a valid Weekly Cup finish to earn a racer card.')
+    }
+    const saveCupCandidate = async (candidate: CupRecord) => {
+      let saved = false
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const previous = await read()
+        if (isWeeklyCupBoard(board) && week !== weeklyCupId(Date.now())) throw new HttpError(409, 'This weekly Cup has ended.')
+        if (eligible(previous) && (previous.timeMs < candidate.timeMs || (previous.timeMs === candidate.timeMs && (previous.ghosts || !candidate.ghosts)))) {
+          saved = true
+          break
+        }
+        try {
+          if (previous) {
+            const updated = previous.moderated && previous.name === candidate.name ? { ...candidate, moderated: true } : candidate
+            if (!previous._etag) throw new Error('Cup record missing ETag.')
+            await item.replace(updated, { accessCondition: { type: 'IfMatch', condition: previous._etag } })
+          } else await container.items.create(candidate)
+          saved = true
+          break
+        } catch (error) {
+          if (!isConflictError(error) && !isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+        }
+      }
+      if (!saved) throw new HttpError(409, 'Cup result changed. Retry publication.')
+    }
+    const publishCup = async (body: Record<string, unknown>) => {
+      const run = decodeCupSubmission(body.run)
+      const name = body.name
+      if (body.action !== 'publish' || !run || run.board !== board || run.difficulty !== difficulty || !validCupName(name)) throw new HttpError(400, 'Invalid Cup result.')
+      if (body.policyVersion !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
+      const creatorKey = creatorSafetyKey(userId)
+      if (await safety.suspended(creatorKey)) throw new HttpError(403, 'Public publishing is suspended.')
+      if (run.week !== week) throw new HttpError(400, 'Cup week does not match.')
+      if (isWeeklyCupBoard(board) && week !== currentWeek) throw new HttpError(409, 'This weekly Cup has ended.')
+      const ghosts = body.ghosts === undefined ? undefined : decodeWeeklySubmissionGhosts(body.ghosts, run)
+      if (body.ghosts !== undefined && !ghosts) throw new HttpError(400, 'Invalid Weekly Cup ghost recordings.')
+      // Register discovery before publishing so a successful result cannot lose its settlement path.
+      if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
+      const registeredName = await cupPlayerName(config, userId, name)
+      const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
+      await saveCupCandidate(candidate)
+      mutationAction = 'publish'
+      // Eligibility is durable; cosmetics unlock after rollover through reward reconciliation.
+    }
+    const listLeaderboard = async () => {
+      const [top, mine] = await Promise.all([
+        container.items.query<CupRecord>({
+          query: 'SELECT TOP 25 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
+          parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
+        }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
+        read().then(row => eligible(row) ? row : null),
+      ])
+      const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
+      const personalRank = faster === null ? null : faster + 1
+      let nearby: CupRecord[] = []
+      if (mine && personalRank !== null && personalRank > 3) {
+        const adjacent = (fasterSide: boolean) => withCosmosRetry(() => container.items.query<CupRecord>({
+          query: 'SELECT TOP 2 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' AND c.timeMs ' +
+            (fasterSide ? '<' : '>') + ' @time ORDER BY c.timeMs ' + (fasterSide ? 'DESC' : 'ASC'),
+          parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, { name: '@time', value: mine.timeMs }],
+        }, { partitionKey: leaderboardId, maxItemCount: 2 }).fetchAll())
+        const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
+        nearby = [...before.resources.reverse(), ...after.resources]
+      }
+      const hidden = await hiddenForViewer([...top.resources, ...nearby, ...(mine ? [mine] : [])])
+      const ranks = new Map<number, Promise<number>>()
+      for (const row of nearby) if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
+      const neighbors = await Promise.all(nearby.map(async row => ({
+        ...entry(row, id, hidden(row)), rank: (await ranks.get(row.timeMs)!) + 1,
+      })))
+      return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id, hidden(row))), personalBest: mine ? entry(mine, id, hidden(mine)) : null,
+        personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    }
+    const readSpecialResponse = async () => {
+      if (request.method !== 'GET') return undefined
+      const mode = request.query.get('response')
+      if (mode === 'rank') return readRank()
+      if (mode === 'leader-ghost') return readLeaderGhost()
+      return undefined
+    }
+    const processPost = async () => {
+      if (request.method !== 'POST') return undefined
+      const body = await readBody(request, board === SOLO_WEEKLY_BOARD ? MAX_WEEKLY_GHOST_JSON + 16384 : 16384)
+      const moderationResponse = await reportOrBlock(body)
+      if (moderationResponse) return moderationResponse
+      if (body.action === 'withdraw') await withdrawCup()
+      else if (body.action === 'claim-reward') await claimCupReward()
+      else await publishCup(body)
+      return undefined
+    }
+    const readResponse = await readSpecialResponse()
+    if (readResponse) return readResponse
+    const mutationResponse = await processPost()
+    if (mutationResponse) return mutationResponse
     // New clients can acknowledge a durable mutation without coupling success to
     // the independent leaderboard preview queries below. The combined response
     // remains the default for older clients.
     if (acknowledgementRequested && mutationAction) {
       return response(200, { accepted: true, action: mutationAction, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
     }
-    const [top, mine] = await Promise.all([
-      container.items.query<CupRecord>({
-        query: 'SELECT TOP 25 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
-        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
-      }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
-      read().then(row => eligible(row) ? row : null),
-    ])
-    const [totalPlayers, faster] = await Promise.all([count(), mine ? count(mine.timeMs) : Promise.resolve(null)])
-    const personalRank = faster === null ? null : faster + 1
-    let nearby: CupRecord[] = []
-    if (mine && personalRank !== null && personalRank > 3) {
-      const adjacent = (fasterSide: boolean) => withCosmosRetry(() => container.items.query<CupRecord>({
-        query: 'SELECT TOP 2 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' AND c.timeMs ' +
-          (fasterSide ? '<' : '>') + ' @time ORDER BY c.timeMs ' + (fasterSide ? 'DESC' : 'ASC'),
-        parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, { name: '@time', value: mine.timeMs }],
-      }, { partitionKey: leaderboardId, maxItemCount: 2 }).fetchAll())
-      const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
-      nearby = [...before.resources.reverse(), ...after.resources]
-    }
-    const hidden = await hiddenForViewer([...top.resources, ...nearby, ...(mine ? [mine] : [])])
-    const ranks = new Map<number, Promise<number>>()
-    for (const row of nearby) {
-      if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
-    }
-    const neighbors = await Promise.all(nearby.map(async row => ({
-      ...entry(row, id, hidden(row)), rank: (await ranks.get(row.timeMs)!) + 1,
-    })))
-    return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id, hidden(row))), personalBest: mine ? entry(mine, id, hidden(mine)) : null,
-      personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
+    return await listLeaderboard()
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Cup leaderboard unavailable', error instanceof Error ? error.name : 'Unknown error')

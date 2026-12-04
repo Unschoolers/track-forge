@@ -156,19 +156,32 @@ export function decodeCupLeaderboard(value: unknown): CupLeaderboard | undefined
   const total = value.totalPlayers
   const rank = value.personalRank
   const nearby = value.neighbors
-  const standingsPresent = total !== undefined || rank !== undefined || nearby !== undefined
-  const neighbors: RankedCupEntry[] = []
-  if (standingsPresent) {
-    if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < entries.length ||
-      (personalBest ? typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 || rank > total : rank !== null) ||
-      !Array.isArray(nearby) || nearby.length > 4 || (!personalBest && nearby.length)) return undefined
-    for (const raw of nearby as unknown[]) {
-      const row = decodeEntry(raw)
-      if (!row || row.mine || !object(raw) || typeof raw.rank !== 'number' ||
-        !Number.isSafeInteger(raw.rank) || raw.rank < 1 || raw.rank > total) return undefined
-      neighbors.push({ ...row, rank: raw.rank })
-    }
-  }
-  return { entries, personalBest, ...(standingsPresent ? { totalPlayers: total as number, personalRank: rank as number | null, neighbors } : {}), ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
+  const standings = decodeStandings(total, rank, nearby, entries.length, personalBest)
+  if (!standings.valid) return undefined
+  return { entries, personalBest, ...(standings.value ?? {}), ...(typeof value.weeklyReward === 'string' ? { weeklyReward: value.weeklyReward } : {}),
     ...(value.ranking === CUP_RANKING ? { ranking: CUP_RANKING } : {}) }
+}
+
+type DecodedStandings = Pick<CupLeaderboard, 'totalPlayers' | 'personalRank' | 'neighbors'>
+
+function decodeStandings(total: unknown, rank: unknown, nearby: unknown, entryCount: number,
+  personalBest: CupBoardEntry | null): { valid: false } | { valid: true; value?: DecodedStandings } {
+  const present = total !== undefined || rank !== undefined || nearby !== undefined
+  if (!present) return { valid: true }
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < entryCount ||
+      (personalBest ? typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 || rank > total : rank !== null) ||
+      !Array.isArray(nearby) || nearby.length > 4 || (!personalBest && nearby.length)) return { valid: false }
+  const neighbors = decodeNeighbors(nearby, total)
+  return neighbors ? { valid: true, value: { totalPlayers: total, personalRank: rank as number | null, neighbors } } : { valid: false }
+}
+
+function decodeNeighbors(nearby: unknown[], total: number): RankedCupEntry[] | undefined {
+  const neighbors: RankedCupEntry[] = []
+  for (const raw of nearby) {
+    const row = decodeEntry(raw)
+    if (!row || row.mine || !object(raw) || typeof raw.rank !== 'number' ||
+        !Number.isSafeInteger(raw.rank) || raw.rank < 1 || raw.rank > total) return undefined
+    neighbors.push({ ...row, rank: raw.rank })
+  }
+  return neighbors
 }
