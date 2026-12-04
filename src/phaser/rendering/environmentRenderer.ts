@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import type { RaceSun } from './raceSun'
 import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { GROUND_TILE_SIZE, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
@@ -40,7 +41,7 @@ export class GroundTextureRenderer {
 
   private readonly overview: EditorGroundOverview | undefined
 
-  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false) {
+  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false, private readonly sun?: RaceSun) {
     if (preserveEditorOverview) this.overview = new EditorGroundOverview(scene)
   }
 
@@ -62,12 +63,14 @@ export class GroundTextureRenderer {
       const textureKey = ensureGroundTexture(this.scene.textures, environmentId, tile.variant, night, lowQuality)
       if (base) {
         const baseKey = baseTextureKey(environmentId, night)
+        const renderedKey = this.sun?.texture(baseKey, 'ground') ?? baseKey
         let ground = this.baseImages[index]
         if (!ground) {
-          ground = this.scene.add.image(0, 0, baseKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground - 1)
+          ground = this.scene.add.image(0, 0, renderedKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground - 1)
+          this.sun?.apply(ground)
           this.baseImages.push(ground)
         }
-        ground.setTexture(baseKey)
+        ground.setTexture(renderedKey)
         ground.setDisplaySize(GROUND_TILE_SIZE, GROUND_TILE_SIZE)
         ground.setPosition(tile.x * GROUND_TILE_SIZE, tile.y * GROUND_TILE_SIZE)
         ground.setVisible(true)

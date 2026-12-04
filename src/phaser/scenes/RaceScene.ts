@@ -67,6 +67,7 @@ import {
   type BridgeDeckOcclusion,
 } from '@/phaser/rendering/bridgeRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
+import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
@@ -77,6 +78,7 @@ const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 
 export class RaceScene extends Phaser.Scene {
   private groundRenderer: GroundTextureRenderer | undefined
+  private raceSun: RaceSun | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private terrainChunks: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; hill: boolean; primitives: number }[] = []
   // Updated only when the culling window changes, not for every display frame.
@@ -130,6 +132,17 @@ export class RaceScene extends Phaser.Scene {
     super({ key: 'RaceScene' })
   }
 
+  preload(): void {
+    const snapshot = this.controller.snapshot()
+    const track = snapshot.currentTrack
+    const config = raceSunConfig(window.location.search,
+      this.raceSession.snapshot().setup?.lighting === 'night',
+      snapshot.preferences.graphicsQuality === 'low')
+    if (!track || !config || this.game.renderer.type !== Phaser.WEBGL) return
+    this.raceSun = new RaceSun(this, normalizeTrackEnvironmentId(track.environmentId), config)
+    this.raceSun.preload()
+  }
+
   create(): void {
     this.localCountdownFrame = 'waiting'
     this.snapshot = this.controller.snapshot()
@@ -166,7 +179,8 @@ export class RaceScene extends Phaser.Scene {
     const palette = night ? environment.night : environment.day
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
-    this.groundRenderer = new GroundTextureRenderer(this)
+    this.raceSun?.start(this.geometry.get(track).path.points)
+    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun)
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
@@ -183,7 +197,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (this.snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)))
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (this.snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun)
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
@@ -732,6 +746,8 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
+    this.raceSun?.destroy()
+    this.raceSun = undefined
     this.updateRoadRibbonVisibility = undefined
     this.raceCamera = undefined
     this.isCoveredByBridgeDeck = undefined
