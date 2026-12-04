@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { GROUND_TILE_SIZE, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
@@ -37,11 +38,22 @@ export class GroundTextureRenderer {
   private readonly images: Phaser.GameObjects.Image[] = []
   private readonly baseImages: Phaser.GameObjects.Image[] = []
 
-  constructor(private readonly scene: Phaser.Scene) {}
+  private readonly overview: EditorGroundOverview | undefined
+
+  constructor(private readonly scene: Phaser.Scene, preserveEditorOverview = false) {
+    if (preserveEditorOverview) this.overview = new EditorGroundOverview(scene)
+  }
+
+  destroy(): void { this.overview?.destroy() }
 
   render(view: GroundViewport, night: boolean, environmentId: TrackEnvironmentId = 'grass', lowQuality = false): void {
     const tiles = visibleGroundTilesForViewport(view)
     const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
+    if (tiles.length === 0 && this.overview) {
+      this.overview.render(view, environmentId, night, base)
+    } else {
+      this.overview?.hide()
+    }
     const first = tiles[0]
     const last = tiles.at(-1)
     const key = first && last ? `${environmentId}:${night}:${Boolean(base)}:${first.x},${first.y}:${last.x},${last.y}` : `${environmentId}:${night}:fallback`

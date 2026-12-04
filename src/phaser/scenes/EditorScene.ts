@@ -128,7 +128,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.groundRenderer = new GroundTextureRenderer(this)
+    this.groundRenderer = new GroundTextureRenderer(this, true)
     this.gridGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.editorGrid)
@@ -851,6 +851,7 @@ export class EditorScene extends Phaser.Scene {
     this.unsubscribe = undefined
     this.input.off('wheel', this.onWheel, this)
     this.game.renderer?.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.invalidateRasters)
+    this.groundRenderer?.destroy()
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
