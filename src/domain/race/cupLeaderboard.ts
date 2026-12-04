@@ -1,5 +1,5 @@
 import { isCarId, type CarId } from '../carId.js'
-import { featuredPaintCar } from '../progression/carPaint.js'
+import { featuredPaintCar, VINTAGE_CUP_WEEK } from '../progression/carPaint.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
 
@@ -30,7 +30,7 @@ export function weeklyCup(week: number) {
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
   const trackIds = Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
   const car = featuredPaintCar(week)
-  return { week, trackIds, car, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
+  return { week, trackIds, car, special: week === VINTAGE_CUP_WEEK ? 'vintage' as const : null, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean {
   if (!isWeeklyCupId(week)) return false
