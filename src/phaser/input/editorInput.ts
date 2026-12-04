@@ -107,7 +107,7 @@ interface TerrainStroke {
   readonly radius: TerrainBrushRadius
   readonly baseTerrain: TerrainMap
   readonly baseCellsByKey: ReadonlyMap<string, TerrainCell>
-  readonly baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]>
+  baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]> | undefined
   readonly cellsByKey: Map<string, TerrainCellCoordinate>
   readonly changedCellsByBucket: Map<string, TerrainCellCoordinate[]>
   candidateCellCount: number
@@ -533,7 +533,7 @@ export class EditorInputController {
       ...preview,
       cells: this.terrainStrokeCells(stroke),
       baseTerrain: stroke.baseTerrain,
-      baseCellsByBucket: stroke.baseCellsByBucket,
+      baseCellsByBucket: stroke.baseCellsByBucket ??= this.indexTerrainCells(stroke.baseTerrain.cells),
       changedCellsByBucket: stroke.changedCellsByBucket,
     }
   }
@@ -575,7 +575,7 @@ export class EditorInputController {
           terrainCellKey(cell),
           cell,
         ])),
-        baseCellsByBucket: this.indexTerrainCells(baseTerrain.cells),
+        baseCellsByBucket: undefined,
         cellsByKey: new Map(),
         changedCellsByBucket: new Map(),
         candidateCellCount: baseTerrain.cells.length,

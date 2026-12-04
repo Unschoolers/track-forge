@@ -828,6 +828,9 @@ describe('EditorInputController', () => {
     })
 
     input.pointerDown({ id: 1, x: 16, y: 16 })
+    expect(iteration).not.toHaveBeenCalled()
+    input.terrainImpactPreview()
+    expect(iteration).toHaveBeenCalledTimes(1)
     iteration.mockClear()
     input.pointerMove({ id: 1, x: 48, y: 16 })
 
