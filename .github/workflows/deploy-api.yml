@@ -12,6 +12,9 @@ on:
       - 'src/application/race/ghostReplay.ts'
       - 'tests/fixtures/desertSandAi.trackforge.json'
       - '.github/workflows/deploy-api.yml'
+      - 'scripts/verify-complexity.mjs'
+      - 'package.json'
+      - 'package-lock.json'
   pull_request:
     paths:
       - 'apps/api/**'
