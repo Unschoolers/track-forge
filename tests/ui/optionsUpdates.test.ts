@@ -41,6 +41,7 @@ function showDownloadedUpdate() {
 }
 
 describe('comfort camera preference', () => {
+  beforeEach(() => native.current.mockReset().mockResolvedValue({ state: 'none' }))
   it.each(['home', 'race'] as const)('offers comfort in Display from %s and preserves the dynamic zoom preference', (returnTo) => {
     const preferences = { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
     const actions = {

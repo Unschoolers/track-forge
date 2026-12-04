@@ -26,14 +26,14 @@ describe('race camera', () => {
     }
   }
 
-  it('limits comfort rotation velocity and acceleration, including heading reversals', () => {
+  it.each([-1, -2])('limits comfort rotation and settles at heading %s after a reversal', (targetHeading) => {
     const options = { comfortMode: true, dynamicZoom: true, steering: 1 }
     let camera = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
     let previousVelocity = 0
     const dt = 1 / 60
-    for (let frame = 0; frame < 180; frame++) {
+    for (let frame = 0; frame < 600; frame++) {
       const next = advanceRaceCamera(camera, {
-        target: { x: 0, y: 0 }, roadAngle: frame < 90 ? 2 : -2,
+        target: { x: 0, y: 0 }, roadAngle: frame < 90 ? 2 : targetHeading,
         upcomingCurve: 1, speed: 250, shake: 6,
       }, options, dt)
       const velocity = (next.angle - camera.angle) / dt
@@ -41,10 +41,15 @@ describe('race camera', () => {
       expect(Math.abs(velocity - previousVelocity)).toBeLessThanOrEqual(COMFORT_CAMERA_TUNING.angularAcceleration * dt + 1e-8)
       expect(next.shake).toEqual({ x: 0, y: 0 })
       expect(next.zoom).toBe(camera.zoom)
+      // The -1 radian case has an unambiguous reversal; the near-antipodal
+      // -2 case may continue through +π as the camera slows.
+      if (targetHeading === -1 && frame === 179) expect(velocity).toBeLessThan(0)
       previousVelocity = velocity
       camera = next
     }
-    expect(camera.angle).toBeLessThan(1)
+    const error = Math.atan2(Math.sin(targetHeading - camera.angle), Math.cos(targetHeading - camera.angle))
+    expect(Math.abs(error)).toBeLessThan(0.01)
+    expect(Math.abs(previousVelocity)).toBeLessThan(0.01)
   })
 
   it('uses closer fixed framing on larger logical viewports, independent of speed and steering', () => {
