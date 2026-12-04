@@ -465,7 +465,7 @@ export class AppController {
     if (this.editorExitFlow.intercept(command)) return
     if (this.dispatchGarage(command) || this.dispatchQuests(command) || this.dispatchCup(command) ||
         this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
-        this.dispatchRaceStart(command) || this.dispatchRacePause(command) || this.dispatchRaceLifecycle(command) ||
+        this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
         this.dispatchEditorUi(command) || this.dispatchEditorFlow(command) ||
         this.dispatchLibraryNavigation(command) || this.dispatchLibraryMutation(command) || this.dispatchNavigation(command)) return
   }
@@ -678,7 +678,7 @@ case 'leave-nearby':
     return true
   }
 
-  private nearbyTrackTransfer(command: AppCommand): boolean {
+  private dispatchNearbyTrackTransfer(command: AppCommand): boolean {
     switch (command.type) {
       case 'send-nearby-track': {
   const nearby = this.dependencies.nearby
@@ -810,7 +810,7 @@ case 'race-again': {
     return true
   }
 
-  private raceRestart(command: AppCommand): boolean {
+  private dispatchRaceRestart(command: AppCommand): boolean {
     switch (command.type) {
       case 'restart-race':
   if (this.state.mode === 'race' && this.beforeNearbyTrack === undefined) {
