@@ -177,6 +177,31 @@ export interface RaceSessionDependencies {
   readonly ghostStore?: GhostStore
 }
 
+interface RaceTickProgress {
+  state: RaceState
+  events: ReturnType<RaceStep>['events'][number][]
+  stepped: boolean
+  peakShake: number
+  peakLanding: number
+  boostIgnited: boolean
+  nearbyFinishTime: number | undefined
+}
+
+interface RaceTickResult {
+  state: RaceState
+  events: ReturnType<RaceStep>['events']
+  boostIgnited: boolean
+  peakLanding: number
+  nearbyFinishTime: number | undefined
+}
+
+interface CountdownAdvance {
+  state: RaceState
+  nearbyElapsed: number | undefined
+  runningTime: number
+  changed: boolean
+}
+
 const EMPTY_TELEMETRY: RaceTelemetry = {
   phase: 'countdown',
   countdown: 3.7,
@@ -233,19 +258,9 @@ export class RaceSession implements RaceSessionPort {
 
   start(track: Track, setup: RaceSetup, startsAt?: number): void {
     if (this.destroyed) return
-    if (setup.playerTuning) {
-      if (setup.mode === 'nearby' || setup.mode === 'boost-practice') throw new Error('Garage tuning is not available in this race mode')
-      setup = { ...setup, playerTuning: createPlayerTuning(setup.playerTuning) }
-    }
-    if (setup.mode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE) return
-    if (setup.mode === 'boost-practice' && setup.driftBoostRules && !setup.driftBoostRules.enabled) return
-    if (setup.mode === 'boost-practice' && !setup.driftBoostRules) {
-      setup = { ...setup, driftBoostRules: DRIFT_BOOST_V1_RULES }
-    } else if (setup.mode !== 'boost-practice' && setup.driftBoostRules) {
-      const withoutBoostRules = { ...setup }
-      delete withoutBoostRules.driftBoostRules
-      setup = withoutBoostRules
-    }
+    const prepared = this.prepareSetup(setup)
+    if (!prepared) return
+    setup = prepared
     this.previousPresentationTick = null
     this.completedGhost = null
     this.presentationDiscontinuities.clear()
@@ -260,12 +275,25 @@ export class RaceSession implements RaceSessionPort {
     const nearby = setup.mode === 'nearby'
     this.localCountdownCuePending = !nearby
     const boostPractice = setup.mode === 'boost-practice'
-    const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
-    this.bestGhost = nearby || boostPractice || setup.previewSkin ? null
-      : setup.weeklyGhost !== undefined ? setup.weeklyGhost
-      : challenge ? (challenge.laps === setup.laps ? challenge : null)
-        : this.dependencies.ghostStore?.load(track, setup) ?? null
+    this.bestGhost = this.resolveBestGhost(track, setup, nearby, boostPractice)
     const resolved = { ...setup, lighting: setup.lighting ?? track.lighting, mode: setup.mode === 'ghost' && !this.bestGhost ? (routeKind === 'point-to-point' ? 'time-trial' as const : 'normal' as const) : setup.mode ?? 'normal' }
+    const state = this.createInitialState(track, setup, routeKind, resolved.mode, nearby, boostPractice)
+    this.initializeRunRecordings(state, setup, nearby, boostPractice)
+    this.runId += 1
+    this.publish(this.buildSnapshot(track, resolved, state, null))
+    if (nearby && this.startsAt !== undefined) {
+      this.dependencies.feedback.handle({ type: 'countdown', cue: countdownCue(state.countdown) })
+    }
+  }
+
+  private createInitialState(
+    track: Track,
+    setup: RaceSetup,
+    routeKind: RouteKind,
+    resolvedMode: RaceMode,
+    nearby: boolean,
+    boostPractice: boolean,
+  ): RaceState {
     const created = createRace({
       path: this.geometry.get(track).path,
       playerCar: setup.car,
@@ -280,24 +308,50 @@ export class RaceSession implements RaceSessionPort {
       ...(setup.driftBoostRules ? { driftBoostRules: setup.driftBoostRules } : {}),
     })
     const gatesPerLap = (created.timingGates?.length ?? 0) + 1
+    const showGhost = setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null
     this.timing = new LapTiming(
-      (setup.mode === 'ghost' || setup.showBestGhost || setup.weeklyGhost != null) && this.bestGhost?.splits?.length === setup.laps * gatesPerLap
-        ? this.bestGhost.splits : undefined,
+      showGhost && this.bestGhost?.splits?.length === setup.laps * gatesPerLap ? this.bestGhost.splits : undefined,
       gatesPerLap,
     )
-    const state = nearby || resolved.mode === 'ghost' || resolved.mode === 'time-trial' || boostPractice
-      ? { ...created, countdown: this.startsAt === undefined ? created.countdown : Math.max(0, (this.startsAt - this.monotonicNow()) / 1000),
-          vehicles: created.vehicles.filter((vehicle) => vehicle.player) }
-      : created
+    if (!nearby && resolvedMode !== 'ghost' && resolvedMode !== 'time-trial' && !boostPractice) return created
+    return {
+      ...created,
+      countdown: this.startsAt === undefined ? created.countdown : Math.max(0, (this.startsAt - this.monotonicNow()) / 1000),
+      vehicles: created.vehicles.filter((vehicle) => vehicle.player),
+    }
+  }
+
+  private initializeRunRecordings(state: RaceState, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
     const player = state.vehicles.find((vehicle) => vehicle.player)
     this.recording = !nearby && !boostPractice && !setup.previewSkin && player && this.dependencies.ghostStore
       ? new GhostRecording(player) : null
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
-    this.runId += 1
-    this.publish(this.buildSnapshot(track, resolved, state, null))
-    if (nearby && this.startsAt !== undefined) {
-      this.dependencies.feedback.handle({ type: 'countdown', cue: countdownCue(state.countdown) })
+  }
+
+  private prepareSetup(setup: RaceSetup): RaceSetup | null {
+    if (setup.playerTuning) {
+      if (setup.mode === 'nearby' || setup.mode === 'boost-practice') throw new Error('Garage tuning is not available in this race mode')
+      setup = { ...setup, playerTuning: createPlayerTuning(setup.playerTuning) }
     }
+    if (setup.mode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE) return null
+    if (setup.mode === 'boost-practice' && setup.driftBoostRules && !setup.driftBoostRules.enabled) return null
+    if (setup.mode === 'boost-practice' && !setup.driftBoostRules) {
+      return { ...setup, driftBoostRules: DRIFT_BOOST_V1_RULES }
+    }
+    if (setup.mode !== 'boost-practice' && setup.driftBoostRules) {
+      const withoutBoostRules = { ...setup }
+      delete withoutBoostRules.driftBoostRules
+      return withoutBoostRules
+    }
+    return setup
+  }
+
+  private resolveBestGhost(track: Track, setup: RaceSetup, nearby: boolean, boostPractice: boolean): GhostRun | null {
+    if (nearby || boostPractice || setup.previewSkin) return null
+    if (setup.weeklyGhost !== undefined) return setup.weeklyGhost
+    const challenge = setup.mode === 'ghost' ? track.creatorChallenge : undefined
+    if (challenge) return challenge.laps === setup.laps ? challenge : null
+    return this.dependencies.ghostStore?.load(track, setup) ?? null
   }
 
   /** Armed by the host only after all peers report their race scenes ready. */
@@ -439,178 +493,192 @@ export class RaceSession implements RaceSessionPort {
         this.startsAt === undefined) return
     const previouslyMissedGate = state.missedCheckpoint?.gate
 
-    const nearbyElapsed = this.startsAt === undefined ? undefined : (this.monotonicNow() - this.startsAt) / 1000
-    let runningTime = deltaSeconds
-    let countdownChanged = false
-    if (state.phase === 'countdown') {
-      const previousCue = countdownCue(state.countdown)
-      // Local scenes pass zero time until their first frame has been
-      // submitted. Start audio on the first real countdown advance, not
-      // during the potentially expensive scene initialization.
-      if (this.localCountdownCuePending) {
-        this.localCountdownCuePending = false
-        this.dependencies.feedback.handle({ type: 'countdown', cue: previousCue })
-      }
-      const remaining = nearbyElapsed === undefined ? state.countdown - deltaSeconds : -nearbyElapsed
-      const countdown = Math.max(0, remaining)
-      const cue = countdownCue(countdown)
-      if (cue !== previousCue) {
-        this.dependencies.feedback.handle({ type: 'countdown', cue })
-      }
-      runningTime = Math.min(deltaSeconds, Math.max(0, -remaining))
-      if (this.startsAt !== undefined) this.nearbyTimingOffset = Math.max(0, -remaining - runningTime)
-      state = { ...state, countdown, phase: cue === 'go' ? 'running' : 'countdown' }
-      countdownChanged = true
-    }
+    const countdown = this.advanceCountdown(state, deltaSeconds)
+    state = countdown.state
+    this.accumulateRaceTime(state, countdown)
+    const tickProgress = this.stepRaceTicks(state, input, nearby)
+    this.completeTickAdvance(tickProgress, input, nearby, previouslyMissedGate, countdown.changed)
+  }
 
-    const retainedTime = Math.min(runningTime, MAX_CATCH_UP)
-    // Account for wall time dropped by the catch-up cap before timestamping
-    // the retained ticks. A peer cannot gain race time by dropping frames.
-    if (nearbyElapsed !== undefined) {
-      this.nearbyTimingOffset += runningTime - retainedTime
-      // The frame loop can reset its delta when the app resumes. Restore a
-      // missed wall-clock interval without reacting to ordinary frame jitter.
+  private accumulateRaceTime(state: RaceState, countdown: CountdownAdvance): void {
+    const retainedTime = Math.min(countdown.runningTime, MAX_CATCH_UP)
+    if (countdown.nearbyElapsed !== undefined) {
+      this.nearbyTimingOffset += countdown.runningTime - retainedTime
       const projectedElapsed = state.elapsed + this.remainder + retainedTime + this.nearbyTimingOffset
-      const unreportedTime = nearbyElapsed - projectedElapsed
+      const unreportedTime = countdown.nearbyElapsed - projectedElapsed
       if (unreportedTime >= 3 * RACE_TICK_SECONDS) this.nearbyTimingOffset += unreportedTime
     }
     this.remainder += retainedTime
-    const events: ReturnType<RaceStep>['events'][number][] = []
-    let stepped = false
-    let peakShake = 0
-    let peakLanding = 0
-    let boostIgnited = false
-    let nearbyFinishTime: number | undefined
-    while (state.phase === 'running' && this.remainder + 1e-10 >= RACE_TICK_SECONDS) {
-      const before = state.vehicles.find((vehicle) => vehicle.player)
-      const tickInput = stepped ? { ...input, boostRequested: false } : input
-      const next = this.step(state, tickInput, RACE_TICK_SECONDS, this.dependencies.random)
-      this.previousPresentationTick = state
-      this.presentationDiscontinuities = new Set(next.events.flatMap((event) =>
-        event.type === 'vehicle-recovered' ? [event.vehicleId] : [],
-      ))
-      state = next.state
-      const player = state.vehicles.find((vehicle) => vehicle.player)
-      if (before?.driftBoost?.phase !== 'active' && player?.driftBoost?.phase === 'active') {
-        boostIgnited = true
-      }
-      peakShake = Math.max(peakShake, state.cameraHints.shake)
-      events.push(...next.events)
-      if (player?.manualRecoveryUntilTick === state.tick && state.phase === 'running') {
-        this.dependencies.feedback.handle({ type: 'countdown', cue: 'go' })
-      }
-      if (before && player && player.lap === before.lap && player.nextSector < before.nextSector) {
-        this.timing.abandonLap(player.lap)
-      }
-      let playerGateIndex = 0
-      for (const event of next.events) {
-        if (event.type === 'vehicle-recovered' && event.vehicleId === player?.id) {
-          this.timing.recover()
-          nearby?.recovered()
-          if (before && player) this.recording?.recover(before, player, state.elapsed)
-        } else if (event.type === 'gate-crossed' && event.vehicleId === player?.id) {
-          const time = this.startsAt === undefined ? event.time :
-            event.time + this.nearbyTimingOffset -
-              (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
-          this.timing.accept(event.lap, event.gate, time)
-          if (this.startsAt !== undefined && state.phase === 'finished' &&
-              event.gate === (state.timingGates?.length ?? 0) + 1) nearbyFinishTime = time
-        }
-      }
-      this.diagnostics?.record(state, next.events, tickInput)
-      if (player && state.phase !== 'finished') this.recording?.sample(player, state.elapsed)
-      if (before && player && !before.grounded && player.grounded) {
-        peakLanding = Math.max(peakLanding, player.landingIntensity)
-      }
-      this.remainder = Math.max(0, this.remainder - RACE_TICK_SECONDS)
-      stepped = true
-    }
-    if (!stepped && !countdownChanged) return
-    if (state.phase === 'running' && state.missedCheckpoint &&
-        state.missedCheckpoint.gate !== previouslyMissedGate) {
+  }
+
+  private completeTickAdvance(
+    progress: RaceTickProgress, input: DriverInput, nearby: RaceSessionDependencies['nearby'],
+    previouslyMissedGate: number | undefined, countdownChanged: boolean,
+  ): void {
+    let { state } = progress
+    if (!progress.stepped && !countdownChanged) return
+    if (state.phase === 'running' && state.missedCheckpoint && state.missedCheckpoint.gate !== previouslyMissedGate) {
       this.dependencies.feedback.handle({ type: 'ui', emphasis: 'danger' })
     }
-    if (stepped) state = { ...state, cameraHints: { ...state.cameraHints, shake: peakShake } }
+    if (progress.stepped) state = { ...state, cameraHints: { ...state.cameraHints, shake: progress.peakShake } }
     if (state.phase === 'finished') this.remainder = 0
-    const terminalEvent = events.find((event) => event.type === 'race-finished')
+    const terminalEvent = progress.events.find((event) => event.type === 'race-finished')
     const resultState = terminalEvent?.reason === 'water' ? this.withoutPlayerFinish(state) : state
-    let result = resultState.phase === 'finished'
-      ? (this.current.result ?? createRaceResult({
-        track: this.current.track, setup: this.current.setup, state: resultState,
-        terminalReason: terminalEvent?.reason,
-        scoreStore: this.dependencies.scoreStore,
-        now: this.now,
-        splits: this.timing.accepted,
-        bestGhostTime: this.bestGhost?.time,
-        ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
-      }))
-      : null
-    if (nearby) {
-      const player = resultState.vehicles.find((vehicle) => vehicle.player)
-      if (player && !result) nearby.update(player, resultState)
-      if (player && result && !this.current.result) nearby.captureFinalFrame(player, resultState)
-      if (result && !this.current.result) {
-        if (result.playerTime !== null) {
-          result = { ...result, playerTime: nearbyFinishTime ?? result.playerTime + this.nearbyTimingOffset }
-        }
-        nearby.finish(result.playerTime)
-      }
-    }
-    if (stepped) routeRaceFeedback(this.dependencies.feedback, resultState, events, input, peakLanding, boostIgnited)
-    if (result && !this.current.result) {
-      if (result.outcome === 'finished' && resultState.vehicles.some(isRivalRacing)) {
-        this.rivalFinishRemaining = RIVAL_FINISH_SECONDS
-        result = { ...result, rivalsFinishing: true }
-      }
-      const track = this.current.track
-      const setup = this.current.setup
-      const player = resultState.vehicles.find((vehicle) => vehicle.player)
-      if (track && setup && !setup.previewSkin && setup.mode !== 'nearby' && setup.mode !== 'boost-practice' && player && this.dependencies.ghostStore &&
-          result.outcome === 'finished' && result.playerTime !== null) {
-        const frames = this.recording?.finish(player, result.playerTime)
-        if (frames) {
-          const splits = this.timing.complete(setup.laps)
-          this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
-            run: { car: setup.car, time: result.playerTime, frames,
-              ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
-              ...(splits ? { splits } : {}) } }
-          const previous = this.dependencies.ghostStore.load(track, setup)
-          const saved = this.dependencies.ghostStore.record(track, setup, result.playerTime, frames, splits)
-          const best = this.dependencies.ghostStore.load(track, setup)
-          const failed = !saved && (!previous || result.playerTime < previous.time)
-          result = { ...result, ghostSaved: saved, ghostSaveFailed: failed,
-            ...(best ? { savedGhostTime: best.time } : {}) }
-        }
-      }
-      this.dependencies.feedback.silenceContinuous()
-      this.dependencies.feedback.handle({
-        type: 'finish',
-        place: result.playerPlace,
-        newRecord: result.newRecord,
-      })
-      this.recording = null
-    }
+    let result = this.createCurrentResult(resultState, terminalEvent?.reason)
+    result = this.updateNearbyFinish(resultState, result, nearby, progress.nearbyFinishTime)
+    if (progress.stepped) routeRaceFeedback(this.dependencies.feedback, resultState, progress.events, input, progress.peakLanding, progress.boostIgnited)
+    if (result && !this.current.result) result = this.finishPlayerRun(result, resultState)
     const nextSnapshot = this.buildSnapshot(this.current.track, this.current.setup, resultState, result)
-    const previous = this.current.telemetry
-    const current = nextSnapshot.telemetry
-    if (
-      (nextSnapshot.setup?.mode === 'normal' ||
-        (nextSnapshot.setup?.mode === 'nearby' && previous.positionKnown && current.positionKnown)) &&
-      previous.phase === 'running' &&
-      current.phase === 'running' &&
-      current.elapsed >= 0.7 &&
-      current.vehicleCount > 1 &&
-      previous.position !== current.position &&
-      current.elapsed - this.lastPositionCueAt >= 0.65
-    ) {
-      this.lastPositionCueAt = current.elapsed
-      this.dependencies.feedback.handle({
-        type: 'position-change',
-        direction: current.position < previous.position ? 'gain' : 'loss',
-        place: current.position,
-      })
-    }
+    this.emitPositionChange(nextSnapshot)
     this.publish(nextSnapshot)
+  }
+
+  private createCurrentResult(state: RaceState, terminalReason: RaceOutcome | undefined): RaceResult | null {
+    if (state.phase !== 'finished') return null
+    return this.current.result ?? createRaceResult({
+      track: this.current.track, setup: this.current.setup, state, terminalReason,
+      scoreStore: this.dependencies.scoreStore, now: this.now, splits: this.timing.accepted,
+      bestGhostTime: this.bestGhost?.time,
+      ...(this.bestGhost?.playerTuning ? { ghostPlayerTuning: this.bestGhost.playerTuning } : {}),
+    })
+  }
+
+  private updateNearbyFinish(
+    state: RaceState, result: RaceResult | null, nearby: RaceSessionDependencies['nearby'], finishTime: number | undefined,
+  ): RaceResult | null {
+    if (!nearby) return result
+    const player = state.vehicles.find((vehicle) => vehicle.player)
+    if (player && !result) nearby.update(player, state)
+    if (player && result && !this.current.result) nearby.captureFinalFrame(player, state)
+    if (!result || this.current.result) return result
+    if (result.playerTime !== null) result = { ...result, playerTime: finishTime ?? result.playerTime + this.nearbyTimingOffset }
+    nearby.finish(result.playerTime)
+    return result
+  }
+
+  private finishPlayerRun(result: RaceResult, state: RaceState): RaceResult {
+    if (result.outcome === 'finished' && state.vehicles.some(isRivalRacing)) {
+      this.rivalFinishRemaining = RIVAL_FINISH_SECONDS
+      result = { ...result, rivalsFinishing: true }
+    }
+    result = this.saveFinishedGhost(result, state)
+    this.dependencies.feedback.silenceContinuous()
+    this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
+    this.recording = null
+    return result
+  }
+
+  private saveFinishedGhost(result: RaceResult, state: RaceState): RaceResult {
+    const { track, setup } = this.current
+    const player = state.vehicles.find((vehicle) => vehicle.player)
+    const store = this.dependencies.ghostStore
+    if (!track || !setup || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
+        !player || !store || result.outcome !== 'finished' || result.playerTime === null) return result
+    const frames = this.recording?.finish(player, result.playerTime)
+    if (!frames) return result
+    const splits = this.timing.complete(setup.laps)
+    this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
+      run: { car: setup.car, time: result.playerTime, frames,
+        ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
+    const previous = store.load(track, setup)
+    const saved = store.record(track, setup, result.playerTime, frames, splits)
+    const best = store.load(track, setup)
+    const failed = !saved && (!previous || result.playerTime < previous.time)
+    return { ...result, ghostSaved: saved, ghostSaveFailed: failed, ...(best ? { savedGhostTime: best.time } : {}) }
+  }
+
+  private emitPositionChange(snapshot: RaceSessionSnapshot): void {
+    const previous = this.current.telemetry
+    const current = snapshot.telemetry
+    const positionKnown = snapshot.setup?.mode === 'normal' ||
+      (snapshot.setup?.mode === 'nearby' && previous.positionKnown && current.positionKnown)
+    if (!positionKnown || previous.phase !== 'running' || current.phase !== 'running' || current.elapsed < 0.7 ||
+        current.vehicleCount <= 1 || previous.position === current.position || current.elapsed - this.lastPositionCueAt < 0.65) return
+    this.lastPositionCueAt = current.elapsed
+    this.dependencies.feedback.handle({ type: 'position-change',
+      direction: current.position < previous.position ? 'gain' : 'loss', place: current.position })
+  }
+
+  private advanceCountdown(state: RaceState, deltaSeconds: number): CountdownAdvance {
+    const nearbyElapsed = this.startsAt === undefined ? undefined : (this.monotonicNow() - this.startsAt) / 1000
+    if (state.phase !== 'countdown') return { state, nearbyElapsed, runningTime: deltaSeconds, changed: false }
+    const previousCue = countdownCue(state.countdown)
+    // Wait until the first real frame before starting local countdown audio.
+    if (this.localCountdownCuePending) {
+      this.localCountdownCuePending = false
+      this.dependencies.feedback.handle({ type: 'countdown', cue: previousCue })
+    }
+    const remaining = nearbyElapsed === undefined ? state.countdown - deltaSeconds : -nearbyElapsed
+    const countdown = Math.max(0, remaining)
+    const cue = countdownCue(countdown)
+    if (cue !== previousCue) this.dependencies.feedback.handle({ type: 'countdown', cue })
+    const runningTime = Math.min(deltaSeconds, Math.max(0, -remaining))
+    if (this.startsAt !== undefined) this.nearbyTimingOffset = Math.max(0, -remaining - runningTime)
+    return { state: { ...state, countdown, phase: cue === 'go' ? 'running' : 'countdown' }, nearbyElapsed, runningTime, changed: true }
+  }
+
+  private stepRaceTicks(state: RaceState, input: DriverInput, nearby: RaceSessionDependencies['nearby']): RaceTickProgress {
+    const progress: RaceTickProgress = {
+      state, events: [], stepped: false, peakShake: 0, peakLanding: 0,
+      boostIgnited: false, nearbyFinishTime: undefined,
+    }
+    while (progress.state.phase === 'running' && this.remainder + 1e-10 >= RACE_TICK_SECONDS) {
+      const tickInput = progress.stepped ? { ...input, boostRequested: false } : input
+      const result = this.stepOneRaceTick(progress.state, tickInput, nearby)
+      progress.state = result.state
+      progress.events.push(...result.events)
+      progress.boostIgnited ||= result.boostIgnited
+      progress.peakLanding = Math.max(progress.peakLanding, result.peakLanding)
+      progress.nearbyFinishTime = result.nearbyFinishTime ?? progress.nearbyFinishTime
+      progress.peakShake = Math.max(progress.peakShake, progress.state.cameraHints.shake)
+      progress.stepped = true
+    }
+    return progress
+  }
+
+  private stepOneRaceTick(state: RaceState, input: DriverInput, nearby: RaceSessionDependencies['nearby']): RaceTickResult {
+    const before = state.vehicles.find((vehicle) => vehicle.player)
+    const next = this.step(state, input, RACE_TICK_SECONDS, this.dependencies.random)
+    this.previousPresentationTick = state
+    this.presentationDiscontinuities = new Set(next.events.flatMap((event) =>
+      event.type === 'vehicle-recovered' ? [event.vehicleId] : [],
+    ))
+    state = next.state
+    const player = state.vehicles.find((vehicle) => vehicle.player)
+    const boostIgnited = before?.driftBoost?.phase !== 'active' && player?.driftBoost?.phase === 'active'
+    if (player?.manualRecoveryUntilTick === state.tick && state.phase === 'running') {
+      this.dependencies.feedback.handle({ type: 'countdown', cue: 'go' })
+    }
+    if (before && player && player.lap === before.lap && player.nextSector < before.nextSector) this.timing.abandonLap(player.lap)
+    const nearbyFinishTime = this.processPlayerEvents(next, state, before, player, nearby)
+    this.diagnostics?.record(state, next.events, input)
+    if (player && state.phase !== 'finished') this.recording?.sample(player, state.elapsed)
+    const peakLanding = before && player && !before.grounded && player.grounded ? player.landingIntensity : 0
+    this.remainder = Math.max(0, this.remainder - RACE_TICK_SECONDS)
+    return { state, events: next.events, boostIgnited, peakLanding, nearbyFinishTime }
+  }
+
+  private processPlayerEvents(
+    next: ReturnType<RaceStep>, state: RaceState, before: RaceState['vehicles'][number] | undefined,
+    player: RaceState['vehicles'][number] | undefined, nearby: RaceSessionDependencies['nearby'],
+  ): number | undefined {
+    let nearbyFinishTime: number | undefined
+    let playerGateIndex = 0
+    for (const event of next.events) {
+      if (event.type === 'vehicle-recovered' && event.vehicleId === player?.id) {
+        this.timing.recover()
+        nearby?.recovered()
+        if (before && player) this.recording?.recover(before, player, state.elapsed)
+      } else if (event.type === 'gate-crossed' && event.vehicleId === player?.id) {
+        const time = this.startsAt === undefined ? event.time : event.time + this.nearbyTimingOffset -
+          (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
+        this.timing.accept(event.lap, event.gate, time)
+        if (this.startsAt !== undefined && state.phase === 'finished' && event.gate === (state.timingGates?.length ?? 0) + 1) {
+          nearbyFinishTime = time
+        }
+      }
+    }
+    return nearbyFinishTime
   }
 
   private advanceFinishingRivals(state: RaceState, deltaSeconds: number): void {
