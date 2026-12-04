@@ -5,11 +5,11 @@ import { buildLampLights, LAMP_LIGHT_PROFILE, type LampLight, type LampPost } fr
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { chunkSpatialItems } from '@/phaser/rendering/raceTerrainChunks'
 import { getNightHeadlightBeam, NIGHT_HEADLIGHT } from '@/presentation/nightLighting'
+import { buildHeadlightMesh, RACE_BEAM_SCALE, type HeadlightBlocker, type HeadlightMesh } from './headlightOcclusion'
 
 // Race uses additive blending; keep its exposure below the flyover's normal
 // alpha compositing without changing the shared headlight texture.
 const RACE_BEAM_ALPHA = 0.62
-const RACE_BEAM_SCALE = 0.88
 
 const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v2'
 
@@ -20,14 +20,17 @@ const NIGHT_BEAM_KEY = 'trackforge-headlight-beam-v2'
  */
 export class NightBeamRenderer {
   private readonly beams: Phaser.GameObjects.Image[] = []
+  private shadowBeam: Phaser.GameObjects.Mesh2D | undefined
+  private readonly mesh: HeadlightMesh = { vertices: [], indices: [] }
 
   constructor(private readonly scene: Phaser.Scene, private readonly beamBlendMode: number) {}
 
-  render(vehicles: readonly VehicleLightTransform[]): void {
+  render(vehicles: readonly VehicleLightTransform[], playerIndex = -1, blockers: readonly HeadlightBlocker[] = []): void {
     if (vehicles.length > 0 && !this.scene.textures.exists(NIGHT_BEAM_KEY)) {
       this.scene.textures.addCanvas(NIGHT_BEAM_KEY, getNightHeadlightBeam())
     }
 
+    this.shadowBeam?.setVisible(false)
     vehicles.forEach((vehicle, index) => {
       let beam = this.beams[index]
       if (!beam) {
@@ -41,12 +44,16 @@ export class NightBeamRenderer {
       }
       const frontX = (vehicle.headlights[0].x + vehicle.headlights[1].x) / 2
       const frontY = (vehicle.headlights[0].y + vehicle.headlights[1].y) / 2
-      beam.setPosition(
-        frontX - Math.cos(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE,
-        frontY - Math.sin(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE,
-      )
-      beam.setRotation(vehicle.angle)
-      beam.setVisible(true)
+      const x = frontX - Math.cos(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE
+      const y = frontY - Math.sin(vehicle.angle) * NIGHT_HEADLIGHT.sourceX * RACE_BEAM_SCALE
+      const clipped = index === playerIndex && blockers.length > 0 &&
+        buildHeadlightMesh(this.mesh, { x, y }, vehicle.angle, blockers)
+      if (clipped) {
+        this.renderShadowBeam(x, y, vehicle.angle)
+        beam.setVisible(false)
+      } else {
+        beam.setPosition(x, y).setRotation(vehicle.angle).setVisible(true)
+      }
     })
 
     for (let index = vehicles.length; index < this.beams.length; index++) {
@@ -54,7 +61,21 @@ export class NightBeamRenderer {
     }
   }
 
+  private renderShadowBeam(x: number, y: number, angle: number): void {
+    if (!this.shadowBeam) {
+      this.shadowBeam = this.scene.add.mesh2d(x, y, NIGHT_BEAM_KEY, this.mesh.vertices, this.mesh.indices)
+        .setDepth(WORLD_RENDER_DEPTH.nightBeam)
+        .setBlendMode(this.beamBlendMode)
+        .setAlpha(RACE_BEAM_ALPHA)
+    }
+    this.shadowBeam.vertices = this.mesh.vertices
+    this.shadowBeam.indices = this.mesh.indices
+    this.shadowBeam.setPosition(x, y).setRotation(angle).setVisible(true)
+  }
+
   destroy(): void {
+    this.shadowBeam?.destroy()
+    this.shadowBeam = undefined
     for (const beam of this.beams) beam.destroy()
     this.beams.length = 0
   }
