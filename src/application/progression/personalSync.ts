@@ -7,6 +7,7 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { GhostRun } from '@/application/race/ghostReplay'
+import { CloudHttpError } from './cloudHttp'
 
 interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'> {
   mergeCloudScores(trackId: Track['id'], value: unknown): boolean
@@ -92,6 +93,7 @@ export class PersonalSync {
       ghost: readHashes(manifest.pendingWrites?.ghost),
     }
     let uploaded = 0, downloaded = 0, conflicts = 0
+    const oversized: Partial<Record<PersonalSyncKind, number>> = {}
     const check = () => {
       signal?.throwIfAborted()
       if (cloud.accountEpoch?.() !== epoch || cloud.snapshot()?.userId !== owner || (!recoverMissing && this.storage.get(consentKey) !== owner) || !this.canApply()) {
@@ -219,7 +221,19 @@ export class PersonalSync {
         }
         pending[kind].set(itemKey, hash)
         checkpoint()
-        const item = await cloud.uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+        let item: PersonalSyncItem
+        try {
+          item = await cloud.uploadPersonal(kind, itemKey, content, signal, latest.get(itemKey)?.hash ?? null)
+        } catch (error) {
+          check()
+          if (!(error instanceof CloudHttpError) || error.status !== 413) throw error
+          // A confirmed rejection did not create a remote version. Remove the
+          // durable in-flight marker so restart cannot mistake it for an ack.
+          pending[kind].delete(itemKey)
+          checkpoint()
+          oversized[kind] = (oversized[kind] ?? 0) + 1
+          continue
+        }
         check()
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
@@ -231,8 +245,17 @@ export class PersonalSync {
       check()
       emit(1, 'Synchronized ' + label)
     }
-    return 'Cloud sync: ' + uploaded + ' uploaded, ' + downloaded + ' restored.' +
+    const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
       (conflicts ? ' ' + conflicts + ' track conflict(s); local and cloud edits retained separately; manual resolution required.' : '')
+    if (Object.keys(oversized).length) {
+      const failed = (['track', 'score', 'ghost'] as const)
+        .filter(kind => oversized[kind])
+        .map(kind => (oversized[kind] ?? 0) + ' ' + kind + ' item(s)')
+        .join(', ')
+      throw new Error('Cloud sync partially completed: ' + summary + ' HTTP 413 prevented uploading ' + failed +
+        '. Your local data is intact.')
+    }
+    return 'Cloud sync: ' + summary
   }
 }
 
