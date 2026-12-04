@@ -3,7 +3,12 @@ import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
 
 const DAY_MS = 86_400_000
-export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / DAY_MS
+export const WEEKLY_ROTATION_FEATURE = {
+  kind: 'weekly-rotation', id: 'world-cup-rotation',
+  definition: { startWeek: Date.UTC(2026, 10, 30) / DAY_MS, firstCycle: ['blue', 'yellow', 'green', 'red'], cycle: CAR_IDS },
+  preview: { mode: 'calendar' },
+} as const satisfies SeasonalFeature<'weekly-rotation'>
+export const WEEKLY_CUP_START = WEEKLY_ROTATION_FEATURE.definition.startWeek
 export interface CupReward {
   readonly skinId: VehicleSkinId
   readonly topRank: number
@@ -32,7 +37,8 @@ export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
 export const WEEKLY_EVENTS = WEEKLY_EVENT_FEATURES.map(feature => feature.definition)
 
 // The first standard cycle was explicitly reordered; later cycles retain CAR_IDS.
-const FIRST_STANDARD_CYCLE: readonly CarId[] = ['blue', 'yellow', 'green', 'red']
+const FIRST_STANDARD_CYCLE: readonly CarId[] = WEEKLY_ROTATION_FEATURE.definition.firstCycle
+const STANDARD_CYCLE = WEEKLY_ROTATION_FEATURE.definition.cycle
 
 export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[]) {
   const entries = new Map<number, WeeklyEventDefinition>()
@@ -64,8 +70,8 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
       const override = entries.get(week)?.car
       if (override) return override
       const slot = Math.floor((week - WEEKLY_CUP_START) / 7) - specialWeeks.filter(date => date < week).length
-      const index = ((slot % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
-      const car = (slot >= 0 && slot < FIRST_STANDARD_CYCLE.length ? FIRST_STANDARD_CYCLE[slot] : CAR_IDS[index])
+      const index = ((slot % STANDARD_CYCLE.length) + STANDARD_CYCLE.length) % STANDARD_CYCLE.length
+      const car = (slot >= 0 && slot < FIRST_STANDARD_CYCLE.length ? FIRST_STANDARD_CYCLE[slot] : STANDARD_CYCLE[index])
       if (!car) throw new Error('Invalid featured Cup week')
       return car
     },

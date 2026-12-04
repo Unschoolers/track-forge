@@ -1,7 +1,8 @@
+import { WEEKLY_PAINT_BOOST_FEATURE } from './carPaint.js'
 import { CAR_IDS } from '../carId.js'
 import { RACER_CARD_FEATURES, RACER_CARD_RARITIES, racerCardOutfit } from './racerCards.js'
 import { VEHICLE_SKIN_FEATURES, type VehicleSkinId } from './vehicleSkins.js'
-import { WEEKLY_EVENT_FEATURES } from '../race/weeklyEvents.js'
+import { WEEKLY_EVENT_FEATURES, WEEKLY_ROTATION_FEATURE } from '../race/weeklyEvents.js'
 import { PODIUM_AVATAR_FEATURE } from './outfits.js'
 import type { SeasonalFeature, SeasonalFeatureKind } from './seasonalFeature.js'
 
@@ -12,6 +13,8 @@ export function seasonalFeatureRegistry(quests: readonly SeasonalFeature<'season
     'racer-card': RACER_CARD_RARITIES.map(rarity => RACER_CARD_FEATURES[rarity]),
     'podium-avatar': [PODIUM_AVATAR_FEATURE],
     'weekly-cup': WEEKLY_EVENT_FEATURES,
+    'weekly-rotation': [WEEKLY_ROTATION_FEATURE],
+    'paint-boost': [WEEKLY_PAINT_BOOST_FEATURE],
     'seasonal-quest': quests,
   } satisfies { [K in SeasonalFeatureKind]: readonly SeasonalFeature<K>[] }
   const features: SeasonalFeature[] = Object.values(sources).flat()

@@ -1,3 +1,4 @@
+import type { SeasonalFeature } from './seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 import { weeklyCalendar } from '../race/weeklyEvents.js'
 
@@ -40,15 +41,18 @@ export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefin
   return PAINT_UNLOCK_COSTS[palette.indexOf(paint)]
 }
 
-const NORMAL_DROP_RATES = [70, 20, 9, 1] as const
-const FEATURED_DROP_RATES = [68, 20, 9, 3] as const
+export const WEEKLY_PAINT_BOOST_FEATURE = {
+  kind: 'paint-boost', id: 'featured-paint',
+  definition: { normal: [70, 20, 9, 1], featured: [68, 20, 9, 3] },
+  preview: { mode: 'featured-car' },
+} as const satisfies SeasonalFeature<'paint-boost'>
 /** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
 export function featuredPaintCar(weeklyId: number): CarId {
   return weeklyCalendar.featuredCar(weeklyId)
 }
 
 function paintDropRates(car: CarId, featured: CarId): readonly number[] {
-  return car === featured ? FEATURED_DROP_RATES : NORMAL_DROP_RATES
+  return car === featured ? WEEKLY_PAINT_BOOST_FEATURE.definition.featured : WEEKLY_PAINT_BOOST_FEATURE.definition.normal
 }
 
 export function paintRarity(car: CarId, paint: PaintColor) {

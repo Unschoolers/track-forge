@@ -1,3 +1,4 @@
+import { CAR_PALETTE, PAINT_RARITIES, paintDropRate } from '@/domain/progression/carPaint'
 import { seasonalFeatureRegistry, isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { visitSeasonalFeature, type SeasonalFeature, type SeasonalFeatureAdapters } from '@/domain/progression/seasonalFeature'
 import { advanceSeasonalQuestCount, seasonalAvatarReward } from '@/domain/progression/seasonalQuest'
@@ -91,6 +92,37 @@ function questPreview(feature: SeasonalFeature<'seasonal-quest'>, reveal: Reveal
   return section
 }
 
+function rotationPreview(feature: SeasonalFeature<'weekly-rotation'>): HTMLElement {
+  const section = createUiSurface('section', 'admin-case', 'dense')
+  section.append(element('h3', '', 'Weekly Cup rotation'))
+  const result = element('p', 'modal-subtitle')
+  let week = feature.definition.startWeek
+  const render = () => {
+    const cup = weeklyCup(week)
+    result.textContent = new Date(cup.startsAt).toISOString().slice(0, 10) + ' · ' + cup.title +
+      ' · ' + CAR_SPECS[cup.car].name + ' · ' + cup.trackIds.join(' · ')
+  }
+  const next = button('Next week', 'lab-rotation-next', () => { week += 7; render() }, 'tf-menu-action')
+  const reset = button('Reset week', 'lab-rotation-reset', () => { week = feature.definition.startWeek; render() }, 'tf-menu-action')
+  section.append(result, next, reset)
+  render()
+  return section
+}
+
+function paintBoostPreview(feature: SeasonalFeature<'paint-boost'>): HTMLElement {
+  const section = createUiSurface('section', 'admin-case', 'dense')
+  section.append(element('h3', '', 'Weekly paint drop boost'))
+  const result = element('p', 'modal-subtitle')
+  const render = (featured: CarId) => {
+    result.textContent = CAR_IDS.map(car => CAR_SPECS[car].name + ': ' +
+      CAR_PALETTE[car].map((paint, index) => PAINT_RARITIES[index] + ' ' + paintDropRate(car, paint, featured) + '%').join(' · ')).join(' / ')
+  }
+  for (const car of CAR_IDS) section.append(button('Feature ' + CAR_SPECS[car].name, 'lab-boost-' + car, () => render(car), 'tf-menu-action'))
+  section.append(element('p', 'admin-muted', 'Normal: ' + feature.definition.normal.join('/') + '% · Featured: ' + feature.definition.featured.join('/') + '%'), result)
+  render(CAR_IDS[0])
+  return section
+}
+
 /** The exhaustive adapter map is checked by TypeScript whenever a seasonal kind is added. */
 function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
   return {
@@ -109,6 +141,8 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
       return section
     },
     'weekly-cup': feature => cupPreview(feature, reveal),
+    'weekly-rotation': rotationPreview,
+    'paint-boost': paintBoostPreview,
     'seasonal-quest': feature => questPreview(feature, reveal),
   }
 }

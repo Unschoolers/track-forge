@@ -47,6 +47,16 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
     if (!item) throw new Error('Missing preview action: ' + action)
     return item
   }
+  expect(panel.textContent).toContain('Normal: 70/20/9/1% · Featured: 68/20/9/3%')
+  control('lab-boost-yellow').click()
+  const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
+  expect(boost?.textContent).toContain('Super rare 3%')
+  const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
+  const firstWeek = rotation?.textContent
+  control('lab-rotation-next').click()
+  expect(rotation?.textContent).not.toBe(firstWeek)
+  control('lab-rotation-reset').click()
+  expect(rotation?.textContent).toBe(firstWeek)
   expect(control('lab-quest-reveal-winter').disabled).toBe(true)
   control('lab-quest-step-winter').click()
   expect(control('lab-quest-reveal-winter').disabled).toBe(true)
