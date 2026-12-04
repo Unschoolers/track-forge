@@ -794,6 +794,25 @@ describe('AppController', () => {
     expect(store.load()).toEqual({ checkpoint: null, bestPlacement: 1, lineup: DEFAULT_CUP_TRACK_IDS, lastCompleted: cup, pendingPublications: [cup] })
   })
 
+  it('keeps a completed Cup local when the player declines to publish', () => {
+    const values = new Map<string, string>()
+    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    let cup = recordCupResult(createCup(), standings)
+    for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
+    store.save({ checkpoint: cup, bestPlacement: null })
+    const publish = vi.fn()
+    const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'resume-cup' })
+      controller.dispatch({ type: 'next-cup-race', localOnly: true })
+      expect(publish).not.toHaveBeenCalled()
+      expect(store.load()).toMatchObject({ checkpoint: null, lastCompleted: cup, pendingPublications: [cup] })
+      expect(controller.snapshot().overlay.type).toBe('none')
+    } finally { controller.destroy() }
+  })
+
   it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
     const values = new Map<string, string>()
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })

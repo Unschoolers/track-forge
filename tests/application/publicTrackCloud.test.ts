@@ -12,12 +12,12 @@ it('publishes authenticated content and rejects an acknowledgement with the wron
   const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
   await client.signIn()
   fetcher.mockResolvedValueOnce(Response.json(await listing()))
-  await expect(client.publishPublicTrack('local-1', content)).resolves.toMatchObject({ revision: await personalHash(content) })
+  await expect(client.publishPublicTrack('local-1', content, '2026-12-03')).resolves.toMatchObject({ revision: await personalHash(content) })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public', expect.objectContaining({
-    method: 'POST', credentials: 'omit', body: JSON.stringify({ localTrackId: 'local-1', content }),
+    method: 'POST', credentials: 'omit', body: JSON.stringify({ localTrackId: 'local-1', content, policyVersion: '2026-12-03' }),
   }))
   fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), revision: 'b'.repeat(64) }))
-  await expect(client.publishPublicTrack('local-1', content)).rejects.toThrow('checksum')
+  await expect(client.publishPublicTrack('local-1', content, '2026-12-03')).rejects.toThrow('checksum')
 })
 
 it('lists validated listings and downloads only content matching the advertised digest', async () => {
@@ -54,7 +54,7 @@ it('does not publish under a different account if the user switches during hashi
   let release!: (value: ArrayBuffer) => void
   digest.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   try {
-    const pending = client.publishPublicTrack('local-1', content)
+    const pending = client.publishPublicTrack('local-1', content, '2026-12-03')
     await client.signOut()
     fetcher.mockResolvedValueOnce(Response.json({ userId: 'other-player', progress: null }))
     await client.signIn()

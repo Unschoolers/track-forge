@@ -1,3 +1,4 @@
+import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
@@ -50,6 +51,11 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let searchQuery = ''
   let pageIndex = 0
   let pageStarts: (string | undefined)[] = [undefined]
+  let safetyItem: string | undefined
+  let reportKind: CommunityReportKind | undefined
+  let blockedCreators: readonly BlockedCreator[] | undefined
+  const blockedPanel = createUiSurface('section', 'market-safety-panel')
+  blockedPanel.setAttribute('aria-label', 'Blocked creators')
   const items: PublicTrackListing[] = []
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === owner && client.snapshot()?.trackBackupsAllowed === true
   const run = (operation: () => Promise<void>) => {
@@ -157,8 +163,83 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const searchRow = element('div', 'market-search-row')
   searchRow.append(search, searchSubmit)
   updateSearchToggle()
+  const manageBlocked = createMenuAction('Blocked creators', 'market-blocked-creators', () => {
+    if (busy) return
+    if (blockedCreators) { blockedCreators = undefined; render(); return }
+    run(async () => {
+      blockedCreators = await marketClient.listBlockedCreators!()
+      status.textContent = ''
+    })
+  })
   toolbar.append(tabs, refresh, searchToggle, searchRow)
-  frame.body.append(toolbar, status, list, pagination)
+  if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) toolbar.append(manageBlocked)
+  frame.body.append(toolbar, status, blockedPanel, list, pagination)
+  function safetyControls(item: PublicTrackListing): HTMLElement {
+    const group = element('div', 'market-safety-actions')
+    const expanded = safetyItem === item.trackId
+    const toggle = createMenuAction('Report or block', 'market-safety-' + item.trackId, () => {
+      safetyItem = expanded ? undefined : item.trackId
+      reportKind = undefined
+      render()
+      list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
+    })
+    toggle.disabled = busy
+    toggle.setAttribute('aria-expanded', String(expanded))
+    group.append(toggle)
+    if (!expanded) return group
+    if (marketClient.reportPublicTrack) {
+      for (const kind of ['track', 'creator'] as const) {
+        const choose = createMenuAction(kind === 'track' ? 'Report track' : 'Report creator', 'market-report-' + kind + '-' + item.trackId, () => {
+          reportKind = kind
+          render()
+          list.querySelector<HTMLElement>('[data-action="market-report-reason-' + item.trackId + '"]')?.focus()
+        })
+        choose.disabled = busy
+        choose.setAttribute('aria-pressed', String(reportKind === kind))
+        group.append(choose)
+      }
+      if (reportKind) {
+        const kind = reportKind
+        const reason = element('select', 'market-report-reason')
+        reason.dataset.action = 'market-report-reason-' + item.trackId
+        reason.setAttribute('aria-label', 'Reason for reporting ' + item.name)
+        for (const [code, label] of COMMUNITY_REPORT_REASONS) {
+          const option = element('option', '', label)
+          option.value = code
+          reason.append(option)
+        }
+        const send = createMenuAction('Send report', 'market-report-send-' + item.trackId, () => {
+          const code = COMMUNITY_REPORT_REASONS.find(([value]) => value === reason.value)?.[0]
+          if (!code) return
+          run(async () => {
+            await marketClient.reportPublicTrack!(item.trackId, item.revision, kind, code)
+            safetyItem = undefined
+            reportKind = undefined
+            status.textContent = 'Report sent for review.'
+          })
+        })
+        reason.disabled = busy
+        send.disabled = busy
+        group.append(reason, send)
+      }
+    }
+    if (marketClient.blockPublicCreator) {
+      const block = createMenuAction('Block creator', 'market-block-' + item.trackId, () => run(async () => {
+        await marketClient.blockPublicCreator!(item.trackId)
+        items.length = 0
+        safetyItem = undefined
+        reportKind = undefined
+        pageIndex = 0
+        pageStarts = [undefined]
+        await load()
+        if (blockedCreators && marketClient.listBlockedCreators) blockedCreators = await marketClient.listBlockedCreators()
+        status.textContent = 'Creator blocked. Manage this under Blocked creators.'
+      }))
+      block.disabled = busy
+      group.append(block)
+    }
+    return group
+  }
   function render(): void {
     search.disabled = busy
     searchToggle.disabled = busy
@@ -170,6 +251,26 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       control.disabled = busy
     }
     refresh.disabled = busy
+    manageBlocked.disabled = busy
+    manageBlocked.setAttribute('aria-expanded', String(Boolean(blockedCreators)))
+    blockedPanel.hidden = !blockedCreators
+    blockedPanel.replaceChildren()
+    if (blockedCreators) {
+      blockedPanel.append(element('h3', 'market-track-title', 'Blocked creators'))
+      if (!blockedCreators.length) blockedPanel.append(element('p', 'modal-subtitle', 'No blocked creators.'))
+      for (const creator of blockedCreators) {
+        const unblock = createMenuAction('Unblock ' + creator.name, 'market-unblock-' + creator.key, () => run(async () => {
+          await marketClient.unblockPublicCreator!(creator.key)
+          blockedCreators = await marketClient.listBlockedCreators!()
+          pageIndex = 0
+          pageStarts = [undefined]
+          await load()
+          status.textContent = 'Creator unblocked.'
+        }))
+        unblock.disabled = busy
+        blockedPanel.append(unblock)
+      }
+    }
     pagination.hidden = pageIndex === 0 && !cursor
     previous.disabled = busy || pageIndex === 0
     more.disabled = busy || !cursor
@@ -224,6 +325,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         }))
         download.disabled = busy
         actions.append(download)
+        if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) actions.append(safetyControls(item))
       } else {
         actions.append(element('span', 'market-owned-label', 'Published by you'))
       }
@@ -257,6 +359,14 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   info.append(state, element('p', 'modal-subtitle', 'Publishing makes a signed read-only copy of this track and its creator ghost available to the community.'))
   const requirement = !validation.ready ? validation.message : !ghost ? 'Complete a race on this track to save a creator ghost before publishing.' : ''
   if (requirement) info.append(element('p', 'market-requirement', requirement))
+  const rules = element('p', 'modal-subtitle', COMMUNITY_POLICY)
+  const consent = element('input', 'market-policy-check')
+  consent.type = 'checkbox'
+  consent.dataset.action = 'publication-accept-rules'
+  const acceptance = element('label', 'market-policy-acceptance')
+  acceptance.append(consent, element('span', '', 'I accept the community rules'))
+  consent.addEventListener('change', render)
+  info.append(rules, acceptance)
   let published: PublicTrackListing | null = null
   let loaded = false
   let busy = false
@@ -278,12 +388,13 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   }
   const refresh = createMenuAction('Retry status', 'publication-refresh', () => run(load))
   const publish = createMenuAction('Publish track', 'publication-publish', () => run(async () => {
-    if (!loaded || requirement || !ghost) return
+    if (!loaded || requirement || !ghost || !consent.checked) return
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
-    const item = await client.publishPublicTrack!(track.id, content)
+    const item = await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
     published = item
+    consent.checked = false
     status.textContent = 'Published to the marketplace.'
   }), 'primary')
   const unpublish = button('Unpublish', 'publication-unpublish', () => run(async () => {
@@ -296,7 +407,8 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
   function render(): void {
     state.textContent = !loaded ? 'Checking publication' : published ? 'Published' : 'Not published'
     publish.textContent = published ? 'Update publication' : 'Publish track'
-    publish.disabled = busy || !loaded || Boolean(requirement)
+    consent.disabled = busy || !loaded || Boolean(requirement)
+    publish.disabled = consent.disabled || !consent.checked
     unpublish.hidden = !published
     unpublish.disabled = busy
     refresh.hidden = loaded
