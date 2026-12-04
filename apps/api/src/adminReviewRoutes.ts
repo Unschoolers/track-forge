@@ -1,5 +1,4 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
-import { verifyGoogleUser } from './auth.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
 import { cosmosPublicContentSafety } from './publicContentSafety.js'
@@ -11,15 +10,8 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { cupRevision, readCupReviewMetadata } from './cupContentSafety.js'
 import type { Report } from './publicContentSafety.js'
 
-export const ADMIN_ORIGIN = 'https://unschoolers.github.io'
-
-/** Dedicated Google OAuth web audience and immutable subject; never authorize by email or Origin alone. */
-export async function authorizeModerator(request: HttpRequest): Promise<void> {
-  const clientId = process.env.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID?.trim()
-  const owner = process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim()
-  if (!clientId || !/^[0-9]{1,128}$/.test(owner ?? '')) throw new HttpError(503, 'Moderation dashboard is not configured.')
-  if (await verifyGoogleUser(request, clientId) !== owner) throw new HttpError(403, 'Administrator access required.')
-}
+import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
+export { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 
 function distinctEvidence(members: readonly Report[]): Report[] {
   // The sorted members determine the original evidence order, even if later

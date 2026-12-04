@@ -25,6 +25,7 @@ export interface CloudProgress {
 }
 export interface CloudAccount {
   readonly userId: string
+  readonly featureLab?: boolean
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
@@ -859,6 +860,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.acceptedSequence = sequence
     this.userId = userId
     this.account = { userId, progress,
+      ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
       ...(transaction ? { transaction } : {}),
       ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
