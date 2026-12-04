@@ -42,6 +42,10 @@ export interface GhostContentStore {
   read(key: string): Promise<string | null>
 }
 
+function supportedBackupVersion(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 6
+}
+
 /** Preserve the exact exported file. Envelope validation is NOT geometry
  * validation or authorship proof. Never publish or rank from this input. */
 export function describeBackup(userId: string, content: string, now: number): TrackBackupRevision {
@@ -49,15 +53,14 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   let envelope: unknown
   try { envelope = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track JSON.') }
   if (!object(envelope) || !['trackforge-track', 'trackforge-track-reply'].includes(String(envelope.format)) ||
-      typeof envelope.formatVersion !== 'number' || !Number.isSafeInteger(envelope.formatVersion) ||
-      envelope.formatVersion < 1 || envelope.formatVersion > 6) throw new HttpError(400, 'Unsupported track export envelope.')
+      !supportedBackupVersion(envelope.formatVersion)) throw new HttpError(400, 'Unsupported track export envelope.')
   // Replies preserve the signed original verbatim; use its track metadata for grouping.
   let source: unknown = envelope
   if (envelope.format === 'trackforge-track-reply') {
     if (envelope.formatVersion !== 1 || typeof envelope.original !== 'string') throw new HttpError(400, 'Missing original track.')
     try { source = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid original track.') }
   }
-  if (!object(source) || source.format !== 'trackforge-track' || typeof source.formatVersion !== 'number' || !Number.isSafeInteger(source.formatVersion) || source.formatVersion < 1 || source.formatVersion > 6 || !object(source.track)) throw new HttpError(400, 'Missing track.')
+  if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(400, 'Missing track.')
   const track = source.track
   if (typeof track.id !== 'string' || !track.id.trim() || track.id.length > 256 ||
       typeof track.name !== 'string' || !track.name.trim() || track.name.length > 128 ||
