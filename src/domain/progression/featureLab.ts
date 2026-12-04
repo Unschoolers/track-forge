@@ -19,7 +19,7 @@ export function featureLabCatalog() {
     cards: CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => ({
       id: racerCardOutfit(car, rarity), car, rarity, rank: FEATURE_LAB_CARD_RANKS[rarity], entrants: FEATURE_LAB_CARD_ENTRANTS,
     }))),
-    skins: (Object.keys(FEATURE_LAB_SKINS) as VehicleSkinId[]).map(id => ({ id, ...VEHICLE_SKINS[id], ...FEATURE_LAB_SKINS[id] })),
+    skins: (Object.keys(FEATURE_LAB_SKINS) as VehicleSkinId[]).map(id => ({ id: id as VehicleSkinId, ...VEHICLE_SKINS[id], ...FEATURE_LAB_SKINS[id] })),
     weeklyEvents: WEEKLY_EVENTS,
   }
 }
