@@ -461,6 +461,26 @@ function appendUpperHillItems(items: TerrainBitmapItem[], surface: TrackGeometry
   }
 }
 
+function appendHillPrimitives(items: TerrainBitmapItem[], surface: TrackGeometry['path']['terrainSurface'], part: 'all' | 'water' | 'hill', regionalCache?: RegionalTerrainMeshCache): void {
+  const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
+    ? []
+    : buildTerrainPresentation(surface, 'full', regionalCache)
+  for (const primitive of hillPrimitives) {
+    if (primitive.kind === 'hill-slope') {
+      const level = elevationLevelForHeight(primitive.height)
+      for (const facet of primitive.facets) {
+        items.push({ kind: 'slope', ...facet, level })
+        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
+      }
+    } else if (primitive.kind === 'hill-plateau') {
+      const level = elevationLevelForHeight(primitive.height)
+      if (level > 1) {
+        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
+      }
+    }
+  }
+}
+
 export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = false, part: 'all' | 'water' | 'hill' = 'all', regionalCache?: RegionalTerrainMeshCache): Map<string, TerrainBitmapItem[]> {
   const surface = geometry.path.terrainSurface
   const items: TerrainBitmapItem[] = []
@@ -493,23 +513,7 @@ export function terrainBitmapIndex(geometry: TrackGeometry, includeShadows = fal
     }
     appendUpperHillItems(items, surface)
   }
-  const hillPrimitives = part === 'water' || !surface.contours.some(contour => contour.kind === 'hill')
-    ? []
-    : buildTerrainPresentation(surface, 'full', regionalCache)
-  for (const primitive of hillPrimitives) {
-    if (primitive.kind === 'hill-slope') {
-      const level = elevationLevelForHeight(primitive.height)
-      for (const facet of primitive.facets) {
-        items.push({ kind: 'slope', ...facet, level })
-        if (level > 1) items.push({ kind: 'hill-mask', triangle: facet.triangle, level })
-      }
-    } else if (primitive.kind === 'hill-plateau') {
-      const level = elevationLevelForHeight(primitive.height)
-      if (level > 1) {
-        for (const triangle of primitive.triangles) items.push({ kind: 'hill-mask', triangle, level })
-      }
-    }
-  }
+  appendHillPrimitives(items, surface, part, regionalCache)
   return indexBitmapItems(items, item => 'segment' in item
     ? [item.segment.start, item.segment.end] : item.triangle, Math.max(WATER_SHALLOW_RADIUS, HILL_FIELD_PADDING) + 2)
 }
