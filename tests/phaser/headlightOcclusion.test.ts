@@ -52,6 +52,8 @@ describe('headlight occlusion', () => {
     expect(buildHeadlightMesh(rotated, { x: 100, y: 200 }, Math.PI / 2,
       [{ ...car, x: 100, y: 270, angle: Math.PI / 2 }])).toBe(true)
     expect(rotated.vertices).toHaveLength(first.vertices.length)
-    rotated.vertices.forEach((v, i) => expect(v).toBeCloseTo(first.vertices[i] ?? NaN, 6))
+    for (const [i, v] of rotated.vertices.entries()) {
+      expect(v).toBeCloseTo(first.vertices[i] ?? NaN, 6)
+    }
   })
 })
