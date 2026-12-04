@@ -52,7 +52,6 @@ describe('race camera', () => {
     const desktop = { width: 1440, height: 900 }
     expect(comfortCameraZoom(phone)).toBe(1.18)
     expect(comfortCameraZoom(desktop)).toBeGreaterThan(1.5)
-    expect(comfortCameraZoom({ width: 3840, height: 2160 })).toBe(1.8)
     const options = { comfortMode: true, dynamicZoom: true, steering: 1, viewport: desktop }
     const initial = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
     const hints = { target: { x: 150, y: 0 }, preview: [{ x: 0, y: 0 }], roadAngle: 0,
@@ -65,7 +64,21 @@ describe('race camera', () => {
     expect(normal.zoom).toBe(1.18)
   })
 
-  it.each([{ width: 320, height: 640 }, { width: 1440, height: 900 }])(
+  it.each([
+    { width: 1920, height: 1080 },
+    { width: 2048, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 3840, height: 2160 },
+    { width: 7680, height: 4320 },
+  ])('normalizes world coverage at $width × $height logical pixels', (viewport) => {
+    const reference = { width: 1920, height: 1080 }
+    const zoom = comfortCameraZoom(viewport)
+    expect(viewport.height / zoom).toBeCloseTo(reference.height / comfortCameraZoom(reference), 8)
+    expect(viewport.width / zoom).toBeCloseTo(
+      viewport.width / viewport.height * reference.height / comfortCameraZoom(reference), 8)
+  })
+
+  it.each([{ width: 320, height: 640 }, { width: 1440, height: 900 }, { width: 2560, height: 1440 }, { width: 3840, height: 2160 }])(
     'keeps a recovered player visible in comfort mode at $width × $height',
     (viewport) => {
       const options = { comfortMode: true, dynamicZoom: false, steering: 0, viewport }

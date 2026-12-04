@@ -44,17 +44,14 @@ export const COMFORT_CAMERA_TUNING = {
   positionResponse: 5.5,
   lookAheadFraction: 0.5,
   referenceShortSide: 640,
-  maximumZoom: 1.8,
 } as const
 
 /** Constant for a given logical viewport, independent of race speed or curves. */
 export function comfortCameraZoom(viewport?: RaceCameraOptions['viewport']): number {
   const shortSide = viewport ? Math.min(viewport.width, viewport.height) : 0
-  return clamp(
-    RACE_CAMERA_TUNING.fixedZoom * Math.max(1, shortSide / COMFORT_CAMERA_TUNING.referenceShortSide),
-    RACE_CAMERA_TUNING.fixedZoom,
-    COMFORT_CAMERA_TUNING.maximumZoom,
-  )
+  // Keep visible world coverage constant as the logical viewport grows,
+  // including QHD and 4K. A fixed upper zoom cap would expose more terrain.
+  return RACE_CAMERA_TUNING.fixedZoom * Math.max(1, shortSide / COMFORT_CAMERA_TUNING.referenceShortSide)
 }
 
 export function createRaceCamera(

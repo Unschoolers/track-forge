@@ -469,8 +469,10 @@ preference are unchanged. Comfort uses render-only angular velocity capped at
 45°/s and angular acceleration capped at 180°/s², half the normal look-ahead
 target offset, a gentler position response and no landing camera offset or cup
 countdown zoom. Its fixed zoom is 1.18× on viewports with a short side up to 640
-logical pixels, then scales with the short side up to 1.8×. It does not vary with
-speed or curves; resizing the viewport can change it. Keep recovery visibility
+logical pixels, then scales proportionally with the short side without a fixed
+upper cap. Full HD, QHD and 4K viewports of the same aspect ratio show the same
+world coverage; the renderer's pixel ratio is excluded from logical dimensions.
+It does not vary with speed or curves; resizing the viewport can change it. Keep recovery visibility
 clamping, physics, AI, timing and score contracts unchanged. Legacy committed
 preference snapshots default to normal mode. Validate tight bends and recoveries
 on desktop and phone before further comfort tuning; closer framing can also
