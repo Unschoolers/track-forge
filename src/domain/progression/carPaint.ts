@@ -46,6 +46,9 @@ const FEATURED_START_WEEK = Date.UTC(2026, 10, 30) / 86_400_000
 /** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
 export function featuredPaintCar(weeklyId: number): CarId {
   const week = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
+  // One-off Vintage Cup: exchange the December 7 and 21 events only.
+  if (week === 1) return 'yellow'
+  if (week === 3) return 'red'
   const index = ((week % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
   const car = CAR_IDS[index]
   if (!car) throw new Error('Invalid featured paint week')
