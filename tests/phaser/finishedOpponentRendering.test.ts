@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { CAR_IDS, asTrackId } from '@/domain/model'
 import { vehiclePaintColor } from '@/presentation/vehicleArtwork'
+import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { createRace } from '@/domain/race/raceFactory'
 import type { RaceState } from '@/domain/race/raceState'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -11,7 +12,7 @@ import {
   vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
 
-vi.mock('phaser', () => ({ default: { Scene: class {} } }))
+vi.mock('phaser', () => ({ default: { Scene: class {}, WEBGL: 2 } }))
 import { RaceScene } from '@/phaser/scenes/RaceScene'
 
 // Only a main body paint pass represents a car; toppers also use scaling transforms.
@@ -78,6 +79,7 @@ function createRenderingScenario() {
     })),
   }
   let lighting: 'day' | 'night' = 'day'
+  let graphicsQuality: 'low' | 'medium' = 'medium'
   const vehicleGraphics = new RecordingGraphics()
   const upperVehicleGraphics = new RecordingGraphics()
   const shadowGraphics = new RecordingGraphics()
@@ -93,14 +95,14 @@ function createRenderingScenario() {
     effectGraphics: new RecordingGraphics(),
     lowerRaceEffects: new RecordingGraphics(),
     upperRaceEffects: new RecordingGraphics(),
-    snapshot: {},
-    controller: { snapshot: () => ({ preferences: { lighting } }) },
+    snapshot: { preferences: { graphicsQuality } },
+    controller: { snapshot: () => ({ preferences: { lighting, graphicsQuality } }) },
     raceSession: { advance() {}, snapshot: () => ({ state, setup: { lighting } }) },
     controls: {
       consumeBoostRequest: () => false,
       snapshot: () => ({ steering: 0, throttle: 1, braking: false }),
     },
-    game: { loop: { rawDelta: 16 } },
+    game: { loop: { rawDelta: 16 }, renderer: { type: 2 } },
     scale: { width: 800, height: 600 },
     lamps: [],
   }
@@ -116,6 +118,9 @@ function createRenderingScenario() {
     draw: () => RaceScene.prototype.update.call(scene as never, 0, 16),
     setNight: () => {
       lighting = 'night'
+    },
+    setLowQuality: () => {
+      graphicsQuality = 'low'
     },
     finishOpponents: () => {
       state = {
@@ -181,8 +186,15 @@ it('removes finished rivals from both the beam pass and fixture pass', () => {
   const scene = createRenderingScenario()
   scene.setNight()
   scene.draw()
+  const blocker = scene.state().vehicles[1]
+  if (!blocker) throw new Error('Missing opponent fixture')
+  const bounds = vehicleBitmapBounds(blocker.car)
+  const scale = vehicleScaleOnPath(blocker, scene.path)
   expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(
     scene.state().vehicles.map((v) => transformVehicleLights(v.car, v, v.braking, vehicleScaleOnPath(v, scene.path))),
+    0,
+    [{ x: blocker.x + (bounds.x + bounds.width / 2) * scale.x, y: blocker.y, angle: 0,
+      halfLength: bounds.width * scale.x / 2, halfWidth: bounds.height * scale.y / 2 }],
   )
   expect(scene.nightLightGraphics.lightCircles).toHaveLength(16)
 
@@ -202,13 +214,25 @@ it('removes finished rivals from both the beam pass and fixture pass', () => {
       radius: lights.braking ? 9 : 5,
     })),
   ])
-  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(expectedLights)
+  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(expectedLights, 0, [])
   expect(scene.nightLightGraphics.lightOrigins).toEqual([])
   expect(scene.nightLightGraphics.lightCircles).toEqual(expectedFixtures)
 
   // The player's car remains drawn on the medal screen after finishing.
   scene.finishPlayer()
   scene.draw()
-  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(expectedLights)
+  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(expectedLights, 0, [])
   expect(scene.nightLightGraphics.lightCircles).toEqual(expectedFixtures)
+})
+
+it('keeps the lightweight beam path on Low quality', () => {
+  const scene = createRenderingScenario()
+  scene.setNight()
+  scene.setLowQuality()
+  scene.draw()
+  expect(scene.beamRenderer.render).toHaveBeenLastCalledWith(
+    scene.state().vehicles.map(v => transformVehicleLights(v.car, v, v.braking, vehicleScaleOnPath(v, scene.path))),
+    0, [],
+  )
+  expect(scene.nightLightGraphics.lightCircles).toHaveLength(16)
 })
