@@ -203,6 +203,75 @@ export function triangleIntersectsBounds(
     Math.min(a.y, b.y, c.y) <= bounds.bottom
 }
 
+function renderTerrainImpactPrimitive(
+  graphics: Phaser.GameObjects.Graphics,
+  primitive: import('@/phaser/rendering/terrainMesh').TerrainPrimitive,
+  night: boolean,
+  bounds: TerrainPreviewBounds,
+  palette?: EnvironmentPalette,
+): void {
+  const fillPreviewTriangle = (triangle: TerrainTriangle): void => {
+    if (triangleIntersectsBounds(triangle, bounds)) fillTriangle(graphics, triangle)
+  }
+  switch (primitive.kind) {
+    case 'water':
+      graphics.fillStyle(palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6), 0.28)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      break
+    case 'shoreline':
+      break
+    case 'hill-shadow':
+      graphics.fillStyle(0x08120d, night ? 0.1 : 0.14)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      break
+    case 'hill-slope':
+      for (const facet of primitive.facets) {
+        graphics.fillStyle(hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.22)
+        fillPreviewTriangle(facet.triangle)
+      }
+      break
+    case 'hill-plateau':
+      graphics.fillStyle(hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
+      for (const triangle of primitive.triangles) fillPreviewTriangle(triangle)
+      break
+  }
+}
+
+function renderTerrainImpactContours(
+  graphics: Phaser.GameObjects.Graphics,
+  surface: TerrainSurface,
+  night: boolean,
+  bounds: TerrainPreviewBounds,
+  palette?: EnvironmentPalette,
+): void {
+  for (const contour of surface.contours) {
+    const color = contour.kind === 'water'
+      ? palette?.waterShoreline ?? (night ? 0x9bd8e8 : 0x287c9c)
+      : palette?.hillSlope ?? (night ? 0xb1d19f : 0x397a43)
+    graphics.lineStyle(2.5, color, 0.86)
+    for (let index = 0; index < contour.points.length; index += 1) {
+      const start = contour.points[index]
+      const end = contour.points[(index + 1) % contour.points.length]
+      if (!start || !end || !terrainPreviewSegmentIntersectsBounds(start, end, bounds)) continue
+      graphics.lineBetween(start.x, start.y, end.x, end.y)
+    }
+  }
+}
+
+function renderTerrainImpactRoadGrades(
+  graphics: Phaser.GameObjects.Graphics,
+  roadSegments: readonly TerrainPreviewRoadSegment[],
+  night: boolean,
+): void {
+  for (const segment of roadSegments) {
+    const steepening = Math.abs(segment.gradeDelta) > 0.000_1
+    const color = steepening ? night ? 0xffc36c : 0xc96618 : night ? 0xd6c99e : 0x6f5b2e
+    const alpha = Math.min(1, 0.72 + Math.abs(segment.grade) * 4 + Math.abs(segment.heightDelta) / 24)
+    graphics.lineStyle(5, color, alpha)
+    graphics.lineBetween(segment.start.x, segment.start.y, segment.end.x, segment.end.y)
+  }
+}
+
 export function renderTerrainImpactPreview(
   graphics: Phaser.GameObjects.Graphics,
   surface: TerrainSurface,
@@ -211,77 +280,10 @@ export function renderTerrainImpactPreview(
   bounds: TerrainPreviewBounds,
   palette?: EnvironmentPalette,
 ): void {
-  const fillPreviewTriangle = (triangle: TerrainTriangle): void => {
-    if (triangleIntersectsBounds(triangle, bounds)) fillTriangle(graphics, triangle)
-  }
-
   // Impact overlays only need one quad per terrain cell, not four.
   for (const primitive of buildTerrainPresentation(surface, 'overview')) {
-    switch (primitive.kind) {
-      case 'water':
-        graphics.fillStyle(palette?.waterFill ?? (night ? 0x5ca7c2 : 0x2f9fc6), 0.28)
-        for (const triangle of primitive.triangles) {
-          fillPreviewTriangle(triangle)
-        }
-        break
-      case 'shoreline':
-        break
-      case 'hill-shadow':
-        graphics.fillStyle(0x08120d, night ? 0.1 : 0.14)
-        for (const triangle of primitive.triangles) {
-          fillPreviewTriangle(triangle)
-        }
-        break
-      case 'hill-slope':
-        for (const facet of primitive.facets) {
-          graphics.fillStyle(hillColorAtHeight(palette?.hillSlope ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.22)
-          fillPreviewTriangle(facet.triangle)
-        }
-        break
-      case 'hill-plateau':
-        graphics.fillStyle(hillColorAtHeight(palette?.hillPlateau ?? (night ? 0x8cb873 : 0x72bd68), primitive.height), 0.28)
-        for (const triangle of primitive.triangles) {
-          fillPreviewTriangle(triangle)
-        }
-        break
-    }
+    renderTerrainImpactPrimitive(graphics, primitive, night, bounds, palette)
   }
-
-  for (const contour of surface.contours) {
-    const color =
-      contour.kind === 'water'
-        ? palette?.waterShoreline ?? (night ? 0x9bd8e8 : 0x287c9c)
-        : palette?.hillSlope ?? (night ? 0xb1d19f : 0x397a43)
-    graphics.lineStyle(2.5, color, 0.86)
-    for (let index = 0; index < contour.points.length; index += 1) {
-      const start = contour.points[index]
-      const end = contour.points[(index + 1) % contour.points.length]
-      if (
-        !start ||
-        !end ||
-        !terrainPreviewSegmentIntersectsBounds(start, end, bounds)
-      ) {
-        continue
-      }
-      graphics.lineBetween(start.x, start.y, end.x, end.y)
-    }
-  }
-
-  for (const segment of roadSegments) {
-    const steepening = Math.abs(segment.gradeDelta) > 0.000_1
-    const color = steepening
-      ? night ? 0xffc36c : 0xc96618
-      : night ? 0xd6c99e : 0x6f5b2e
-    const alpha = Math.min(
-      1,
-      0.72 + Math.abs(segment.grade) * 4 + Math.abs(segment.heightDelta) / 24,
-    )
-    graphics.lineStyle(5, color, alpha)
-    graphics.lineBetween(
-      segment.start.x,
-      segment.start.y,
-      segment.end.x,
-      segment.end.y,
-    )
-  }
+  renderTerrainImpactContours(graphics, surface, night, bounds, palette)
+  renderTerrainImpactRoadGrades(graphics, roadSegments, night)
 }
