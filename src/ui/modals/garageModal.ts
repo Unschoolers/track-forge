@@ -193,6 +193,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   function update(): void {
     paintTab.hidden = collectionTab.hidden = !paintSnapshot
     if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits') { clearHistory(); activeTab = 'performance' }
+    function updateVehicleArtwork(): void {
     const spec = CAR_SPECS[selected]
     const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
     const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
@@ -225,6 +226,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       choice.dataset.draftState = free > 0 ? 'incomplete' : changed(car) ? 'edited' : 'ready'
       choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : changed(car) ? 'edited' : 'ready'}`)
     }
+    }
+    updateVehicleArtwork()
+    function updateStatRows(): void {
     const available = remaining(selected)
     count.textContent = `${available} / ${PLAYER_STAT_BUDGET}`
     count.dataset.available = String(available > 0)
@@ -241,6 +245,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         segment.classList.toggle('removed', index >= points && index < factory)
       }
     }
+    }
+    updateStatRows()
     const unfinished = CAR_IDS.filter(car => remaining(car) !== 0)
     save.disabled = unfinished.length > 0
     const edits = CAR_IDS.filter(changed).length
@@ -263,6 +269,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     outfitTab.hidden = false
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))
     outfitPanel.hidden = activeTab !== 'outfits'
+    function updateOutfitCollection(): void {
+      const spec = CAR_SPECS[selected]
     if (activeTab === 'outfits') {
       const awards = paintSnapshot?.racerCards ?? []
       const selectedAwards = awards.filter(award => award.car === selected)
@@ -365,6 +373,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         }
       }
     }
+    }
+    updateOutfitCollection()
     hero.hidden = activeTab === 'outfits'
     layout.classList.toggle('garage-layout--racers', activeTab === 'outfits')
     panel.hidden = activeTab !== 'performance'
