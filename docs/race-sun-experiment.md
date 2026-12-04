@@ -16,8 +16,11 @@ QA mode (`?qa`):
 The default sun uses neutral white light and aligns with the current projected shadows.
 The reduced intensity and slightly higher ambient are intended to retain the
 original diffuse artwork and avoid clipped highlights in the first visual capture.
-The track editor remains unlit; native lit ground tiles may interrupt sprite
-batching and must be measured against the original renderer. The distant
+The track editor remains unlit. The first native per-ground-tile lighting path
+failed the default-quality mobile and production race-start checks. Since the
+sun is fixed, bake its ground contribution once per race texture; ordinary
+ground images remain on the original batching path. Only car bodies use
+native dynamic lighting. The ground bake is not a per-frame operation. The distant
 Phaser light approximates a directional sun (not a mathematically uniform
 directional shader). It does not follow the camera or rotate with the car.
 Existing night lighting, low quality, Canvas renderer, editor and previews
@@ -25,8 +28,9 @@ are unchanged.
 
 Ground base textures and car bodies (factory, paint and Vintage) participate.
 Only the active environment ground map and shared car normals are loaded.
-Lit copies are scoped to the race and removed at shutdown. No texture
-generation or pixel readback is performed per frame. The existing diffuse
+Lit copies are scoped to the race and removed at shutdown. One bounded CPU
+bake of the shared 1024px diffuse ground texture happens at scene setup,
+using its upsampled 512px normal map. No per-frame pixel readback or generation. The existing diffuse
 textures are retained for other scenes, so the lit copies cost extra GPU
 memory; quantify this during performance verification. Roads, terrain
 atlas, bridge and scenery normals are intentionally not attached in this

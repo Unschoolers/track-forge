@@ -1,0 +1,44 @@
+/** Fixed sun shading in texture space; flat normals preserve the diffuse color.
+ * +X right, +Y up. The world-space angle uses screen Y down. */
+export interface GroundSunConfig {
+  readonly angle: number
+  readonly intensity: number
+  readonly ambient: number
+}
+
+export function shadeGroundPixels(diffuse: Uint8ClampedArray, normals: Uint8ClampedArray, config: GroundSunConfig): void {
+  if (diffuse.length !== normals.length || diffuse.length % 4 !== 0) throw new RangeError('Ground normal and diffuse pixels must align')
+  const horizontal = 1 / Math.hypot(1, 1 / 1.55)
+  const lx = Math.cos(config.angle) * horizontal
+  const ly = -Math.sin(config.angle) * horizontal
+  const lz = horizontal / 1.55
+  const strength = config.intensity * (1 - config.ambient)
+  for (let i = 0; i < diffuse.length; i += 4) {
+    const nx = ((normals[i] ?? 128) - 128) / 127
+    const ny = ((normals[i + 1] ?? 128) - 128) / 127
+    const nz = ((normals[i + 2] ?? 255) - 128) / 127
+    const length = Math.hypot(nx, ny, nz)
+    const dot = length > 0 ? Math.max(0, (nx * lx + ny * ly + nz * lz) / length) : lz
+    const multiplier = Math.max(0, 1 + strength * (dot - lz))
+    diffuse[i] = (diffuse[i] ?? 0) * multiplier
+    diffuse[i + 1] = (diffuse[i + 1] ?? 0) * multiplier
+    diffuse[i + 2] = (diffuse[i + 2] ?? 0) * multiplier
+  }
+}
+
+export function bakeGroundSun(source: HTMLImageElement | HTMLCanvasElement, normal: HTMLImageElement,
+  config: GroundSunConfig): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = source instanceof HTMLImageElement ? source.naturalWidth : source.width
+  canvas.height = source instanceof HTMLImageElement ? source.naturalHeight : source.height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Could not create ground sunlight canvas')
+  context.drawImage(normal, 0, 0, canvas.width, canvas.height)
+  const normals = context.getImageData(0, 0, canvas.width, canvas.height)
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(source, 0, 0, canvas.width, canvas.height)
+  const diffuse = context.getImageData(0, 0, canvas.width, canvas.height)
+  shadeGroundPixels(diffuse.data, normals.data, config)
+  context.putImageData(diffuse, 0, 0)
+  return canvas
+}

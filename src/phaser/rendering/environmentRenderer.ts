@@ -67,7 +67,6 @@ export class GroundTextureRenderer {
         let ground = this.baseImages[index]
         if (!ground) {
           ground = this.scene.add.image(0, 0, renderedKey).setOrigin(0).setDepth(WORLD_RENDER_DEPTH.ground - 1)
-          this.sun?.apply(ground)
           this.baseImages.push(ground)
         }
         ground.setTexture(renderedKey)

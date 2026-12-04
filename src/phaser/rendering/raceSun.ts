@@ -11,6 +11,7 @@ import green from '@/assets/normal-maps/vehicles/green.png?url&no-inline'
 import yellow from '@/assets/normal-maps/vehicles/yellow.png?url&no-inline'
 import vintage from '@/assets/normal-maps/vehicles/yellow-vintage.png?url&no-inline'
 import { WORLD_LIGHTING } from './lighting'
+import { bakeGroundSun } from './groundSunBake'
 
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
 const carMaps = { blue, red, green, yellow, vintage } satisfies Record<CarId | 'vintage', string>
@@ -109,6 +110,12 @@ export class RaceSun {
     if (!(normalImage instanceof HTMLImageElement)) throw new Error('Expected normal-map image: ' + normal)
     if (!(source instanceof HTMLImageElement || source instanceof HTMLCanvasElement)) {
       throw new Error('Unsupported race sun diffuse texture: ' + base)
+    }
+    if (normal === 'ground') {
+      const canvas = bakeGroundSun(source, normalImage, this.config)
+      if (!this.scene.textures.addCanvas(key, canvas)) throw new Error('Could not register sunlit ground: ' + key)
+      this.litKeys.add(key)
+      return key
     }
     const texture = source instanceof HTMLImageElement
       ? this.scene.textures.addImage(key, source)
