@@ -44,3 +44,9 @@
 .market-report-reason { max-width: 100%; min-height: 44px; }
 .market-policy-acceptance { display: flex; align-items: center; gap: .55rem; min-height: 44px; }
 .market-policy-check { inline-size: 1.25rem; block-size: 1.25rem; flex-shrink: 0; }
+
+/* Secondary account controls must not compete with search, sorting or track actions. */
+.market-community-safety { color: var(--menu-muted); min-width: 0; }
+.market-community-summary { cursor: pointer; min-height: 44px; line-height: 44px; font-size: .8rem; }
+.market-community-safety > .tf-menu-action { margin-block: .25rem; }
+.market-community-safety > .market-safety-panel { margin-block-start: .4rem; }

@@ -172,8 +172,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     })
   })
   toolbar.append(tabs, refresh, searchToggle, searchRow)
-  if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) toolbar.append(manageBlocked)
-  frame.body.append(toolbar, status, blockedPanel, list, pagination)
+  frame.body.append(toolbar, status, list, pagination)
+  // Block management is secondary to browsing, but remains available even on an empty catalog.
+  if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
+    const safety = element('details', 'market-community-safety')
+    safety.append(element('summary', 'market-community-summary', 'Community safety'), manageBlocked, blockedPanel)
+    frame.body.append(safety)
+  }
   function safetyControls(item: PublicTrackListing): HTMLElement {
     const group = element('div', 'market-safety-actions')
     const expanded = safetyItem === item.trackId
@@ -233,7 +238,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         pageStarts = [undefined]
         await load()
         if (blockedCreators && marketClient.listBlockedCreators) blockedCreators = await marketClient.listBlockedCreators()
-        status.textContent = 'Creator blocked. Manage this under Blocked creators.'
+        status.textContent = 'Creator blocked. Open Community safety below the tracks to unblock.'
       }))
       block.disabled = busy
       group.append(block)
