@@ -50,11 +50,7 @@ export class GroundTextureRenderer {
     const tiles = visibleGroundTilesForViewport(view)
     const base = lowQuality ? undefined : getEnvironmentBitmapArt(environmentId, night)?.highResolutionGround
     if (tiles.length === 0 && this.overview) {
-      const key = base ? baseTextureKey(environmentId, night) : undefined
-      if (key && base && !this.scene.textures.exists(key)) {
-        if (!this.scene.textures.addCanvas(key, base)) throw new Error('Could not register editor ground base')
-      }
-      this.overview.render(view, environmentId, night, key && base ? { key, width: base.width } : undefined)
+      this.overview.render(view, environmentId, night, base)
     } else {
       this.overview?.hide()
     }
