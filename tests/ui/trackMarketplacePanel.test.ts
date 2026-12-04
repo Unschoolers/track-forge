@@ -56,7 +56,8 @@ function browse() {
 function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true, existing = false) {
   const { cloud, client } = fixture()
   if (existing) cloud.findPublicTrack.mockResolvedValue(mine)
-  const root = createTrackPublicationModal(client, track, vi.fn(), savedGhost,
+  const close = () => root.remove()
+  const root = createTrackPublicationModal(client, track, close, savedGhost,
     { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' })
   document.body.append(root)
   return { root, cloud }
@@ -209,17 +210,47 @@ it('keeps the mounted marketplace node while its host receives import progress',
   } finally { host.destroy() }
 })
 
-it('publishes the selected track without a dropdown, and unpublishes the exact owned listing', async () => {
-  const { root, cloud } = publication(ghost)
+it.each([
+  { label: 'Publish track', existing: false },
+  { label: 'Update publication', existing: true },
+])('closes after the server acknowledges "$label"', async ({ label, existing }) => {
+  const { root, cloud } = publication(ghost, true, existing)
+  let acknowledge!: (listing: PublicTrackListing) => void
+  cloud.publishPublicTrack.mockReturnValueOnce(new Promise(resolve => { acknowledge = resolve }))
   await vi.waitFor(() => expect(control(root, 'publication-accept-rules').disabled).toBe(false))
-  expect(control(root, 'publication-publish').disabled).toBe(true)
+  const publish = control(root, 'publication-publish')
+  expect(publish.textContent).toBe(label)
+  expect(publish.disabled).toBe(true)
   expect(root.querySelector('select')).toBeNull()
   control(root, 'publication-accept-rules').click()
-  control(root, 'publication-publish').click()
+  publish.click()
   await vi.waitFor(() => expect(cloud.publishPublicTrack).toHaveBeenCalledWith('mine', 'signed track', '2026-12-03'))
   expect(serializeSharedTrack).toHaveBeenCalledWith(track, ghost)
-  await vi.waitFor(() => expect(control(root, 'publication-publish').textContent).toBe('Update publication'))
-  control(root, 'publication-unpublish').click()
+  expect(root.isConnected).toBe(true)
+  expect(publish.disabled).toBe(true)
+  acknowledge(mine)
+  await vi.waitFor(() => expect(root.isConnected).toBe(false))
+})
+
+it('keeps the publication dialog open with an error so the player can retry', async () => {
+  const { root, cloud } = publication(ghost)
+  cloud.publishPublicTrack.mockRejectedValueOnce(new Error('Could not publish the track.'))
+  await vi.waitFor(() => expect(control(root, 'publication-accept-rules').disabled).toBe(false))
+  const publish = control(root, 'publication-publish')
+  control(root, 'publication-accept-rules').click()
+  publish.click()
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toBe('Could not publish the track.'))
+  expect(root.isConnected).toBe(true)
+  expect(publish.disabled).toBe(false)
+  publish.click()
+  await vi.waitFor(() => expect(root.isConnected).toBe(false))
+})
+
+it('unpublishes the exact owned listing', async () => {
+  const { root, cloud } = publication(ghost, true, true)
+  const unpublish = control(root, 'publication-unpublish')
+  await vi.waitFor(() => expect(unpublish.hidden).toBe(false))
+  unpublish.click()
   await vi.waitFor(() => expect(cloud.unpublishPublicTrack).toHaveBeenCalledWith(mine.trackId))
 })
 
