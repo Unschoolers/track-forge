@@ -29,7 +29,13 @@ export function renderRaceEffects(
       }
       continue
     }
-    graphics.fillStyle(style.color, remaining * style.opacity)
-    graphics.fillCircle(particle.x, particle.y, style.size * (1 + (1 - remaining) * style.growth))
+    const radius = style.size * (1 + (1 - remaining) * style.growth)
+    if (style.shape === 'ripple') {
+      graphics.lineStyle(1.2, style.color, remaining * style.opacity)
+      graphics.strokeCircle(particle.x, particle.y, radius)
+    } else {
+      graphics.fillStyle(style.color, remaining * style.opacity)
+      graphics.fillCircle(particle.x, particle.y, radius)
+    }
   }
 }

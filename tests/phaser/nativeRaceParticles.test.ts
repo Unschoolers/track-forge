@@ -109,3 +109,12 @@ it.each([false, true])('keeps cloud lifetime and drift quality-aware (low=%s)', 
   }
   native.destroy()
 })
+
+it('uses dedicated visual shapes for water and sparks while retaining snow powder', () => {
+  expect(raceParticleStyle({ ...particle(2), kind: 'water' }).shape).toBe('droplet')
+  expect(raceParticleStyle({ ...particle(2), kind: 'water-ripple' }).growth).toBe(4)
+  expect(raceParticleStyle({ ...particle(2), kind: 'water-ripple' }).shape).toBe('ripple')
+  expect(raceParticleStyle({ ...particle(3), kind: 'ice' }).shape).toBe('debris')
+  expect(raceParticleStyle({ ...particle(2), kind: 'exhaust' }).shape).toBe('puff')
+  expect(raceParticleStyle({ ...particle(2), kind: 'spark' }).shape).toBe('spark')
+})
