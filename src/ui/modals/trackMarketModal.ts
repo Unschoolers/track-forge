@@ -67,8 +67,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     status.textContent = 'Connecting…'
     const busyButtons = retainCatalog ? [...frame.overlay.querySelectorAll<HTMLButtonElement>('button')]
       .filter(button => !button.disabled && button.dataset.action !== 'close-dialog' && button.dataset.action !== 'market-back') : []
-    if (retainCatalog) busyButtons.forEach(button => button.setAttribute('aria-disabled', 'true'))
-    else render()
+    if (retainCatalog) {
+      for (const button of busyButtons) button.setAttribute('aria-disabled', 'true')
+    } else render()
     void operation().catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
       .finally(() => {
         busy = false
