@@ -80,7 +80,17 @@ it('aligns weekly collectible color with the four-car paint boost rotation', () 
     expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
     expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
   }
-  expect(Array.from({ length: 8 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'])
+  expect(Array.from({ length: 9 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'yellow', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'])
+})
+
+it('marks only the special Vintage event and keeps the following Yellow Cup distinct', () => {
+  const vintage = weeklyCup(WEEKLY_CUP_START + 7)
+  const yellow = weeklyCup(WEEKLY_CUP_START + 14)
+  expect(vintage).toMatchObject({ car: 'yellow', special: 'vintage' })
+  expect(yellow).toMatchObject({ car: 'yellow', special: null })
+  expect(vintage.endsAt).toBe(yellow.startsAt)
+  expect(weeklyCup(WEEKLY_CUP_START).special).toBeNull()
+  expect(weeklyCup(WEEKLY_CUP_START + 35).special).toBeNull()
 })
 
 it('validates rank metadata while supporting older servers', () => {
