@@ -839,7 +839,7 @@ export class CloudProgressClient implements CloudProgressPort {
       method: body === undefined ? 'GET' : 'POST',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     }, token, generation, async response => {
-      return decodeAccountResponse(response, action, this.userId)
+      return decodeAccountResponse(response, action, () => this.userId)
     }, signal)
     signal?.throwIfAborted()
     if (generation !== this.generation) throw new Error('Account changed.')
@@ -865,12 +865,13 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 }
 
-async function decodeAccountResponse(response: Response, action: string, expectedUserId: string | undefined) {
+async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
   const value: unknown = await response.json()
   if (typeof value !== 'object' || value === null || !('userId' in value) ||
       typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
   }
+  const expectedUserId = readExpectedUserId()
   if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
   if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
   if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
