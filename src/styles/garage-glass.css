@@ -86,10 +86,14 @@
 #app .garage-modal :is(.garage-mode-tabs, .garage-paint-grid) .tf-menu-action[aria-pressed='true'] { border-color: var(--garage-accent); box-shadow: inset 0 -2px var(--garage-accent); background: #ffffff22; color: #fff; }
 .garage-paint-panel { padding: .75rem; border: 1px solid #b7d2eb55; border-radius: 18px; background: #142435b8; min-width: 0; }
 .garage-paint-choices { display: grid; gap: .5rem; }
+.garage-skin-section { margin-bottom: .75rem; }
 .garage-paint-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem; }
 .garage-paint-wallet { color: #d3e3f1; font-size: .75rem; font-variant-numeric: tabular-nums; }
 .garage-paint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
-#app .garage-modal .garage-paint-factory { grid-column: 1 / -1; min-height: 44px; }
+#app .garage-modal .garage-skin-choice { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; justify-items: start; gap: .15rem .4rem; min-height: 70px; min-width: 0; padding: .45rem; text-align: left; white-space: normal; }
+.garage-skin-preview { grid-row: 1 / 3; width: 3.5rem; height: 2.5rem; object-fit: contain; }
+.garage-skin-state { font-size: .7rem; color: #d3e3f1; }
+#app .garage-modal .garage-skin-choice:disabled { opacity: .72; }
 #app .garage-modal .garage-paint-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: .15rem .4rem; min-height: 70px; min-width: 0; padding: .45rem; text-align: left; font-size: .7rem; border-left: 3px solid var(--paint-swatch); white-space: normal; overflow-wrap: anywhere; }
 .garage-paint-choice .quest-can-icon { grid-row: 1 / 5; width: 1.6rem; height: 2rem; }
 .garage-paint-name { font-size: .83rem; }
