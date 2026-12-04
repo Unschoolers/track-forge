@@ -11,6 +11,9 @@ export type RaceParticleKind =
   | 'landing-dust'
   | 'jump-launch'
   | 'water'
+  | 'water-ripple'
+  | 'exhaust'
+  | 'spark'
 
 export interface RaceParticle extends Vector2 {
   readonly kind: RaceParticleKind
@@ -147,6 +150,7 @@ function emitVehicleEffects(
   const skidStart = skids.length
   const intensity = Math.min(1, vehicle.speed / 260 + vehicle.slip / 100)
   emitSurfaceParticles(vehicle, intensity, tick, random, particles)
+  emitBoostTrail(vehicle, tick, particles)
   const tires = [rearTirePoint(vehicle, -1), rearTirePoint(vehicle, 1)] as const
   emitSkidMarks(state, vehicle, events, dt, skids, tires)
   if (vehicle.grounded) previousTires[vehicle.id] = tires
@@ -171,6 +175,20 @@ function emitSurfaceParticles(vehicle: RaceVehicle, intensity: number, tick: num
     particles.push(particle('speed-line', vehicle, random, 0.18 + 0.06 * windIntensity,
       (0.6 + 0.65 * windIntensity) * size.speed))
   }
+}
+
+/** Cosmetic trail for the existing player boost, without consuming race RNG. */
+function emitBoostTrail(vehicle: RaceVehicle, tick: number, particles: RaceParticle[]): void {
+  if (!vehicle.player || vehicle.finishedAt !== null || vehicle.driftBoost?.phase !== 'active' || tick % 6 !== 0) return
+  const cosine = Math.cos(vehicle.angle), sine = Math.sin(vehicle.angle)
+  const side = tick % 12 === 0 ? -1 : 1
+  const x = vehicle.x - cosine * 19 - sine * side * 5
+  const y = vehicle.y - sine * 19 + cosine * side * 5
+  const vx = -vehicle.vx * .18 - cosine * 22
+  const vy = -vehicle.vy * .18 - sine * 22
+  particles.push({ kind: 'exhaust', x, y, vx, vy, life: .32, maxLife: .32, size: 2.4 })
+  particles.push({ kind: 'spark', x, y, vx: vx - cosine * 35 - sine * side * 12,
+    vy: vy - sine * 35 + cosine * side * 12, life: .18, maxLife: .18, size: 1.4 })
 }
 
 function emitTireSmoke(
@@ -240,6 +258,7 @@ function emitWaterEvent(event: RaceEffectEvent, vehicles: readonly RaceVehicle[]
     particles.push({ kind: 'water', x, y, vx: Math.cos(angle) * 32, vy: Math.sin(angle) * 32,
       life: 0.28, maxLife: 0.28, size: 2.1 })
   }
+  particles.push({ kind: 'water-ripple', x, y, vx: 0, vy: 0, life: .65, maxLife: .65, size: 5 })
 }
 
 function emitJumpEvent(event: RaceEffectEvent, vehicles: readonly RaceVehicle[], particles: RaceParticle[]): void {
