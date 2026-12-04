@@ -1,0 +1,24 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest'
+import { createModerationPanel, type ModerationCase } from '@/ui/admin/moderationPanel'
+const example: ModerationCase = { id: 'case', title: 'Reported track', scope: 'track', priority: 'monitor',
+  reporters24h: 9, reporters7d: 9, reporters: 9, oldest: 0, reasons: ['spam'], requested: [],
+  creatorKey: 'creator', canSuspend: true, evidenceCount: 1 }
+it('keeps low-volume cases out of the default view and exposes grouped review when requested', () => {
+  const actions = { inspect: vi.fn(), decide: vi.fn() }
+  const queue = { items: [example], total: 1, needsReview: 0 }
+  expect(createModerationPanel(queue, false, actions).textContent).toContain('Nothing needs your attention')
+  const panel = createModerationPanel(queue, true, actions)
+  const dismiss = panel.querySelector<HTMLButtonElement>('[data-action="admin-dismissed"]')
+  if (!dismiss) throw new Error('Missing dismissal action')
+  dismiss.click()
+  expect(actions.decide).toHaveBeenCalledWith(example, 'dismissed')
+})
+it('exposes only safe decisions for legacy Cup rows and locks a retry to its original decision', () => {
+  const item: ModerationCase = { ...example, scope: 'cup-entry', priority: 'review', canSuspend: false, requested: ['cup-entry-hidden'] }
+  const panel = createModerationPanel({ items: [item], total: 1, needsReview: 1 }, false, { inspect: vi.fn(), decide: vi.fn() })
+  expect(panel.querySelector('[data-action="admin-creator-suspended"]')).toBeNull()
+  expect(panel.querySelector('[data-action="admin-track-hidden"]')).toBeNull()
+  expect(panel.querySelector<HTMLButtonElement>('[data-action="admin-dismissed"]')?.disabled).toBe(true)
+  expect(panel.querySelector<HTMLButtonElement>('[data-action="admin-cup-entry-hidden"]')?.disabled).toBe(false)
+})

@@ -54,6 +54,7 @@ function logout(): void {
   credential = undefined
   queue = undefined
   busy = false
+  refresh.disabled = false
   googleIdentity()?.disableAutoSelect()
   status.textContent = 'Signed out.'
   render()
@@ -155,6 +156,7 @@ function initialize(): void {
     epoch++
     busy = false
     credential = result.credential
+    queue = undefined
     void loadQueue()
     render()
   } })
