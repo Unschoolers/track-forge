@@ -14,6 +14,37 @@ function nearbyRacerLabel(racer: { readonly slot: number; readonly name?: string
   return racer.name ? `${racer.name}${racer.local ? ' (You)' : ''}` : racer.local ? 'You' : `Player ${racer.slot + 1}`
 }
 
+type NearbyModalActions = {
+  close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void; scanTracks: () => void;
+  saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
+  downloadDiagnostics: () => Promise<boolean>; openMarket?: () => void;
+}
+type NearbyModalSnapshot = ReturnType<NearbyRace['snapshot']>
+type NearbyModalContext = {
+  nearby: NearbyRace
+  actions: NearbyModalActions
+  connections: NearbyConnectionModes | undefined
+  preview: HTMLElement | undefined
+  frame: ReturnType<typeof createModalFrame>
+  snapshot: NearbyModalSnapshot
+}
+
+type NearbyPhaseRenderer = (context: NearbyModalContext) => void
+
+const nearbyPhaseRenderers: Record<NearbyModalSnapshot['phase'], NearbyPhaseRenderer> = {
+  idle: renderNearbyIdle,
+  opening: renderNearbyOpening,
+  hosting: renderNearbyHosting,
+  scanning: renderNearbyScanning,
+  connecting: renderNearbyConnecting,
+  waiting: renderNearbyWaiting,
+  lobby: renderNearbyLobby,
+  preparing: renderNearbyPreparing,
+  'share-review': renderNearbyShareReview,
+  staging: renderNearbyStaging,
+  racing: renderNearbyRacing,
+}
+
 /** A confirmation is part of the existing Nearby overlay, not a room transition. */
 export function createNearbyLeaveConfirmation(
   role: ReturnType<NearbyRace['snapshot']>['role'],
@@ -32,15 +63,12 @@ export function createNearbyLeaveConfirmation(
 
 export function createNearbyRaceModal(
   nearby: NearbyRace,
-  actions: { close: () => void; chooseTrack: () => void; configureCup: () => void; scan: () => void; scanTracks: () => void;
-    saveTrack: () => void; declineTrack: () => void; connectByIp: (ip: string) => void;
-    downloadDiagnostics: () => Promise<boolean>; openMarket?: () => void;
-  },
+  actions: NearbyModalActions,
   connections?: NearbyConnectionModes,
   preview?: HTMLElement,
 ): HTMLElement {
   const snapshot = nearby.snapshot()
-  const { phase, purpose, room, track, lighting, incomingTrack, sharedCount, shareStatus, players, canStart, rooms, error } = snapshot
+  const { phase, room, track, error } = snapshot
   const cup = snapshot.cup
   const frame = createModalFrame(phase === 'idle' ? 'Multiplayer' : phase === 'lobby' ? 'Race Lobby' : cup ? 'Nearby Cup' : 'Nearby Race',
     phase === 'idle' ? 'Race with friends or discover tracks' : phase === 'lobby' ? [track ?? 'Next race', room].filter(Boolean).join(' · ') : room ?? (cup ? `Cup · ${cup.total} tracks · Up to ${MAX_PLAYERS} players` : `Arcade · Up to ${MAX_PLAYERS} players`),
@@ -53,8 +81,17 @@ export function createNearbyRaceModal(
     message.setAttribute('role', 'status')
     frame.body.append(message)
   }
-  switch (phase) {
-    case 'idle': {
+  nearbyPhaseRenderers[phase]({ nearby, actions, connections, preview, frame, snapshot })
+  if (phase === 'lobby' || (phase === 'idle' && error)) {
+    const details = element('details', phase === 'lobby' ? 'nearby-lobby-diagnostics' : undefined)
+    details.append(element('summary', 'modal-subtitle', 'Diagnostics'), createDiagnosticsControl(actions.downloadDiagnostics))
+    frame.body.append(details)
+  } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
+  frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
+  return frame.overlay
+}
+
+function renderNearbyIdle({ frame, actions, connections }: NearbyModalContext): void {
       // Layout-only groups keep independent Liquid Glass action lenses.
       const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
       tracks.setAttribute('aria-label', 'Tracks')
@@ -102,12 +139,14 @@ export function createNearbyRaceModal(
       )
       race.append(hostActions, button('FIND A RACE', 'nearby-scan', actions.scan, 'button'))
       frame.body.append(tracks, race)
-      break
-    }
-    case 'opening':
-      frame.body.append(element('p', 'modal-subtitle', 'Opening nearby room…'))
-      break
-    case 'hosting': {
+}
+
+function renderNearbyOpening({ frame }: NearbyModalContext): void {
+  frame.body.append(element('p', 'modal-subtitle', 'Opening nearby room…'))
+}
+
+function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyModalContext): void {
+  const { track, purpose, players, lighting, canStart, cup, sharedCount } = snapshot
       if (connections?.current() === 'lan') {
         const ip = connections.hostAddress()
         frame.body.append(element('p', 'modal-subtitle',
@@ -153,9 +192,10 @@ export function createNearbyRaceModal(
           players > 1 ? 'Connecting players…' : 'Waiting for at least one nearby player to join.'))
         frame.footer.append(start)
       }
-      break
-    }
-    case 'scanning': {
+}
+
+function renderNearbyScanning({ frame, nearby, actions, connections, snapshot }: NearbyModalContext): void {
+  const { rooms, purpose } = snapshot
       frame.body.append(element('p', 'modal-subtitle', rooms.length ? 'Choose a room to join.' : purpose === 'share' ? 'Looking for nearby track senders…' : 'Looking for races…'))
       for (const [id, name] of rooms) frame.body.append(button(name, `nearby-room-${id}`, () => nearby.connect(id), 'button'))
       if (connections?.current() === 'lan') {
@@ -176,25 +216,32 @@ export function createNearbyRaceModal(
         section.append(hint, form)
         frame.body.append(section)
       }
-      break
-    }
-    case 'connecting':
-      frame.body.append(element('p', 'modal-subtitle', 'Connecting…'))
-      break
-    case 'waiting':
+}
+
+function renderNearbyConnecting({ frame }: NearbyModalContext): void {
+  frame.body.append(element('p', 'modal-subtitle', 'Connecting…'))
+}
+
+function renderNearbyWaiting({ frame, snapshot }: NearbyModalContext): void {
+  const { purpose, shareStatus } = snapshot
       frame.body.append(element('p', 'modal-subtitle', purpose === 'share'
         ? shareStatus === 'saved' ? 'Track saved to your library. You can leave the sharing room.'
           : shareStatus === 'declined' ? 'Track declined. You can leave the sharing room.'
           : 'Waiting for the track…'
         : 'Waiting for the host to start the race.'))
-      break
-    case 'lobby':
-      populateNearbyLobby(frame, nearby, snapshot, preview)
-      break
-    case 'preparing':
+}
+
+function renderNearbyLobby({ frame, nearby, snapshot, preview }: NearbyModalContext): void {
+  populateNearbyLobby(frame, nearby, snapshot, preview)
+}
+
+function renderNearbyPreparing({ frame, snapshot }: NearbyModalContext): void {
+  const { purpose } = snapshot
       frame.body.append(element('p', 'modal-subtitle', purpose === 'share' ? 'Receiving and checking the track…' : 'Sharing the track with all players…'))
-      break
-    case 'share-review':
+}
+
+function renderNearbyShareReview({ frame, actions, snapshot }: NearbyModalContext): void {
+  const { incomingTrack } = snapshot
       frame.body.append(
         element('h3', 'results-heading', 'INCOMING TRACK'),
         element('p', 'modal-subtitle', incomingTrack ?? 'Track ready'),
@@ -202,19 +249,13 @@ export function createNearbyRaceModal(
         button('SAVE TRACK', 'nearby-save-track', actions.saveTrack, 'button button-primary'),
         button('DECLINE', 'nearby-decline-track', actions.declineTrack, 'button'),
       )
-      break
-    case 'staging':
-      frame.body.append(element('p', 'modal-subtitle', 'Loading everyone into the race…'))
-      break
-  }
-  if (phase === 'lobby' || (phase === 'idle' && error)) {
-    const details = element('details', phase === 'lobby' ? 'nearby-lobby-diagnostics' : undefined)
-    details.append(element('summary', 'modal-subtitle', 'Diagnostics'), createDiagnosticsControl(actions.downloadDiagnostics))
-    frame.body.append(details)
-  } else if (phase !== 'idle') frame.body.append(createDiagnosticsControl(actions.downloadDiagnostics))
-  frame.footer.append(button(phase === 'lobby' ? 'LEAVE ROOM' : 'BACK', 'nearby-back', actions.close, phase === 'lobby' ? 'button button-danger' : 'button'))
-  return frame.overlay
 }
+
+function renderNearbyStaging({ frame }: NearbyModalContext): void {
+  frame.body.append(element('p', 'modal-subtitle', 'Loading everyone into the race…'))
+}
+
+function renderNearbyRacing(): void {}
 
 /** Carry lobby-only transient interaction state across roster-driven redraws. */
 export interface NearbyLobbyViewState {
@@ -277,69 +318,12 @@ export function createNearbyRaceResults(
   function update() {
     const snapshot = nearby.snapshot()
     const standings = nearby.standings()
-    const complete = standings.length > 0 && standings.every(({ time, left }) => time !== undefined || left)
-    const localIndex = standings.findIndex(({ local }) => local)
-    const localTime = standings[localIndex]?.time
-    const winnerTime = standings.find(({ time }) => typeof time === 'number')?.time
-    const place = localIndex + 1
-    const medal = complete && typeof localTime === 'number' && result.outcome === 'finished'
-      ? medalForFinish('finished', place) : null
-    const headline = complete
-      ? typeof localTime !== 'number'
-        ? result.outcome === 'water' ? 'SUNK' : 'DID NOT FINISH'
-        : place === 1 ? 'VICTORY!' : `FINISHED ${place}${ordinalSuffix(place)}`
-      : snapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS'
-    if (title && title.textContent !== headline) {
-      title.textContent = headline
-      dialog?.setAttribute('aria-label', headline)
-    }
-    const key = complete ? `${place}:${medal ?? 'none'}:${localTime}` : 'waiting'
-    if (key !== celebrationKey) {
-      celebrationKey = key
-      const nodes: HTMLElement[] = []
-      if (medal) nodes.push(createFinishCelebration(medal), element('p', 'race-finish-medal', `${medal} MEDAL`))
-      if (complete && typeof localTime === 'number' && place > 1 &&
-          typeof winnerTime === 'number') {
-        nodes.push(element('p', 'modal-subtitle', `Behind winner · +${formatRaceTime(Math.max(0, localTime - winnerTime))}`))
-      }
-      celebration.replaceChildren(...nodes)
-    }
-    if (snapshot.cup) {
-      const { cup } = snapshot
-      cupScores.replaceChildren(
-        element('h3', 'results-heading', `CUP STANDINGS · ROUND ${cup.index + 1}/${cup.total}`),
-        ...cup.standings.map(({ slot, points }, rank) =>
-          element('p', 'modal-subtitle', `${rank + 1}. ${nearbyRacerLabel(nearby.standings().find(racer => racer.slot === slot) ?? { slot, local: slot === nearby.localSlot() })} · ${points} pts`)),
-      )
-    }
-    if (snapshot.role === 'host') {
-      nextTrack.textContent = snapshot.cup
-        ? snapshot.cup.nextTrack ? `Next Cup race · ${snapshot.cup.nextTrack}` : 'Cup complete!'
-        : `Next race · ${snapshot.track ?? result.trackName}`
-      if (race) race.disabled = !snapshot.canRematch
-      if (selectTrack) selectTrack.disabled = !snapshot.canRematch
-      status.textContent = snapshot.error ??
-        (snapshot.phase === 'preparing' || snapshot.phase === 'staging'
-          ? 'Preparing the next race…'
-          : snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1 ? 'Cup complete! Final scores are ready.'
-          : snapshot.canRematch ? 'Everyone finished. Ready for the next race.'
-          : 'Waiting for the other racers to finish…')
-    } else {
-      status.textContent = snapshot.error ?? (snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1
-        ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…')
-    }
-    list.replaceChildren(...standings.map(({ slot, car, identity, name, local, time, left }, index) => {
-      const row = element('li', `scoreboard-row${local ? ' player' : ''}`)
-      const label = nearbyRacerLabel({ slot, name, local })
-      const topper = createTopperMarker(identity)
-      topper.title = `${identity.color} ${identity.icon} topper`
-      row.append(
-        topper,
-        element('strong', undefined, `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
-        element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
-      )
-      return row
-    }))
+    const finish = nearbyFinishState(standings, result.outcome)
+    updateResultHeadline(title, dialog, finish, snapshot)
+    celebrationKey = updateResultCelebration(celebration, finish, celebrationKey)
+    if (snapshot.cup) updateCupScores(cupScores, snapshot, standings, nearby.localSlot())
+    updateNextRaceStatus(nextTrack, status, race, selectTrack, snapshot, result.trackName)
+    updateNearbyScoreboard(list, standings)
   }
   update()
   frame.body.append(celebration, list, cupScores, status, nextTrack, createDiagnosticsControl(actions.downloadDiagnostics))
@@ -347,6 +331,125 @@ export function createNearbyRaceResults(
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
   return { element: frame.overlay, cleanup: nearby.subscribe(update) }
+}
+
+type NearbyFinishState = {
+  complete: boolean
+  localTime: number | null | undefined
+  winnerTime: number | null | undefined
+  place: number
+  outcome: RaceResult['outcome']
+  medal: ReturnType<typeof medalForFinish> | null
+}
+
+function nearbyFinishState(
+  standings: ReturnType<NearbyRace['standings']>,
+  outcome: RaceResult['outcome'],
+): NearbyFinishState {
+  const complete = standings.length > 0 && standings.every(({ time, left }) => time !== undefined || left)
+  const localIndex = standings.findIndex(({ local }) => local)
+  const localTime = standings[localIndex]?.time
+  const winnerTime = standings.find(({ time }) => typeof time === 'number')?.time
+  const place = localIndex + 1
+  return {
+    complete, localTime, winnerTime, place, outcome,
+    medal: complete && typeof localTime === 'number' && outcome === 'finished'
+      ? medalForFinish('finished', place) : null,
+  }
+}
+
+function updateResultHeadline(
+  title: HTMLElement | null,
+  dialog: HTMLElement | null,
+  finish: NearbyFinishState,
+  snapshot: NearbyModalSnapshot,
+): void {
+  const { complete, localTime, place, outcome } = finish
+  const headline = complete
+    ? typeof localTime !== 'number'
+      ? outcome === 'water' ? 'SUNK' : 'DID NOT FINISH'
+      : place === 1 ? 'VICTORY!' : `FINISHED ${place}${ordinalSuffix(place)}`
+    : snapshot.cup ? 'NEARBY CUP RESULTS' : 'NEARBY RACE RESULTS'
+  if (title && title.textContent !== headline) {
+    title.textContent = headline
+    dialog?.setAttribute('aria-label', headline)
+  }
+}
+
+function updateResultCelebration(celebration: HTMLElement, finish: NearbyFinishState, currentKey: string): string {
+  const { complete, localTime, winnerTime, place, medal } = finish
+  const key = complete ? `${place}:${medal ?? 'none'}:${localTime}` : 'waiting'
+  if (key === currentKey) return currentKey
+  const nodes: HTMLElement[] = []
+  if (medal) nodes.push(createFinishCelebration(medal), element('p', 'race-finish-medal', `${medal} MEDAL`))
+  if (complete && typeof localTime === 'number' && place > 1 && typeof winnerTime === 'number') {
+    nodes.push(element('p', 'modal-subtitle', `Behind winner · +${formatRaceTime(Math.max(0, localTime - winnerTime))}`))
+  }
+  celebration.replaceChildren(...nodes)
+  return key
+}
+
+function updateCupScores(
+  cupScores: HTMLElement,
+  snapshot: NearbyModalSnapshot,
+  standings: ReturnType<NearbyRace['standings']>,
+  localSlot: number,
+): void {
+  const { cup } = snapshot
+  if (!cup) return
+  cupScores.replaceChildren(
+    element('h3', 'results-heading', `CUP STANDINGS · ROUND ${cup.index + 1}/${cup.total}`),
+    ...cup.standings.map(({ slot, points }, rank) => {
+      const racer = standings.find(candidate => candidate.slot === slot) ?? { slot, local: slot === localSlot }
+      return element('p', 'modal-subtitle', `${rank + 1}. ${nearbyRacerLabel(racer)} · ${points} pts`)
+    }),
+  )
+}
+
+function updateNextRaceStatus(
+  nextTrack: HTMLElement,
+  status: HTMLElement,
+  race: HTMLButtonElement | null,
+  selectTrack: HTMLButtonElement | null,
+  snapshot: NearbyModalSnapshot,
+  trackName: string,
+): void {
+  if (snapshot.role === 'host') {
+    nextTrack.textContent = snapshot.cup
+      ? snapshot.cup.nextTrack ? `Next Cup race · ${snapshot.cup.nextTrack}` : 'Cup complete!'
+      : `Next race · ${snapshot.track ?? trackName}`
+    if (race) race.disabled = !snapshot.canRematch
+    if (selectTrack) selectTrack.disabled = !snapshot.canRematch
+    status.textContent = snapshot.error ?? hostRaceStatus(snapshot)
+  } else {
+    status.textContent = snapshot.error ?? guestRaceStatus(snapshot)
+  }
+}
+
+function hostRaceStatus(snapshot: NearbyModalSnapshot): string {
+  if (snapshot.phase === 'preparing' || snapshot.phase === 'staging') return 'Preparing the next race…'
+  if (snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1) return 'Cup complete! Final scores are ready.'
+  return snapshot.canRematch ? 'Everyone finished. Ready for the next race.' : 'Waiting for the other racers to finish…'
+}
+
+function guestRaceStatus(snapshot: NearbyModalSnapshot): string {
+  return snapshot.cup?.finished && snapshot.cup.index === snapshot.cup.total - 1
+    ? 'Cup complete! Final scores are ready.' : 'Waiting for the host to choose the next race…'
+}
+
+function updateNearbyScoreboard(list: HTMLOListElement, standings: ReturnType<NearbyRace['standings']>): void {
+  list.replaceChildren(...standings.map(({ slot, car, identity, name, local, time, left }, index) => {
+    const row = element('li', `scoreboard-row${local ? ' player' : ''}`)
+    const label = nearbyRacerLabel({ slot, name, local })
+    const topper = createTopperMarker(identity)
+    topper.title = `${identity.color} ${identity.icon} topper`
+    row.append(
+      topper,
+      element('strong', undefined, `${typeof time === 'number' ? `${index + 1}. ` : ''}${label} · ${CAR_SPECS[car].name}`),
+      element('span', undefined, typeof time === 'number' ? formatRaceTime(time) : left ? 'LEFT' : time === null ? 'UNFINISHED' : 'RACING…'),
+    )
+    return row
+  }))
 }
 
 function createDiagnosticsControl(save: () => Promise<boolean>): HTMLElement {
