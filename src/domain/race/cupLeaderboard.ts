@@ -83,6 +83,12 @@ export interface CupLeaderboard {
   readonly weeklyReward?: string
   readonly ranking?: typeof CUP_RANKING
 }
+export interface CupRankResponse { readonly ranking: typeof CUP_RANKING; readonly rank: number | null }
+export function decodeCupRankResponse(value: unknown): CupRankResponse | undefined {
+  if (!object(value) || value.ranking !== CUP_RANKING ||
+      !(value.rank === null || (typeof value.rank === 'number' && Number.isSafeInteger(value.rank) && value.rank >= 1))) return undefined
+  return { ranking: CUP_RANKING, rank: value.rank as number | null }
+}
 
 /** Future verified weekly bonus. Strict percentile thresholds, highest tier only. */
 export function weeklyCupBonusCans(rank: number, totalPlayers: number): number {

@@ -6,7 +6,7 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/c
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { decodeCupLeaderboard, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
@@ -173,6 +173,7 @@ export interface CloudProgressPort {
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
   moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
   publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
@@ -679,6 +680,23 @@ export class CloudProgressClient implements CloudProgressPort {
 
   cupLeaderboard(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number) {
     return this.cupBoardRequest(board, difficulty, { method: 'GET' }, signal, week)
+  }
+
+  cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> {
+    const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }), response: 'rank' })
+    return this.accountRequest('cup-leaderboard?' + query, { method: 'GET' }, async response => {
+      const body: unknown = await response.json()
+      const rank = decodeCupRankResponse(body)
+      if (rank) return rank
+      // Pre-rank-only APIs ignore the response selector and return the full board.
+      const legacy = decodeCupLeaderboard(body)
+      if (!legacy || legacy.ranking !== CUP_RANKING) throw new Error('Invalid Cup rank response.')
+      if (legacy.personalBest === null) return { ranking: CUP_RANKING, rank: null }
+      if (legacy.personalRank !== undefined && legacy.personalRank !== null) return { ranking: CUP_RANKING, rank: legacy.personalRank }
+      const mine = legacy.entries.find(entry => entry.mine)
+      if (!mine) throw new Error('Cup rank is unavailable from this API version.')
+      return { ranking: CUP_RANKING, rank: legacy.entries.filter(entry => entry.timeMs < mine.timeMs).length + 1 }
+    }, signal)
   }
 
   weeklyLeaderGhost(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
