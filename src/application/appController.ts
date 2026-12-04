@@ -1428,7 +1428,9 @@ case 'select-track-for-race':
         status.phase === 'lobby' || status.phase === 'staging')
     if (connectedRace || (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined)) {
       this.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
+      return true
     }
+    this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
     return true
   }
 

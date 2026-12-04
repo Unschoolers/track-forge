@@ -145,18 +145,27 @@ test.describe('Rally editor zoom', () => {
     const overFit = contact(2, x, y)
     const closer = contact(1, x - 95, y)
     const fitted = await readCamera(page)
-    // Pinch still works normally when zoomed in enough for manual editing.
-    let initial = fitted
-    for (let step = 0; step < 40 && initial.zoom < 0.2; step += 1) {
-      await useViewAction(page, 'Zoom in')
-      initial = await readCamera(page)
-    }
-    expect(initial.zoom).toBeGreaterThanOrEqual(0.2)
+    // Set up a manual-editing zoom with real canvas gestures. Reopening the
+    // drawer for every 1.2x zoom step consumes the browser test budget on CI.
+    const canvas = await page.locator('#game-container canvas').boundingBox()
+    if (!canvas) throw new Error('Missing editor canvas')
+    const midX = Math.round(canvas.x + canvas.width / 2)
+    const midY = Math.round(canvas.y + canvas.height / 2)
     const readEditor = () => page.evaluate(() => window.__trackForgeQa.snapshot().editor)
     const editor = await readEditor()
     const cdp = await context.newCDPSession(page)
     let chosen
     try {
+      let initial = fitted
+      for (let step = 0; step < 3 && initial.zoom < 0.2; step += 1) {
+        await touch(cdp, 'touchStart', [contact(1, midX - 20, midY), contact(2, midX + 20, midY)])
+        await touch(cdp, 'touchMove', [contact(1, midX - 100, midY), contact(2, midX + 100, midY)])
+        await releaseTouches(cdp)
+        await expect.poll(async () => (await readCamera(page)).zoom).toBeGreaterThan(initial.zoom)
+        initial = await readCamera(page)
+      }
+      expect(initial.zoom).toBeGreaterThanOrEqual(0.2)
+      expect(await readEditor()).toEqual(editor)
       await touch(cdp, 'touchStart', [first])
       await touch(cdp, 'touchStart', [second])
       await touch(cdp, 'touchMove', [contact(2, x, y + 68)])
