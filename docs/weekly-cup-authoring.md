@@ -1,0 +1,46 @@
+# Weekly Cup authoring
+
+The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and API resolve the same UTC week, featured vehicle, track IDs and optional reward. The current Vintage Cup is a complete working example. There is no per-event conditional in the calendar, Cup UI or settlement.
+
+## Weekly release checklist
+
+1. Create or select three race-ready tracks. For existing built-ins, reuse their IDs. For player exports run:
+
+   ```sh
+   npm run cup:import -- Desert.trackforge Rally.trackforge Ghostly.trackforge
+   ```
+
+   The command uses the existing signed/unsigned track importer, validates all three courses, preserves geometry, terrain, start, checkpoints and attribution, strips source ghost/signature data, and writes immutable JSON course snapshots. Stable content-derived IDs and revisions prevent overwriting earlier courses. The printed IDs are ready to paste in the event catalog. New files under `src/domain/track/courses/` are discovered automatically.
+
+2. Append an entry to `WEEKLY_EVENTS`:
+
+   ```ts
+   {
+     date: '2027-01-11', // Monday, 00:00 UTC
+     id: 'winter-challenge',
+     kind: 'special',
+     title: 'Winter Challenge',
+     car: 'green',
+     trackIds: ['official-harbor-grid', 'official-canyon-run', 'official-greenway'],
+   },
+   ```
+
+   A special event inserts a week without consuming a standard vehicle slot. A standard override consumes the normal slot; omit its car to keep the automatic featured vehicle. Without an entry the normal rotation continues, using the existing calendar-based course rotation. Weekly dates and leaderboard IDs remain stable. Paint bonuses follow the featured car.
+
+3. Optional additional podium reward: `extraReward: { skinId: 'yellow:vintage', topRank: 3 }`. The skin must be registered for the explicit featured vehicle. Standard racer card awards remain automatic. A genuinely new skin requires its artwork, ownership/equip support and registered grant handler once; subsequent events reference its ID without changes to settlement or UI. No server/client grant logic is authored per event.
+
+4. Run the fast event checks and full CI:
+   ```sh
+   npx vitest run tests/domain/weeklyEvents.test.ts tests/domain/vintageCupCourses.test.ts tests/ui/cupModal.test.ts
+   npm run verify
+   ```
+   Run the API verify gate in apps/api. Test actual laps on new courses; geometry readiness does not prove a successful finish. Verify the event before its Monday boundary.
+
+5. Merge and deploy **both API and client** before the event starts. This is code-defined scheduling, not live remote configuration. Old clients must be updated to participate in a changed event; the existing score protocol is not a proof of exact course completion for clients that omit ghost recordings.
+
+## Invariants
+
+- Never modify or delete a started or historical catalog entry or its course snapshots. Append future weeks only. Use a new course ID for any changed geometry.
+- Keep dates, course order, server settlement, and reward registration shared. Duplicate dates/IDs, non-Mondays, invalid lineups and mismatched reward cars fail catalog validation; CI validates every referenced track exists and is race-ready.
+- No Cosmos migration or manual weekly entitlement edits are required for existing reward types. Do not silently fall back to another track.
+- Keep the classic, curated and automatic regular course pool unchanged unless deliberately designing a versioned new ruleset.

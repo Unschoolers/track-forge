@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "qa:mobile": "playwright test --config=playwright.mobile.config.mjs",
     "qa:mobile:production": "playwright test --config=playwright.production.config.mjs",
+    "cup:import": "node scripts/import-cup-courses.mjs",
     "qa:lanes": "node qa/lanes/cli.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome lint . --max-diagnostics=250",
