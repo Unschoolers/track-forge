@@ -36,6 +36,8 @@ type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
 // Effective height of the visible body above its wheels, in world units.
 // This is art-only; vehicle.z describes the supporting surface, not the roof.
 const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } satisfies Record<CarId, number>
+// Keep the stylized roof projection close to the tire footprint at race zoom.
+const BODY_SHADOW_PROJECTION_SCALE = 0.3
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
   return getVehicleArtwork(car)
@@ -100,16 +102,17 @@ export function transformVehicleLights(
 }
 
 export function projectVehicleShadow(
-  vehicle: VehicleShadowPose & { readonly jumpFlight?: boolean },
+  vehicle: VehicleShadowPose & { readonly jumpFlight?: boolean; readonly grounded?: boolean },
   terrainSurface: TerrainSurface,
   night: boolean,
   receiverHeight?: number,
 ): VehicleShadow | null {
   const bounds = vehicleBitmapBounds(vehicle.car)
-  const bodyHeight = VEHICLE_SHADOW_BODY_HEIGHT[vehicle.car]
-  const surfaceHeight = receiverHeight ?? terrainSurface.heightAt(vehicle)
+  const bodyHeight = VEHICLE_SHADOW_BODY_HEIGHT[vehicle.car] * BODY_SHADOW_PROJECTION_SCALE
+  const surfaceHeight = receiverHeight ?? (vehicle.grounded && Number.isFinite(vehicle.z)
+    ? vehicle.z : terrainSurface.heightAt(vehicle))
   const scale = elevationVisualScale(surfaceHeight)
-  const height = Math.max(
+  const height = vehicle.grounded ? 0 : Math.max(
     0,
     (Number.isFinite(vehicle.z) ? vehicle.z : surfaceHeight) - surfaceHeight,
   )
@@ -123,9 +126,9 @@ export function projectVehicleShadow(
     center,
     angle: vehicle.angle,
     // Match the actual sprite footprint; an undersized ellipse disappears under it.
-    width: (bounds.height * 1.04 + separation * 5) * scale,
-    length: (bounds.width * 1.04 + separation * 6) * scale,
-    alpha: night ? 0.18 - separation * 0.05 : 0.43 - separation * 0.23,
+    width: (bounds.height * 0.98 + separation * 5) * scale,
+    length: (bounds.width * 0.98 + separation * 6) * scale,
+    alpha: night ? 0.18 - separation * 0.05 : 0.27 - separation * 0.10,
   }
 }
 
@@ -362,6 +365,30 @@ export function renderCoveredPlayerOutline(
   graphics.restore()
 }
 
+/** Local ambient contact under the body, independent of sun direction. */
+export function projectVehicleContactShadow(vehicle: VehicleShadowPose & { readonly grounded: boolean }): VehicleShadow | null {
+  if (!vehicle.grounded) return null
+  const bounds = vehicleBitmapBounds(vehicle.car)
+  const scale = elevationVisualScale(vehicle.z)
+  const offset = (bounds.x + bounds.width / 2) * scale
+  return {
+    center: { x: vehicle.x + Math.cos(vehicle.angle) * offset, y: vehicle.y + Math.sin(vehicle.angle) * offset },
+    angle: vehicle.angle,
+    width: bounds.height * 1.08 * scale,
+    length: bounds.width * 1.02 * scale,
+    alpha: 0.22,
+  }
+}
+
+function drawVehicleShadow(graphics: Phaser.GameObjects.Graphics, shadow: VehicleShadow): void {
+  graphics.save()
+  graphics.translateCanvas(shadow.center.x, shadow.center.y)
+  graphics.rotateCanvas(shadow.angle)
+  graphics.fillStyle(0x020403, shadow.alpha)
+  graphics.fillEllipse(0, 0, shadow.length, shadow.width)
+  graphics.restore()
+}
+
 export function renderVehicleShadows(
   groundGraphics: Phaser.GameObjects.Graphics,
   bridgeGraphics: Phaser.GameObjects.Graphics,
@@ -380,11 +407,9 @@ export function renderVehicleShadows(
     const shadow = projectVehicleShadow(vehicle, path.terrainSurface, night, bridgeHeight)
     if (!shadow) continue
     const graphics = bridgeHeight === undefined ? groundGraphics : bridgeGraphics
-    graphics.save()
-    graphics.translateCanvas(shadow.center.x, shadow.center.y)
-    graphics.rotateCanvas(shadow.angle)
-    graphics.fillStyle(0x020403, shadow.alpha)
-    graphics.fillEllipse(0, 0, shadow.length, shadow.width)
-    graphics.restore()
+    drawVehicleShadow(graphics, shadow)
+    // Night already uses a close ambient shadow; do not double its opacity.
+    const contact = night ? null : projectVehicleContactShadow(vehicle)
+    if (contact) drawVehicleShadow(graphics, contact)
   }
 }
