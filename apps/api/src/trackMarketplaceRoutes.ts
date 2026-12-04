@@ -7,7 +7,7 @@ import { cosmosTrackMarketplace } from './trackMarketplace.js'
 import { TrackMarketplace } from './trackMarketplace.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
-import { cosmosPublicContentSafety, reportSubmission } from './publicContentSafety.js'
+import { cosmosPublicContentSafety, reportSubmission, type Report } from './publicContentSafety.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { cupRevision, hideCupContent, readCupContent } from './cupContentSafety.js'
 import { decodeContent } from './compressedContent.js'
@@ -27,63 +27,7 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       const userId = await gameUser(request, config.googleClientId)
       const safety = cosmosPublicContentSafety(config)
       const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, safety)
-      if (action === 'report') {
-        const input = reportSubmission(await readBody(request, 512))
-        await marketplace.report(userId, request.params.trackId ?? '', input, Date.now())
-        return response(204, undefined, origin)
-      }
-      if (action === 'block') {
-        await marketplace.blockCreator(userId, request.params.trackId ?? '')
-        return response(204, undefined, origin)
-      }
-      if (action === 'blocked') {
-        if (request.method === 'GET') return response(200, { items: await safety.blocked(userId) }, origin)
-        const creatorKey = request.params.creatorKey
-        if (!isDigest(creatorKey)) throw new HttpError(400, 'Invalid creator.')
-        await safety.setBlock(userId, creatorKey)
-        return response(204, undefined, origin)
-      }
-      if (action === 'list') {
-        if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
-        const localTrackId = request.query.get('localTrackId')
-        if (localTrackId !== null) return response(200, await marketplace.findOwned(userId, localTrackId), origin)
-        const cursor = request.query.get('cursor') ?? undefined
-        if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
-        const sort = request.query.get('sort') ?? 'new'
-        if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
-        const search = request.query.get('q')?.trim() ?? ''
-        if (search.length > 128) throw new HttpError(400, 'Search is too long.')
-        return response(200, await marketplace.list(userId, cursor, sort, search), origin)
-      }
-      if (action === 'vote') {
-        if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-        const raw = await request.text()
-        if (Buffer.byteLength(raw, 'utf8') > 1024) throw new HttpError(413, 'Vote is too large.')
-        let body: { revision?: unknown; value?: unknown }
-        try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid vote.') }
-        if (!body || typeof body !== 'object') throw new HttpError(400, 'Invalid vote.')
-        return response(200, await marketplace.vote(userId, request.params.trackId ?? '', body.revision, body.value), origin)
-      }
-      if (action === 'download') {
-        if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
-        return response(200, await marketplace.download(userId, request.params.trackId ?? ''), origin)
-      }
-      if (action === 'unpublish') {
-        if (request.method !== 'DELETE') throw new HttpError(405, 'Method not allowed.')
-        await marketplace.unpublish(userId, request.params.trackId ?? '')
-        return response(204, undefined, origin)
-      }
-      if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-      const raw = await request.text()
-      if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + 4096) throw new HttpError(413, 'Track is too large.')
-      let body: { localTrackId?: unknown; content?: unknown; policyVersion?: unknown }
-      try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid publishing request.') }
-      if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > 256 ||
-          typeof body.content !== 'string' || !body.content) throw new HttpError(400, 'Invalid publishing request.')
-      assertCommunityPolicy(body.policyVersion)
-      const author = await registeredPlayerName(config, userId)
-      const published = await marketplace.publish(userId, body.localTrackId, body.content, Date.now(), author)
-      return response(200, published, origin)
+      return await dispatchMarketplaceAction(action, request, origin, config, userId, safety, marketplace)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
@@ -98,6 +42,93 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       return response(503, { error: 'Public track marketplace unavailable.' }, origin)
     }
   }
+}
+
+type MarketplaceSafety = ReturnType<typeof cosmosPublicContentSafety>
+type MarketplaceService = TrackMarketplace
+type MarketplaceAction = 'list' | 'download' | 'publish' | 'unpublish' | 'vote' | 'report' | 'block' | 'blocked'
+
+async function dispatchMarketplaceAction(action: MarketplaceAction, request: HttpRequest, origin: string | undefined,
+  config: ApiConfig, userId: string, safety: MarketplaceSafety, marketplace: MarketplaceService) {
+  if (action === 'report') return submitTrackReport(request, origin, marketplace, userId)
+  if (action === 'block') return blockTrackCreator(request, origin, marketplace, userId)
+  if (action === 'blocked') return manageBlockedCreator(request, origin, safety, userId)
+  if (action === 'list') return listMarketplaceTracks(request, origin, marketplace, userId)
+  if (action === 'vote') return castTrackVote(request, origin, marketplace, userId)
+  if (action === 'download') return downloadMarketplaceTrack(request, origin, marketplace, userId)
+  if (action === 'unpublish') return unpublishMarketplaceTrack(request, origin, marketplace, userId)
+  return publishMarketplaceTrack(request, origin, config, marketplace, userId)
+}
+
+async function submitTrackReport(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
+  const input = reportSubmission(await readBody(request, 512))
+  await marketplace.report(userId, request.params.trackId ?? '', input, Date.now())
+  return response(204, undefined, origin)
+}
+
+async function blockTrackCreator(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
+  await marketplace.blockCreator(userId, request.params.trackId ?? '')
+  return response(204, undefined, origin)
+}
+
+async function manageBlockedCreator(request: HttpRequest, origin: string | undefined, safety: MarketplaceSafety, userId: string) {
+  if (request.method === 'GET') return response(200, { items: await safety.blocked(userId) }, origin)
+  const creatorKey = request.params.creatorKey
+  if (!isDigest(creatorKey)) throw new HttpError(400, 'Invalid creator.')
+  await safety.setBlock(userId, creatorKey)
+  return response(204, undefined, origin)
+}
+
+async function listMarketplaceTracks(request: HttpRequest, origin: string | undefined,
+  marketplace: MarketplaceService, userId: string) {
+  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+  const localTrackId = request.query.get('localTrackId')
+  if (localTrackId !== null) return response(200, await marketplace.findOwned(userId, localTrackId), origin)
+  const cursor = request.query.get('cursor') ?? undefined
+  if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
+  const sort = request.query.get('sort') ?? 'new'
+  if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
+  const search = request.query.get('q')?.trim() ?? ''
+  if (search.length > 128) throw new HttpError(400, 'Search is too long.')
+  return response(200, await marketplace.list(userId, cursor, sort, search), origin)
+}
+
+async function castTrackVote(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+  const raw = await request.text()
+  if (Buffer.byteLength(raw, 'utf8') > 1024) throw new HttpError(413, 'Vote is too large.')
+  let body: { revision?: unknown; value?: unknown }
+  try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid vote.') }
+  if (!body || typeof body !== 'object') throw new HttpError(400, 'Invalid vote.')
+  return response(200, await marketplace.vote(userId, request.params.trackId ?? '', body.revision, body.value), origin)
+}
+
+async function downloadMarketplaceTrack(request: HttpRequest, origin: string | undefined,
+  marketplace: MarketplaceService, userId: string) {
+  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+  return response(200, await marketplace.download(userId, request.params.trackId ?? ''), origin)
+}
+
+async function unpublishMarketplaceTrack(request: HttpRequest, origin: string | undefined,
+  marketplace: MarketplaceService, userId: string) {
+  if (request.method !== 'DELETE') throw new HttpError(405, 'Method not allowed.')
+  await marketplace.unpublish(userId, request.params.trackId ?? '')
+  return response(204, undefined, origin)
+}
+
+async function publishMarketplaceTrack(request: HttpRequest, origin: string | undefined, config: ApiConfig,
+  marketplace: MarketplaceService, userId: string) {
+  if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+  const raw = await request.text()
+  if (Buffer.byteLength(raw, 'utf8') > MAX_TRACK_BYTES + 4096) throw new HttpError(413, 'Track is too large.')
+  let body: { localTrackId?: unknown; content?: unknown; policyVersion?: unknown }
+  try { body = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid publishing request.') }
+  if (!body || typeof body !== 'object' || typeof body.localTrackId !== 'string' || !body.localTrackId || body.localTrackId.length > 256 ||
+      typeof body.content !== 'string' || !body.content) throw new HttpError(400, 'Invalid publishing request.')
+  assertCommunityPolicy(body.policyVersion)
+  const author = await registeredPlayerName(config, userId)
+  const published = await marketplace.publish(userId, body.localTrackId, body.content, Date.now(), author)
+  return response(200, published, origin)
 }
 
 app.http('trackForgePublicTracks', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/tracks/public', handler: (request, context) => marketplaceHandler(request.method === 'POST' ? 'publish' : 'list')(request, context) })
@@ -149,20 +180,32 @@ export async function reviewCommunityReport(config: ApiConfig, body: Record<stri
   }
   if (action !== 'inspect' && action !== 'dismissed' && action !== 'track-hidden' && action !== 'cup-entry-hidden' && action !== 'creator-suspended') throw new HttpError(400, 'Invalid review action.')
   if (typeof body.reporter !== 'string' || !/^[0-9]{1,128}$/.test(body.reporter) || !isDigest(body.reportId)) throw new HttpError(400, 'Invalid report.')
-  let report = await safety.byId(body.reporter, body.reportId)
+  const report = await safety.byId(body.reporter, body.reportId)
   if (action === 'inspect') {
     if (!report) throw new HttpError(404, 'Report not found.')
-    if (report.cupBoardId) {
-      const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
-      if (!entry || cupRevision(entry) !== report.revision) throw new HttpError(409, 'The reported Cup entry has changed.')
-      return response(200, { entryId: entry.id, revision: report.revision, name: entry.name, timeMs: entry.timeMs, ...(entry.ghosts ? { ghosts: entry.ghosts } : {}) })
-    }
-    const track = await cosmosTrackMarketplace(config).read(report.trackId)
-    if (!track || track.revision !== report.revision) throw new HttpError(409, 'The reported revision is no longer available.')
-    const content = decodeContent(track.payload, MAX_TRACK_BYTES)
-    if (digest(content) !== track.revision) throw new Error('Published track content is corrupted.')
-    return response(200, { trackId: report.trackId, revision: report.revision, content })
+    return inspectCommunityReport(config, report)
   }
+  return completeCommunityReview(config, safety, body.reporter, body.reportId, report, action)
+}
+
+type ReviewAction = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
+
+async function inspectCommunityReport(config: ApiConfig, report: Report) {
+  if (report.cupBoardId) {
+    const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
+    if (!entry || cupRevision(entry) !== report.revision) throw new HttpError(409, 'The reported Cup entry has changed.')
+    return response(200, { entryId: entry.id, revision: report.revision, name: entry.name, timeMs: entry.timeMs, ...(entry.ghosts ? { ghosts: entry.ghosts } : {}) })
+  }
+  const track = await cosmosTrackMarketplace(config).read(report.trackId)
+  if (!track || track.revision !== report.revision) throw new HttpError(409, 'The reported revision is no longer available.')
+  const content = decodeContent(track.payload, MAX_TRACK_BYTES)
+  if (digest(content) !== track.revision) throw new Error('Published track content is corrupted.')
+  return response(200, { trackId: report.trackId, revision: report.revision, content })
+}
+
+async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typeof cosmosPublicContentSafety>,
+  reporter: string, reportId: string, initial: Report | undefined, action: ReviewAction) {
+  let report = initial
   if (!report) throw new HttpError(404, 'Report not found.')
   if ((action === 'track-hidden' && report.cupBoardId) || (action === 'cup-entry-hidden' && !report.cupBoardId))
     throw new HttpError(400, 'This decision does not match the reported content.')
@@ -171,7 +214,7 @@ export async function reviewCommunityReport(config: ApiConfig, body: Record<stri
   if (report.review !== 'pending') throw new HttpError(409, 'Report was already reviewed.')
   if (!report.requestedReview) {
     await safety.reviewState(report, { review: 'pending', requestedReview: action })
-    report = await safety.byId(body.reporter, body.reportId)
+    report = await safety.byId(reporter, reportId)
     if (!report) throw new HttpError(404, 'Report not found.')
   }
   if (report.review === action) return response(204)
