@@ -3,6 +3,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
+import { roadGradeLight } from './roadGradeTreatment'
 
 interface BridgePalette {
   readonly edge: number
@@ -102,6 +103,8 @@ export function bridgePaintCommands(
         if (!bitmapSurface) {
           fill(hex(night ? spec.nightRoad : spec.road))
           if (quad) {
+            const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
+            if (alpha > 0) fill(color, alpha)
             for (const detail of environmentRoadStrokes(environment, quad.surface, quad.from, quad.to, night, loopLength)) {
               line(detail.start, detail.end, detail.width, detail.color, detail.alpha)
             }

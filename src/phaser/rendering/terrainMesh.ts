@@ -1,8 +1,8 @@
 import { TERRAIN_LIMITS, WORLD_ELEVATION } from '@/domain/config'
-import { clamp } from '@/domain/geometry/math'
 import type { Vector2 } from '@/domain/model'
 import type { RoadInfluenceRegion, TerrainHeightSample, TerrainSurface } from '@/domain/terrain/terrainSurface'
 import {
+  geometrySlopeLight,
   projectSunShadow,
   WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
@@ -370,14 +370,7 @@ function terrainHeightMesh(
       continue
     }
     flushPlateau()
-    const shade = clamp(
-      -(
-        sample.gradient.x * WORLD_LIGHTING.sunShadowDirection.x +
-        sample.gradient.y * WORLD_LIGHTING.sunShadowDirection.y
-      ),
-      -1,
-      1,
-    )
+    const shade = geometrySlopeLight(sample.gradient)
     const level = Math.max(1, Math.ceil((sample.height - 0.001) / step))
     const group = slopes.get(level)
     const facets = [{ triangle: first, shade }, { triangle: second, shade }]

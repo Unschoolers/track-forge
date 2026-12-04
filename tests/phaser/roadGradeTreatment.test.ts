@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { roadGradeShadeAlpha } from '@/presentation/environments/roadGradeTreatment'
+import { roadGradeLight } from '@/presentation/environments/roadGradeTreatment'
+import { geometrySlopeLight, WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { buildRoadRibbon } from '@/domain/track/trackGeometry'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -18,12 +19,37 @@ describe('road grade treatment', () => {
     expect(quads[0]?.grade).toBe(first && second ? (first.grade + second.grade) / 2 : undefined)
   })
 
-  it('leaves flat roads unchanged and responds equally to reversed slopes', () => {
-    expect(roadGradeShadeAlpha(0)).toBe(0)
-    expect(roadGradeShadeAlpha(0.01)).toBe(0)
-    expect(roadGradeShadeAlpha(0.06)).toBeGreaterThan(0)
-    expect(roadGradeShadeAlpha(0.12)).toBeGreaterThan(roadGradeShadeAlpha(0.06))
-    expect(roadGradeShadeAlpha(-0.06)).toBe(roadGradeShadeAlpha(0.06))
-    expect(roadGradeShadeAlpha(2)).toBe(0.2)
+  const from = { x: 0, y: 0 }
+  const to = WORLD_LIGHTING.sunShadowDirection
+
+  it('lights the face toward the sun and darkens the opposite face', () => {
+    expect(geometrySlopeLight({ x: 0, y: 0 })).toBe(0)
+    expect(geometrySlopeLight({ x: to.x * 0.3, y: to.y * 0.3 })).toBeGreaterThan(0)
+    expect(geometrySlopeLight({ x: -to.x * 0.3, y: -to.y * 0.3 })).toBeLessThan(0)
+  })
+
+  it.each([false, true])('keeps flat roads neutral and reversed tracks identical (night=%s)', night => {
+    expect(roadGradeLight(0, from, to, night).alpha).toBe(0)
+    expect(roadGradeLight(0.25, from, to, night)).toEqual(roadGradeLight(-0.25, to, from, night))
+    const lit = roadGradeLight(0.25, from, to, night)
+    const dark = roadGradeLight(-0.25, from, to, night)
+    expect(lit.alpha).toBeGreaterThan(0)
+    expect(dark.alpha).toBeGreaterThan(0)
+    expect(lit.color).not.toBe(dark.color)
+  })
+
+  it('retains slope contrast at night without using daytime exposure', () => {
+    for (const grade of [-0.25, 0.25]) {
+      const day = roadGradeLight(grade, from, to, false)
+      const night = roadGradeLight(grade, from, to, true)
+      expect(night.alpha).toBeGreaterThan(0)
+      expect(night.alpha).toBeLessThan(day.alpha)
+      expect(night.color).not.toBe(day.color)
+    }
+  })
+
+  it('handles degenerate geometry without adding a tint', () => {
+    expect(roadGradeLight(0.2, from, from, false).alpha).toBe(0)
+    expect(roadGradeLight(NaN, from, to, true).alpha).toBe(0)
   })
 })
