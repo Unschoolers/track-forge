@@ -1,4 +1,4 @@
-import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
+import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
 import { manualRecoveryTicksRemaining, type RaceState, type RaceVehicle } from '@/domain/race/raceState'
@@ -543,9 +543,31 @@ export class RaceScene extends Phaser.Scene {
     if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return
     const lights = visibleVehicles.map(vehicle =>
       transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)))
-    this.nightBeamRenderer?.render(lights)
+    const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
+    const player = visibleVehicles[playerIndex]
+    const blockers = player && this.snapshot?.preferences.graphicsQuality !== 'low' &&
+      this.game.renderer.type === Phaser.WEBGL
+      ? this.headlightBlockers(race, player, visibleVehicles) : []
+    this.nightBeamRenderer?.render(lights, playerIndex, blockers)
     // Streetlamp halos are static and already present in the culled batches.
     renderNightLights(this.nightLightGraphics, lights, [])
+  }
+
+  private headlightBlockers(race: RaceState, player: RaceVehicle, vehicles: readonly RaceVehicle[]) {
+    const playerRaised = isVehicleAboveStructures(player, race.path)
+    return vehicles.filter(vehicle => !vehicle.player && Math.abs(vehicle.z - player.z) < 8 &&
+      isVehicleAboveStructures(vehicle, race.path) === playerRaised).map(vehicle => {
+      const bounds = vehicleBitmapBounds(vehicle.car)
+      const scale = vehicleScaleOnPath(vehicle, race.path)
+      const offset = (bounds.x + bounds.width / 2) * scale.x
+      return {
+        x: vehicle.x + Math.cos(vehicle.angle) * offset,
+        y: vehicle.y + Math.sin(vehicle.angle) * offset,
+        angle: vehicle.angle,
+        halfLength: bounds.width * scale.x / 2,
+        halfWidth: bounds.height * scale.y / 2,
+      }
+    })
   }
 
   private advanceRaceSimulation(
