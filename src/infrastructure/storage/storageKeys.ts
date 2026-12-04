@@ -23,6 +23,7 @@ export const STORAGE_KEYS = {
   controlSize: 'trackforge-control-size',
   steeringSensitivity: 'trackforge-steering-sensitivity',
   dynamicZoom: 'trackforge-dynamic-zoom',
+  comfortCamera: 'trackforge-comfort-camera',
   graphicsQuality: 'trackforge-graphics-quality',
   pedalMode: 'trackforge-pedal-mode',
   raceLaps: 'trackforge-race-laps',

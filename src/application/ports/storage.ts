@@ -75,6 +75,7 @@ export interface Preferences {
   readonly soundEffectsVolume?: number
   readonly hapticsEnabled: boolean
   readonly dynamicZoomEnabled: boolean
+  readonly comfortCameraEnabled?: boolean
   readonly graphicsQuality?: GraphicsQuality
   readonly steeringLayout?: 'drag' | 'buttons'
   readonly steeringHand?: 'left' | 'right'

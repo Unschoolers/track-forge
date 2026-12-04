@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   advanceRaceCamera,
   createRaceCamera,
+  comfortCameraZoom,
+  COMFORT_CAMERA_TUNING,
 } from '@/phaser/camera/raceCamera'
 import { createRace } from '@/domain/race/raceFactory'
 import { interpolateRaceState } from '@/application/race/racePresentation'
@@ -23,6 +25,61 @@ describe('race camera', () => {
       y: viewport.height / 2 + (dx * Math.sin(rotation) + dy * Math.cos(rotation)) * camera.zoom,
     }
   }
+
+  it('limits comfort rotation velocity and acceleration, including heading reversals', () => {
+    const options = { comfortMode: true, dynamicZoom: true, steering: 1 }
+    let camera = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
+    let previousVelocity = 0
+    const dt = 1 / 60
+    for (let frame = 0; frame < 180; frame++) {
+      const next = advanceRaceCamera(camera, {
+        target: { x: 0, y: 0 }, roadAngle: frame < 90 ? 2 : -2,
+        upcomingCurve: 1, speed: 250, shake: 6,
+      }, options, dt)
+      const velocity = (next.angle - camera.angle) / dt
+      expect(Math.abs(velocity)).toBeLessThanOrEqual(Math.PI / 4 + 1e-8)
+      expect(Math.abs(velocity - previousVelocity)).toBeLessThanOrEqual(COMFORT_CAMERA_TUNING.angularAcceleration * dt + 1e-8)
+      expect(next.shake).toEqual({ x: 0, y: 0 })
+      expect(next.zoom).toBe(camera.zoom)
+      previousVelocity = velocity
+      camera = next
+    }
+    expect(camera.angle).toBeLessThan(1)
+  })
+
+  it('uses closer fixed framing on larger logical viewports, independent of speed and steering', () => {
+    const phone = { width: 390, height: 844 }
+    const desktop = { width: 1440, height: 900 }
+    expect(comfortCameraZoom(phone)).toBe(1.18)
+    expect(comfortCameraZoom(desktop)).toBeGreaterThan(1.5)
+    expect(comfortCameraZoom({ width: 3840, height: 2160 })).toBe(1.8)
+    const options = { comfortMode: true, dynamicZoom: true, steering: 1, viewport: desktop }
+    const initial = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
+    const hints = { target: { x: 150, y: 0 }, preview: [{ x: 0, y: 0 }], roadAngle: 0,
+      upcomingCurve: 1, speed: 300, shake: 6 }
+    const next = advanceRaceCamera(initial, hints, options, 1 / 60)
+    expect(next.zoom).toBe(initial.zoom)
+    expect(next.x).toBeLessThan(advanceRaceCamera(initial, hints, { dynamicZoom: false, steering: 1, viewport: desktop }, 1 / 60).x)
+    const normal = advanceRaceCamera(initial, hints, { dynamicZoom: false, steering: 1, viewport: desktop }, 1 / 60)
+    expect(normal.shake).toEqual({ x: 6, y: 3 })
+    expect(normal.zoom).toBe(1.18)
+  })
+
+  it.each([{ width: 320, height: 640 }, { width: 1440, height: 900 }])(
+    'keeps a recovered player visible in comfort mode at $width × $height',
+    (viewport) => {
+      const options = { comfortMode: true, dynamicZoom: false, steering: 0, viewport }
+      const player = { x: 3000, y: -2400 }
+      const next = advanceRaceCamera(createRaceCamera({ x: 0, y: 0, angle: 0 }, options), {
+        target: player, preview: [player], roadAngle: Math.PI, upcomingCurve: 1, speed: 0, shake: 0,
+      }, options, 1 / 60)
+      const screen = screenPosition(player, next, viewport)
+      expect(screen.x).toBeGreaterThanOrEqual(viewport.width * 0.2 - 0.001)
+      expect(screen.x).toBeLessThanOrEqual(viewport.width * 0.8 + 0.001)
+      expect(screen.y).toBeGreaterThanOrEqual(viewport.height * 0.2 - 0.001)
+      expect(screen.y).toBeLessThanOrEqual(viewport.height * 0.8 + 0.001)
+    },
+  )
 
   it('keeps the player away from the screen edge when previewing a distant bend', () => {
     const viewport = { width: 320, height: 640 }

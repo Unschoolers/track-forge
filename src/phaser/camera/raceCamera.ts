@@ -9,10 +9,13 @@ export interface RaceCameraState {
   readonly angle: number
   readonly zoom: number
   readonly shake: Vector2
+  /** Render-only angular velocity while using the comfort camera. */
+  readonly comfortAngularVelocity?: number
 }
 
 export interface RaceCameraOptions {
   readonly dynamicZoom: boolean
+  readonly comfortMode?: boolean
   readonly steering: number
   readonly viewport?: { readonly width: number; readonly height: number }
 }
@@ -34,12 +37,33 @@ export const RACE_CAMERA_TUNING = {
   zoomOutResponse: 4.2,
 } as const
 
+export const COMFORT_CAMERA_TUNING = {
+  maxRotationRadiansPerSecond: Math.PI / 4,
+  angularAcceleration: Math.PI,
+  headingResponse: 2.2,
+  positionResponse: 5.5,
+  lookAheadFraction: 0.5,
+  referenceShortSide: 640,
+  maximumZoom: 1.8,
+} as const
+
+/** Constant for a given logical viewport, independent of race speed or curves. */
+export function comfortCameraZoom(viewport?: RaceCameraOptions['viewport']): number {
+  const shortSide = viewport ? Math.min(viewport.width, viewport.height) : 0
+  return clamp(
+    RACE_CAMERA_TUNING.fixedZoom * Math.max(1, shortSide / COMFORT_CAMERA_TUNING.referenceShortSide),
+    RACE_CAMERA_TUNING.fixedZoom,
+    COMFORT_CAMERA_TUNING.maximumZoom,
+  )
+}
+
 export function createRaceCamera(
   initial: Pick<RaceCameraState, 'x' | 'y' | 'angle'>,
+  options?: Pick<RaceCameraOptions, 'comfortMode' | 'viewport'>,
 ): RaceCameraState {
   return {
     ...initial,
-    zoom: RACE_CAMERA_TUNING.initialZoom,
+    zoom: options?.comfortMode ? comfortCameraZoom(options.viewport) : RACE_CAMERA_TUNING.initialZoom,
     shake: { x: 0, y: 0 },
   }
 }
@@ -93,6 +117,62 @@ function framePreview(
   }
 }
 
+function followPosition(
+  camera: RaceCameraState,
+  target: Vector2,
+  player: Vector2 | undefined,
+  viewport: RaceCameraOptions['viewport'],
+  angle: number,
+  zoom: number,
+  positionFollow: number,
+): Vector2 {
+  let x = camera.x + (target.x - camera.x) * positionFollow
+  let y = camera.y + (target.y - camera.y) * positionFollow
+  if (player && viewport && viewport.width > 0 && viewport.height > 0) {
+    // The preview may include another arm of a bend, or the car may have just
+    // recovered far away. Preserve the look-ahead where possible, but keep
+    // the player clear of the screen edges in camera-relative coordinates.
+    const forwardX = Math.cos(angle)
+    const forwardY = Math.sin(angle)
+    const dx = player.x - x
+    const dy = player.y - y
+    const along = dx * forwardX + dy * forwardY
+    const across = dy * forwardX - dx * forwardY
+    const alongLimit = viewport.height * 0.28 / zoom
+    const acrossLimit = viewport.width * 0.25 / zoom
+    const alongExcess = along - clamp(along, -alongLimit, alongLimit)
+    const acrossExcess = across - clamp(across, -acrossLimit, acrossLimit)
+    x += alongExcess * forwardX - acrossExcess * forwardY
+    y += alongExcess * forwardY + acrossExcess * forwardX
+  }
+  return { x, y }
+}
+
+function advanceComfortCamera(
+  camera: RaceCameraState,
+  hints: RaceCameraHints,
+  options: RaceCameraOptions,
+  dt: number,
+): RaceCameraState {
+  const tuning = COMFORT_CAMERA_TUNING
+  const error = wrapAngle(hints.roadAngle - camera.angle)
+  const desiredVelocity = clamp(error * tuning.headingResponse,
+    -tuning.maxRotationRadiansPerSecond, tuning.maxRotationRadiansPerSecond)
+  const previousVelocity = camera.comfortAngularVelocity ?? 0
+  const accelerationStep = tuning.angularAcceleration * dt
+  const velocity = previousVelocity + clamp(desiredVelocity - previousVelocity, -accelerationStep, accelerationStep)
+  const angle = camera.angle + velocity * dt
+  const zoom = comfortCameraZoom(options.viewport)
+  const player = hints.preview?.[0]
+  const target = player ? {
+    x: player.x + (hints.target.x - player.x) * tuning.lookAheadFraction,
+    y: player.y + (hints.target.y - player.y) * tuning.lookAheadFraction,
+  } : hints.target
+  const position = followPosition(camera, target, player, options.viewport, angle, zoom,
+    1 - Math.exp(-dt * tuning.positionResponse))
+  return { ...position, angle, zoom, shake: { x: 0, y: 0 }, comfortAngularVelocity: velocity }
+}
+
 export function advanceRaceCamera(
   camera: RaceCameraState,
   hints: RaceCameraHints,
@@ -100,6 +180,7 @@ export function advanceRaceCamera(
   deltaSeconds: number,
 ): RaceCameraState {
   const dt = clamp(deltaSeconds, 0, 1)
+  if (options.comfortMode) return advanceComfortCamera(camera, hints, options, dt)
   const positionFollow = 1 - Math.exp(-dt * 9.2)
   const headingError = wrapAngle(hints.roadAngle - camera.angle)
   const rotationActive =
@@ -147,27 +228,7 @@ export function advanceRaceCamera(
     RACE_CAMERA_TUNING.minimumZoom,
     RACE_CAMERA_TUNING.maximumZoom,
   )
-  let x = camera.x + (target.x - camera.x) * positionFollow
-  let y = camera.y + (target.y - camera.y) * positionFollow
-  const player = hints.preview?.[0]
-  const viewport = options.viewport
-  if (player && viewport && viewport.width > 0 && viewport.height > 0) {
-    // The preview may include another arm of a bend, or the car may have just
-    // recovered far away. Preserve the look-ahead where possible, but keep
-    // the player clear of the screen edges in camera-relative coordinates.
-    const forwardX = Math.cos(angle)
-    const forwardY = Math.sin(angle)
-    const dx = player.x - x
-    const dy = player.y - y
-    const along = dx * forwardX + dy * forwardY
-    const across = dy * forwardX - dx * forwardY
-    const alongLimit = viewport.height * 0.28 / zoom
-    const acrossLimit = viewport.width * 0.25 / zoom
-    const alongExcess = along - clamp(along, -alongLimit, alongLimit)
-    const acrossExcess = across - clamp(across, -acrossLimit, acrossLimit)
-    x += alongExcess * forwardX - acrossExcess * forwardY
-    y += alongExcess * forwardY + acrossExcess * forwardX
-  }
+  const { x, y } = followPosition(camera, target, hints.preview?.[0], options.viewport, angle, zoom, positionFollow)
   return {
     x,
     y,

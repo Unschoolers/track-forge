@@ -74,6 +74,27 @@ describe('durable preferences snapshot', () => {
     expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
   })
 
+  it('defaults legacy snapshots to the regular camera and persists comfort independently of dynamic zoom', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), car: 'red', dynamicZoomEnabled: false })).toBe(true)
+    const raw = store.get(STORAGE_KEYS.preferencesSnapshot)
+    if (!raw) throw new Error('Missing committed preferences')
+    const snapshot = JSON.parse(raw) as { values: Record<string, string> }
+    delete snapshot.values[STORAGE_KEYS.comfortCamera]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    store.values.set(STORAGE_KEYS.car, 'green')
+    store.values.set(STORAGE_KEYS.comfortCamera, '1')
+    expect(repo.load()).toMatchObject({ car: 'red', dynamicZoomEnabled: false, comfortCameraEnabled: false })
+    expect(repo.save({ ...repo.load(), comfortCameraEnabled: true })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load()).toMatchObject({
+      car: 'red', dynamicZoomEnabled: false, comfortCameraEnabled: true,
+    })
+    store.failed.add(STORAGE_KEYS.preferencesSnapshot)
+    expect(repo.save({ ...repo.load(), comfortCameraEnabled: false })).toBe(false)
+    expect(new BrowserPreferencesRepository(store).load().comfortCameraEnabled).toBe(true)
+  })
+
   it('recovers safely from malformed snapshot while retaining legacy preference decoding', () => {
     const store = new FailingStore()
     store.values.set(STORAGE_KEYS.car, 'yellow')

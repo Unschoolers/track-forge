@@ -460,3 +460,18 @@ Gold race results use a short-lived, medal-card-sized Phaser Canvas particle sce
 ## Nearby host relay after local finish
 
 Two four-player Android guest exports from build 2.0.2413.1 (2026-12-01) demonstrate a network lifecycle failure independent of render cadence. Easy: 4566 sampled frames, mean 120.0 FPS, frame interval p95 8.4 ms; the last pose from every remote slot was at approximately 33.06 s after GO, versus host finish at 33.12 s. Nj: 19962 frames, mean 119.6 FPS, p95 8.4 ms; last remote poses at 167.86 s, versus host finish at 167.81 s. The last guest finished 6.33 s after the host on Easy and 9.14 s after on Nj. The previous relay ran exclusively from the host's local race update, which stops after finish. Incoming active guest poses now drive a bounded host relay after finish, using the existing 30 Hz cadence, no new local pose or timer, and no packets when all racers are finished/left. Ranking and finish controls remain unchanged. This does not cure earlier radio stalls: the exports also showed maximum accepted pose gaps of 3.43 s and 13.59 s, plus native transient timeouts/drops. Validate on the same devices/tracks with a host finishing early; compare last accepted pose relative to each guest's finish, gap distributions, sample ages, prediction holds and frame intervals. A real-device after measurement is required before claiming an overall network performance improvement.
+
+## Comfort race camera
+
+Options → Display → Comfort camera is a local, opt-in setting on every platform,
+including the pause menu. Normal mode and its independently saved dynamic zoom
+preference are unchanged. Comfort uses render-only angular velocity capped at
+45°/s and angular acceleration capped at 180°/s², half the normal look-ahead
+target offset, a gentler position response and no landing camera offset or cup
+countdown zoom. Its fixed zoom is 1.18× on viewports with a short side up to 640
+logical pixels, then scales with the short side up to 1.8×. It does not vary with
+speed or curves; resizing the viewport can change it. Keep recovery visibility
+clamping, physics, AI, timing and score contracts unchanged. Legacy committed
+preference snapshots default to normal mode. Validate tight bends and recoveries
+on desktop and phone before further comfort tuning; closer framing can also
+increase apparent translation speed. Disable the toggle to restore normal mode.

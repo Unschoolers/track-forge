@@ -132,6 +132,7 @@ export class RaceScene extends Phaser.Scene {
     this.localCountdownFrame = 'waiting'
     this.snapshot = this.controller.snapshot()
     this.cupCameraIntro = Boolean(this.snapshot.cup && this.snapshot.preferences.dynamicZoomEnabled &&
+      !this.snapshot.preferences.comfortCameraEnabled &&
       !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
     const track = this.snapshot.currentTrack
     if (!track) {
@@ -145,7 +146,10 @@ export class RaceScene extends Phaser.Scene {
     const initialPlayer = this.raceSession
       .snapshot()
       .state?.vehicles.find((vehicle) => vehicle.player)
-    if (initialPlayer) this.raceCamera = createRaceCamera(initialPlayer)
+    if (initialPlayer) this.raceCamera = createRaceCamera(initialPlayer, {
+      comfortMode: this.snapshot.preferences.comfortCameraEnabled === true,
+      viewport: this.logicalCameraViewport(),
+    })
     if (this.frameDiagnostics) {
       const canvas = this.game.canvas
       const display = canvas.getBoundingClientRect()
@@ -231,7 +235,8 @@ export class RaceScene extends Phaser.Scene {
         centerX: this.raceCamera.x, centerY: this.raceCamera.y,
         width: camera.width / this.renderPixelRatio(), height: camera.height / this.renderPixelRatio(),
         zoom: this.presentationZoom(
-          this.snapshot.preferences.dynamicZoomEnabled ? this.raceCamera.zoom : RACE_CAMERA_TUNING.fixedZoom,
+          this.snapshot.preferences.comfortCameraEnabled || this.snapshot.preferences.dynamicZoomEnabled
+            ? this.raceCamera.zoom : RACE_CAMERA_TUNING.fixedZoom,
           this.raceSession.snapshot().state?.countdown ?? 0,
         ),
         rotation: -this.raceCamera.angle - Math.PI / 2,
@@ -378,11 +383,9 @@ export class RaceScene extends Phaser.Scene {
         race.cameraHints,
         {
           dynamicZoom: this.snapshot.preferences.dynamicZoomEnabled,
+          comfortMode: this.snapshot.preferences.comfortCameraEnabled === true,
           steering: this.controls.snapshot().steering,
-          viewport: {
-            width: this.cameras.main.width / this.renderPixelRatio(),
-            height: this.cameras.main.height / this.renderPixelRatio(),
-          },
+          viewport: this.logicalCameraViewport(),
         },
         Math.min(0.033, frameSeconds),
       )
@@ -533,8 +536,15 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
+  private logicalCameraViewport(): { width: number; height: number } {
+    return {
+      width: this.cameras.main.width / this.renderPixelRatio(),
+      height: this.cameras.main.height / this.renderPixelRatio(),
+    }
+  }
+
   private presentationZoom(zoom: number, countdown: number): number {
-    if (!this.cupCameraIntro || countdown <= 1) return zoom
+    if (!this.cupCameraIntro || this.snapshot?.preferences.comfortCameraEnabled || countdown <= 1) return zoom
     // Start wider to show the grid and surroundings, then settle before GO.
     const remaining = Math.min(1, (countdown - 1) / 2.7)
     return zoom * (1 - 0.14 * remaining * remaining)
