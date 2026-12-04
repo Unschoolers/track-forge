@@ -15,6 +15,7 @@ export interface ModerationCase {
   creatorKey: string
   canSuspend: boolean
   evidenceCount: number
+  lookup: { scope: 'creator'; creatorKey: string } | { scope: 'content'; trackId: string; revision: string; cupBoardId?: string }
 }
 export interface ModerationQueue { items: ModerationCase[]; total: number; needsReview: number }
 export function createModerationPanel(queue: ModerationQueue, showMonitoring: boolean, actions: {

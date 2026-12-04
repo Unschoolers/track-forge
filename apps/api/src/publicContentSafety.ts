@@ -5,6 +5,7 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
 import { digest, isDigest } from './trackBackup.js'
+import type { ModerationLookup } from './moderationTriage.js'
 
 const blockId = 'public-content-blocks-v1'
 const registry = 'public-content-suspensions-v1'
@@ -107,11 +108,39 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
     },
     // The dashboard aggregates the complete pending set, not just the oldest 50.
     async pendingAll(): Promise<readonly Report[]> {
-      const result = await withCosmosRetry(() => players.items.query<Report>({
-        query: 'SELECT * FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
+      const iterator = players.items.query<Report>({
+        query: 'SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
         parameters: [{ name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' }],
-      }, { maxItemCount: 100 }).fetchAll())
-      return result.resources
+      }, { maxItemCount: 100 })
+      const reports: Report[] = []
+      while (iterator.hasMoreResults()) {
+        const page = await withCosmosRetry(() => iterator.fetchNext())
+        reports.push(...page.resources)
+      }
+      return reports
+    },
+    async pendingForCase(lookup: ModerationLookup): Promise<readonly Report[]> {
+      const predicate = lookup.scope === 'creator'
+        ? 'c.kind = @creatorKind AND c.creatorKey = @creatorKey AND (NOT IS_DEFINED(c.cupLegacy) OR c.cupLegacy = false)'
+        : '(c.kind != @creatorKind OR c.cupLegacy = true) AND c.trackId = @trackId AND c.revision = @revision AND ' + (lookup.cupBoardId ? 'c.cupBoardId = @cupBoardId' : 'NOT IS_DEFINED(c.cupBoardId)')
+      const parameters = [
+        { name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' },
+        { name: '@creatorKind', value: 'creator' },
+        ...(lookup.scope === 'creator' ? [{ name: '@creatorKey', value: lookup.creatorKey }] : [
+          { name: '@trackId', value: lookup.trackId }, { name: '@revision', value: lookup.revision },
+          ...(lookup.cupBoardId ? [{ name: '@cupBoardId', value: lookup.cupBoardId }] : []),
+        ]),
+      ]
+      const iterator = players.items.query<Report>({
+        query: `SELECT c.id,c.userId,c.trackId,c.creatorKey,c.kind,c.reason,c.revision,c.cupBoardId,c.cupLegacy,c.createdAt,c.type,c.review,c.requestedReview FROM c WHERE c.type = @type AND c.review = @status AND ${predicate}`,
+        parameters,
+      }, { maxItemCount: 100 })
+      const reports: Report[] = []
+      while (iterator.hasMoreResults()) {
+        const page = await withCosmosRetry(() => iterator.fetchNext())
+        reports.push(...page.resources)
+      }
+      return reports
     },
     async byId(userId: string, id: string): Promise<Report | undefined> {
       const row = await read<Report>(players, id, userId)

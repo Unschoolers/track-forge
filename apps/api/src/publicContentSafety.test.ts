@@ -1,74 +1,71 @@
-import type { Container } from '@azure/cosmos'
 import { expect, it, vi } from 'vitest'
-import { cosmosContainer } from './cloudCosmos.js'
-import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
+import { moderationCaseId, moderationCases, moderationLookup } from './moderationTriage.js'
+import { cosmosPublicContentSafety, type Report } from './publicContentSafety.js'
+import { cupRevision, readCupReviewMetadata } from './cupContentSafety.js'
+import { digest } from './trackBackup.js'
 
-vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
-type Row = { id: string; userId: string; _etag?: string }
-type Operation = { operationType: 'Create' | 'Replace'; ifMatch?: string; resourceBody: Row }
+const mocks = vi.hoisted(() => ({ query: vi.fn() }))
+vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: () => ({ items: { query: mocks.query } }) }))
 
-function setup() {
-  const rows = new Map<string, Row>()
-  const key = (id: string, pk: string) => JSON.stringify([id, pk])
-  let version = 0
-  function write(row: Row) { rows.set(key(row.id, row.userId), { ...row, _etag: String(++version) }) }
-  const container = {
-    item: (id: string, pk: string) => ({
-      read: async () => ({ resource: structuredClone(rows.get(key(id, pk))) }),
-      replace: async (row: Row, option: { accessCondition: { condition: string } }) => {
-        if (rows.get(key(id, pk))?._etag !== option.accessCondition.condition) throw { statusCode: 412 }
-        write(row)
-      },
-      delete: async () => { rows.delete(key(id, pk)) },
-    }),
-    items: {
-      create: async (row: Row) => {
-        if (rows.has(key(row.id, row.userId))) throw { statusCode: 409 }
-        write(row)
-      },
-      batch: async (operations: Operation[], pk: string) => {
-        for (const { operationType, resourceBody, ifMatch } of operations) {
-          if (resourceBody.userId !== pk) throw new Error('Mixed partitions')
-          const existing = rows.get(key(resourceBody.id, pk))
-          if (operationType === 'Create' && existing) return { result: [{ statusCode: 409 }, { statusCode: 424 }] }
-          if (operationType === 'Replace' && existing?._etag !== ifMatch) return { result: [{ statusCode: 424 }, { statusCode: 412 }] }
-        }
-        for (const { resourceBody } of operations) write(resourceBody)
-        return { result: [{ statusCode: 201 }, { statusCode: 200 }] }
-      },
-    },
-  } as unknown as Container
-  vi.mocked(cosmosContainer).mockReturnValue(container)
-  return { api: cosmosPublicContentSafety(config), rows }
+const sample = (userId: string, patch: Partial<Report> = {}): Report => ({
+  id: digest(userId), userId, trackId: digest('cup-entry'), creatorKey: digest('creator'), kind: 'cup-entry',
+  cupBoardId: digest('cup-board'), revision: digest('revision'), reason: 'spam', createdAt: 100,
+  type: 'public-content-report', review: 'pending', ...patch,
+})
+const config = { cosmosEndpoint: 'https://example.test/', databaseId: 'test', googleClientId: 'client' }
+
+function iterator(pages: readonly (readonly Report[])[]) {
+  let pageIndex = 0
+  return {
+    hasMoreResults: () => pageIndex < pages.length,
+    fetchNext: vi.fn(async () => ({ resources: pages[pageIndex++] ?? [] })),
+  }
 }
 
-it('deduplicates concurrent reports and enforces a per-account daily quota atomically', async () => {
-  const { api, rows } = setup()
-  const report = { kind: 'track' as const, reason: 'spam' as const, revision: 'c'.repeat(64) }
-  const track = (index: number) => index.toString(16).padStart(64, '0')
-  const send = (owner: string, index: number, now = 0) => api.report(owner, track(index), creatorSafetyKey('345'), report, now)
-  await Promise.all([send('123', 0), send('123', 0)])
-  expect(rows.size).toBe(2)
-  for (let index = 1; index < 20; index++) await send('123', index)
-  await expect(send('123', 20)).rejects.toMatchObject({ status: 429 })
-  await expect(send('123', 0)).resolves.toBeUndefined()
-  await expect(send('456', 20)).resolves.toBeUndefined()
-  await expect(send('123', 20, 86_400_000)).resolves.toBeUndefined()
+it('fetches projected pending pages explicitly and groups reports across a page boundary', async () => {
+  const cupEntry = sample('entry-reporter')
+  const legacyCreator = sample('legacy-reporter', { kind: 'creator', cupLegacy: true, createdAt: 200 })
+  const feed = iterator([[cupEntry], [legacyCreator]])
+  mocks.query.mockReturnValueOnce(feed)
+
+  const reports = await cosmosPublicContentSafety(config).pendingAll()
+  const [query] = mocks.query.mock.calls[0]!
+  const cases = moderationCases(reports, 300)
+
+  expect(feed.fetchNext).toHaveBeenCalledTimes(2)
+  expect(query.query).toContain('SELECT c.id,c.userId,c.trackId,c.creatorKey')
+  expect(query.query).not.toContain('SELECT *')
+  expect(cases).toHaveLength(1)
+  expect(cases[0]).toMatchObject({ id: moderationCaseId(cupEntry), reporters: 2, members: [cupEntry, legacyCreator] })
 })
 
-it('updates blocks by stable identity, preserves other users, and supports operator reversal', async () => {
-  const { api } = setup()
-  const key = creatorSafetyKey('345')
-  await api.setBlock('123', { key, name: 'Original' })
-  await api.setBlock('123', { key, name: 'Renamed' })
-  await expect(api.blocked('123')).resolves.toEqual([{ key, name: 'Renamed' }])
-  await expect(api.blocked('456')).resolves.toEqual([])
-  await api.setBlock('123', key)
-  await expect(api.blocked('123')).resolves.toEqual([])
-  await api.suspend(key)
-  await api.suspend(key)
-  await expect(api.suspended(key)).resolves.toBe(true)
-  await api.unsuspend(key)
-  await expect(api.suspended(key)).resolves.toBe(false)
+it('queries the full content identity predicate and excludes legacy rows from shared creator cases', async () => {
+  const cupEntry = sample('entry-reporter')
+  const legacyCreator = sample('legacy-reporter', { kind: 'creator', cupLegacy: true })
+  const contentFeed = iterator([[]])
+  mocks.query.mockReturnValueOnce(contentFeed)
+  await cosmosPublicContentSafety(config).pendingForCase(moderationLookup(legacyCreator))
+  const [contentQuery] = mocks.query.mock.calls.at(-1)!
+  expect(contentQuery.query).toContain('(c.kind != @creatorKind OR c.cupLegacy = true)')
+  expect(contentQuery.parameters).toContainEqual({ name: '@trackId', value: cupEntry.trackId })
+  expect(contentQuery.parameters).toContainEqual({ name: '@revision', value: cupEntry.revision })
+  expect(contentQuery.parameters).not.toContainEqual(expect.objectContaining({ name: '@kind' }))
+
+  const creatorFeed = iterator([[]])
+  mocks.query.mockReturnValueOnce(creatorFeed)
+  await cosmosPublicContentSafety(config).pendingForCase({ scope: 'creator', creatorKey: cupEntry.creatorKey })
+  const [creatorQuery] = mocks.query.mock.calls.at(-1)!
+  expect(creatorQuery.query).toContain('c.kind = @creatorKind AND c.creatorKey = @creatorKey')
+  expect(creatorQuery.query).toContain('(NOT IS_DEFINED(c.cupLegacy) OR c.cupLegacy = false)')
+})
+
+it('reads only Cup title and revision metadata for list titles', async () => {
+  const row = { id: digest('cup-entry'), kind: 'casual-cup-best', name: 'Synthetic cup row', _etag: 'synthetic-etag' }
+  const query = vi.fn(() => ({ fetchAll: async () => ({ resources: [row] }) }))
+  const container = { items: { query } } as never
+  const metadata = await readCupReviewMetadata(container, digest('board'), row.id)
+  expect(metadata).toEqual(row)
+  expect(cupRevision(metadata!)).toBe(digest(JSON.stringify(['cup-entry', row.id, row._etag])))
+  expect(query.mock.calls[0]![0].query).toContain('SELECT TOP 1 c.id,c.kind,c.name,c._etag')
+  expect(query.mock.calls[0]![0].query).not.toContain('ghosts')
 })

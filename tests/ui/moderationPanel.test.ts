@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest'
 import { createModerationPanel, type ModerationCase } from '@/ui/admin/moderationPanel'
 const example: ModerationCase = { id: 'case', title: 'Reported track', scope: 'track', priority: 'monitor',
   reporters24h: 9, reporters7d: 9, reporters: 9, oldest: 0, reasons: ['spam'], requested: [],
-  creatorKey: 'creator', canSuspend: true, evidenceCount: 1 }
+  creatorKey: 'creator', canSuspend: true, evidenceCount: 1,
+  lookup: { scope: 'content', trackId: 'track', revision: 'revision' } }
 it('keeps low-volume cases out of the default view and exposes grouped review when requested', () => {
   const actions = { inspect: vi.fn(), decide: vi.fn() }
   const queue = { items: [example], total: 1, needsReview: 0 }

@@ -94,7 +94,7 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
   const session = epoch
   target.textContent = 'Loading evidence…'
   try {
-    const data = await request({ action: 'inspect', caseId: item.id, evidenceIndex: index }) as { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
+    const data = await request({ action: 'inspect', caseId: item.id, lookup: item.lookup, evidenceIndex: index }) as { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
     if (session !== epoch || !target.isConnected) return
     target.replaceChildren()
     if (typeof data.content === 'string') {
@@ -141,7 +141,7 @@ async function decide(item: ModerationCase, action: Decision): Promise<void> {
   busy = true
   const session = epoch
   try {
-    await request({ action, caseId: item.id })
+    await request({ action, caseId: item.id, lookup: item.lookup })
     if (session === epoch) status.textContent = 'Decision saved.'
   } catch (error) { if (session === epoch) failure(error) }
   finally { if (session === epoch) busy = false }
