@@ -529,11 +529,12 @@ export class EditorInputController {
     const stroke = this.terrainStroke
     const preview = stroke?.preview
     if (!stroke || !preview) return null
+    stroke.baseCellsByBucket ??= this.indexTerrainCells(stroke.baseTerrain.cells)
     return {
       ...preview,
       cells: this.terrainStrokeCells(stroke),
       baseTerrain: stroke.baseTerrain,
-      baseCellsByBucket: stroke.baseCellsByBucket ??= this.indexTerrainCells(stroke.baseTerrain.cells),
+      baseCellsByBucket: stroke.baseCellsByBucket,
       changedCellsByBucket: stroke.changedCellsByBucket,
     }
   }
