@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { raceSunConfig, raceSunPlacement } from '@/phaser/rendering/raceSun'
+import { RACE_SUN_DEFAULTS, raceSunConfig, raceSunPlacement } from '@/phaser/rendering/raceSun'
 
 describe('experimental race sun', () => {
   it('is opt-in and leaves low graphics quality and night unchanged', () => {
@@ -7,7 +7,9 @@ describe('experimental race sun', () => {
     expect(raceSunConfig('?raceSun=0', false, false)).toBeUndefined()
     expect(raceSunConfig('?raceSun=1', true, false)).toBeUndefined()
     expect(raceSunConfig('?raceSun=1', false, true)).toBeUndefined()
-    expect(raceSunConfig('?raceSun=1', false, false)?.intensity).toBe(2.2)
+    expect(raceSunConfig('?raceSun=1', false, false)?.intensity).toBe(1.3)
+    expect(raceSunConfig('?raceSun=1', false, false)?.ambient).toBe(.5)
+    expect(RACE_SUN_DEFAULTS.color).toBe(0xffffff)
   })
 
   it('allows independent self-shadow comparison', () => {
@@ -18,7 +20,7 @@ describe('experimental race sun', () => {
   it('bounds tuning parameters and handles malformed values', () => {
     expect(raceSunConfig('?raceSun=1&sunAngle=90&sunIntensity=99&sunAmbient=-4', false, false))
       .toEqual({ angle: Math.PI / 2, intensity: 4, ambient: .1, selfShadow: false })
-    expect(raceSunConfig('?raceSun=1&sunIntensity=NaN&sunAmbient=', false, false)?.ambient).toBe(.42)
+    expect(raceSunConfig('?raceSun=1&sunIntensity=NaN&sunAmbient=', false, false)?.ambient).toBe(.5)
   })
 
   it('anchors the light in world coordinates relative to the track extent', () => {

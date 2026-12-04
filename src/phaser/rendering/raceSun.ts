@@ -14,6 +14,7 @@ import { WORLD_LIGHTING } from './lighting'
 
 const groundMaps = { grass, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
 const carMaps = { blue, red, green, yellow, vintage } satisfies Record<CarId | 'vintage', string>
+export const RACE_SUN_DEFAULTS = { intensity: 1.3, ambient: .50, color: 0xffffff } as const
 const mapKey = (name: string): string => 'race-sun-normal-' + name
 
 export interface RaceSunConfig {
@@ -37,8 +38,8 @@ export function raceSunConfig(search: string, night: boolean, lowQuality: boolea
   const defaultAngle = Math.atan2(-direction.y, -direction.x) * 180 / Math.PI
   return {
     angle: bounded(query.get('sunAngle'), defaultAngle, -360, 360) * Math.PI / 180,
-    intensity: bounded(query.get('sunIntensity'), 2.2, 0, 4),
-    ambient: bounded(query.get('sunAmbient'), .42, .1, 1),
+    intensity: bounded(query.get('sunIntensity'), RACE_SUN_DEFAULTS.intensity, 0, 4),
+    ambient: bounded(query.get('sunAmbient'), RACE_SUN_DEFAULTS.ambient, .1, 1),
     selfShadow: query.get('sunSelfShadow') === '1',
   }
 }
@@ -89,7 +90,7 @@ export class RaceSun {
     const sun = raceSunPlacement(points, this.config.angle)
     const channel = Math.round(this.config.ambient * 255)
     this.scene.lights.enable().setAmbientColor(channel * 0x010101)
-    const light = this.scene.lights.addLight(sun.x, sun.y, sun.radius, 0xfff4dd, this.config.intensity)
+    const light = this.scene.lights.addLight(sun.x, sun.y, sun.radius, RACE_SUN_DEFAULTS.color, this.config.intensity)
     light.z = sun.z
   }
 
