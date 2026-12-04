@@ -9,6 +9,7 @@ import {
 import {
   getVehicleGeometry,
   projectVehicleShadow,
+  projectVehicleContactShadow,
   transformVehicleLights,
 } from '@/phaser/rendering/vehicleRenderer'
 import { createRace } from '@/domain/race/raceFactory'
@@ -140,7 +141,7 @@ describe('race rendering contracts', () => {
     expect(widths).toEqual([5, 11])
   })
 
-  it('separates and softens a vehicle shadow as physical height increases', () => {
+  it('separates and softens a vehicle shadow as airborne clearance increases', () => {
     const track = createStarterTrack(asTrackId('shadow'), 1)
     const path = buildRoadPath(track.points, track.terrain)
     const vehicle = createRace({
@@ -157,17 +158,17 @@ describe('race rendering contracts', () => {
       terrainSurface,
       false,
     )
-    const bridge = projectVehicleShadow(
-      { ...vehicle, z: 10 },
+    const lowFlight = projectVehicleShadow(
+      { ...vehicle, z: 10, grounded: false },
       terrainSurface,
       false,
     )
     const airborne = projectVehicleShadow(
-      { ...vehicle, z: 18 },
+      { ...vehicle, z: 18, grounded: false },
       terrainSurface,
       false,
     )
-    if (!ground || !bridge || !airborne) {
+    if (!ground || !lowFlight || !airborne) {
       throw new Error('Expected day shadows')
     }
     const distance = (shadow: typeof ground) =>
@@ -176,12 +177,15 @@ describe('race rendering contracts', () => {
         shadow.center.y - vehicle.y,
       )
 
-    expect(distance(bridge)).toBeGreaterThan(distance(ground))
-    expect(distance(airborne)).toBeGreaterThan(distance(bridge))
+    expect(distance(lowFlight)).toBeGreaterThan(distance(ground) + 10)
+    expect(distance(airborne)).toBeGreaterThan(distance(lowFlight))
     expect(airborne.alpha).toBeLessThan(ground.alpha)
     expect(airborne.width).toBeGreaterThan(ground.width)
-    expect(ground.width).toBeCloseTo(vehicleBitmapBounds('blue').height * 1.04 * VEHICLE_VISUAL_SCALE)
-    expect(distance(ground)).toBeGreaterThan(7)
+    expect(distance(ground)).toBeGreaterThan(0)
+    expect(distance(ground)).toBeLessThan(4)
+    const contactShadow = projectVehicleContactShadow({ ...vehicle, z: 0, grounded: true })
+    expect(contactShadow?.width).toBeGreaterThanOrEqual(vehicleBitmapBounds('blue').height * VEHICLE_VISUAL_SCALE)
+    expect(projectVehicleContactShadow({ ...vehicle, z: 18, grounded: false })).toBeNull()
     const contact = projectVehicleShadow({ ...vehicle, z: 0 }, terrainSurface, true)
     expect(contact?.center).toEqual({ x: vehicle.x, y: vehicle.y })
     expect(contact?.alpha).toBeGreaterThan(0)
@@ -191,21 +195,26 @@ describe('race rendering contracts', () => {
   it.each(CAR_IDS)('casts a visible grounded shadow for %s independent of heading', (car) => {
     const terrain = compileTerrainSurface(EMPTY_TERRAIN, [])
     const bounds = vehicleBitmapBounds(car)
-    const pose = { car, x: 0, y: 0, z: 0, angle: 0 }
+    const pose = { car, x: 0, y: 0, z: 0, angle: 0, grounded: true }
     const shadow = projectVehicleShadow(pose, terrain, false, 0)
     const turned = projectVehicleShadow({ ...pose, angle: Math.PI / 2 }, terrain, false, 0)
     if (!shadow || !turned) throw new Error('Expected day shadows')
     const offset = Math.hypot(shadow.center.x, shadow.center.y)
-    expect(offset).toBeGreaterThan(7)
-    expect(offset).toBeLessThan(13)
+    expect(offset).toBeGreaterThan(2)
+    expect(offset).toBeLessThan(4)
     expect(shadow.center.x / shadow.center.y).toBeCloseTo(
       WORLD_LIGHTING.sunShadowDirection.x / WORLD_LIGHTING.sunShadowDirection.y,
     )
     expect(turned.center).toEqual(shadow.center)
     expect(turned.angle).toBe(Math.PI / 2)
-    expect(shadow.width).toBeGreaterThanOrEqual(bounds.height * VEHICLE_VISUAL_SCALE)
-    expect(shadow.length).toBeGreaterThanOrEqual(bounds.width * VEHICLE_VISUAL_SCALE)
-    expect(shadow.alpha).toBeGreaterThanOrEqual(0.4)
+    const contact = projectVehicleContactShadow(pose)
+    if (!contact) throw new Error('Expected grounded contact shadow')
+    expect(Math.hypot(contact.center.x, contact.center.y)).toBeLessThan(2)
+    expect(contact.width).toBeGreaterThanOrEqual(bounds.height * VEHICLE_VISUAL_SCALE)
+    expect(contact.length).toBeGreaterThanOrEqual(bounds.width * VEHICLE_VISUAL_SCALE)
+    expect(shadow.alpha).toBeGreaterThan(0.15)
+    expect(shadow.alpha).toBeLessThan(0.3)
+    expect(contact.alpha).toBeGreaterThan(0.15)
   })
 
   it('projects hill shadows from clearance above the local terrain', () => {
@@ -234,25 +243,28 @@ describe('race rendering contracts', () => {
       terrainSurface,
       false,
     )
-    const overpass = projectVehicleShadow(
-      { ...vehicle, ...position, z: 48 },
+    const lowFlight = projectVehicleShadow(
+      { ...vehicle, ...position, z: 48, grounded: false },
       terrainSurface,
       false,
     )
     const airborne = projectVehicleShadow(
-      { ...vehicle, ...position, z: 60 },
+      { ...vehicle, ...position, z: 60, grounded: false },
       terrainSurface,
       false,
     )
-    if (!grounded || !overpass || !airborne) {
+    if (!grounded || !lowFlight || !airborne) {
       throw new Error('Expected day shadows')
     }
     const distance = (shadow: typeof grounded) =>
       Math.hypot(shadow.center.x - position.x, shadow.center.y - position.y)
 
-    expect(distance(grounded)).toBeCloseTo(5 * WORLD_LIGHTING.shadowLengthPerHeight, 2)
-    expect(distance(overpass)).toBeGreaterThan(distance(grounded) + 20)
-    expect(distance(airborne)).toBeGreaterThan(distance(overpass))
+    expect(distance(grounded)).toBeGreaterThan(0)
+    expect(distance(grounded)).toBeLessThan(4)
+    expect(distance(lowFlight)).toBeGreaterThan(distance(grounded) + 20)
+    expect(distance(airborne)).toBeGreaterThan(distance(lowFlight))
+    const deckShadow = projectVehicleShadow({ ...vehicle, ...position, z: 48, grounded: true }, terrainSurface, false, 48)
+    expect(deckShadow?.center).toEqual(grounded.center)
   })
 
   it('projects absolute structure height onto the local receiving terrain', () => {

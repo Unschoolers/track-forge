@@ -10,7 +10,7 @@ import { captureRaceSnapshot } from '@/domain/race/raceSnapshot'
 import type { RaceState } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
-import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
+import { isVehicleAboveStructures, renderVehicles, projectVehicleShadow, projectVehicleContactShadow, elevationVisualScale, vehicleScaleOnPath, renderGhostVehicle, renderNearbyVehicle, transformVehicleLights } from '@/phaser/rendering/vehicleRenderer'
 import { VEHICLE_VISUAL_SCALE, vehiclePaintColor } from '@/presentation/vehicleArtwork'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 
@@ -223,11 +223,11 @@ describe('ramp vehicle rendering', () => {
 					`ramp index ${index}, height ${road.height}`,
 				).toHaveLength(4)
 				expect(lower.bodies).toHaveLength(0)
-				expect(upper.shadows).toHaveLength(4)
-				for (const shadow of upper.shadows) {
+				expect(upper.shadows).toHaveLength(8)
+				for (const [index, shadow] of upper.shadows.entries()) {
 					const offset = Math.hypot(shadow.x - point.x, shadow.y - point.y)
-					expect(offset).toBeGreaterThan(7)
-					expect(offset).toBeLessThan(13)
+					if (index % 2 === 0) expect(offset).toBeGreaterThan(2)
+					expect(offset).toBeLessThan(4)
 				}
 			}
 			expect(lowRampSamples).toBeGreaterThan(4)
@@ -468,4 +468,23 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   const highLights = transformVehicleLights(car.car, car, false, vehicleScaleOnPath(car, path))
   const distance = (p: Vector2) => Math.hypot(p.x - car.x, p.y - car.y)
   expect(distance(highLights.headlights[0])).toBeCloseTo(distance(groundLights.headlights[0]) * 1.15)
+})
+
+
+it.each(CAR_IDS)('keeps the %s grounded shadow close while jumps separate it', car => {
+  const path = buildRoadPath(track.points, track.terrain)
+  const pose = { car, x: 100, y: 100, angle: 0.7, z: 48, grounded: true }
+  const grounded = projectVehicleShadow(pose, path.terrainSurface, false, 48)
+  const contact = projectVehicleContactShadow(pose)
+  const flying = { ...pose, z: 72, grounded: false }
+  const airborne = projectVehicleShadow(flying, path.terrainSurface, false, 48)
+  if (!grounded || !airborne || !contact) throw new Error('Expected vehicle shadows')
+  const distance = (p: Vector2) => Math.hypot(p.x - pose.x, p.y - pose.y)
+  expect(distance(grounded.center)).toBeLessThan(4)
+  expect(distance(contact.center)).toBeLessThan(4)
+  expect(grounded.alpha).toBeLessThan(0.3)
+  expect(distance(airborne.center)).toBeGreaterThan(distance(grounded.center) + 30)
+  expect(airborne.alpha).toBeLessThan(grounded.alpha)
+  expect(projectVehicleContactShadow(flying)).toBeNull()
+  expect(projectVehicleShadow(pose, path.terrainSurface, false)?.center).toEqual(grounded.center)
 })

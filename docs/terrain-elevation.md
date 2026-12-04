@@ -82,7 +82,9 @@ shadow edges are not ray traced. Existing ground shadow shapes remain baked
 or cached; increase their daytime contrast and reduce night exposure.
 Trees cast longer daytime shadows, while night shadows remain closer to the
 canopy. Airborne daytime cars use the terrain receiver projection when not
-supported by a bridge; grounded cars retain cheap local shadows, including
-subtle night contact shadows. No new textures, moving sun, physics or data
+supported by a bridge. Grounded cars use a short, subdued daytime sun
+projection and a local contact ellipse; night retains its single ambient
+shadow. Contact uses the physical grounded state and the same bridge draw
+layer as the projected shadow, so supported cars do not appear airborne. No new textures, moving sun, physics or data
 changes. Verify visual continuity, editor drag latency, and Android frame
 pacing in day/night before release; revert this slice if needed.

@@ -8,6 +8,7 @@ import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import {
   projectVehicleShadow,
+  projectVehicleContactShadow,
   transformVehicleLights,
   vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
@@ -168,7 +169,7 @@ it('removes finished opponent bodies from both height layers while retaining the
 it('clears shadows of finished opponents while retaining active shadows', () => {
   const scene = createRenderingScenario()
   scene.draw()
-  expect(scene.shadowGraphics.positions).toHaveLength(4)
+  expect(scene.shadowGraphics.positions).toHaveLength(8)
 
   scene.finishOpponents()
   scene.draw()
@@ -178,7 +179,9 @@ it('clears shadows of finished opponents while retaining active shadows', () => 
   if (!player || !active) throw new Error('Missing race fixtures')
   expect(scene.shadowGraphics.positions).toEqual([
     projectVehicleShadow(player, scene.path.terrainSurface, false)?.center,
+    projectVehicleContactShadow(player)?.center,
     projectVehicleShadow(active, scene.path.terrainSurface, false)?.center,
+    projectVehicleContactShadow(active)?.center,
   ])
 })
 
