@@ -9,6 +9,8 @@ import './personalSync.js'
 import './trackRoutes.js'
 import './trackMarketplaceRoutes.js'
 import './adminReviewRoutes.js'
+import './adminFeatureLabRoutes.js'
+import { isFeatureLabOwner } from './adminIdentity.js'
 import { registerPaintEconomyRoutes } from './paintEconomyRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
@@ -74,6 +76,7 @@ export function handler(action: Action) {
         }
       }
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
+        ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
     } catch (error) {

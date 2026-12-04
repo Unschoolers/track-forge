@@ -1,3 +1,5 @@
+import { featureLabCatalog } from '@/domain/progression/featureLab'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
@@ -18,6 +20,7 @@ type Actions = {
   readonly start: () => void
   readonly options: () => void
   readonly garage?: () => void
+  readonly previewSkin?: (id: VehicleSkinId) => void
 }
 
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void
@@ -124,10 +127,15 @@ export function createRaceSetupModal(
   }
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(start)
+  const lab = createUiSurface('section', 'setup-section')
+  lab.append(element('h3', 'setup-label', 'Admin Feature Lab'), element('p', 'modal-subtitle', 'Unranked preview · no rewards or records saved.'))
+  for (const skin of featureLabCatalog().skins) lab.append(button('Test ' + skin.label, 'setup-lab-' + skin.id, () => actions.previewSkin?.(skin.id), 'tf-menu-action'))
+  frame.body.append(lab)
 
   let previousPickerKey: string | undefined
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
+    lab.hidden = !state.featureLab || !actions.previewSkin
     const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
     const ghostTime = ghost.kind === 'exact' ? ghost.time : null
     const ghostAvailable = ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0

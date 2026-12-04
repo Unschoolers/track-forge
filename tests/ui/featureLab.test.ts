@@ -1,0 +1,113 @@
+import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementReward'
+import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
+import { createRewardReveal } from '@/ui/components/racerReveal'
+import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
+import { PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
+// @vitest-environment jsdom
+import { expect, it } from 'vitest'
+import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
+import { CAR_IDS } from '@/domain/carId'
+import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
+import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
+import { WEEKLY_EVENTS } from '@/domain/race/weeklyEvents'
+import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
+
+it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
+  const catalog = featureLabCatalog()
+  expect(catalog.cards.map(card => card.id)).toEqual(CAR_IDS.flatMap(car => RACER_CARD_RARITIES.map(rarity => racerCardOutfit(car, rarity))))
+  for (const card of catalog.cards) expect(racerCardRarity(card.rank, card.entrants)).toBe(card.rarity)
+  expect(catalog.skins.map(skin => skin.id).sort()).toEqual(Object.keys(VEHICLE_SKINS).sort())
+  expect(isFeatureLabSkin('fake')).toBe(false)
+  const panel = createFeatureLabPanel([])
+  expect(panel.querySelectorAll('[data-action^="lab-reveal-"]')).toHaveLength(catalog.cards.length)
+  for (const event of WEEKLY_EVENTS) {
+    expect(panel.textContent).toContain(event.title)
+    for (const track of event.trackIds) expect(panel.textContent).toContain(track)
+    if (event.extraReward) expect(isFeatureLabSkin(event.extraReward.skinId)).toBe(true)
+  }
+  for (const card of catalog.cards) {
+    const trigger = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')).find(control => control.dataset.action === 'lab-reveal-' + card.id)
+    if (!trigger) throw new Error('Missing preview: ' + card.id)
+    trigger.click()
+    panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
+    expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe(card.rarity)
+    expect(panel.textContent).toContain('Preview only')
+    expect(panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+    panel.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
+    expect(panel.querySelector('.racer-reveal-card')).toBeNull()
+  }
+})
+
+it('renders every registered seasonal feature, simulates real quest rules and Cup placement', () => {
+  const quests = decodeSeasonalQuestFeatures([{ id: 'winter', title: 'Winter', startsAt: 1, endsAt: 100, activity: 'win', target: 2, outfitId: 'blue:winter', rarity: 'Rare' }])
+  const panel = createFeatureLabPanel(quests)
+  const registered = seasonalFeatureRegistry(quests)
+  expect([...panel.querySelectorAll<HTMLElement>('[data-seasonal-feature]')].map(node => node.dataset.seasonalFeature)).toEqual(registered.map(feature => feature.kind + ':' + feature.id))
+  const control = (action: string) => {
+    const item = panel.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+    if (!item) throw new Error('Missing preview action: ' + action)
+    return item
+  }
+  expect(panel.textContent).toContain('Normal: 70/20/9/1% · Featured: 68/20/9/3%')
+  control('lab-boost-yellow').click()
+  const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
+  expect(boost?.textContent).toMatch(/Yellow[^/]*Super rare 3%/i)
+  const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
+  const firstWeek = rotation?.textContent
+  control('lab-rotation-next').click()
+  expect(rotation?.textContent).not.toBe(firstWeek)
+  control('lab-rotation-reset').click()
+  expect(rotation?.textContent).toBe(firstWeek)
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  control('lab-quest-step-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  control('lab-quest-step-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(false)
+  control('lab-quest-reveal-winter').click()
+  control('racer-reveal-flip').click()
+  expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Rare')
+  expect(panel.querySelector('[data-reward-kind="avatar"]')).not.toBeNull()
+  expect(control('racer-reveal-equip').hidden).toBe(true)
+  control('racer-reveal-flip').click()
+  control('lab-quest-reset-winter').click()
+  expect(control('lab-quest-reveal-winter').disabled).toBe(true)
+  for (const event of WEEKLY_EVENTS) {
+    control('lab-cup-' + event.id + '-1').click()
+    control('racer-reveal-flip').click()
+    expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe('Legendary')
+    control('racer-reveal-flip').click()
+  }
+})
+
+it('gives every car and rarity identical card and avatar animation behavior', () => {
+  for (const card of featureLabCatalog().cards) {
+    const cardReward = cardRewardReveal({ car: card.car, week: PODIUM_CUP_START, rank: card.rank, entrants: card.entrants, revealed: false }, true)
+    const avatarReward = seasonalAvatarReveal({ outfitId: card.car + ':test', label: 'Test avatar', rarity: card.rarity }, false, true)
+    for (const reward of [cardReward, avatarReward]) {
+      const reveal = createRewardReveal(reward, () => undefined)
+      const art = reveal.querySelector('.racer-reveal-card')
+      expect(art?.getAttribute('data-rarity')).toBe(card.rarity)
+      expect(art?.getAttribute('data-revealed')).toBe('false')
+      reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.click()
+      expect(art?.getAttribute('data-instant')).toBe('false')
+      expect(art?.getAttribute('data-revealed')).toBe('true')
+      expect(reveal.querySelector('.racer-reveal-foil')).not.toBeNull()
+      expect(reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')?.hidden).toBe(true)
+    }
+  }
+})
+
+it('uses the actual production settlement for every registered special Cup placement', () => {
+  for (const event of WEEKLY_EVENTS) {
+    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    const podium = weeklyPlacementReward(week, 1, 100)
+    expect(podium.podiumOutfitId).toBeDefined()
+    expect(podium.skinId).toBe(event.extraReward?.skinId)
+    for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
+      const reward = weeklyPlacementReward(week, rank, 100)
+      expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
+      expect(reward.podiumOutfitId).toBeUndefined()
+      expect(reward.skinId).toBeUndefined()
+    }
+  }
+})

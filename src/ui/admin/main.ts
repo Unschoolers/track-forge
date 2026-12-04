@@ -1,6 +1,10 @@
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
+import '@/styles/racer-preview.css'
+import { createFeatureLabPanel } from './featureLabPanel'
+import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
+import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuLayout } from '@/ui/menu/menuLayout'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -20,7 +24,8 @@ if (!app) throw new Error('Admin root missing')
 const layout = createMenuLayout('static')
 layout.root.classList.add('admin')
 app.append(layout.root)
-layout.header.append(element('p', 'admin-kicker', 'TRACK FORGE · ADMIN'), element('h1', '', 'Moderation'))
+const heading = element('h1', '', 'Moderation')
+layout.header.append(element('p', 'admin-kicker', 'TRACK FORGE · ADMIN'), heading)
 const auth = element('div', 'admin-auth')
 const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
@@ -28,9 +33,10 @@ const summary = createUiSurface('section', 'admin-summary')
 const list = element('div')
 const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => logout(), 'tf-menu-action')
-const refresh = button('Refresh', 'admin-refresh', () => { void loadQueue() }, 'tf-menu-action')
+const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
-toolbar.append(refresh, toggle, signout)
+const labTab = button('Feature Lab', 'admin-feature-lab', () => { void switchTab() }, 'tf-menu-action')
+toolbar.append(refresh, toggle, labTab, signout)
 layout.content.append(auth, status, summary, toolbar, list)
 layout.actions.append(element('small', 'admin-muted', 'Private data · No automatic bans · Weekly Cup and marketplace'))
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
@@ -38,34 +44,47 @@ const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undef
 let credential: string | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
+let tab: 'moderation' | 'lab' = 'moderation'
+let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let busy = false
 let epoch = 0
 function render(): void {
   auth.hidden = Boolean(credential)
   toolbar.hidden = !credential
-  summary.hidden = !queue
+  heading.textContent = tab === 'lab' ? 'Feature Lab' : 'Moderation'
+  labTab.textContent = tab === 'lab' ? 'Moderation' : 'Feature Lab'
+  toggle.hidden = tab === 'lab'
+  summary.hidden = tab === 'lab' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   summary.replaceChildren(element('strong', '', queue ? queue.needsReview + ' need review · ' + queue.total + ' pending cases' : ''))
   list.replaceChildren()
+  if (tab === 'lab') {
+    if (seasonalEvents) list.append(createFeatureLabPanel(seasonalEvents))
+    return
+  }
   if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
 }
 function logout(): void {
   epoch++
   credential = undefined
   queue = undefined
+  seasonalEvents = undefined
+  tab = 'moderation'
   busy = false
   refresh.disabled = false
   googleIdentity()?.disableAutoSelect()
   status.textContent = 'Signed out.'
   render()
 }
-async function request(body?: Record<string, unknown>): Promise<unknown> {
+async function request(body?: Record<string, unknown>, route = 'review'): Promise<unknown> {
   if (!credential || !endpoint) throw new Error('Sign in first.')
-  const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/review', {
+  const session = epoch
+  const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + credential, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
   })
+  if (session !== epoch) throw new Error('Account changed.')
   if (response.status === 401 || response.status === 403) { logout(); throw new Error('Sign-in expired or administrator access denied.') }
   if (response.status === 204) return undefined
   const result = await response.json() as { error?: string }
@@ -73,6 +92,30 @@ async function request(body?: Record<string, unknown>): Promise<unknown> {
   return result
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
+async function switchTab(): Promise<void> {
+  if (busy || !credential) return
+  tab = tab === 'lab' ? 'moderation' : 'lab'
+  render()
+  await refreshTab()
+}
+function refreshTab(): Promise<void> { return tab === 'lab' ? loadLab() : loadQueue() }
+async function loadLab(): Promise<void> {
+  if (busy || !credential) return
+  busy = true
+  const session = epoch
+  seasonalEvents = undefined
+  refresh.disabled = true
+  status.textContent = 'Loading Feature Lab…'
+  render()
+  try {
+    const result = await request(undefined, 'feature-lab') as { seasonalEvents?: unknown }
+    if (session !== epoch) return
+    if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
+    seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
+    status.textContent = 'Preview only · No real grants'
+  } catch (error) { if (session === epoch || !credential) failure(error) }
+  finally { if (session === epoch) { busy = false; refresh.disabled = false; render() } }
+}
 async function loadQueue(): Promise<void> {
   if (busy || !credential) return
   busy = true
@@ -157,6 +200,8 @@ function initialize(): void {
     busy = false
     credential = result.credential
     queue = undefined
+    seasonalEvents = undefined
+    tab = 'moderation'
     void loadQueue()
     render()
   } })
@@ -166,4 +211,4 @@ render()
 attachMenuGlass(app, layout.root)
 if (document.readyState === 'complete') initialize()
 else window.addEventListener('load', initialize, { once: true })
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void loadQueue() })
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshTab() })

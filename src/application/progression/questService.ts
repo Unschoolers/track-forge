@@ -16,6 +16,7 @@ export interface QuestSnapshot {
   readonly readOnly?: boolean
   readonly unavailable?: boolean
   readonly racerCards?: readonly RacerCardAward[]
+  readonly avatarRewards?: readonly import('@/domain/progression/seasonalFeature').AvatarReward[]
   readonly vintageSkin?: import('@/domain/progression/vehicleSkins').VintageSkinState
   readonly ownedOutfits?: readonly string[]
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
@@ -23,7 +24,7 @@ export interface QuestSnapshot {
 
 /** Only real finishes qualify; a solo ghost/time trial is not a competitive win. */
 export function questEventForRace(result: RaceResult): QuestEvent | null {
-  if (result.outcome !== 'finished' || result.playerTime === null ||
+  if (result.featureLab || result.outcome !== 'finished' || result.playerTime === null ||
       !Number.isFinite(result.playerTime) || result.playerTime <= 0 || result.mode === 'boost-practice') return null
   const activities: Exclude<QuestKind, 'build'>[] = ['finish']
   if ((result.mode ?? 'normal') === 'normal' && result.playerPlace === 1 &&

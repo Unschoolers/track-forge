@@ -1,3 +1,4 @@
+import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import yellowLegendary from '@/assets/avatars/s1-yellow-legendary.webp'
 import greenLegendary from '@/assets/avatars/s1-green-legendary.webp'
 import redLegendary from '@/assets/avatars/s1-red-legendary.webp'
@@ -15,11 +16,12 @@ const legendary = { blue: blueLegendary, red: redLegendary, green: greenLegendar
 export function racerArtwork(car: CarId, rarity?: RacerCardRarity): string {
   return rarity === 'Legendary' ? legendary[car] : avatars[car]
 }
-export function equippedRacerArtwork(car: CarId, progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection } | null | undefined): string | undefined {
+export function equippedRacerArtwork(car: CarId, progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[] } | null | undefined): string | undefined {
   const outfit = equippedOutfit(progress?.equippedOutfits, car, progress?.ownedOutfits ?? [])
   if (outfit === podiumOutfit(car)) return racerArtwork(car)
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfit)
-  return rarity ? racerArtwork(car, rarity) : undefined
+  const avatar = progress?.avatarRewards?.find(reward => reward.outfitId === outfit)
+  return rarity ? racerArtwork(car, rarity) : avatar ? racerArtwork(car, avatar.rarity) : undefined
 }
 
 export function equippedRacerRank(car: CarId, progress: {

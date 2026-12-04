@@ -15,3 +15,6 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-evidence .track-preview-halo { opacity: .2; }
 .admin [hidden] { display: none !important; }
 .admin-empty { padding: 2rem 0; }
+
+.admin-lab-grid { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.admin-lab-vehicle { display: block; width: min(100%, 18rem); height: auto; object-fit: contain; }

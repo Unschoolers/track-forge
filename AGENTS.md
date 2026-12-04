@@ -16,3 +16,7 @@ Before changing code, read [docs/README.md](docs/README.md), [docs/engineering-g
 - Use `createModalFrame` / `createMenuLayout`, `button`, and `createUiSurface` for visual panels and groups. The shared adapter automatically supplies optical glass. Screen CSS owns layout, not a second optical implementation.
 - Explicitly classify non-optical surfaces as artwork, live gameplay, or dense content; explain the exception in the PR. Low quality and accessibility fallback remain mandatory. Never sample the racing canvas or nest lenses.
 - Run `npm run verify:ui -- origin/main` and the relevant component tests. Never bypass or weaken the material gate. For a UI PR, include the affected screens and visual verification status.
+
+## Seasonal feature release contract
+
+Every new seasonal reward, car/skin, card tier, or event mechanic must implement the typed SeasonalFeature contract and exhaustive registry/preview adapters before release. Production and Feature Lab consume the same registered definitions. All card/avatar reveals must use RewardReveal and createRewardReveal with the reward's actual rarity. Never add direct grant paths or a duplicate reveal animation. Add meaningful preview and isolation tests; no preview may write real progression, records or rewards. Follow [docs/admin-dashboard.md](docs/admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).

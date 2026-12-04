@@ -1,3 +1,4 @@
+import { VEHICLE_SKINS, VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import blueUrl from '@/assets/vehicles/blue.webp?url&no-inline'
 import redUrl from '@/assets/vehicles/red.webp?url&no-inline'
@@ -65,4 +66,28 @@ export function getVehicleBitmap(car: CarId): HTMLImageElement | undefined {
   const image = artwork.get(car)
   if (!image) throw new Error(`Missing vehicle artwork for ${car}`)
   return image
+}
+
+export interface SeasonalVehicleBitmap {
+  readonly id: VehicleSkinId
+  readonly car: CarId
+  readonly bitmap: HTMLImageElement
+  readonly bounds: ReturnType<typeof vehicleBitmapBounds>
+}
+
+/** One exhaustive artwork adapter map shared by real and preview rendering. */
+export const SEASONAL_VEHICLE_ART = {
+  [VINTAGE_SKIN_ID]: { url: VINTAGE_BITMAP_URL, bitmap: getVintageBitmap, bounds: () => vehicleBitmapBounds('yellow', true) },
+} satisfies Record<VehicleSkinId, {
+  readonly url: string
+  readonly bitmap: () => HTMLImageElement | undefined
+  readonly bounds: () => ReturnType<typeof vehicleBitmapBounds>
+}>
+
+export function seasonalVehicleBitmap(id: VehicleSkinId | undefined): SeasonalVehicleBitmap | undefined {
+  if (id === undefined) return undefined
+  const adapter = SEASONAL_VEHICLE_ART[id]
+  const bitmap = adapter.bitmap()
+  if (!bitmap) throw new Error('Seasonal vehicle artwork is not loaded: ' + id)
+  return { id, car: VEHICLE_SKINS[id].car, bitmap, bounds: adapter.bounds() }
 }

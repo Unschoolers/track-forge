@@ -1,4 +1,4 @@
-import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js'
+import { weeklyPlacementReward } from '../../../src/domain/progression/weeklyPlacementReward.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { HttpError } from './http.js'
@@ -62,16 +62,13 @@ export async function settlePodium(config: ApiConfig, userId: string, week: numb
   }
   const [entrants, faster] = await Promise.all([count(false), count(true)])
   const rank = faster + 1
-  if (rank > entrants) throw new Error('Invalid Cup placement.')
-  const award: RacerCardAward = { car: cup.car, week, rank, entrants, revealed: false }
+  const reward = weeklyPlacementReward(week, rank, entrants)
   await changeProgress(config, userId, current => {
-    const next = grantRacerCard(current, award)
-    if (rank > 3) return next
-    const podium = grantCollectibleOutfit(next, cup.podiumReward)
-    const reward = cup.extraReward
-    return reward && rank <= reward.topRank ? skinGrants[reward.skinId](podium) : podium
+    const next = grantRacerCard(current, reward.award)
+    const podium = reward.podiumOutfitId ? grantCollectibleOutfit(next, reward.podiumOutfitId) : next
+    return reward.skinId ? skinGrants[reward.skinId](podium) : podium
   })
-  return rank <= 3 ? cup.podiumReward : awardOutfit(award)
+  return reward.podiumOutfitId ?? reward.cardOutfitId
 }
 
 export async function reconcilePodiumCandidates(config: ApiConfig, userId: string, now: number): Promise<number> {

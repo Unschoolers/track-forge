@@ -1,4 +1,5 @@
-import { getVintageBitmap } from '@/presentation/vehicleBitmapArt'
+import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
+import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
 import { manualRecoveryTicksRemaining } from '@/domain/race/raceState'
 import { manualRecoverySignal } from '@/application/race/racePresentation'
@@ -185,7 +186,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), this.snapshot.quests?.vintageSkin === 'equipped' ? getVintageBitmap() : undefined)
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (this.snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)))
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)

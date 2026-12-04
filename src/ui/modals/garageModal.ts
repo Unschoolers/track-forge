@@ -1,5 +1,6 @@
+import { podiumAvatarReveal, seasonalAvatarReveal, type RewardReveal } from '@/domain/progression/rewardReveal'
 import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { createRacerReveal, racerCardWeek } from '@/ui/components/racerReveal'
+import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/components/racerReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
@@ -170,7 +171,26 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   function remaining(car: CarId): number {
     return PLAYER_STAT_BUDGET - PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + draft[car][attribute], 0)
   }
-  function update(revealUnlock = false): void {
+  function canEquipAvatar(outfitId: string): boolean {
+    return Boolean(actions.outfit && paintSnapshot?.ownedOutfits?.includes(outfitId) &&
+      !paintSnapshot.readOnly && !paintSnapshot.unavailable && paintSnapshot.equippedOutfits?.[selected] !== outfitId)
+  }
+
+  function openAvatarReward(reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string): void {
+    if (!paintSnapshot?.ownedOutfits?.includes(reward.outfitId) || selected !== reward.car) return
+    const reveal = createRewardReveal(reward, () => {
+      update()
+      Array.from(outfitPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.dataset.action === triggerAction)?.focus()
+    }, canEquipAvatar(reward.outfitId) ? () => {
+      if (canEquipAvatar(reward.outfitId) && selected === reward.car) actions.outfit?.(reward.car, reward.outfitId)
+      update()
+    } : undefined)
+    reveal.dataset.avatarOutfit = reward.outfitId
+    outfitPanel.replaceChildren(reveal)
+    reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+  }
+
+  function update(): void {
     paintTab.hidden = collectionTab.hidden = !paintSnapshot
     if (!paintSnapshot && activeTab !== 'performance' && activeTab !== 'outfits') { clearHistory(); activeTab = 'performance' }
     const spec = CAR_SPECS[selected]
@@ -282,7 +302,6 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       portrait.src = racerArtwork(selected)
       portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
       portrait.draggable = false
-      if (revealUnlock && unlocked) portrait.classList.add('racer-preview--unlocked')
       const details = element('div', 'garage-racer-details')
       details.append(element('span', 'garage-racer-rarity', 'PODIUM EXCLUSIVE'),
         element('h3', '', spec.name + ' World Cup racer'),
@@ -291,6 +310,11 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly)
       equip.setAttribute('aria-pressed', String(current === podium))
       details.append(equip)
+      const inspectAvatar = createMenuAction('Reveal avatar', 'garage-reveal-avatar-' + selected, () => {
+        const reward = podiumAvatarReveal(selected, false)
+        if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-avatar-' + selected)
+      })
+      if (unlocked) details.append(inspectAvatar)
       card.append(portrait, details)
       outfitPanel.replaceChildren(element('h3', 'setup-label', 'Racer collection · ' + CAR_IDS.filter(car => owned.includes(podiumOutfit(car))).length + '/4'), card)
       if (unopened[0]) {
@@ -331,6 +355,14 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         action.disabled = equipped || !actions.outfit || Boolean(paintSnapshot?.readOnly)
         action.setAttribute('aria-pressed', String(equipped))
         outfitPanel.append(action)
+        const avatar = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
+        if (avatar) {
+          const inspect = createMenuAction('Reveal ' + avatar.label + ' · ' + avatar.rarity, 'garage-reveal-seasonal-' + outfitId, () => {
+            const reward = seasonalAvatarReveal(avatar, false)
+            if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-seasonal-' + outfitId)
+          })
+          outfitPanel.append(inspect)
+        }
       }
     }
     hero.hidden = activeTab === 'outfits'
@@ -345,12 +377,24 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }
   refreshers.set(frame.overlay, (snapshot, nextNotice) => {
     const podium = podiumOutfit(selected)
-    const revealUnlock = activeTab === 'outfits' && paintSnapshot !== undefined &&
-      !paintSnapshot.ownedOutfits?.includes(podium) && Boolean(snapshot?.ownedOutfits?.includes(podium))
+    const newlyOwned = (id: string) => paintSnapshot !== undefined &&
+      !paintSnapshot.ownedOutfits?.includes(id) && Boolean(snapshot?.ownedOutfits?.includes(id))
+    const newAvatar = activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
+      reward.outfitId.startsWith(selected + ':') && newlyOwned(reward.outfitId))
+    const revealAction = activeTab === 'outfits' && newlyOwned(podium) ? 'garage-reveal-avatar-' + selected :
+      newAvatar ? 'garage-reveal-seasonal-' + newAvatar.outfitId : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
     error.hidden = !nextNotice
-    update(revealUnlock)
+    const active = outfitPanel.querySelector<HTMLElement>('[data-avatar-outfit]')
+    const activeId = active?.dataset.avatarOutfit
+    if (activeTab === 'outfits' && activeId && snapshot?.ownedOutfits?.includes(activeId)) {
+      const equip = active?.querySelector<HTMLButtonElement>('[data-action="racer-reveal-equip"]')
+      if (equip) equip.disabled = !canEquipAvatar(activeId)
+      return
+    }
+    update()
+    if (revealAction) Array.from(outfitPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.dataset.action === revealAction)?.click()
   })
   update()
   return frame.overlay

@@ -1,3 +1,5 @@
+import type { AvatarReward } from '@/domain/progression/seasonalFeature'
+import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
@@ -17,6 +19,7 @@ import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestCl
 export interface CloudProgress {
   readonly ledger: QuestLedger
   readonly racerCards?: readonly RacerCardAward[]
+  readonly avatarRewards?: readonly AvatarReward[]
   readonly ownedOutfits: readonly string[]
   readonly equippedOutfits: OutfitSelection
   readonly vintageSkin?: VintageSkinState
@@ -25,6 +28,7 @@ export interface CloudProgress {
 }
 export interface CloudAccount {
   readonly userId: string
+  readonly featureLab?: boolean
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
@@ -859,6 +863,7 @@ export class CloudProgressClient implements CloudProgressPort {
     this.acceptedSequence = sequence
     this.userId = userId
     this.account = { userId, progress,
+      ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
       ...(transaction ? { transaction } : {}),
       ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
       ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
@@ -961,8 +966,11 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
   const ownedOutfits: string[] = value.ownedOutfits
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
+  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
+  if (!avatarRewards) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
     ...(cards.length ? { racerCards: cards } : {}),
+    ...(avatarRewards.length ? { avatarRewards } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
     ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }

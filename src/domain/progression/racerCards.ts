@@ -1,8 +1,20 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId, PODIUM_CUP_START, weeklyCup } from '../race/cupLeaderboard.js'
 
-export const RACER_CARD_RARITIES = ['Common', 'Rare', 'Super Rare', 'Legendary'] as const
-export type RacerCardRarity = typeof RACER_CARD_RARITIES[number]
+import { RACER_CARD_RARITIES, type RacerCardRarity, type SeasonalFeature } from './seasonalFeature.js'
+export { RACER_CARD_RARITIES, type RacerCardRarity } from './seasonalFeature.js'
+
+export const RACER_CARD_FEATURES = {
+  Common: { kind: 'racer-card', id: 's1-common', definition: { rarity: 'Common', maxRank: Infinity, divisor: null }, preview: { rank: 26, entrants: 100 } },
+  Rare: { kind: 'racer-card', id: 's1-rare', definition: { rarity: 'Rare', maxRank: Infinity, divisor: 4 }, preview: { rank: 6, entrants: 100 } },
+  'Super Rare': { kind: 'racer-card', id: 's1-super-rare', definition: { rarity: 'Super Rare', maxRank: Infinity, divisor: 20 }, preview: { rank: 4, entrants: 100 } },
+  Legendary: { kind: 'racer-card', id: 's1-legendary', definition: { rarity: 'Legendary', maxRank: 3, divisor: null }, preview: { rank: 1, entrants: 100 } },
+} as const satisfies Record<RacerCardRarity, SeasonalFeature<'racer-card'>>
+
+function qualifies(rank: number, entrants: number, feature: SeasonalFeature<'racer-card'>): boolean {
+  const { maxRank, divisor } = feature.definition
+  return rank <= maxRank && (divisor === null || rank <= Math.floor(entrants / divisor))
+}
 
 export interface RacerCardAward {
   readonly week: number
@@ -13,14 +25,15 @@ export interface RacerCardAward {
 }
 
 export function racerCardRarity(rank: number, entrants: number): RacerCardRarity {
-  if (rank <= 3) return 'Legendary'
-  if (rank <= Math.floor(entrants / 20)) return 'Super Rare'
-  if (rank <= Math.floor(entrants / 4)) return 'Rare'
-  return 'Common'
+  for (const rarity of [...RACER_CARD_RARITIES].reverse()) {
+    const feature = RACER_CARD_FEATURES[rarity]
+    if (qualifies(rank, entrants, feature)) return feature.definition.rarity
+  }
+  return RACER_CARD_FEATURES.Common.definition.rarity
 }
 
 export function racerCardOutfit(car: CarId, rarity: RacerCardRarity): string {
-  return car + ':s1-' + rarity.toLowerCase().replace(' ', '-')
+  return car + ':' + RACER_CARD_FEATURES[rarity].id
 }
 
 export function awardOutfit(award: RacerCardAward): string {

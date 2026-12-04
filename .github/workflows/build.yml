@@ -110,7 +110,11 @@ jobs:
             BASE_SHA=HEAD
           fi
           npm run verify:ui -- "$BASE_SHA"
+          npm run verify:feature-lab -- "$BASE_SHA"
+          node --test scripts/verify-feature-lab.test.mjs
           node --test scripts/verify-ui-material.test.mjs
+      - name: Feature Lab contract
+        run: npm run test:feature-lab && npm run build:admin
       - run: npm run qa:race:test
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4

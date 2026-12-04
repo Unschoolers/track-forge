@@ -28,6 +28,15 @@ export function createRaceResult({ track, setup, state, terminalReason, scoreSto
       terminalReason ??
       (player.finishedAt !== null ? 'finished' : null)
     if (!outcome) return null
+    if (setup.previewSkin) {
+      return {
+        featureLab: true, mode: setup.mode ?? 'normal', outcome, routeKind: normalizeRouteKind(track.routeKind),
+        trackId: track.id, trackName: track.name, playerPlace: ranked.indexOf(player) + 1,
+        playerTime: outcome === 'finished' ? player.finishedAt : null, newRecord: false,
+        splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1,
+        standings: ranked.map(toRaceStanding), highScores: [],
+      }
+    }
     if (setup.mode === 'nearby') {
       return {
         mode: 'nearby', outcome, trackId: track.id, trackName: track.name,

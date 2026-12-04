@@ -8,6 +8,7 @@ import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, sele
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
 import type { SeasonalProgress } from './seasonal.js';
+import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
 
 export interface PlayerProgress {
   id: "progress";
@@ -146,8 +147,21 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
 }
 
 export function publicProgress(current: PlayerProgress) {
+  const avatarRewards = earnedSeasonalAvatars(current);
   return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
-    legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}) };
+    legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
+    ...(avatarRewards.length ? { avatarRewards } : {}) };
+}
+
+/** Read-only presentation metadata; legacy completed events keep a Common reveal. */
+function earnedSeasonalAvatars(current: PlayerProgress): AvatarReward[] {
+  const rewards = new Map<string, AvatarReward>()
+  for (const event of current.seasonalProgress ?? []) {
+    const id = event.rewardOutfitId
+    if (!event.completed || !id || !current.ownedOutfits.includes(id) || isRetiredParticipationOutfit(id)) continue
+    rewards.set(id, event.avatarReward ?? { outfitId: id, label: id.split(':')[1] ?? id, rarity: 'Common' })
+  }
+  return [...rewards.values()]
 }
