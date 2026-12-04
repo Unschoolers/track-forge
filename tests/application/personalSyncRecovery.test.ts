@@ -6,11 +6,13 @@ import type { GhostRun } from '@/application/race/ghostReplay'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 
 const id = asTrackId('personal-track')
 const base = decodeTrack({ ...createStarterTrack(id, 100), origin: 'local' }, 100)!
-function fixture(initial?: Track, recordKind?: 'score' | 'ghost') {
+function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   let local = initial
+  const additional: Track[] = []
   let epoch = 1
   let owner = 'player'
   let writable = true
@@ -26,9 +28,21 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost') {
   }
   const remote = new Map<string, PersonalSyncItem & { content: string } & { kind: PersonalSyncKind }>()
   const tracks = {
-    list: () => local ? [structuredClone(local)] : [],
-    find: () => local ? structuredClone(local) : undefined,
-    save: vi.fn((track: Track) => { local = structuredClone(track); return true }),
+    list: () => [...(local ? [structuredClone(local)] : []), ...structuredClone(additional)],
+    find: (trackId: Track['id']) => {
+      const found = local?.id === trackId ? local : additional.find(track => track.id === trackId)
+      return found ? structuredClone(found) : undefined
+    },
+    save: vi.fn((track: Track) => {
+      if (local?.id === track.id || !local) {
+        local = structuredClone(track)
+        return true
+      }
+      const index = additional.findIndex(item => item.id === track.id)
+      if (index < 0) additional.push(structuredClone(track))
+      else additional[index] = structuredClone(track)
+      return true
+    }),
     remove: () => { local = undefined; return true },
   }
   const put = async (content: string, kind: PersonalSyncKind = 'track', key: string = id) => {
@@ -49,12 +63,12 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost') {
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
     accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal,
   } as unknown as CloudProgressPort
-  const scores = { forTrack: (trackId: Track['id']) => recordKind === 'score' && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
-  const ghosts = { cloudRuns: (): Record<string, GhostRun> => recordKind === 'ghost' ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
+  const scores = { forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
+  const ghosts = { cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true)
   return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
-    setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track } }
+    setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track }, addTrack: (track: Track) => { additional.push(track) } }
 }
 
 it('recovers a missing track even with a prior checkpoint without uploading or re-enabling automatic sync', async () => {
@@ -133,7 +147,7 @@ it('does not upload or apply an incomplete paginated listing; restart obtains th
   expect(f.tracks.save).not.toHaveBeenCalled()
   expect(f.uploadPersonal).not.toHaveBeenCalled()
   await expect(f.reopen().sync()).resolves.toContain('1 restored')
-  expect(f.current()?.id).toBe(id)
+  expect(f.tracks.find(id)?.id).toBe(id)
 })
 
 it('never transmits a new snapshot if its durable checkpoint cannot be written', async () => {
@@ -191,4 +205,41 @@ it('persists verified owner consent before any upload and does not transfer it t
   f.changeOwner('player')
   sync.disable()
   expect(f.reopen().enabled()).toBe(false)
+})
+
+it('continues safe sync after one item is rejected as too large without acknowledging it', async () => {
+  const f = fixture(undefined, 'both')
+  const oversizedId = asTrackId('oversized-track')
+  const oversized = decodeTrack({ ...createStarterTrack(oversizedId, 100), origin: 'local', name: 'Oversized' }, 100)!
+  f.addTrack(oversized)
+  f.addTrack(base)
+  const conflictId = asTrackId('conflicted-track')
+  const localConflict = decodeTrack({ ...createStarterTrack(conflictId, 100), origin: 'local', name: 'Local version' }, 100)!
+  const cloudConflict = { ...localConflict, name: 'Cloud version' }
+  f.addTrack(localConflict)
+  await f.put(JSON.stringify(cloudConflict), 'track', conflictId)
+  f.uploadPersonal.mockImplementation(async (kind, key, content) => {
+    if (kind === 'track' && key === oversizedId) throw new CloudHttpError('http', 413)
+    return f.put(content, kind, key)
+  })
+
+  const failure = await f.reopen().sync(true).then(() => null, error => error)
+  expect(failure).toBeInstanceOf(Error)
+  const message = failure instanceof Error ? failure.message : ''
+  expect(message).toContain('Cloud sync partially completed: 3 uploaded, 0 restored.')
+  expect(message).toContain('1 track conflict(s); local and cloud edits retained separately; manual resolution required.')
+  expect(message).toContain('HTTP 413 prevented uploading 1 track item(s)')
+  expect(message).not.toContain(oversizedId)
+  expect(message).not.toContain(conflictId)
+
+  expect(f.uploadPersonal).toHaveBeenCalledWith('track', id, JSON.stringify(base), undefined, null)
+  expect(f.uploadPersonal).toHaveBeenCalledWith('score', id, JSON.stringify([{ car: 'blue', difficulty: 'normal', time: 8, recordedAt: 100 }]), undefined, null)
+  expect(f.uploadPersonal).toHaveBeenCalledWith('ghost', f.ghostKey, expect.any(String), undefined, null)
+  expect(f.tracks.find(id)?.id).toBe(id)
+  expect(f.tracks.find(oversizedId)).toEqual(oversized)
+  expect(f.tracks.find(conflictId)?.name).toBe('Local version')
+  expect(f.uploadPersonal.mock.calls.filter(([, key]) => key === oversizedId)).toHaveLength(1)
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(manifest.pendingWrites.track[oversizedId]).toBeUndefined()
+  expect(manifest.seen).toHaveLength(3)
 })
