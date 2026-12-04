@@ -52,6 +52,40 @@ class NormalMapTests(unittest.TestCase):
         self.assertEqual(result.size, (16, 8))
         self.assertEqual(set(result.getdata()), {FLAT})
 
+    def test_vehicle_normals_ignore_paint_and_have_curvature(self):
+        plain = Image.new("RGBA", (32, 16), (180, 0, 0, 255))
+        stripes = plain.copy()
+        stripes.paste((255, 255, 255, 255), (4, 5, 28, 8))
+        first = maps.vehicle_normal_cell(plain, "red", .65)
+        second = maps.vehicle_normal_cell(stripes, "red", .65)
+        self.assertEqual(first.tobytes(), second.tobytes())
+        self.assertLess(first.getpixel((0, 8))[0], 128)
+        self.assertGreater(first.getpixel((31, 8))[0], 128)
+        self.assertLess(first.getpixel((16, 15))[1], 128)
+        stripes.putpixel((0, 0), (255, 255, 255, 0))
+        self.assertEqual(maps.vehicle_normal_cell(stripes, "red", .65).getpixel((0, 0)), FLAT)
+
+    def test_wave_normals_ignore_caustics_and_are_not_flat(self):
+        plain = Image.new("RGBA", (64, 64), (0, 80, 180, 255))
+        caustics = plain.copy()
+        caustics.paste((255, 255, 255, 255), (8, 12, 40, 30))
+        first = maps.wave_normal_cell(plain, .3)
+        self.assertEqual(first.tobytes(), maps.wave_normal_cell(caustics, .3).tobytes())
+        self.assertGreater(len(set(first.getdata())), 10)
+        for i in range(64):
+            self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((0,i)), first.getpixel((63,i)))), 5)
+            self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((i,0)), first.getpixel((i,63)))), 5)
+
+    def test_carpet_relief_is_reduced(self):
+        sheet = next(s for s in maps.source_sheets() if s.source == "environments/kids-room/ground.webp")
+        self.assertEqual(sheet.strengths, (.45,))
+        source = Image.new("RGBA", (8, 8), (20, 20, 20, 255))
+        source.paste((200, 200, 200, 255), (4, 0, 8, 8))
+        soft = maps.normal_cell(source, sheet.strengths[0], True).getpixel((3, 4))
+        strong = maps.normal_cell(source, 1.0, True).getpixel((3, 4))
+        self.assertGreater(soft[0], strong[0])
+        self.assertGreater(soft[2], strong[2])
+
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
         self.assertEqual(len(sheets), 22)
