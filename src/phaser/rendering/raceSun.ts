@@ -103,7 +103,11 @@ export class RaceSun {
     if (this.litKeys.has(key)) return key
     const source = this.scene.textures.get(base).getSourceImage()
     const normalImage = this.scene.textures.get(mapKey(normal)).getSourceImage()
-    const texture = 'naturalWidth' in source
+    if (!(normalImage instanceof HTMLImageElement)) throw new Error('Expected normal-map image: ' + normal)
+    if (!(source instanceof HTMLImageElement || source instanceof HTMLCanvasElement)) {
+      throw new Error('Unsupported race sun diffuse texture: ' + base)
+    }
+    const texture = source instanceof HTMLImageElement
       ? this.scene.textures.addImage(key, source)
       : this.scene.textures.addCanvas(key, source)
     if (!texture) throw new Error('Could not register lit texture: ' + key)
