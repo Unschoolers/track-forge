@@ -10,6 +10,7 @@ import type { GhostPose } from '@/application/race/ghostReplay'
 import { DEFAULT_PLAYER_IDENTITY, TOPPER_COLORS, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import { getVehicleArtwork, vehiclePaintColor, VEHICLE_VISUAL_SCALE, type VehicleArtwork } from '@/presentation/vehicleArtwork'
 
+import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import type { VehicleBodyPainter } from './vehicleSpriteRenderer'
 
 export type VehicleGeometry = VehicleArtwork
@@ -31,6 +32,10 @@ export interface VehicleShadow {
 }
 
 type VehicleShadowPose = Pick<RaceVehicle, 'car' | 'x' | 'y' | 'z' | 'angle'>
+
+// Effective height of the visible body above its wheels, in world units.
+// This is art-only; vehicle.z describes the supporting surface, not the roof.
+const VEHICLE_SHADOW_BODY_HEIGHT = { blue: 5, red: 5.5, green: 6.5, yellow: 8 } satisfies Record<CarId, number>
 
 export function getVehicleGeometry(car: CarId): VehicleGeometry {
   return getVehicleArtwork(car)
@@ -100,8 +105,10 @@ export function projectVehicleShadow(
   night: boolean,
   receiverHeight?: number,
 ): VehicleShadow | null {
-  const geometry = getVehicleGeometry(vehicle.car)
+  const bounds = vehicleBitmapBounds(vehicle.car)
+  const bodyHeight = VEHICLE_SHADOW_BODY_HEIGHT[vehicle.car]
   const surfaceHeight = receiverHeight ?? terrainSurface.heightAt(vehicle)
+  const scale = elevationVisualScale(surfaceHeight)
   const height = Math.max(
     0,
     (Number.isFinite(vehicle.z) ? vehicle.z : surfaceHeight) - surfaceHeight,
@@ -110,14 +117,15 @@ export function projectVehicleShadow(
   const center = night
     ? { x: vehicle.x + height * 0.18, y: vehicle.y + height * 0.26 }
     : receiverHeight === undefined && height > 2 && terrainSurface.contours.some(contour => contour.kind === 'hill')
-      ? projectSunShadowOntoTerrain(vehicle, surfaceHeight + height + 0.8, terrainSurface).point
-      : projectSunShadow(vehicle, height + 0.8)
+      ? projectSunShadowOntoTerrain(vehicle, surfaceHeight + height + bodyHeight, terrainSurface).point
+      : projectSunShadow(vehicle, height + bodyHeight)
   return {
     center,
     angle: vehicle.angle,
-    width: (15 + geometry.wheelbase * 0.24 + separation * 5) * VEHICLE_VISUAL_SCALE,
-    length: (geometry.wheelbase * 2 + 13 + separation * 6) * VEHICLE_VISUAL_SCALE,
-    alpha: night ? 0.18 - separation * 0.05 : Math.max(0.1, 0.34 - separation * 0.19),
+    // Match the actual sprite footprint; an undersized ellipse disappears under it.
+    width: (bounds.height * 1.04 + separation * 5) * scale,
+    length: (bounds.width * 1.04 + separation * 6) * scale,
+    alpha: night ? 0.18 - separation * 0.05 : 0.43 - separation * 0.23,
   }
 }
 

@@ -225,7 +225,9 @@ describe('ramp vehicle rendering', () => {
 				expect(lower.bodies).toHaveLength(0)
 				expect(upper.shadows).toHaveLength(4)
 				for (const shadow of upper.shadows) {
-					expect(Math.hypot(shadow.x - point.x, shadow.y - point.y)).toBeLessThan(2)
+					const offset = Math.hypot(shadow.x - point.x, shadow.y - point.y)
+					expect(offset).toBeGreaterThan(7)
+					expect(offset).toBeLessThan(13)
 				}
 			}
 			expect(lowRampSamples).toBeGreaterThan(4)
@@ -458,7 +460,10 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   expect(graphics.scales).toEqual([{ x: VEHICLE_VISUAL_SCALE, y: VEHICLE_VISUAL_SCALE }, { x: scale, y: scale }])
   const groundShadow = projectVehicleShadow({ ...car, z: 0 }, path.terrainSurface, false, 0)
   const highShadow = projectVehicleShadow(car, path.terrainSurface, false, 48)
-  expect(highShadow).toEqual(groundShadow)
+  if (!groundShadow || !highShadow) throw new Error('Expected day shadows')
+  expect(highShadow.center).toEqual(groundShadow.center)
+  expect(highShadow.width).toBeCloseTo(groundShadow.width * 1.15)
+  expect(highShadow.length).toBeCloseTo(groundShadow.length * 1.15)
   const groundLights = transformVehicleLights(car.car, car, false)
   const highLights = transformVehicleLights(car.car, car, false, vehicleScaleOnPath(car, path))
   const distance = (p: Vector2) => Math.hypot(p.x - car.x, p.y - car.y)
