@@ -35,7 +35,6 @@ import {
 } from '@/domain/track/pathBuilder'
 import { isSafeRoadRecoverySample } from '@/domain/track/waterExposure'
 import {
-  EMPTY_TERRAIN,
   planTerrainCellsInBrush,
   terrainCellKey,
   type TerrainCellCoordinate,
@@ -52,58 +51,6 @@ import {
 export type { EditorTool } from '@/domain/editor/editorGeometry'
 
 const SELECTION_DRAG_SCREEN_PIXELS = 8
-
-function terrainWithStroke(
-  base: TerrainMap,
-  changedCells: readonly TerrainCellCoordinate[],
-  kind: TerrainBrushKind,
-): TerrainMap {
-  if (changedCells.length === 0) return base
-  const changed = changedCells
-  const cells: TerrainCell[] = []
-  let baseIndex = 0
-  let changedIndex = 0
-  while (baseIndex < base.cells.length || changedIndex < changed.length) {
-    const original = base.cells[baseIndex]
-    const replacement = changed[changedIndex]
-    if (!replacement) {
-      if (original) cells.push(original)
-      baseIndex += 1
-      continue
-    }
-    if (!original) {
-      const painted = terrainCellForBrush(replacement, kind)
-      if (painted) cells.push(painted)
-      changedIndex += 1
-      continue
-    }
-    const order =
-      original.row - replacement.row || original.column - replacement.column
-    if (order < 0) {
-      cells.push(original)
-      baseIndex += 1
-    } else if (order > 0) {
-      const painted = terrainCellForBrush(replacement, kind)
-      if (painted) cells.push(painted)
-      changedIndex += 1
-    } else {
-      const painted = terrainCellForBrush(replacement, kind)
-      if (painted) cells.push(painted)
-      baseIndex += 1
-      changedIndex += 1
-    }
-  }
-  return cells.length === 0 ? EMPTY_TERRAIN : { cellSize: base.cellSize, cells }
-}
-
-function terrainCellForBrush(
-  position: TerrainCellCoordinate,
-  kind: TerrainBrushKind,
-): TerrainCell | undefined {
-  if (kind === 'ground') return undefined
-  if (kind === 'hill2') return { ...position, kind: 'hill', level: 2 }
-  return { ...position, kind }
-}
 
 function terrainCellMatchesBrush(
   cell: TerrainCell | undefined,
@@ -132,18 +79,44 @@ export interface TerrainBrush {
   readonly radius: TerrainBrushRadius
 }
 
-export interface TerrainPreview {
+export interface TerrainCellPreview {
   readonly revision: number
   readonly position: Vector2
   readonly radius: TerrainBrushRadius
   readonly cells: readonly TerrainCellCoordinate[]
   readonly dirtyCells: readonly TerrainCellCoordinate[]
   readonly kind: TerrainBrushKind
-  readonly terrain: TerrainMap
 }
 
-export type TerrainCellPreview = Omit<TerrainPreview, 'terrain'>
 type TerrainPreviewDraft = Omit<TerrainCellPreview, 'cells'>
+
+export interface TerrainImpactPreview extends TerrainCellPreview {
+  readonly baseTerrain: TerrainMap
+  readonly baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]>
+  readonly changedCellsByBucket: ReadonlyMap<string, readonly TerrainCellCoordinate[]>
+}
+
+export const TERRAIN_PREVIEW_BUCKET_SPAN = 8
+
+export function terrainPreviewBucketKey(column: number, row: number): string {
+  return `${Math.floor(column / TERRAIN_PREVIEW_BUCKET_SPAN)}:${Math.floor(row / TERRAIN_PREVIEW_BUCKET_SPAN)}`
+}
+
+interface TerrainStroke {
+  readonly kind: TerrainBrushKind
+  readonly radius: TerrainBrushRadius
+  readonly baseTerrain: TerrainMap
+  readonly baseCellsByKey: ReadonlyMap<string, TerrainCell>
+  readonly baseCellsByBucket: ReadonlyMap<string, readonly TerrainCell[]>
+  readonly cellsByKey: Map<string, TerrainCellCoordinate>
+  readonly changedCellsByBucket: Map<string, TerrainCellCoordinate[]>
+  candidateCellCount: number
+  lastWorld: Vector2 | undefined
+  revision: number
+  rejected: boolean
+  sparseCells: { readonly revision: number; readonly cells: readonly TerrainCellCoordinate[] } | undefined
+  preview: TerrainPreviewDraft | undefined
+}
 
 interface SceneryGesture {
   readonly type: 'tree' | 'prop' | 'empty'
@@ -226,25 +199,18 @@ export class EditorInputController {
   private pendingDrawStart: { screen: Vector2; world: Vector2 } | undefined
   private sceneryGesture: SceneryGesture | undefined
   private terrainPreviewRevision = 0
-  private terrainStroke: {
-    readonly kind: TerrainBrushKind
-    readonly radius: TerrainBrushRadius
-    readonly baseTerrain: TerrainMap
-    readonly baseCellsByKey: ReadonlyMap<string, TerrainCell>
-    readonly cellsByKey: Map<string, TerrainCellCoordinate>
-    candidateCellCount: number
-    lastWorld: Vector2 | undefined
-    revision: number
-    rejected: boolean
-    materialized:
-      | {
-          readonly revision: number
-          readonly cells: readonly TerrainCellCoordinate[]
-          readonly terrain: TerrainMap
-        }
-      | undefined
-    preview: TerrainPreviewDraft | undefined
-  } | undefined
+  private terrainStroke: TerrainStroke | undefined
+
+  private indexTerrainCells(cells: readonly TerrainCell[]): ReadonlyMap<string, readonly TerrainCell[]> {
+    const buckets = new Map<string, TerrainCell[]>()
+    for (const cell of cells) {
+      const key = terrainPreviewBucketKey(cell.column, cell.row)
+      const bucket = buckets.get(key)
+      if (bucket) bucket.push(cell)
+      else buckets.set(key, [cell])
+    }
+    return buckets
+  }
 
   constructor(private readonly dependencies: EditorInputDependencies) {}
 
@@ -556,28 +522,19 @@ export class EditorInputController {
 
   terrainCellPreview(): TerrainCellPreview | null {
     const stroke = this.terrainStroke
-    return stroke?.preview ? { ...stroke.preview, cells: [...stroke.cellsByKey.values()] } : null
+    return stroke?.preview ? { ...stroke.preview, cells: this.terrainStrokeCells(stroke) } : null
   }
 
-  terrainPreview(): TerrainPreview | null {
+  terrainImpactPreview(): TerrainImpactPreview | null {
     const stroke = this.terrainStroke
     const preview = stroke?.preview
     if (!stroke || !preview) return null
-    if (stroke.materialized?.revision !== preview.revision) {
-      const cells = [...stroke.cellsByKey.values()].sort(
-        (left, right) =>
-          left.row - right.row || left.column - right.column,
-      )
-      stroke.materialized = {
-        revision: preview.revision,
-        cells,
-        terrain: terrainWithStroke(stroke.baseTerrain, cells, stroke.kind),
-      }
-    }
     return {
       ...preview,
-      cells: stroke.materialized.cells,
-      terrain: stroke.materialized.terrain,
+      cells: this.terrainStrokeCells(stroke),
+      baseTerrain: stroke.baseTerrain,
+      baseCellsByBucket: stroke.baseCellsByBucket,
+      changedCellsByBucket: stroke.changedCellsByBucket,
     }
   }
 
@@ -596,26 +553,36 @@ export class EditorInputController {
     })
   }
 
+  private terrainStrokeCells(stroke: TerrainStroke): readonly TerrainCellCoordinate[] {
+    if (stroke.sparseCells?.revision === stroke.revision) return stroke.sparseCells.cells
+    const cells = [...stroke.cellsByKey.values()].sort((left, right) => left.row - right.row || left.column - right.column)
+    stroke.sparseCells = { revision: stroke.revision, cells }
+    return cells
+  }
+
   private paintTerrainAt(world: Vector2): void {
     if (!this.terrainStroke) {
       const brush = this.dependencies.terrainBrush?.() ?? {
         kind: 'hill' as const,
         radius: DEFAULT_TERRAIN_BRUSH_RADIUS,
       }
+      const baseTerrain = this.dependencies.editor().terrain
       this.terrainStroke = {
         kind: brush.kind,
         radius: brush.radius,
-        baseTerrain: this.dependencies.editor().terrain,
-        baseCellsByKey: new Map(this.dependencies.editor().terrain.cells.map((cell) => [
+        baseTerrain,
+        baseCellsByKey: new Map(baseTerrain.cells.map((cell) => [
           terrainCellKey(cell),
           cell,
         ])),
+        baseCellsByBucket: this.indexTerrainCells(baseTerrain.cells),
         cellsByKey: new Map(),
-        candidateCellCount: this.dependencies.editor().terrain.cells.length,
+        changedCellsByBucket: new Map(),
+        candidateCellCount: baseTerrain.cells.length,
         lastWorld: undefined,
         revision: this.terrainPreviewRevision,
         rejected: false,
-        materialized: undefined,
+        sparseCells: undefined,
         preview: undefined,
       }
     }
@@ -652,6 +619,10 @@ export class EditorInputController {
           return
         }
         stroke.cellsByKey.set(key, cell)
+        const bucketKey = terrainPreviewBucketKey(cell.column, cell.row)
+        const bucket = stroke.changedCellsByBucket.get(bucketKey)
+        if (bucket) bucket.push(cell)
+        else stroke.changedCellsByBucket.set(bucketKey, [cell])
         if (stroke.kind === 'ground') stroke.candidateCellCount -= 1
         else if (baseCell === undefined) stroke.candidateCellCount += 1
         dirtyCells.push(cell)
@@ -662,7 +633,7 @@ export class EditorInputController {
     if (changed) {
       this.terrainPreviewRevision += 1
       stroke.revision = this.terrainPreviewRevision
-      stroke.materialized = undefined
+      stroke.sparseCells = undefined
     }
     stroke.preview = {
       revision: stroke.revision,
@@ -683,7 +654,6 @@ export class EditorInputController {
     if (!stroke) return
     stroke.cellsByKey.clear()
     stroke.preview = undefined
-    stroke.materialized = undefined
     stroke.rejected = true
     this.dependencies.onRejected?.(rejection)
   }

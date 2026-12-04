@@ -5,9 +5,10 @@ import {
 } from '@/domain/config'
 import type { TerrainCell, TerrainMap, Vector2 } from '@/domain/model'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import type { TerrainPreview } from '@/phaser/input/editorInput'
+import { TERRAIN_PREVIEW_BUCKET_SPAN, type TerrainImpactPreview } from '@/phaser/input/editorInput'
+import type { TerrainCellCoordinate } from '@/domain/terrain/terrainField'
 
-const regionCellSpan = 8
+const regionCellSpan = TERRAIN_PREVIEW_BUCKET_SPAN
 const impactPaddingCells = 1
 const paddingCells =
   Math.ceil(
@@ -104,23 +105,6 @@ function containsCell(
   )
 }
 
-function terrainCellBucketKey(column: number, row: number): string {
-  return `${bucketCoordinate(column)}:${bucketCoordinate(row)}`
-}
-
-function terrainBuckets(
-  terrain: TerrainMap,
-): ReadonlyMap<string, readonly TerrainCell[]> {
-  const buckets = new Map<string, TerrainCell[]>()
-  for (const cell of terrain.cells) {
-    const key = terrainCellBucketKey(cell.column, cell.row)
-    const bucket = buckets.get(key)
-    if (bucket) bucket.push(cell)
-    else buckets.set(key, [cell])
-  }
-  return buckets
-}
-
 function cellsWithinBounds(
   buckets: ReadonlyMap<string, readonly TerrainCell[]>,
   bounds: TerrainPreviewBounds,
@@ -146,13 +130,41 @@ function cellsWithinBounds(
   )
 }
 
+function impactTerrainWithinBounds(
+  buckets: ReadonlyMap<string, readonly TerrainCell[]>,
+  bounds: TerrainPreviewBounds,
+  preview: TerrainImpactPreview,
+  sparseBuckets: ReadonlyMap<string, readonly TerrainCellCoordinate[]>,
+): TerrainMap {
+  const cells = new Map<string, TerrainCell>()
+  for (const cell of cellsWithinBounds(buckets, bounds)) {
+    cells.set(`${cell.column}:${cell.row}`, cell)
+  }
+  for (let row = bucketCoordinate(bounds.minimumRow); row <= bucketCoordinate(bounds.maximumRow); row += 1) {
+    for (let column = bucketCoordinate(bounds.minimumColumn); column <= bucketCoordinate(bounds.maximumColumn); column += 1) {
+      for (const changed of sparseBuckets.get(`${column}:${row}`) ?? []) {
+        if (!containsCell(bounds, changed)) continue
+        const key = `${changed.column}:${changed.row}`
+        if (preview.kind === 'ground') cells.delete(key)
+        else cells.set(key, preview.kind === 'hill2'
+          ? { ...changed, kind: 'hill', level: 2 }
+          : { ...changed, kind: preview.kind })
+      }
+    }
+  }
+  return {
+    cellSize: WORLD_ELEVATION.cellSize,
+    cells: [...cells.values()].sort((left, right) => left.row - right.row || left.column - right.column),
+  }
+}
+
 /**
  * Builds a small set of candidate terrain windows around only the cells added
  * by the latest preview revision. The complete stroke remains on the preview
  * for exact cell rendering, while mesh compilation stays spatially bounded.
  */
 export function buildTerrainPreviewRegions(
-  preview: Pick<TerrainPreview, 'dirtyCells' | 'position' | 'terrain'>,
+  preview: TerrainImpactPreview,
 ): readonly TerrainPreviewRegion[] {
   const buckets = new Map<string, DirtyBucket>()
   for (const cell of preview.dirtyCells) {
@@ -176,10 +188,8 @@ export function buildTerrainPreviewRegions(
   }
   const cursorColumn = preview.position.x / WORLD_ELEVATION.cellSize
   const cursorRow = preview.position.y / WORLD_ELEVATION.cellSize
-  // Index the complete candidate once, then gather only the spatial buckets
-  // overlapped by each bounded impact region. Filtering the full map once per
-  // region made a large terrain stroke scale with cells × regions.
-  const spatialBuckets = terrainBuckets(preview.terrain)
+  if (buckets.size === 0) return []
+  const spatialBuckets = preview.baseCellsByBucket
   return [...buckets.values()]
     .sort((left, right) => {
       const leftDistance = Math.hypot(
@@ -206,10 +216,7 @@ export function buildTerrainPreviewRegions(
       return {
         bounds,
         terrainBounds,
-        terrain: {
-          cellSize: WORLD_ELEVATION.cellSize,
-          cells: cellsWithinBounds(spatialBuckets, terrainBounds),
-        },
+        terrain: impactTerrainWithinBounds(spatialBuckets, terrainBounds, preview, preview.changedCellsByBucket),
       }
     })
 }
