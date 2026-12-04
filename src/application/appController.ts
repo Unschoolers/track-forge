@@ -1615,16 +1615,9 @@ case 'select-track-for-race':
 
   cloudSyncInfo(): CloudSyncInfo {
     const cloud = this.dependencies.cloudProgress
-    const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.()
+    const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
     const history = owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
-    let pendingActivities: number | null = null
-    let pendingRewards: number | null = null
-    let queueError: string | null = null
-    try { if (owner) {
-      pendingActivities = this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null
-      pendingRewards = this.dependencies.cloudRewardQueue?.pendingCount(owner) ?? null
-    } }
-    catch (error) { queueError = error instanceof Error ? error.message : 'Pending activity storage unavailable.' }
+    const { pendingActivities, pendingRewards, queueError } = this.pendingCloudQueueCounts(owner)
     return {
       enabled: this.dependencies.personalSync?.enabled() ?? false,
       busy: this.cloudBusy,
@@ -1644,16 +1637,30 @@ case 'select-track-for-race':
     }
   }
 
+  private pendingCloudQueueCounts(owner: string | undefined): {
+    readonly pendingActivities: number | null
+    readonly pendingRewards: number | null
+    readonly queueError: string | null
+  } {
+    if (!owner) return { pendingActivities: null, pendingRewards: null, queueError: null }
+    try {
+      return {
+        pendingActivities: this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null,
+        pendingRewards: this.dependencies.cloudRewardQueue?.pendingCount(owner) ?? null,
+        queueError: null,
+      }
+    } catch (error) {
+      return {
+        pendingActivities: null,
+        pendingRewards: null,
+        queueError: error instanceof Error ? error.message : 'Pending activity storage unavailable.',
+      }
+    }
+  }
+
   private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress, accountOnly = false, reuseFresh = false): Promise<string> {
     const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.() ?? undefined
-    const history = owner ? {
-      owner, lastAttempt: this.now(), lastSuccess: this.syncHistory?.owner === owner ? this.syncHistory.lastSuccess : null,
-      lastError: this.syncHistory?.owner === owner ? this.syncHistory.lastError : null,
-      lastResult: this.syncHistory?.owner === owner ? this.syncHistory.lastResult : null,
-      phase: null as string | null, errorPhase: this.syncHistory?.owner === owner ? this.syncHistory.errorPhase : null,
-      phaseDurationsMs: {} as Record<string, number>,
-      lastPause: this.syncHistory?.owner === owner ? this.syncHistory.lastPause : null,
-    } : undefined
+    const history = this.createSyncHistory(owner)
     if (history) this.syncHistory = history
     let phaseStarted = this.now()
     const phase = (name: string | null) => {
@@ -1664,99 +1671,186 @@ case 'select-track-for-race':
       phaseStarted = now
     }
     try {
-      signal?.throwIfAborted()
-      phase('account')
-      report?.(0, 'Connecting Google account')
-      const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
-      const allowCredentialRequest = explicit || accountOnly || (this.state.mode === 'home' && this.state.overlay.type === 'none')
-      const account = cached ?? await cloud.refresh(signal, allowCredentialRequest)
-      signal?.throwIfAborted()
-      if (owner && account.userId !== owner) throw new Error('Account changed.')
-      const epoch = cloud.accountEpoch?.()
-      const checkAccount = () => {
-        signal?.throwIfAborted()
-        if (cloud.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
-      }
-      checkAccount()
-      if (history?.errorPhase === 'account') { history.lastError = null; history.errorPhase = null }
+      const context = await this.connectCloudAccount(cloud, owner, explicit, accountOnly, reuseFresh, signal, report, history, phase)
       if (accountOnly) {
         report?.(1, 'Account connected')
         return 'Cloud account initialized.'
       }
-      phase('quests')
-      report?.(.2, 'Synchronizing quests')
-      const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now(), signal, (done, total) => {
-        report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
-      })
-      checkAccount()
-      if (history?.errorPhase === 'quests') { history.lastError = null; history.errorPhase = null }
-      let recoveredRewards = 0
-      if (account.progress && cloud.reconcileRewards && (explicit || this.canRunAutomaticSync())) {
-        phase('rewards')
-        report?.(.35, 'Recovering earned rewards')
-        // A completed checkpoint is a second durable source if the outbox write failed.
-        for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted, ...(this.state.cupProgress?.pendingPublications ?? [])]) {
-          if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
-        }
-        await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
-        checkAccount()
-        const integrity = await cloud.reconcileRewards(signal)
-        checkAccount()
-        this.rewardHistory = { owner: account.userId, integrity }
-        recoveredRewards = integrity.recovered
-        if (recoveredRewards || (integrity.inventoryRevision ?? 0) > account.progress.revision) { await cloud.refresh(signal, false); checkAccount() }
-        if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
-        if (history?.errorPhase === 'rewards') { history.lastError = null; history.errorPhase = null }
-      }
-      const sync = this.dependencies.personalSync
-      let result = 'Cloud inventory and activities synchronized.'
-      const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
-      if (account.trackBackupsAllowed && sync && fullSync) {
-        try {
-          phase('library')
-          result = await sync.sync(explicit, false, signal, (fraction, label) => {
-            phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
-            report?.(.35 + .65 * fraction, label)
-          })
-          checkAccount()
-          if (history) {
-            history.lastError = result.includes('conflict(s)') ? result : null
-            history.errorPhase = history.lastError ? 'library' : null
-          }
-          if (result.includes('conflict(s)')) this.personalSyncNotice = result
-        } catch (error) {
-          // A lifecycle cancellation is handled by the outer catch, not by the failure path.
-          if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
-          if (history) {
-            history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
-            history.errorPhase = history.phase ?? 'library'
-          }
-          if (explicit || signal?.aborted) throw error
-          if (signal && this.automaticSync?.signal === signal) this.deferAutomaticRetry(error, true, owner)
-          // Track backup failures must not disable inventory spending or quest claims.
-          this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
-          return this.personalSyncNotice
-        }
-      } else if (fullSync && history) { history.lastError = null; history.errorPhase = null }
+      const expired = await this.syncQuestActivities(cloud, signal, report, context.checkAccount, history, phase)
+      const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, context.account, context.checkAccount, history, phase, report)
+      const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, context.account, context.checkAccount, history, phase, report)
+      let result = libraryResult
       if (recoveredRewards) result += ' · ' + recoveredRewards + ' earned reward(s) recovered.'
       if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
       if (history && fullSync) {
         history.lastResult = result
-        if (!history.lastError && account.progress) history.lastSuccess = this.now()
+        if (!history.lastError && context.account.progress) history.lastSuccess = this.now()
       }
-      report?.(1, history?.lastError ? 'Cloud sync needs attention' : account.progress ? (fullSync ? 'Cloud synchronization complete' : 'Cloud inventory synchronized') : 'Account connected')
+      report?.(1, history?.lastError ? 'Cloud sync needs attention' : context.account.progress ? (fullSync ? 'Cloud synchronization complete' : 'Cloud inventory synchronized') : 'Account connected')
       return result
     } catch (error) {
-      if (history) {
-        if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) {
-          history.lastPause = { at: this.now(), phase: history.phase, reason: signal.reason.causeKind }
-        } else {
-          history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
-          history.errorPhase = history.phase
-        }
-      }
+      this.recordSyncFailure(error, signal, history)
       throw error
-    } finally { phase(null) }
+    } finally {
+      phase(null)
+    }
+  }
+
+  private createSyncHistory(owner: string | undefined): NonNullable<AppController['syncHistory']> | undefined {
+    if (!owner) return undefined
+    const previous = this.syncHistory?.owner === owner ? this.syncHistory : undefined
+    return {
+      owner,
+      lastAttempt: this.now(),
+      lastSuccess: previous?.lastSuccess ?? null,
+      lastError: previous?.lastError ?? null,
+      lastResult: previous?.lastResult ?? null,
+      phase: null,
+      errorPhase: previous?.errorPhase ?? null,
+      phaseDurationsMs: {},
+      lastPause: previous?.lastPause ?? null,
+    }
+  }
+
+  private async connectCloudAccount(
+    cloud: CloudProgressPort,
+    owner: string | undefined,
+    explicit: boolean,
+    accountOnly: boolean,
+    reuseFresh: boolean,
+    signal: AbortSignal | undefined,
+    report: CloudSyncProgress | undefined,
+    history: NonNullable<AppController['syncHistory']> | undefined,
+    phase: (name: string | null) => void,
+  ): Promise<{ account: Awaited<ReturnType<CloudProgressPort['refresh']>>; checkAccount: () => void }> {
+    signal?.throwIfAborted()
+    phase('account')
+    report?.(0, 'Connecting Google account')
+    const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
+    const allowCredentialRequest = explicit || accountOnly || (this.state.mode === 'home' && this.state.overlay.type === 'none')
+    const account = cached ?? await cloud.refresh(signal, allowCredentialRequest)
+    signal?.throwIfAborted()
+    if (owner && account.userId !== owner) throw new Error('Account changed.')
+    const epoch = cloud.accountEpoch?.()
+    const checkAccount = () => {
+      signal?.throwIfAborted()
+      if (cloud.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
+    }
+    checkAccount()
+    if (history?.errorPhase === 'account') {
+      history.lastError = null
+      history.errorPhase = null
+    }
+    return { account, checkAccount }
+  }
+
+  private async syncQuestActivities(
+    cloud: CloudProgressPort,
+    signal: AbortSignal | undefined,
+    report: CloudSyncProgress | undefined,
+    checkAccount: () => void,
+    history: NonNullable<AppController['syncHistory']> | undefined,
+    phase: (name: string | null) => void,
+  ): Promise<number | undefined> {
+    phase('quests')
+    report?.(.2, 'Synchronizing quests')
+    const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now(), signal, (done, total) => {
+      report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
+    })
+    checkAccount()
+    if (history?.errorPhase === 'quests') {
+      history.lastError = null
+      history.errorPhase = null
+    }
+    return expired
+  }
+
+  private async syncEarnedRewards(
+    cloud: CloudProgressPort,
+    explicit: boolean,
+    signal: AbortSignal | undefined,
+    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
+    checkAccount: () => void,
+    history: NonNullable<AppController['syncHistory']> | undefined,
+    phase: (name: string | null) => void,
+    report: CloudSyncProgress | undefined,
+  ): Promise<number> {
+    if (!account.progress || !cloud.reconcileRewards || (!explicit && !this.canRunAutomaticSync())) return 0
+    phase('rewards')
+    report?.(.35, 'Recovering earned rewards')
+    for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted, ...(this.state.cupProgress?.pendingPublications ?? [])]) {
+      if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
+    }
+    await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
+    checkAccount()
+    const integrity = await cloud.reconcileRewards(signal)
+    checkAccount()
+    this.rewardHistory = { owner: account.userId, integrity }
+    const recoveredRewards = integrity.recovered
+    if (recoveredRewards || (integrity.inventoryRevision ?? 0) > account.progress.revision) {
+      await cloud.refresh(signal, false)
+      checkAccount()
+    }
+    if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
+    if (history?.errorPhase === 'rewards') {
+      history.lastError = null
+      history.errorPhase = null
+    }
+    return recoveredRewards
+  }
+
+  private async syncPersonalLibrary(
+    explicit: boolean,
+    signal: AbortSignal | undefined,
+    owner: string | undefined,
+    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
+    checkAccount: () => void,
+    history: NonNullable<AppController['syncHistory']> | undefined,
+    phase: (name: string | null) => void,
+    report: CloudSyncProgress | undefined,
+  ): Promise<{ result: string; fullSync: boolean }> {
+    const sync = this.dependencies.personalSync
+    let result = 'Cloud inventory and activities synchronized.'
+    const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
+    if (account.trackBackupsAllowed && sync && fullSync) {
+      try {
+        phase('library')
+        result = await sync.sync(explicit, false, signal, (fraction, label) => {
+          phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
+          report?.(.35 + .65 * fraction, label)
+        })
+        checkAccount()
+        if (history) {
+          history.lastError = result.includes('conflict(s)') ? result : null
+          history.errorPhase = history.lastError ? 'library' : null
+        }
+        if (result.includes('conflict(s)')) this.personalSyncNotice = result
+      } catch (error) {
+        if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
+        if (history) {
+          history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
+          history.errorPhase = history.phase ?? 'library'
+        }
+        if (explicit || signal?.aborted) throw error
+        if (signal && this.automaticSync?.signal === signal) this.deferAutomaticRetry(error, true, owner)
+        this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
+        return { result: this.personalSyncNotice, fullSync }
+      }
+    } else if (fullSync && history) {
+      history.lastError = null
+      history.errorPhase = null
+    }
+    return { result, fullSync }
+  }
+
+  private recordSyncFailure(error: unknown, signal: AbortSignal | undefined, history: NonNullable<AppController['syncHistory']> | undefined): void {
+    if (!history) return
+    if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) {
+      history.lastPause = { at: this.now(), phase: history.phase, reason: signal.reason.causeKind }
+      return
+    }
+    history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
+    history.errorPhase = history.phase
   }
 
   async syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
