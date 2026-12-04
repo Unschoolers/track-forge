@@ -86,6 +86,118 @@ function advanceMistake(
   return { ...ai, mistakeOffset: 0, mistakeRemaining: 0 }
 }
 
+function pavementPace(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, reversed: boolean, direction: number, arcadePavement: boolean) {
+  let sweep = arcadePavement ? sweepingPavementAllowance(path, context.nearest.index, reversed) : 0
+  let racingPace = arcadePavement ? racingPavementAllowance(path, context.nearest.index, reversed) : 0
+  if (sweep > 0 || racingPace > 0) {
+    // Back out smoothly if a rival is running wide or is still turning in.
+    const roadHeading = Math.atan2(context.tangent.y * direction, context.tangent.x * direction)
+    const headingError = Math.abs(wrapAngleRadians(roadHeading - vehicle.angle))
+    const edge = 1 - clamp((context.nearest.distance - SWEEP_EDGE_MARGIN) /
+      (SWEEP_EDGE_LIMIT - SWEEP_EDGE_MARGIN), 0, 1)
+    const alignment = 1 - clamp((headingError - SWEEP_HEADING_MARGIN) /
+      (SWEEP_HEADING_LIMIT - SWEEP_HEADING_MARGIN), 0, 1)
+    sweep *= edge * alignment
+    const racingEdge = 1 - clamp((context.nearest.distance - RACING_PAVEMENT_EDGE_MARGIN) /
+      (RACING_PAVEMENT_EDGE_LIMIT - RACING_PAVEMENT_EDGE_MARGIN), 0, 1)
+    const racingAlignment = 1 - clamp((headingError - RACING_PAVEMENT_HEADING_MARGIN) /
+      (RACING_PAVEMENT_HEADING_LIMIT - RACING_PAVEMENT_HEADING_MARGIN), 0, 1)
+    racingPace *= racingEdge * racingAlignment
+  }
+  return { sweep, racingPace }
+}
+
+function pursuitEdgeRisk(vehicle: RaceVehicle, context: VehicleStepContext, difficulty: DifficultyId): number {
+  // Hard arcade uses a longer pursuit target and can run wide if its
+  // lateral momentum carries it toward the verge. Shorten that target only
+  // when needed; never override easier drivers.
+  let edgeRisk = 0
+  if (difficulty === 'hard') {
+    if (!context.onRoad) {
+      edgeRisk = 1
+    } else {
+      const lateralOffset =
+        (vehicle.x - context.nearest.point.x) * context.normal.x +
+        (vehicle.y - context.nearest.point.y) * context.normal.y
+      const lateralVelocity = vehicle.vx * context.normal.x + vehicle.vy * context.normal.y
+      const outwardVelocity = Math.max(0, Math.sign(lateralOffset) * lateralVelocity)
+      const projectedEdge = Math.abs(lateralOffset) + outwardVelocity * 0.24
+      edgeRisk = clamp((projectedEdge - 18) / (ROAD_GEOMETRY.onRoadRadius - 18), 0, 1)
+    }
+  }
+  return edgeRisk
+}
+
+function selectPursuitLane(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, direction: number, ai: AiDriverState, difficulty: DifficultyId, relaxedAiRivals: boolean, traffic: TrafficState, relevantTraffic: TrafficState) {
+  let bend = 0
+  for (const sample of BEND_LOOKAHEAD) {
+    bend = Math.max(bend, Math.abs(turnAmountAt(path, context.nearest.index + direction * sample, 6)))
+  }
+  // A wide passing line can point the car across the return arm of a
+  // hairpin. Ease toward the center on approach if the space is clear.
+  // Hard and Normal make no AI↔AI dodges: their sprites may overlap without
+  // physical contact. Easy retains a tiny low-speed courtesy adjustment.
+  const lane = ai.targetLane + ai.mistakeOffset + (relaxedAiRivals &&
+    difficulty === 'easy' && ai.phase === 'follow'
+    ? aiCourtesyNudge(vehicle, traffic, bend, context.onRoad) : 0)
+  const centered = lane * (1 - clamp(bend / CENTER_LINE_TURN, 0, 1))
+  const inner = Math.min(vehicle.lane, centered) - LANE_CHANGE_CLEARANCE
+  const outer = Math.max(vehicle.lane, centered) + LANE_CHANGE_CLEARANCE
+  const occupied = relevantTraffic.nearby.some((entry) =>
+    Math.abs(entry.signedDistance) < LANE_CHANGE_LOOKAHEAD &&
+    entry.vehicle.lane > inner && entry.vehicle.lane < outer)
+  const pursuitLane = occupied ? lane : centered
+  return { bend, occupied, pursuitLane }
+}
+
+function pursuitHeading(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, ai: AiDriverState, difficulty: DifficultyId, hardProfile: CarDrivingProfile, reversed: boolean, direction: number, occupied: boolean, slipAngle: number, roadOffset: number, lateralVelocity: number, targetIndex: number, rawTargetIndex: number, target: RoadPath['points'][number], pursuitLane: number, corner: ReturnType<typeof planCornerTactics>) {
+  // Legal shoulder cuts are a *target line*, not modified tire physics.
+  // No shortcut during overtakes, uncontrolled slides or missed road contact.
+  const cut = !occupied &&
+    ai.phase === 'follow' && context.onRoad && vehicle.grounded &&
+    context.surface === 'street' &&
+    context.nearest.distance < ROAD_GEOMETRY.onRoadRadius * 0.62 &&
+    Math.abs(slipAngle) < 0.12
+      ? plannedApexCut(path, targetIndex, reversed, difficulty, vehicle.car,
+        roadOffset, lateralVelocity, vehicle.speed)
+      : { x: 0, y: 0 }
+  // This controls an intended racing line, never the actual friction,
+  // road support or checkpoint collision geometry.
+  const cutScale = difficulty === 'hard' ? hardProfile.hardApexCutScale ?? 1 : 1
+  const terminalApproach = !path.closed && rawTargetIndex >= path.points.length - 1
+  const terminalBefore = terminalApproach ? path.points[path.points.length - 2] : undefined
+  const terminalLength = terminalBefore ? Math.hypot(target.x - terminalBefore.x, target.y - terminalBefore.y) : 0
+  // Aim beyond the physical finish plane, rather than braking/turning at its last sample.
+  const extension = terminalLength > 0 ? ROAD_GEOMETRY.onRoadRadius : 0
+  const targetX = terminalBefore && terminalLength > 0
+    ? target.x + (target.x - terminalBefore.x) / terminalLength * extension
+    : target.x + context.normal.x * pursuitLane + cut.x * cutScale
+  const targetY = terminalBefore && terminalLength > 0
+    ? target.y + (target.y - terminalBefore.y) / terminalLength * extension
+    : target.y + context.normal.y * pursuitLane + cut.y * cutScale
+  const desiredAngle = (!path.closed && Math.hypot(targetX - vehicle.x, targetY - vehicle.y) < 0.001
+    ? Math.atan2(context.tangent.y * direction, context.tangent.x * direction)
+    : Math.atan2(targetY - vehicle.y, targetX - vehicle.x)) +
+    (context.onRoad ? corner.headingLead : 0)
+  return { desiredAngle, targetX, targetY }
+}
+
+function pursuitSteering(vehicle: RaceVehicle, ai: AiDriverState, desiredAngle: number, slipAngle: number, corner: ReturnType<typeof planCornerTactics>, tuning: { steerGain: number; reaction: number }, deltaSeconds: number) {
+  // Drift-aware countersteering follows the velocity vector without deleting
+  // slip: the tire model still determines whether the car keeps sliding.
+  const sideslip = vehicle.speed > SIDESLIP_MIN_SPEED
+    ? slipAngle * corner.sideslipGain
+    : 0
+  const unclampedSteering = wrapAngleRadians(desiredAngle - vehicle.angle - sideslip) * tuning.steerGain -
+    vehicle.yawRate * 0.38
+  const desiredSteer = clamp(unclampedSteering, -1, 1)
+  const steer =
+    ai.steer +
+    (desiredSteer - ai.steer) *
+      clamp(tuning.reaction * deltaSeconds, 0, 1)
+  return { unclampedSteering, desiredSteer, steer }
+}
+
 export function stepAiVehicle(
   vehicle: RaceVehicle,
   path: RoadPath,
@@ -147,23 +259,7 @@ export function stepAiVehicle(
     vehicle.vy * context.normal.y
   const corner = planCornerTactics(path, context.nearest.index, reversed,
     vehicle.speed, slipAngle, roadOffset, ROAD_GEOMETRY.onRoadRadius, lateralVelocity)
-  let sweep = arcadePavement ? sweepingPavementAllowance(path, context.nearest.index, reversed) : 0
-  let racingPace = arcadePavement ? racingPavementAllowance(path, context.nearest.index, reversed) : 0
-  if (sweep > 0 || racingPace > 0) {
-    // Back out smoothly if a rival is running wide or is still turning in.
-    const roadHeading = Math.atan2(context.tangent.y * direction, context.tangent.x * direction)
-    const headingError = Math.abs(wrapAngleRadians(roadHeading - vehicle.angle))
-    const edge = 1 - clamp((context.nearest.distance - SWEEP_EDGE_MARGIN) /
-      (SWEEP_EDGE_LIMIT - SWEEP_EDGE_MARGIN), 0, 1)
-    const alignment = 1 - clamp((headingError - SWEEP_HEADING_MARGIN) /
-      (SWEEP_HEADING_LIMIT - SWEEP_HEADING_MARGIN), 0, 1)
-    sweep *= edge * alignment
-    const racingEdge = 1 - clamp((context.nearest.distance - RACING_PAVEMENT_EDGE_MARGIN) /
-      (RACING_PAVEMENT_EDGE_LIMIT - RACING_PAVEMENT_EDGE_MARGIN), 0, 1)
-    const racingAlignment = 1 - clamp((headingError - RACING_PAVEMENT_HEADING_MARGIN) /
-      (RACING_PAVEMENT_HEADING_LIMIT - RACING_PAVEMENT_HEADING_MARGIN), 0, 1)
-    racingPace *= racingEdge * racingAlignment
-  }
+  const { sweep, racingPace } = pavementPace(vehicle, path, context, reversed, direction, arcadePavement)
   // A dynamic chassis needs a speed-scaled pursuit point on the road. When an
   // AI misses the surface, shorten the target so it returns instead of drawing
   // an enormous high-speed arc around a distant point.
@@ -179,23 +275,7 @@ export function stepAiVehicle(
     (HARD_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * SWEEP_LOOKAHEAD_SAMPLES) * basePace +
     (RACING_PAVEMENT_LOOKAHEAD_SAMPLES + sweep * RACING_PAVEMENT_SWEEP_SAMPLES) * racingPace,
   ) : 0
-  // Hard arcade uses a longer pursuit target and can run wide if its
-  // lateral momentum carries it toward the verge. Shorten that target only
-  // when needed; never override easier drivers.
-  let edgeRisk = 0
-  if (difficulty === 'hard') {
-    if (!context.onRoad) {
-      edgeRisk = 1
-    } else {
-      const lateralOffset =
-        (vehicle.x - context.nearest.point.x) * context.normal.x +
-        (vehicle.y - context.nearest.point.y) * context.normal.y
-      const lateralVelocity = vehicle.vx * context.normal.x + vehicle.vy * context.normal.y
-      const outwardVelocity = Math.max(0, Math.sign(lateralOffset) * lateralVelocity)
-      const projectedEdge = Math.abs(lateralOffset) + outwardVelocity * 0.24
-      edgeRisk = clamp((projectedEdge - 18) / (ROAD_GEOMETRY.onRoadRadius - 18), 0, 1)
-    }
-  }
+  const edgeRisk = pursuitEdgeRisk(vehicle, context, difficulty)
   const pursuitSamples = Math.max(1, Math.round(
     (lookAheadSamples + extraSamples) *
       (1 - 0.5 * edgeRisk * (difficulty === 'hard' ? hardProfile.hardEdgeAvoidanceScale ?? 1 : 1)) *
@@ -207,64 +287,9 @@ export function stepAiVehicle(
     : clamp(rawTargetIndex, 0, path.points.length - 1)
   const target = path.points[targetIndex]
   if (!target) return { ...vehicle, ai }
-  let bend = 0
-  for (const sample of BEND_LOOKAHEAD) {
-    bend = Math.max(bend, Math.abs(turnAmountAt(path, context.nearest.index + direction * sample, 6)))
-  }
-  // A wide passing line can point the car across the return arm of a
-  // hairpin. Ease toward the center on approach if the space is clear.
-  // Hard and Normal make no AI↔AI dodges: their sprites may overlap without
-  // physical contact. Easy retains a tiny low-speed courtesy adjustment.
-  const lane = ai.targetLane + ai.mistakeOffset + (relaxedAiRivals &&
-    difficulty === 'easy' && ai.phase === 'follow'
-    ? aiCourtesyNudge(vehicle, traffic, bend, context.onRoad) : 0)
-  const centered = lane * (1 - clamp(bend / CENTER_LINE_TURN, 0, 1))
-  const inner = Math.min(vehicle.lane, centered) - LANE_CHANGE_CLEARANCE
-  const outer = Math.max(vehicle.lane, centered) + LANE_CHANGE_CLEARANCE
-  const occupied = relevantTraffic.nearby.some((entry) =>
-    Math.abs(entry.signedDistance) < LANE_CHANGE_LOOKAHEAD &&
-    entry.vehicle.lane > inner && entry.vehicle.lane < outer)
-  const pursuitLane = occupied ? lane : centered
-  // Legal shoulder cuts are a *target line*, not modified tire physics.
-  // No shortcut during overtakes, uncontrolled slides or missed road contact.
-  const cut = !occupied &&
-    ai.phase === 'follow' && context.onRoad && vehicle.grounded &&
-    context.surface === 'street' &&
-    context.nearest.distance < ROAD_GEOMETRY.onRoadRadius * 0.62 &&
-    Math.abs(slipAngle) < 0.12
-      ? plannedApexCut(path, targetIndex, reversed, difficulty, vehicle.car,
-        roadOffset, lateralVelocity, vehicle.speed)
-      : { x: 0, y: 0 }
-  // This controls an intended racing line, never the actual friction,
-  // road support or checkpoint collision geometry.
-  const cutScale = difficulty === 'hard' ? hardProfile.hardApexCutScale ?? 1 : 1
-  const terminalApproach = !path.closed && rawTargetIndex >= path.points.length - 1
-  const terminalBefore = terminalApproach ? path.points[path.points.length - 2] : undefined
-  const terminalLength = terminalBefore ? Math.hypot(target.x - terminalBefore.x, target.y - terminalBefore.y) : 0
-  // Aim beyond the physical finish plane, rather than braking/turning at its last sample.
-  const extension = terminalLength > 0 ? ROAD_GEOMETRY.onRoadRadius : 0
-  const targetX = terminalBefore && terminalLength > 0
-    ? target.x + (target.x - terminalBefore.x) / terminalLength * extension
-    : target.x + context.normal.x * pursuitLane + cut.x * cutScale
-  const targetY = terminalBefore && terminalLength > 0
-    ? target.y + (target.y - terminalBefore.y) / terminalLength * extension
-    : target.y + context.normal.y * pursuitLane + cut.y * cutScale
-  const desiredAngle = (!path.closed && Math.hypot(targetX - vehicle.x, targetY - vehicle.y) < 0.001
-    ? Math.atan2(context.tangent.y * direction, context.tangent.x * direction)
-    : Math.atan2(targetY - vehicle.y, targetX - vehicle.x)) +
-    (context.onRoad ? corner.headingLead : 0)
-  // Drift-aware countersteering follows the velocity vector without deleting
-  // slip: the tire model still determines whether the car keeps sliding.
-  const sideslip = vehicle.speed > SIDESLIP_MIN_SPEED
-    ? slipAngle * corner.sideslipGain
-    : 0
-  const unclampedSteering = wrapAngleRadians(desiredAngle - vehicle.angle - sideslip) * tuning.steerGain -
-    vehicle.yawRate * 0.38
-  const desiredSteer = clamp(unclampedSteering, -1, 1)
-  const steer =
-    ai.steer +
-    (desiredSteer - ai.steer) *
-      clamp(tuning.reaction * deltaSeconds, 0, 1)
+  const { bend, occupied, pursuitLane } = selectPursuitLane(vehicle, path, context, direction, ai, difficulty, relaxedAiRivals, traffic, relevantTraffic)
+  const { desiredAngle, targetX, targetY } = pursuitHeading(vehicle, path, context, ai, difficulty, hardProfile, reversed, direction, occupied, slipAngle, roadOffset, lateralVelocity, targetIndex, rawTargetIndex, target, pursuitLane, corner)
+  const { unclampedSteering, desiredSteer, steer } = pursuitSteering(vehicle, ai, desiredAngle, slipAngle, corner, tuning, deltaSeconds)
   ai = { ...ai, steer }
 
   const speedPlan = planAiSpeed({
