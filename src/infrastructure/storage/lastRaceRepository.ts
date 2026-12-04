@@ -14,7 +14,7 @@ function isDriftBoostRules(value: unknown): boolean {
     Object.entries(rules).every(([key, expected]) => candidate[key] === expected))
 }
 
-function isSavedRaceMode(value: unknown): value is LastRace['setup']['mode'] {
+function isSavedRaceMode(value: unknown): value is Exclude<LastRace['setup']['mode'], 'nearby' | undefined> {
   return value === 'normal' || value === 'ghost' || value === 'time-trial' || value === 'boost-practice'
 }
 
