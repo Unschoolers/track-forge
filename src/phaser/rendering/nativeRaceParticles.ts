@@ -31,8 +31,40 @@ interface Appearance {
   readonly spin: number
 }
 
-const BUDGETS = { puff: 116, debris: 40, wind: 24 } as const
-const SHAPES = ['puff', 'debris', 'wind'] as const
+const BUDGETS = { puff: 116, debris: 20, wind: 20, droplet: 12, ripple: 4, spark: 8 } as const
+const SHAPES = ['puff', 'debris', 'wind', 'droplet', 'ripple', 'spark'] as const
+
+function paintSurfaceParticle(ctx: CanvasRenderingContext2D, shape: 'droplet' | 'ripple' | 'spark'): void {
+  if (shape === 'ripple') {
+    const ring = ctx.createRadialGradient(8, 8, 0, 8, 8, 8)
+    ring.addColorStop(0, 'rgba(255,255,255,0)')
+    ring.addColorStop(.65, 'rgba(255,255,255,0)')
+    ring.addColorStop(.82, 'rgba(255,255,255,.9)')
+    ring.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = ring
+    ctx.fillRect(0, 0, 16, 16)
+    return
+  }
+  if (shape === 'droplet') {
+    const highlight = ctx.createLinearGradient(0, 3, 0, 13)
+    highlight.addColorStop(0, '#ffffff')
+    highlight.addColorStop(.4, '#c6dce6')
+    highlight.addColorStop(1, 'rgba(160,190,210,.3)')
+    ctx.fillStyle = highlight
+    ctx.beginPath()
+    ctx.ellipse(9, 8, 6, 3.5, 0, 0, Math.PI * 2)
+    ctx.fill()
+    return
+  }
+  const glow = ctx.createRadialGradient(9, 8, 0, 9, 8, 7)
+  glow.addColorStop(0, '#ffffff')
+  glow.addColorStop(.3, 'rgba(255,255,255,.8)')
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, 16, 16)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(3, 7, 10, 2)
+}
 
 function particleTexture(scene: Phaser.Scene, shape: ParticleShape): string {
   const key = `trackforge-particle-${shape === 'puff' ? 'cloud-v1' : shape}`
@@ -52,6 +84,8 @@ function particleTexture(scene: Phaser.Scene, shape: ParticleShape): string {
     gradient.addColorStop(1, 'rgba(255,255,255,0)')
     ctx.fillStyle = gradient
     ctx.fillRect(0, 4, 64, 8)
+  } else if (shape === 'droplet' || shape === 'ripple' || shape === 'spark') {
+    paintSurfaceParticle(ctx, shape)
   } else {
     ctx.fillStyle = '#ffffff'
     ctx.beginPath()
@@ -133,7 +167,7 @@ export class NativeRaceParticles {
     }
     this.tick = tick
     for (const item of this.cursor.update(effects)) {
-      if (this.low && (item.emissionId ?? 0) % 2 !== 0) continue
+      if (this.low && item.kind !== 'water-ripple' && (item.emissionId ?? 0) % 2 !== 0) continue
       const style = raceParticleStyle(item, this.desert)
       const lower = this.emitters.get(style.shape)
       if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
@@ -146,7 +180,7 @@ export class NativeRaceParticles {
       }
       const emitter = item.raised && upper ? upper : lower
       const cloud = !this.low && style.shape === 'puff' &&
-        (item.kind === 'tire-smoke' || item.kind === 'dirt' || item.kind === 'grass' || item.kind === 'landing-dust')
+        (item.kind === 'tire-smoke' || item.kind === 'dirt' || item.kind === 'grass' || item.kind === 'landing-dust' || item.kind === 'ice' || item.kind === 'exhaust')
       const motion = cloud ? cloudMotion(item.emissionId ?? 0) : { angle: style.angle, spin: 0, driftX: 0, driftY: 0 }
       const lifetime = item.maxLife * (cloud ? (item.kind === 'tire-smoke' ? 1.65 : 1.3) : 1)
       const age = (item.maxLife - item.life) / lifetime
