@@ -132,40 +132,47 @@ export class NativeRaceParticles {
       }
     }
     this.tick = tick
-    for (const item of this.cursor.update(effects)) {
-      if (this.low && (item.emissionId ?? 0) % 2 !== 0) continue
-      const style = raceParticleStyle(item, this.desert)
-      const lower = this.emitters.get(style.shape)
-      if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
-      let upper = this.upperEmitters.get(style.shape)
-      // Both height layers share the original live budget for this shape.
-      if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) continue
-      if (item.raised && !upper) {
-        upper = this.createEmitter(style.shape, this.upperDepth)
-        this.upperEmitters.set(style.shape, upper)
-      }
-      const emitter = item.raised && upper ? upper : lower
-      const cloud = !this.low && style.shape === 'puff' &&
-        (item.kind === 'tire-smoke' || item.kind === 'dirt' || item.kind === 'grass' || item.kind === 'landing-dust')
-      const motion = cloud ? cloudMotion(item.emissionId ?? 0) : { angle: style.angle, spin: 0, driftX: 0, driftY: 0 }
-      const lifetime = item.maxLife * (cloud ? (item.kind === 'tire-smoke' ? 1.65 : 1.3) : 1)
-      const age = (item.maxLife - item.life) / lifetime
-      this.pending = {
-        scale: style.size / (style.shape === 'puff' ? CLOUD_TEXTURE_SIZE / 2 : 8) * (style.shape === 'wind' ? 1.6 : 1),
-        alpha: cloud ? style.opacity : item.life / item.maxLife * style.opacity,
-        age,
-        growth: cloud ? style.growth + 1.1 : style.growth,
-        angle: motion.angle,
-        cloud,
-        spin: motion.spin,
-      }
-      emitter.setParticleLifespan(lifetime * (1 - age) * 1000)
-      emitter.setParticleTint(style.color)
-      const particle = emitter.emitParticleAt(item.x, item.y, 1)
-      if (particle) {
-        particle.velocityX = item.vx * (cloud ? .65 : 1) + motion.driftX
-        particle.velocityY = item.vy * (cloud ? .65 : 1) + motion.driftY
-      }
+    for (const item of this.cursor.update(effects)) this.emitBirth(item)
+  }
+
+  private emitBirth(item: RaceParticle): void {
+    if (this.low && (item.emissionId ?? 0) % 2 !== 0) return
+    const style = raceParticleStyle(item, this.desert)
+    const lower = this.emitters.get(style.shape)
+    if (!lower) throw new Error('Missing particle emitter: ' + style.shape)
+    let upper = this.upperEmitters.get(style.shape)
+    // Both height layers share the original live budget for this shape.
+    if (lower.getAliveParticleCount() + (upper?.getAliveParticleCount() ?? 0) >= this.budget(style.shape)) return
+    if (item.raised && !upper) {
+      upper = this.createEmitter(style.shape, this.upperDepth)
+      this.upperEmitters.set(style.shape, upper)
+    }
+    const emitter = item.raised && upper ? upper : lower
+    this.emitStyledParticle(item, style, emitter)
+  }
+
+  private emitStyledParticle(item: RaceParticle, style: ReturnType<typeof raceParticleStyle>,
+    emitter: Phaser.GameObjects.Particles.ParticleEmitter): void {
+    const cloud = !this.low && style.shape === 'puff' &&
+      (item.kind === 'tire-smoke' || item.kind === 'dirt' || item.kind === 'grass' || item.kind === 'landing-dust')
+    const motion = cloud ? cloudMotion(item.emissionId ?? 0) : { angle: style.angle, spin: 0, driftX: 0, driftY: 0 }
+    const lifetime = item.maxLife * (cloud ? (item.kind === 'tire-smoke' ? 1.65 : 1.3) : 1)
+    const age = (item.maxLife - item.life) / lifetime
+    this.pending = {
+      scale: style.size / (style.shape === 'puff' ? CLOUD_TEXTURE_SIZE / 2 : 8) * (style.shape === 'wind' ? 1.6 : 1),
+      alpha: cloud ? style.opacity : item.life / item.maxLife * style.opacity,
+      age,
+      growth: cloud ? style.growth + 1.1 : style.growth,
+      angle: motion.angle,
+      cloud,
+      spin: motion.spin,
+    }
+    emitter.setParticleLifespan(lifetime * (1 - age) * 1000)
+    emitter.setParticleTint(style.color)
+    const particle = emitter.emitParticleAt(item.x, item.y, 1)
+    if (particle) {
+      particle.velocityX = item.vx * (cloud ? .65 : 1) + motion.driftX
+      particle.velocityY = item.vy * (cloud ? .65 : 1) + motion.driftY
     }
   }
 
