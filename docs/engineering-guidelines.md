@@ -14,6 +14,8 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 ## TypeScript and module boundaries
 
+- Maximum cyclomatic complexity is 30 per JavaScript or TypeScript function (ESLint classic scoring). `npm run verify:complexity` checks the repository; CI and `npm run verify` enforce the same limit. Fix violations at their behavioral owner without weakening tests or suppressing the rule.
+
 - Respect strict `tsconfig.json`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noUnusedLocals`, and typed imports. Avoid `any`, non-null assertions, and `as` on untrusted input.
 - Prefer readonly domain data, small discriminated unions and exhaustive switches. Name types by business meaning (`RaceOutcome`, `TrackValidationResult`) rather than transport details.
 - Keep the source of each invariant singular: `domain/config.ts` / `vehiclePhysicsConfig.ts` for tuning, `trackCodec.ts` for format normalization, `raceWire.ts` for packet layout, `styles/tokens.css` for reusable color/style tokens.
