@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { QuestEvent } from '../../../src/domain/progression/quests.js'
 import type { SeasonalQuestDefinition } from '../../../src/domain/progression/seasonalFeature.js'
-import { advanceSeasonalQuestCount, decodeSeasonalQuestFeatures } from '../../../src/domain/progression/seasonalQuest.js'
+import { advanceSeasonalQuestCount, decodeSeasonalQuestFeatures, seasonalQuestMatchesActivity } from '../../../src/domain/progression/seasonalQuest.js'
 import { HttpError } from './http.js'
 import { grantVerifiedOutfit, type PlayerProgress } from './progress.js'
 
@@ -43,14 +43,14 @@ export function seasonalStatus(current: PlayerProgress | null, catalog: readonly
 export function advanceSeasonal(current: PlayerProgress, catalog: readonly SeasonalEvent[], occurredAt: number, activity: QuestEvent): PlayerProgress {
   let next = current
   for (const event of catalog) {
+    if (!seasonalQuestMatchesActivity(event, occurredAt, activity)) continue
     const history = next.seasonalProgress ?? []
     const previous = history.find(progress => progress.id === event.id)
-    const count = advanceSeasonalQuestCount(event, previous?.count ?? 0, occurredAt, activity)
-    if (count === (previous?.count ?? 0)) continue
     const definition = fingerprint(event)
     if (previous && previous.fingerprint !== definition) throw new Error('Seasonal event definition changed; use a new ID.')
     if (previous?.completed) continue
     if (!previous && history.length >= MAX_EVENT_HISTORY) throw new HttpError(409, 'Seasonal history limit reached.')
+    const count = advanceSeasonalQuestCount(event, previous?.count ?? 0, occurredAt, activity)
     const completed = count >= event.target
     const progress: SeasonalProgress = { id: event.id, fingerprint: definition, count, completed, ...(completed ? { rewardOutfitId: event.outfitId } : {}) }
     next = { ...next, seasonalProgress: [...history.filter(entry => entry.id !== event.id), progress] }

@@ -1,5 +1,6 @@
+import { podiumAvatarReveal } from '@/domain/progression/rewardReveal'
 import { awardOutfit, racerCardRarity, type RacerCardAward } from '@/domain/progression/racerCards'
-import { createRacerReveal, racerCardWeek } from '@/ui/components/racerReveal'
+import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/components/racerReveal'
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
@@ -291,6 +292,21 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly)
       equip.setAttribute('aria-pressed', String(current === podium))
       details.append(equip)
+      const inspectAvatar = createMenuAction('Reveal avatar', 'garage-reveal-avatar-' + selected, () => {
+        const car = selected
+        const reward = podiumAvatarReveal(car, false, !unlocked)
+        const finish = () => {
+          update()
+          outfitPanel.querySelector<HTMLButtonElement>('[data-action="garage-reveal-avatar-' + car + '"]')?.focus()
+        }
+        const reveal = createRewardReveal(reward, finish, !equip.disabled ? () => {
+          actions.outfit?.(car, podiumOutfit(car))
+          update()
+        } : undefined)
+        outfitPanel.replaceChildren(reveal)
+        reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+      })
+      if (unlocked) details.append(inspectAvatar)
       card.append(portrait, details)
       outfitPanel.replaceChildren(element('h3', 'setup-label', 'Racer collection · ' + CAR_IDS.filter(car => owned.includes(podiumOutfit(car))).length + '/4'), card)
       if (unopened[0]) {

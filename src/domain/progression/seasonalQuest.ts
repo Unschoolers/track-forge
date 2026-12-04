@@ -38,9 +38,12 @@ export function seasonalQuestRarity(event: SeasonalQuestDefinition): RacerCardRa
   return event.rarity ?? 'Common'
 }
 
+export function seasonalQuestMatchesActivity(event: SeasonalQuestDefinition, occurredAt: number, activity: QuestEvent): boolean {
+  const kinds: readonly QuestKind[] = activity.kind === 'build' ? ['build'] : activity.activities
+  return occurredAt >= event.startsAt && occurredAt < event.endsAt && kinds.includes(event.activity)
+}
+
 /** Same activity/time/count transition for verified production input and local simulation. */
 export function advanceSeasonalQuestCount(event: SeasonalQuestDefinition, count: number, occurredAt: number, activity: QuestEvent): number {
-  const kinds: readonly QuestKind[] = activity.kind === 'build' ? ['build'] : activity.activities
-  if (occurredAt < event.startsAt || occurredAt >= event.endsAt || !kinds.includes(event.activity) || count >= event.target) return count
-  return count + 1
+  return seasonalQuestMatchesActivity(event, occurredAt, activity) && count < event.target ? count + 1 : count
 }
