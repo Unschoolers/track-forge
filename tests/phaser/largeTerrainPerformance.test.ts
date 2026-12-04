@@ -8,6 +8,7 @@ import {
 } from '@/phaser/rendering/terrainMesh'
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { renderRoadRibbon } from '@/phaser/rendering/roadRibbonRenderer'
+import { buildRoadSurfaceProfile } from '@/domain/track/roadSurface'
 
 function landscape(width: number, height: number) {
   return {
@@ -143,9 +144,12 @@ describe('large track rendering budgets', () => {
       lineStyle: vi.fn(), lineBetween: vi.fn(),
       beginPath: vi.fn(), fillPath: vi.fn(),
     }
+    const centerPath = { points: samples, closed: false, totalLength: (count - 1) * 6 }
+    const terrainSurface = compileTerrainSurface({ cellSize: 32, cells: [] }, samples, false)
+    const roadSurface = buildRoadSurfaceProfile(centerPath, terrainSurface)
     renderRoadRibbon(graphics as never, {
-      points: samples, closed: false,
-    } as never, ribbon, false)
+      ...centerPath, terrainSurface, roadSurface, crossings: [],
+    }, ribbon, false)
     expect(graphics.fillTriangle).toHaveBeenCalledTimes((count - 1) * 4)
     expect(graphics.fillStyle).toHaveBeenCalledTimes(2)
     // Sparse material detail uses bounded line calls, never polygon tessellation.
