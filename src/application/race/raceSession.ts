@@ -760,16 +760,14 @@ export class RaceSession implements RaceSessionPort {
     state: RaceState,
     result: RaceResult | null,
   ): RaceSessionSnapshot {
-    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind))
-    const standings = ranked.map((vehicle, index) =>
-      toRaceStanding(vehicle, index),
-    )
+    const routeKind = normalizeRouteKind(track?.routeKind)
+    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, routeKind)
+    const standings = ranked.map(toRaceStanding)
     const player = ranked.find((vehicle) => vehicle.player)
     const nearbyPosition = setup?.mode === 'nearby' && player
       ? this.dependencies.nearby?.livePosition?.(player, state) : null
     const latestSplit = this.timing.accepted.at(-1)
-    const elapsed = result?.playerTime ?? (setup?.mode === 'nearby' && state.phase === 'running'
-      ? this.dependencies.nearby?.synchronizedElapsed?.() ?? state.elapsed : state.elapsed)
+    const elapsed = this.snapshotElapsed(setup, state, result)
     return {
       runId: this.runId,
       track,
@@ -777,11 +775,31 @@ export class RaceSession implements RaceSessionPort {
       state,
       standings,
       result,
-      ghost: (setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null) && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null,
-      ...((setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null) && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}),
-      telemetry: {
-        routeKind: normalizeRouteKind(track?.routeKind),
-        routeProgress: player ? Math.max(0, Math.min(1, raceProgress(player, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind)) / Math.max(1, state.path.points.length - 1))) : 0,
+      ...this.snapshotGhost(setup, elapsed),
+      telemetry: this.snapshotTelemetry(setup, state, ranked, player, nearbyPosition, latestSplit, elapsed, routeKind),
+    }
+  }
+
+  private snapshotElapsed(setup: RaceSetup | null, state: RaceState, result: RaceResult | null): number {
+    return result?.playerTime ?? (setup?.mode === 'nearby' && state.phase === 'running'
+      ? this.dependencies.nearby?.synchronizedElapsed?.() ?? state.elapsed : state.elapsed)
+  }
+
+  private snapshotGhost(setup: RaceSetup | null, elapsed: number): Pick<RaceSessionSnapshot, 'ghost'> & Partial<Pick<RaceSessionSnapshot, 'ghostTime'>> {
+    const showing = setup?.mode === 'ghost' || setup?.showBestGhost || setup?.weeklyGhost != null
+    const ghost = showing && this.bestGhost ? ghostPoseAt(this.bestGhost, elapsed) : null
+    return { ghost, ...(showing && this.bestGhost ? { ghostTime: this.bestGhost.time } : {}) }
+  }
+
+  private snapshotTelemetry(
+    setup: RaceSetup | null, state: RaceState,
+    ranked: ReturnType<typeof rankVehicles>, player: ReturnType<typeof rankVehicles>[number] | undefined,
+    nearbyPosition: { readonly position: number; readonly vehicleCount: number } | null | undefined,
+    latestSplit: RaceSplit | undefined, elapsed: number, routeKind: RouteKind,
+  ): RaceTelemetry {
+    return {
+        routeKind,
+        routeProgress: this.snapshotRouteProgress(player, state, routeKind),
         ...(latestSplit ? { latestSplit } : {}),
         finishGate: (state.timingGates?.length ?? 0) + 1,
         phase: state.phase,
@@ -796,8 +814,13 @@ export class RaceSession implements RaceSessionPort {
         currentLapTime: this.timing.currentLap(elapsed),
         bestLapTime: this.timing.bestLap,
         ghostGap: this.timing.gap,
-      },
-    }
+      }
+  }
+
+  private snapshotRouteProgress(player: ReturnType<typeof rankVehicles>[number] | undefined, state: RaceState, routeKind: RouteKind): number {
+    if (!player) return 0
+    const progress = raceProgress(player, state.path.points.length, state.startPathIndex, state.reversed, routeKind)
+    return Math.max(0, Math.min(1, progress / Math.max(1, state.path.points.length - 1)))
   }
 
   private withoutPlayerFinish(state: RaceState): RaceState {
