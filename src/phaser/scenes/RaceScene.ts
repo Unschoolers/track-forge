@@ -1,7 +1,7 @@
 import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
 import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
-import { manualRecoveryTicksRemaining } from '@/domain/race/raceState'
+import { manualRecoveryTicksRemaining, type RaceState, type RaceVehicle } from '@/domain/race/raceState'
 import { manualRecoverySignal } from '@/application/race/racePresentation'
 import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
@@ -43,6 +43,7 @@ import {
 import { renderRaceEffects } from '@/phaser/rendering/raceEffectsRenderer'
 import { NativeRaceParticles } from '@/phaser/rendering/nativeRaceParticles'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import {
   buildLampPosts,
   renderLampPosts,
@@ -172,10 +173,6 @@ export class RaceScene extends Phaser.Scene {
       undefined,
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
     )
-    const sceneryGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.scenery)
-    const treeCanopies = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery)
     this.shadowGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
@@ -202,84 +199,9 @@ export class RaceScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
     const geometry = this.geometry.get(track)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
-    this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(this, geometry, night, normalizeTrackEnvironmentId(track.environmentId))
-    const bitmap = this.updateRoadRibbonVisibility?.bitmap
-    const terrain = geometry.path.terrainSurface
-    // Complete race atlas includes terrain and projected hill shadows.
-    // Do not allocate any duplicate vector graphics when artwork is available.
-    const terrainPrimitives = bitmap ? [] : buildTerrainPresentation(terrain, terrainDetailForView(terrain.authoredCellCount, 1))
-    this.terrainChunks = chunkRaceTerrain(terrainPrimitives).map(({ primitive, bounds }) => {
-      const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
-      renderTerrainPrimitives(graphics, [primitive], night, palette)
-      const hill = primitive.kind === 'hill-shadow' || primitive.kind === 'hill-slope' || primitive.kind === 'hill-plateau'
-      const primitives = primitive.kind === 'shoreline'
-        ? primitive.rings.reduce((count, ring) => count + ring.length, 0)
-        : primitive.kind === 'water' ? primitive.triangles.length + primitive.texture.length
-        : primitive.kind === 'hill-slope' ? primitive.facets.length : primitive.triangles.length
-      return { graphics, bounds, hill, primitives }
-    })
-    // Trees are static during a race. Build once rather than rebuilding
-    // shadow commands and reallocating sprites as the camera moves.
-    renderTrees(
-      sceneryGraphics,
-      track.trees,
-      this.raceSession.snapshot().setup?.lighting === 'night',
-      geometry.path.terrainSurface,
-      normalizeTrackEnvironmentId(track.environmentId),
-      undefined,
-      this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
-      treeCanopies,
-    )
-    if (bitmap && this.raceCamera) {
-      const camera = this.cameras.main
-      const view = {
-        centerX: this.raceCamera.x, centerY: this.raceCamera.y,
-        width: camera.width / this.renderPixelRatio(), height: camera.height / this.renderPixelRatio(),
-        zoom: this.presentationZoom(
-          this.snapshot.preferences.comfortCameraEnabled || this.snapshot.preferences.dynamicZoomEnabled
-            ? this.raceCamera.zoom : RACE_CAMERA_TUNING.fixedZoom,
-          this.raceSession.snapshot().state?.countdown ?? 0,
-        ),
-        rotation: -this.raceCamera.angle - Math.PI / 2,
-        minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
-      }
-      const bounds = terrainVisibilityWindow(groundViewportBounds(view))
-      bitmap.render(view, bounds ?? undefined)
-      bitmap.warmVisible()
-    }
-    if (!bitmap) {
-      const bridgePresentation = buildBridgePresentation(geometry)
-      const bridgeEnvironment = normalizeTrackEnvironmentId(track.environmentId)
-      const bridgeNight = this.raceSession.snapshot().setup?.lighting === 'night'
-      const drawBridgeBatches = (items: typeof bridgePresentation, depth: number, draw: (graphics: Phaser.GameObjects.Graphics, items: typeof bridgePresentation) => void) => {
-        for (const batch of chunkBridgePrimitives(items)) {
-          const graphics = this.add.graphics().setDepth(depth)
-          draw(graphics, batch.items)
-          this.bridgeGraphics.push({ graphics, bounds: batch.bounds, primitives: batch.items.length })
-        }
-      }
-      const bridgePasses = bridgeRenderPasses(bridgePresentation)
-      drawBridgeBatches(bridgePasses.underlay, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
-        renderBridgeUnderlay(graphics, geometry, bridgeNight, 'terrain', bridgeEnvironment, items))
-      drawBridgeBatches(bridgePasses.rampApproach, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
-        renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, bridgeEnvironment, items))
-      drawBridgeBatches(bridgePasses.deck, WORLD_RENDER_DEPTH.structureDeck, (graphics, items) =>
-        renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, bridgeEnvironment, items))
-      drawBridgeBatches(bridgePasses.walls, WORLD_RENDER_DEPTH.structureWall, (graphics, items) =>
-        renderBridgeSideWalls(graphics, geometry, night, 'terrain', bridgeEnvironment, items))
-    }
-    const lamps = buildLampPosts(geometry)
-    for (const batch of chunkSpatialItems(lamps, lamp => [lamp.position, lamp.shadowEnd], 64, 8)) {
-      const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
-      renderLampPosts(graphics, batch.items, night)
-      this.lampGraphics.push({ graphics, bounds: batch.bounds })
-    }
-    if (night) {
-      const glowBatches = this.game.renderer?.type === Phaser.WEBGL
-        ? createNightLampSprites(this, lamps, Phaser.BlendModes.ADD)
-        : createNightLampGraphics(this, lamps, Phaser.BlendModes.ADD)
-      this.lampGraphics.push(...glowBatches)
-    }
+    const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
+    if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
+    this.createLampLayers(geometry, night)
     this.checkpointGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
     const initialRace = this.raceSession.snapshot().state
     this.renderedNextCheckpoint = initialPlayer && initialRace
@@ -289,6 +211,10 @@ export class RaceScene extends Phaser.Scene {
     // The initial ground pass happens before lamp batches exist; force their
     // first visibility update to use the race camera's actual viewport.
     this.staticGraphicsVisibilityBounds = undefined
+    this.bindRaceSceneLifecycle()
+  }
+
+  private bindRaceSceneLifecycle(): void {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     this.pointerBinding = bindRacePointer(
@@ -302,6 +228,115 @@ export class RaceScene extends Phaser.Scene {
     if (this.raceSession.snapshot().setup?.mode === 'nearby') {
       this.controller.dispatch({ type: 'nearby-scene-ready' })
     }
+  }
+
+  private createTerrainAndScenery(
+    track: NonNullable<AppSnapshot['currentTrack']>,
+    geometry: TrackGeometry,
+    night: boolean,
+    palette: ReturnType<typeof getTrackEnvironment>['day'],
+  ): boolean {
+    this.updateRoadRibbonVisibility = renderRaceTrackGeometryBase(
+      this, geometry, night, normalizeTrackEnvironmentId(track.environmentId),
+    )
+    const bitmap = this.updateRoadRibbonVisibility?.bitmap
+    this.createTerrainChunks(geometry.path.terrainSurface, bitmap !== undefined, night, palette)
+    this.renderTrackTrees(track, geometry, night)
+    if (bitmap && this.raceCamera) this.renderRaceBitmap(bitmap)
+    return bitmap !== undefined
+  }
+
+  private createTerrainChunks(
+    terrain: TrackGeometry['path']['terrainSurface'],
+    hasBitmap: boolean,
+    night: boolean,
+    palette: ReturnType<typeof getTrackEnvironment>['day'],
+  ): void {
+    // Complete race atlas includes terrain and projected hill shadows.
+    // Do not allocate any duplicate vector graphics when artwork is available.
+    const primitives = hasBitmap ? [] : buildTerrainPresentation(terrain, terrainDetailForView(terrain.authoredCellCount, 1))
+    this.terrainChunks = chunkRaceTerrain(primitives).map(({ primitive, bounds }) => {
+      const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.terrain)
+      renderTerrainPrimitives(graphics, [primitive], night, palette)
+      const hill = primitive.kind === 'hill-shadow' || primitive.kind === 'hill-slope' || primitive.kind === 'hill-plateau'
+      const count = primitive.kind === 'shoreline'
+        ? primitive.rings.reduce((total, ring) => total + ring.length, 0)
+        : primitive.kind === 'water' ? primitive.triangles.length + primitive.texture.length
+        : primitive.kind === 'hill-slope' ? primitive.facets.length : primitive.triangles.length
+      return { graphics, bounds, hill, primitives: count }
+    })
+  }
+
+  private renderTrackTrees(track: NonNullable<AppSnapshot['currentTrack']>, geometry: TrackGeometry, night: boolean): void {
+    const sceneryGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.scenery)
+    const treeCanopies = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery)
+    // Trees are static during a race. Build once rather than rebuilding
+    // shadow commands and reallocating sprites as the camera moves.
+    renderTrees(
+      sceneryGraphics, track.trees, night, geometry.path.terrainSurface,
+      normalizeTrackEnvironmentId(track.environmentId), undefined,
+      this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
+      treeCanopies,
+    )
+  }
+
+  private renderRaceBitmap(bitmap: RaceTrackVisibility['bitmap']): void {
+    if (!bitmap || !this.raceCamera || !this.snapshot) return
+    const camera = this.cameras.main
+    const view = {
+      centerX: this.raceCamera.x, centerY: this.raceCamera.y,
+      width: camera.width / this.renderPixelRatio(), height: camera.height / this.renderPixelRatio(),
+      zoom: this.presentationZoom(
+        this.snapshot.preferences.comfortCameraEnabled || this.snapshot.preferences.dynamicZoomEnabled
+          ? this.raceCamera.zoom : RACE_CAMERA_TUNING.fixedZoom,
+        this.raceSession.snapshot().state?.countdown ?? 0,
+      ),
+      rotation: -this.raceCamera.angle - Math.PI / 2,
+      minimumZoom: RACE_CAMERA_TUNING.minimumZoom,
+    }
+    const bounds = terrainVisibilityWindow(groundViewportBounds(view))
+    bitmap.render(view, bounds ?? undefined)
+    bitmap.warmVisible()
+  }
+
+  private createBridgeLayers(
+    geometry: TrackGeometry,
+    night: boolean,
+    environmentId: NonNullable<AppSnapshot['currentTrack']>['environmentId'],
+  ): void {
+    const presentation = buildBridgePresentation(geometry)
+    const environment = normalizeTrackEnvironmentId(environmentId)
+    const bridgeNight = this.raceSession.snapshot().setup?.lighting === 'night'
+    const drawBatches = (items: typeof presentation, depth: number, draw: (graphics: Phaser.GameObjects.Graphics, items: typeof presentation) => void): void => {
+      for (const batch of chunkBridgePrimitives(items)) {
+        const graphics = this.add.graphics().setDepth(depth)
+        draw(graphics, batch.items)
+        this.bridgeGraphics.push({ graphics, bounds: batch.bounds, primitives: batch.items.length })
+      }
+    }
+    const passes = bridgeRenderPasses(presentation)
+    drawBatches(passes.underlay, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
+      renderBridgeUnderlay(graphics, geometry, bridgeNight, 'terrain', environment, items))
+    drawBatches(passes.rampApproach, WORLD_RENDER_DEPTH.structureUnderlay, (graphics, items) =>
+      renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, environment, items))
+    drawBatches(passes.deck, WORLD_RENDER_DEPTH.structureDeck, (graphics, items) =>
+      renderBridgeDeck(graphics, geometry, night, 'terrain', graphics, environment, items))
+    drawBatches(passes.walls, WORLD_RENDER_DEPTH.structureWall, (graphics, items) =>
+      renderBridgeSideWalls(graphics, geometry, night, 'terrain', environment, items))
+  }
+
+  private createLampLayers(geometry: TrackGeometry, night: boolean): void {
+    const lamps = buildLampPosts(geometry)
+    for (const batch of chunkSpatialItems(lamps, lamp => [lamp.position, lamp.shadowEnd], 64, 8)) {
+      const graphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
+      renderLampPosts(graphics, batch.items, night)
+      this.lampGraphics.push({ graphics, bounds: batch.bounds })
+    }
+    if (!night) return
+    const glowBatches = this.game.renderer?.type === Phaser.WEBGL
+      ? createNightLampSprites(this, lamps, Phaser.BlendModes.ADD)
+      : createNightLampGraphics(this, lamps, Phaser.BlendModes.ADD)
+    this.lampGraphics.push(...glowBatches)
   }
 
   override update(_time: number, _deltaMilliseconds: number): void {
@@ -324,47 +359,7 @@ export class RaceScene extends Phaser.Scene {
     // following. Phaser's smoothed scene delta can diverge at high refresh.
     const frameSeconds = Math.max(0, this.game.loop.rawDelta / 1000)
     const sessionBeforeAdvance = this.raceSession.snapshot()
-    let simulationSeconds = frameSeconds
-    if (sessionBeforeAdvance.state?.phase === 'countdown' && sessionBeforeAdvance.setup?.mode !== 'nearby') {
-      // Scene creation and the initial GPU submission can consume a whole
-      // display interval. Do not charge them against the player's countdown.
-      if (this.localCountdownFrame === 'waiting') {
-        this.localCountdownFrame = 'submitted'
-        this.game.events.once(Phaser.Core.Events.POST_RENDER, this.onLocalCountdownRender)
-      }
-      // A subsequent stalled frame must not skip an entire visible cue.
-      // Keep the normal running delta and the shared Nearby clock untouched.
-      simulationSeconds = this.localCountdownFrame === 'presented'
-        ? Math.min(frameSeconds, 0.1)
-        : 0
-    }
-    const boostPractice = sessionBeforeAdvance.setup?.mode === 'boost-practice'
-    const boostInputOpen = boostPractice && !this.snapshot.paused &&
-      !sessionBeforeAdvance.state?.paused && sessionBeforeAdvance.state?.phase === 'running'
-    if (!boostInputOpen) {
-      this.boostRequestPending = false
-      this.controls.consumeBoostRequest()
-    } else if (this.controls.consumeBoostRequest()) {
-      this.boostRequestPending = true
-    }
-    const input = this.snapshot.paused
-      ? { steering: 0, throttle: 0, braking: false }
-      : inputForPedals(this.controls.snapshot(), this.snapshot.preferences.pedalMode)
-    this.raceSession.advance(
-      simulationSeconds,
-      boostInputOpen
-        ? { ...input, boostRequested: this.boostRequestPending }
-        : input,
-    )
-    const sessionAfterAdvance = this.raceSession.snapshot()
-    if (
-      this.boostRequestPending &&
-      sessionAfterAdvance.state &&
-      sessionBeforeAdvance.state &&
-      sessionAfterAdvance.state.tick > sessionBeforeAdvance.state.tick
-    ) {
-      this.boostRequestPending = false
-    }
+    const boostPractice = this.advanceRaceSimulation(frameSeconds, sessionBeforeAdvance)
     benchmark?.endSimulation()
     this.frameDiagnostics?.endSimulation()
     // Draw interpolated poses while the simulation, HUD, and network
@@ -372,158 +367,10 @@ export class RaceScene extends Phaser.Scene {
     const race = this.raceSession.presentationState?.() ?? this.raceSession.snapshot().state
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
-    const nextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
-    if (nextCheckpoint !== this.renderedNextCheckpoint && this.checkpointGraphics) {
-      this.renderedNextCheckpoint = nextCheckpoint
-      this.checkpointGraphics.clear()
-      renderRecoveryCheckpoints(this.checkpointGraphics, race.path, race.recoveryCheckpoints ?? [], undefined, nextCheckpoint)
-    }
-    if (player && this.raceCamera) {
-      this.raceCamera = advanceRaceCamera(
-        this.raceCamera,
-        race.cameraHints,
-        {
-          dynamicZoom: this.snapshot.preferences.dynamicZoomEnabled,
-          comfortMode: this.snapshot.preferences.comfortCameraEnabled === true,
-          steering: this.controls.snapshot().steering,
-          viewport: this.logicalCameraViewport(),
-        },
-        Math.min(0.033, frameSeconds),
-      )
-      this.cameras.main.centerOn(
-        this.raceCamera.x + this.raceCamera.shake.x,
-        this.raceCamera.y + this.raceCamera.shake.y,
-      )
-      this.cameras.main.setZoom(this.presentationZoom(this.raceCamera.zoom, race.countdown) * this.renderPixelRatio())
-      this.cameras.main.setRotation(-this.raceCamera.angle - Math.PI / 2)
-    }
-    const cameraRotation = this.raceCamera ? -this.raceCamera.angle - Math.PI / 2 : 0
-    this.frameDiagnostics?.beginGround()
-    this.renderGroundPresentation(
-      this.raceSession.snapshot().setup?.lighting === 'night',
-      cameraRotation,
-    )
-    this.frameDiagnostics?.endGround()
-    this.vehicleGraphics.clear()
-    this.shadowGraphics.clear()
-    this.upperVehicleGraphics.clear()
-    this.upperShadowGraphics?.clear()
-    this.vehicleSprites?.beginFrame()
-    this.effectGraphics.clear()
-    this.nativeParticles?.render(race.effects, race.tick)
-    this.lowerRaceEffects.clear()
-    this.upperRaceEffects.clear()
-    renderRaceEffects(this.lowerRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles)
-    renderRaceEffects(this.upperRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles, true)
-    const restart = manualRecoverySignal(race)
-    if (player && restart) {
-      // Counter-rotate and scale to keep the local signal upright and legible.
-      const graphics = this.effectGraphics
-      const camera = this.cameras.main
-      graphics.save()
-      graphics.translateCanvas(player.x, player.y)
-      graphics.rotateCanvas(-cameraRotation)
-      graphics.scaleCanvas(this.renderPixelRatio() / camera.zoom, this.renderPixelRatio() / camera.zoom)
-      graphics.fillStyle(0x101820, 0.9 * restart.alpha)
-      graphics.fillRoundedRect(-24, -54, 48, 22, 8)
-      graphics.fillStyle(restart.color, restart.alpha)
-      graphics.fillCircle(0, -46, 5)
-      graphics.fillStyle(0xffffff, 0.18 * restart.alpha)
-      graphics.fillRect(-17, -38, 34, 3)
-      graphics.fillStyle(restart.color, restart.alpha)
-      graphics.fillRect(-17, -38, 34 * restart.progress, 3)
-      graphics.restore()
-    }
-    const visibleVehicles = race.vehicles.filter(
-      (vehicle) => vehicle.player || vehicle.finishedAt === null,
-    )
-    renderVehicleShadows(
-      this.shadowGraphics,
-      this.upperShadowGraphics ?? this.upperVehicleGraphics,
-      visibleVehicles,
-      race.path,
-      this.raceSession.snapshot().setup?.lighting === 'night',
-    )
-    const upperVehicles = new Set(
-      visibleVehicles
-        .filter(
-          (vehicle) => isVehicleAboveStructures(vehicle, race.path),
-        )
-        .map(({ id }) => id),
-    )
-    // Arcade rivals may overlap the player without physical collisions.
-    // Paint the player last within the same height layer; bridge/underpass
-    // occlusion, physics, shadow order and lighting remain unchanged.
-    const forPaint = (raised: boolean) => visibleVehicles
-      .filter(({ id }) => upperVehicles.has(id) === raised)
-      .sort((a, b) => Number(a.player) - Number(b.player))
-    if (boostPractice && player) {
-      const graphics = upperVehicles.has(player.id) ? this.upperVehicleGraphics : this.vehicleGraphics
-      const supportHeight = race.path.roadSurface.at(player.pathIndex, player).height
-      if (graphics) {
-        renderBoostFlames(
-          graphics,
-          player,
-          TOPPER_COLORS[this.snapshot.preferences.playerIdentity?.color ?? 'cyan'],
-          0.5 + 0.5 * Math.sin(race.tick * 1.7),
-          Math.max(0, player.z - supportHeight),
-        )
-      }
-    }
-    renderVehicles(this.vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
-    renderVehicles(this.upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
-    if (player && race.missedCheckpoint && race.phase === 'running' && !race.paused) {
-      const target = race.missedCheckpoint.position
-      const angle = Math.atan2(target.y - player.y, target.x - player.x)
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const alpha = reducedMotion ? 0.8 : 0.55 + 0.3 * Math.sin(_time / 150)
-      const graphics = this.upperVehicleGraphics
-      graphics.lineStyle(4, 0xff4054, alpha)
-      graphics.strokeCircle(player.x, player.y, 25)
-      const x = player.x + Math.cos(angle) * 46
-      const y = player.y + Math.sin(angle) * 46
-      graphics.fillStyle(0xff4054, 0.95)
-      graphics.fillTriangle(
-        x + Math.cos(angle) * 12, y + Math.sin(angle) * 12,
-        x + Math.cos(angle + 2.4) * 10, y + Math.sin(angle + 2.4) * 10,
-        x + Math.cos(angle - 2.4) * 10, y + Math.sin(angle - 2.4) * 10,
-      )
-    }
-    // The player's remembered topper is a car cosmetic in every race mode.
-    if (player) {
-      renderPlayerTopper(
-        upperVehicles.has(player.id) ? this.upperVehicleGraphics : this.vehicleGraphics,
-        player,
-        this.snapshot.preferences.playerIdentity,
-        vehicleScaleOnPath(player, race.path),
-      )
-    }
-    const replayGhost = this.raceSession.snapshot().ghost
-    if (replayGhost) {
-      const raised = replayGhost.structureRunId !== null ||
-        replayGhost.z - race.path.terrainSurface.heightAt(replayGhost) > 10
-      renderGhostVehicle(raised ? this.upperVehicleGraphics : this.vehicleGraphics, replayGhost)
-    }
-    for (const rival of this.raceSession.nearbyGhosts?.() ?? []) {
-      const raised = rival.structureRunId !== null ||
-        rival.z - race.path.terrainSurface.heightAt(rival) > 10
-      renderNearbyVehicle(raised ? this.upperVehicleGraphics : this.vehicleGraphics, rival, this.vehicleSprites,
-        raised ? this.upperShadowGraphics : this.shadowGraphics)
-    }
-    this.vehicleSprites?.endFrame()
-    if (player && !upperVehicles.has(player.id) && this.isCoveredByBridgeDeck?.(player)) {
-      renderCoveredPlayerOutline(this.upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
-    }
-    this.frameDiagnostics?.endVehicles()
-    this.nightLightGraphics?.clear()
-    if (this.raceSession.snapshot().setup?.lighting === 'night' && this.nightLightGraphics) {
-      const lights = visibleVehicles.map((vehicle) =>
-        transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)),
-      )
-      this.nightBeamRenderer?.render(lights)
-      // Streetlamp halos are static and already present in the culled batches.
-      renderNightLights(this.nightLightGraphics, lights, [])
-    }
+    const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
+    this.renderRaceEffects(race, player, cameraRotation)
+    const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
+    this.renderNightVehicleLights(race, visibleVehicles)
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     if (this.frameDiagnostics) {
@@ -535,6 +382,212 @@ export class RaceScene extends Phaser.Scene {
         ...(this.updateRoadRibbonVisibility?.bitmap?.coverage() ?? EMPTY_BITMAP_COVERAGE),
       ])
     }
+  }
+
+  private renderCameraAndGround(
+    race: RaceState,
+    player: RaceVehicle | undefined,
+    frameSeconds: number,
+  ): number {
+    const snapshot = this.snapshot
+    if (!snapshot) return 0
+    const nextCheckpoint = player ? race.timingGates?.[player.nextSector - 1] : undefined
+    if (nextCheckpoint !== this.renderedNextCheckpoint && this.checkpointGraphics) {
+      this.renderedNextCheckpoint = nextCheckpoint
+      this.checkpointGraphics.clear()
+      renderRecoveryCheckpoints(this.checkpointGraphics, race.path, race.recoveryCheckpoints ?? [], undefined, nextCheckpoint)
+    }
+    if (player && this.raceCamera) {
+      this.raceCamera = advanceRaceCamera(
+        this.raceCamera,
+        race.cameraHints,
+        {
+          dynamicZoom: snapshot.preferences.dynamicZoomEnabled,
+          comfortMode: snapshot.preferences.comfortCameraEnabled === true,
+          steering: this.controls.snapshot().steering,
+          viewport: this.logicalCameraViewport(),
+        },
+        Math.min(0.033, frameSeconds),
+      )
+      this.cameras.main.centerOn(this.raceCamera.x + this.raceCamera.shake.x, this.raceCamera.y + this.raceCamera.shake.y)
+      this.cameras.main.setZoom(this.presentationZoom(this.raceCamera.zoom, race.countdown) * this.renderPixelRatio())
+      this.cameras.main.setRotation(-this.raceCamera.angle - Math.PI / 2)
+    }
+    const cameraRotation = this.raceCamera ? -this.raceCamera.angle - Math.PI / 2 : 0
+    this.frameDiagnostics?.beginGround()
+    this.renderGroundPresentation(this.raceSession.snapshot().setup?.lighting === 'night', cameraRotation)
+    this.frameDiagnostics?.endGround()
+    return cameraRotation
+  }
+
+  private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number): void {
+    const { vehicleGraphics, shadowGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
+    if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
+    vehicleGraphics.clear()
+    shadowGraphics.clear()
+    upperVehicleGraphics.clear()
+    this.upperShadowGraphics?.clear()
+    this.vehicleSprites?.beginFrame()
+    effectGraphics.clear()
+    this.nativeParticles?.render(race.effects, race.tick)
+    lowerRaceEffects.clear()
+    upperRaceEffects.clear()
+    renderRaceEffects(lowerRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles)
+    renderRaceEffects(upperRaceEffects, race.effects, this.nativeParticles !== undefined, this.desertParticles, true)
+    const restart = manualRecoverySignal(race)
+    if (!player || !restart) return
+    // Counter-rotate and scale to keep the local signal upright and legible.
+    const camera = this.cameras.main
+    effectGraphics.save()
+    effectGraphics.translateCanvas(player.x, player.y)
+    effectGraphics.rotateCanvas(-cameraRotation)
+    effectGraphics.scaleCanvas(this.renderPixelRatio() / camera.zoom, this.renderPixelRatio() / camera.zoom)
+    effectGraphics.fillStyle(0x101820, 0.9 * restart.alpha)
+    effectGraphics.fillRoundedRect(-24, -54, 48, 22, 8)
+    effectGraphics.fillStyle(restart.color, restart.alpha)
+    effectGraphics.fillCircle(0, -46, 5)
+    effectGraphics.fillStyle(0xffffff, 0.18 * restart.alpha)
+    effectGraphics.fillRect(-17, -38, 34, 3)
+    effectGraphics.fillStyle(restart.color, restart.alpha)
+    effectGraphics.fillRect(-17, -38, 34 * restart.progress, 3)
+    effectGraphics.restore()
+  }
+
+  private renderVehicleLayers(
+    race: RaceState,
+    player: RaceVehicle | undefined,
+    boostPractice: boolean,
+    time: number,
+  ): RaceVehicle[] {
+    const snapshot = this.snapshot
+    if (!snapshot) return []
+    const { vehicleGraphics, shadowGraphics, upperVehicleGraphics } = this
+    if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics) return []
+    const visibleVehicles = race.vehicles.filter(vehicle => vehicle.player || vehicle.finishedAt === null)
+    renderVehicleShadows(shadowGraphics, this.upperShadowGraphics ?? upperVehicleGraphics, visibleVehicles,
+      race.path, this.raceSession.snapshot().setup?.lighting === 'night')
+    const upperVehicles = new Set(visibleVehicles.filter(vehicle => isVehicleAboveStructures(vehicle, race.path)).map(({ id }) => id))
+    const forPaint = (raised: boolean) => visibleVehicles
+      .filter(({ id }) => upperVehicles.has(id) === raised)
+      .sort((a, b) => Number(a.player) - Number(b.player))
+    this.renderBoostPracticeFlames(race, player, boostPractice, upperVehicles)
+    renderVehicles(vehicleGraphics, forPaint(false), race.path, this.vehicleSprites)
+    renderVehicles(upperVehicleGraphics, forPaint(true), race.path, this.vehicleSprites)
+    this.renderMissedCheckpointIndicator(race, player, time)
+    if (player) {
+      renderPlayerTopper(upperVehicles.has(player.id) ? upperVehicleGraphics : vehicleGraphics, player,
+        snapshot.preferences.playerIdentity, vehicleScaleOnPath(player, race.path))
+    }
+    this.renderGhostVehicles(race, upperVehicleGraphics, vehicleGraphics)
+    this.vehicleSprites?.endFrame()
+    if (player && !upperVehicles.has(player.id) && this.isCoveredByBridgeDeck?.(player)) {
+      renderCoveredPlayerOutline(upperVehicleGraphics, player, vehicleScaleOnPath(player, race.path))
+    }
+    this.frameDiagnostics?.endVehicles()
+    return visibleVehicles
+  }
+
+  private renderBoostPracticeFlames(
+    race: RaceState,
+    player: RaceVehicle | undefined,
+    boostPractice: boolean,
+    upperVehicles: ReadonlySet<string>,
+  ): void {
+    if (!boostPractice || !player) return
+    const snapshot = this.snapshot
+    if (!snapshot) return
+    const graphics = upperVehicles.has(player.id) ? this.upperVehicleGraphics : this.vehicleGraphics
+    const supportHeight = race.path.roadSurface.at(player.pathIndex, player).height
+    if (graphics) renderBoostFlames(graphics, player,
+      TOPPER_COLORS[snapshot.preferences.playerIdentity?.color ?? 'cyan'],
+      0.5 + 0.5 * Math.sin(race.tick * 1.7), Math.max(0, player.z - supportHeight))
+  }
+
+  private renderMissedCheckpointIndicator(race: RaceState, player: RaceVehicle | undefined, time: number): void {
+    if (!player || !race.missedCheckpoint || race.phase !== 'running' || race.paused) return
+    const target = race.missedCheckpoint.position
+    const angle = Math.atan2(target.y - player.y, target.x - player.x)
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const alpha = reducedMotion ? 0.8 : 0.55 + 0.3 * Math.sin(time / 150)
+    const graphics = this.upperVehicleGraphics
+    if (!graphics) return
+    graphics.lineStyle(4, 0xff4054, alpha)
+    graphics.strokeCircle(player.x, player.y, 25)
+    const x = player.x + Math.cos(angle) * 46
+    const y = player.y + Math.sin(angle) * 46
+    graphics.fillStyle(0xff4054, 0.95)
+    graphics.fillTriangle(x + Math.cos(angle) * 12, y + Math.sin(angle) * 12,
+      x + Math.cos(angle + 2.4) * 10, y + Math.sin(angle + 2.4) * 10,
+      x + Math.cos(angle - 2.4) * 10, y + Math.sin(angle - 2.4) * 10)
+  }
+
+  private renderGhostVehicles(
+    race: RaceState,
+    upperGraphics: Phaser.GameObjects.Graphics,
+    lowerGraphics: Phaser.GameObjects.Graphics,
+  ): void {
+    const replayGhost = this.raceSession.snapshot().ghost
+    if (replayGhost) {
+      const raised = replayGhost.structureRunId !== null || replayGhost.z - race.path.terrainSurface.heightAt(replayGhost) > 10
+      renderGhostVehicle(raised ? upperGraphics : lowerGraphics, replayGhost)
+    }
+    for (const rival of this.raceSession.nearbyGhosts?.() ?? []) {
+      const raised = rival.structureRunId !== null || rival.z - race.path.terrainSurface.heightAt(rival) > 10
+      renderNearbyVehicle(raised ? upperGraphics : lowerGraphics, rival, this.vehicleSprites,
+        raised ? this.upperShadowGraphics : this.shadowGraphics)
+    }
+  }
+
+  private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): void {
+    this.nightLightGraphics?.clear()
+    if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return
+    const lights = visibleVehicles.map(vehicle =>
+      transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)))
+    this.nightBeamRenderer?.render(lights)
+    // Streetlamp halos are static and already present in the culled batches.
+    renderNightLights(this.nightLightGraphics, lights, [])
+  }
+
+  private advanceRaceSimulation(
+    frameSeconds: number,
+    sessionBeforeAdvance: ReturnType<RaceSessionPort['snapshot']>,
+  ): boolean {
+    const snapshot = this.snapshot
+    if (!snapshot) return false
+    let simulationSeconds = frameSeconds
+    if (sessionBeforeAdvance.state?.phase === 'countdown' && sessionBeforeAdvance.setup?.mode !== 'nearby') {
+      // Scene creation and the initial GPU submission can consume a whole
+      // display interval. Do not charge them against the player's countdown.
+      if (this.localCountdownFrame === 'waiting') {
+        this.localCountdownFrame = 'submitted'
+        this.game.events.once(Phaser.Core.Events.POST_RENDER, this.onLocalCountdownRender)
+      }
+      // A subsequent stalled frame must not skip an entire visible cue.
+      // Keep the normal running delta and the shared Nearby clock untouched.
+      simulationSeconds = this.localCountdownFrame === 'presented' ? Math.min(frameSeconds, 0.1) : 0
+    }
+    const boostPractice = sessionBeforeAdvance.setup?.mode === 'boost-practice'
+    const boostInputOpen = boostPractice && !snapshot.paused &&
+      !sessionBeforeAdvance.state?.paused && sessionBeforeAdvance.state?.phase === 'running'
+    if (!boostInputOpen) {
+      this.boostRequestPending = false
+      this.controls.consumeBoostRequest()
+    } else if (this.controls.consumeBoostRequest()) {
+      this.boostRequestPending = true
+    }
+    const input = snapshot.paused
+      ? { steering: 0, throttle: 0, braking: false }
+      : inputForPedals(this.controls.snapshot(), snapshot.preferences.pedalMode)
+    this.raceSession.advance(
+      simulationSeconds,
+      boostInputOpen ? { ...input, boostRequested: this.boostRequestPending } : input,
+    )
+    const sessionAfterAdvance = this.raceSession.snapshot()
+    if (this.boostRequestPending && sessionAfterAdvance.state && sessionBeforeAdvance.state &&
+      sessionAfterAdvance.state.tick > sessionBeforeAdvance.state.tick) {
+      this.boostRequestPending = false
+    }
+    return boostPractice
   }
 
   private logicalCameraViewport(): { width: number; height: number } {

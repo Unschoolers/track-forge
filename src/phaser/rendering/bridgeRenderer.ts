@@ -5,7 +5,7 @@ import {
 } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
 import type { SurfaceId, Vector2 } from '@/domain/model'
-import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import type { RoadRibbonSample, TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { bridgePaintCommands, type BridgePaintCommand } from '@/presentation/environments/bridgeMaterials'
@@ -202,6 +202,27 @@ function containsDeckPoint(
   return crossings % 2 === 1
 }
 
+function bridgeSection(
+  current: RoadRibbonSample | undefined,
+  next: RoadRibbonSample | undefined,
+): { readonly current: RoadRibbonSample; readonly next: RoadRibbonSample } | undefined {
+  if (!current || !next || (current.center.structure !== 'overpass' &&
+    next.center.structure !== 'overpass' && current.center.structure !== 'jump')) return undefined
+  return { current, next }
+}
+
+function shouldRenderBridgePillar(
+  currentHeight: number,
+  nextHeight: number,
+  currentDistance: number,
+  nextDistance: number,
+): boolean {
+  return currentHeight >= WORLD_ELEVATION.levelHeight * 0.99 &&
+    nextHeight >= WORLD_ELEVATION.levelHeight * 0.99 &&
+    Math.floor(currentDistance / ROAD_GEOMETRY.bridgePillarSpacing) !==
+      Math.floor(nextDistance / ROAD_GEOMETRY.bridgePillarSpacing)
+}
+
 /** Builds the same presentation as the synchronous renderer one section at a time. */
 export function* prepareBridgePresentation(
   geometry: TrackGeometry,
@@ -227,16 +248,9 @@ export function* prepareBridgePresentation(
 
   for (let index = 0; index < count; index += 1) {
     if (index % 64 === 0) yield
-    const current = ribbon[index]
-    const next = ribbon[(index + 1) % ribbon.length]
-    if (
-      !current ||
-      !next ||
-      (current.center.structure !== 'overpass' &&
-        next.center.structure !== 'overpass' && current.center.structure !== 'jump')
-    ) {
-      continue
-    }
+    const section = bridgeSection(ribbon[index], ribbon[(index + 1) % ribbon.length])
+    if (!section) continue
+    const { current, next } = section
     yield
     const currentRoad = path.roadSurface.at(index)
     const nextIndex = (index + 1) % path.points.length
@@ -492,12 +506,7 @@ export function* prepareBridgePresentation(
         },
       )
     }
-    if (
-      currentHeight >= WORLD_ELEVATION.levelHeight * 0.99 &&
-      nextHeight >= WORLD_ELEVATION.levelHeight * 0.99 &&
-      Math.floor(currentDistance / ROAD_GEOMETRY.bridgePillarSpacing) !==
-        Math.floor(nextDistance / ROAD_GEOMETRY.bridgePillarSpacing)
-    ) {
+    if (shouldRenderBridgePillar(currentHeight, nextHeight, currentDistance, nextDistance)) {
       const pillarGround = projectShadow(current.center, currentRoad)
       if (path.terrainSurface.materialAt(pillarGround.point) === 'water') continue
       pillars.push({
