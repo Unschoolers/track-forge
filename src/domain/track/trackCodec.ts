@@ -161,6 +161,11 @@ function normalizeName(value: unknown): string {
     : ''
 }
 
+function decodeLighting(item: Record<string, unknown>): Track['lighting'] {
+  if (isLightingMode(item.lighting)) return item.lighting
+  return isLightingMode(item.timeOfDay) ? item.timeOfDay : 'day'
+}
+
 export function decodeTrack(value: unknown, now: number): Track | undefined {
   const item = object(value)
   if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) {
@@ -227,11 +232,7 @@ export function decodeTrack(value: unknown, now: number): Track | undefined {
     scenery: normalizeSceneryProps(item.scenery),
     ...(creatorChallenge ? { creatorChallenge } : {}),
     ...(finite(item.raceRevision) && item.raceRevision >= 0 ? { raceRevision: item.raceRevision } : {}),
-    lighting: isLightingMode(item.lighting)
-      ? item.lighting
-      : isLightingMode(item.timeOfDay)
-        ? item.timeOfDay
-        : 'day',
+    lighting: decodeLighting(item),
     createdAt: finite(item.createdAt) ? item.createdAt : now,
     updatedAt: finite(item.updatedAt) ? item.updatedAt : now,
   }
