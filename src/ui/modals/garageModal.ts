@@ -330,6 +330,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         const reveal = createMenuAction('Reveal new card · ' + unopened.length, 'garage-reveal-racer', () => openCard(next, reveal), 'primary')
         outfitPanel.prepend(reveal)
       }
+      function appendCardCollection(): void {
       if (groups.size) {
         const collection = createUiSurface('section', 'racer-collection', 'artwork')
         collection.append(element('h3', 'setup-label', 'Season 1 cards'))
@@ -356,6 +357,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         }
         outfitPanel.append(collection)
       }
+      }
+      appendCardCollection()
+      function appendOtherOutfits(): void {
       for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && !groups.has(id))) {
         const equipped = current === outfitId
         const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]!
@@ -372,6 +376,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
           outfitPanel.append(inspect)
         }
       }
+      }
+      appendOtherOutfits()
     }
     }
     updateOutfitCollection()
