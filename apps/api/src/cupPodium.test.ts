@@ -1,14 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
 import { changeProgress } from './repository.js'
-import { grantCollectibleOutfit, grantRacerCard } from './progress.js'
+import { grantCollectibleOutfit, grantRacerCard, grantVintageSkin } from './progress.js'
 import { registerPodiumCandidate, reconcilePodiumCandidates, settlePodium, weeklyBoardPartition, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { digest } from './trackBackup.js'
 import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ changeProgress: vi.fn() }))
-vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn() }))
+vi.mock('./progress.js', () => ({ grantCollectibleOutfit: vi.fn(), grantRacerCard: vi.fn(), grantVintageSkin: vi.fn() }))
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const week = PODIUM_CUP_START
 const close = weeklyCup(week).endsAt + 300000
@@ -54,6 +54,7 @@ beforeEach(() => {
       },
     } as unknown as ReturnType<typeof cosmosContainer>
   })
+  vi.mocked(grantVintageSkin).mockImplementation(progress => { grants.add(progress.userId + ':vintage'); return progress })
   vi.mocked(grantRacerCard).mockImplementation((progress, award) => { awards.set(progress.userId, award); return progress })
   vi.mocked(grantCollectibleOutfit).mockImplementation((progress, id) => { grants.add(progress.userId + ':' + id); return progress })
   vi.mocked(changeProgress).mockImplementation(async (_config, owner, fn) => fn({ userId: owner } as Parameters<typeof fn>[0]))
@@ -99,6 +100,22 @@ it('discovers an already-published first Blue Cup result without requiring a new
   expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(1)
   expect(awards.get('returning-player')).toMatchObject({ week, car: 'blue', rank: 1, revealed: false })
   expect(await reconcilePodiumCandidates(config, 'returning-player', close)).toBe(0)
+})
+
+it('grants the skin only for the Vintage podium, not the regular Yellow Cup', async () => {
+  for (const eventWeek of [week + 7, week + 14]) {
+    const event = weeklyCup(eventWeek)
+    const partition = weeklyBoardPartition(eventWeek, 'normal')
+    for (const [i, owner] of ['one', 'two', 'three', 'four'].entries()) {
+      const id = digest(JSON.stringify(['casual-cup-best', partition, owner]))
+      records.set(key(partition, id), { id, kind: 'casual-cup-best', leaderboardId: partition, timeMs: (i + 1) * 100, car: event.car })
+    }
+    await expect(settlePodium(config, 'one', eventWeek, 'normal', event.endsAt + 300000)).resolves.toBe(event.podiumReward)
+    await settlePodium(config, 'four', eventWeek, 'normal', event.endsAt + 300000)
+  }
+  expect(grantVintageSkin).toHaveBeenCalledTimes(1)
+  expect(grants.has('one:vintage')).toBe(true)
+  expect(grants.has('four:vintage')).toBe(false)
 })
 
 it('does not create a candidate for players without a published Blue Cup result', async () => {

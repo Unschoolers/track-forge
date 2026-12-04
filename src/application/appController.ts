@@ -1425,6 +1425,7 @@ export class AppController {
     if (!progress) return undefined
     return { source: 'cloud', ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
       ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
+      ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
       ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
       error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
   }

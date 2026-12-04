@@ -14,6 +14,7 @@ describe('shared vehicle bitmap assets', () => {
       naturalHeight = 0
       constructor() { created.push(this) }
       set src(url: string) {
+        if (url === vehicleBitmapUrl('yellow', true)) { this.naturalWidth = 256; this.naturalHeight = 116; this.onload?.(); return }
         const car = CAR_IDS.find(id => vehicleBitmapUrl(id) === url)
         if (!car) throw new Error('Unexpected image URL')
         this.naturalHeight = dimensions[car]
@@ -25,7 +26,7 @@ describe('shared vehicle bitmap assets', () => {
       const loading = loadVehicleBitmapArt()
       expect(loadVehicleBitmapArt()).toBe(loading)
       await loading
-      expect(created).toHaveLength(4)
+      expect(created).toHaveLength(5)
       const drawImage = vi.fn()
       const ctx = { drawImage } as unknown as CanvasRenderingContext2D
       for (const car of CAR_IDS) {
@@ -35,7 +36,10 @@ describe('shared vehicle bitmap assets', () => {
         drawVehicleArtworkOnCanvas(ctx, car)
         expect(drawImage).toHaveBeenLastCalledWith(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
       }
-      expect(drawImage).toHaveBeenCalledTimes(4)
+      drawVehicleArtworkOnCanvas(ctx, 'yellow', false, true)
+      const bounds = vehicleBitmapBounds('yellow', true)
+      expect(drawImage).toHaveBeenLastCalledWith(created[4], bounds.x, bounds.y, bounds.width, bounds.height)
+      expect(drawImage).toHaveBeenCalledTimes(5)
     } finally {
       vi.unstubAllGlobals()
     }

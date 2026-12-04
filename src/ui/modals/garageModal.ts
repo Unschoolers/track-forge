@@ -5,7 +5,8 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
+import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
@@ -147,6 +148,19 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const focused = document.activeElement
     const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
     paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint))
+    if (selected === 'yellow') {
+      const skin = paintSnapshot?.vintageSkin
+      const section = element('div', 'garage-paint-choices')
+      const heading = element('div', 'garage-paint-heading')
+      heading.append(element('strong', undefined, 'Vehicle skins'), element('span', 'garage-paint-wallet', 'Vintage Cup exclusive'))
+      const image = element('img', 'garage-car-art')
+      image.src = VINTAGE_BITMAP_URL
+      image.alt = 'Vintage 1920 vehicle skin'
+      const control = createMenuAction(skin === 'equipped' ? 'Restore stock vehicle' : skin === 'owned' ? 'Equip Vintage' : 'Locked · Vintage Cup top 3', 'garage-vintage-skin', () => actions.outfit?.('yellow', skin === 'equipped' ? STOCK_VEHICLE_ID : VINTAGE_SKIN_ID))
+      control.disabled = !skin || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
+      section.append(heading, image, element('p', 'modal-subtitle', 'Exclusive vehicle body. Same performance; existing paint and racer choices are preserved.'), control)
+      paintContent.prepend(section)
+    }
     if (action) {
       const replacement = [...paintContent.querySelectorAll<HTMLButtonElement>('button')].find(control => control.dataset.action === action)
       if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true })
@@ -163,15 +177,16 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const equipped = getCarPaint(paintSnapshot?.ledger.paintGarage, selected).equipped
     const color = equipped === 'factory' ? spec.color : PAINT_COLORS[equipped].swatch
     frame.overlay.style.setProperty('--garage-accent', activeTab === 'paint' ? color : spec.color)
-    const key = selected + ':' + equipped
+    const vintage = selected === 'yellow' && paintSnapshot?.vintageSkin === 'equipped'
+    const key = selected + ':' + equipped + ':' + vintage
     if (artKey !== key) {
       artKey = key
       const bitmap = getVehicleBitmap(selected)
-      const preview = bitmap && equipped !== 'factory' ? createPaintedVehicleBitmap(bitmap, selected, equipped) : element('img')
+      const preview = !vintage && bitmap && equipped !== 'factory' ? createPaintedVehicleBitmap(bitmap, selected, equipped) : element('img')
       preview.classList.add('garage-car-art')
       if (preview instanceof HTMLImageElement) {
-        preview.src = vehicleBitmapUrl(selected)
-        preview.alt = spec.name
+        preview.src = vehicleBitmapUrl(selected, vintage)
+        preview.alt = vintage ? 'Vintage 1920' : spec.name
         preview.draggable = false
       } else {
         preview.setAttribute('role', 'img')
@@ -179,7 +194,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       }
       art.replaceChildren(preview)
     }
-    title.textContent = spec.name
+    title.textContent = vintage ? 'Vintage 1920' : spec.name
     role.textContent = spec.role
     description.textContent = spec.description
     for (const [car, choice] of choices) {

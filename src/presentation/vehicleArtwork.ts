@@ -1,6 +1,6 @@
 import { CAR_SPECS } from '@/domain/config'
 import type { CarId, Vector2 } from '@/domain/model'
-import { getVehicleBitmap, vehicleBitmapBounds } from './vehicleBitmapArt'
+import { getVehicleBitmap, getVintageBitmap, vehicleBitmapBounds } from './vehicleBitmapArt'
 
 /** Purely cosmetic size shared by real races and the setup flyover. */
 export const VEHICLE_VISUAL_SCALE = 0.88
@@ -229,11 +229,13 @@ export function drawVehicleArtworkOnCanvas(
   ctx: CanvasRenderingContext2D,
   car: CarId,
   braking = false,
+  vintage = false,
 ): void {
   const art = getVehicleArtwork(car)
-  const bitmap = getVehicleBitmap(car)
+  const useVintage = car === 'yellow' && vintage
+  const bitmap = useVintage ? getVintageBitmap() : getVehicleBitmap(car)
   if (bitmap) {
-    const bounds = vehicleBitmapBounds(car)
+    const bounds = vehicleBitmapBounds(car, useVintage)
     ctx.drawImage(bitmap, bounds.x, bounds.y, bounds.width, bounds.height)
     if (braking) {
       for (const lamp of art.taillights) {

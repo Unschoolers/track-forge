@@ -134,3 +134,22 @@ it('prepares unique per-racer paint textures at boot, including two different pa
   expect(scene.textures.remove).toHaveBeenCalledTimes(2)
   expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver')
 })
+
+
+it('uses one shared Vintage texture for the local Yellow player, preserving rival bodies and dimensions', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const vintage = { naturalWidth: 256, naturalHeight: 116 } as HTMLImageElement
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], vintage)
+  expect(scene.textures.addImage).toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage', vintage)
+  renderer.beginFrame()
+  renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5)
+  renderer.draw('yellow', 1, 0, 0, 1, 1, 5)
+  renderer.drawPlayer('blue', 2, 0, 0, 1, 1, 5)
+  renderer.endFrame()
+  expect(images.map(sprite => sprite.texture.key)).toEqual(['trackforge-vehicle-yellow-vintage', 'trackforge-vehicle-yellow', 'trackforge-vehicle-blue'])
+  const bounds = vehicleBitmapBounds('yellow', true)
+  expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(bounds.width, bounds.height)
+  renderer.destroy()
+  expect(scene.textures.remove).not.toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage')
+})

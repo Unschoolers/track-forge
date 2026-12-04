@@ -10,6 +10,7 @@ export interface VehicleBodyPainter {
   drawPlayer?(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number): boolean
 }
 
+const VINTAGE_TEXTURE = 'trackforge-vehicle-yellow-vintage'
 const textureKey = (car: CarId): string => `trackforge-vehicle-${car}`
 const paintTextureKey = (car: CarId, paint: PaintChoice): string => `trackforge-player-paint-${car}-${paint}`
 
@@ -22,7 +23,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private readonly playerPaintKeys = new Map<CarId, string>()
   private readonly paintKeys = new Set<string>()
 
-  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, nearbyPaints: readonly { car: CarId; paint: PaintChoice }[] = []) {
+  constructor(private readonly scene: Phaser.Scene, resolve = getVehicleBitmap, garage?: PaintGarage, nearbyPaints: readonly { car: CarId; paint: PaintChoice }[] = [], private readonly vintage?: HTMLImageElement) {
     for (const car of CAR_IDS) {
       const bitmap = resolve(car)
       if (!bitmap) continue
@@ -31,6 +32,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
         throw new Error(`Could not register vehicle artwork for ${car}`)
       }
       this.available.add(car)
+      if (car === 'yellow' && vintage && !scene.textures.exists(VINTAGE_TEXTURE) && !scene.textures.addImage(VINTAGE_TEXTURE, vintage)) throw new Error('Could not register Vintage vehicle artwork')
       const equipped = getCarPaint(garage, car).equipped
       const paints = new Set([equipped, ...nearbyPaints.filter(choice => choice.car === car).map(choice => choice.paint)])
       for (const paint of paints) {
@@ -59,13 +61,13 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   }
 
   drawPlayer(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number): boolean {
-    return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, this.playerPaintKeys.get(car) ?? textureKey(car))
+    return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, car === 'yellow' && this.vintage ? VINTAGE_TEXTURE : this.playerPaintKeys.get(car) ?? textureKey(car))
   }
 
   private drawBody(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, key: string): boolean {
     if (!this.available.has(car)) return false
     if (!this.scene.textures.exists(key)) throw new Error(`Missing staged vehicle texture for ${car}`)
-    const bounds = this.bounds.get(car)
+    const bounds = key === VINTAGE_TEXTURE ? vehicleBitmapBounds(car, true) : this.bounds.get(car)
     if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
     let sprite = this.sprites[this.used]
     if (!sprite) {

@@ -111,7 +111,7 @@ export function createRaceSetupModal(
 
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateRacePreparation(frame.body, {
-    car: state.preferences.car, selectCar, preview: flyover, metadata: '',
+    car: state.preferences.car, selectCar, preview: flyover, metadata: '', vintage: state.quests?.vintageSkin === 'equipped',
     sections: [settings, lightingSection],
   })
   if (actions.garage) {
@@ -192,15 +192,19 @@ export function createRaceSetupModal(
       else frame.body.prepend(preview)
     } else if (!preview) previousPreview?.remove()
 
-    const pickerKey = state.preferences.car + ':' + JSON.stringify(savedSetups)
+    const vintage = state.quests?.vintageSkin === 'equipped'
+    const pickerKey = state.preferences.car + ':' + vintage + ':' + JSON.stringify(savedSetups)
     if (pickerKey !== previousPickerKey) {
       previousPickerKey = pickerKey
       const picker = frame.body.querySelector('.race-preparation-picker')
-      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups })
+      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, vintage })
       // Retain buttons, images and focus; update selection, replay badges and summary only.
       for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
         const next = fresh.querySelector<HTMLButtonElement>('[data-car="' + choice.dataset.car + '"]')
         if (!next) continue
+        const image = choice.querySelector<HTMLImageElement>('.car-silhouette')
+        const nextImage = next.querySelector<HTMLImageElement>('.car-silhouette')
+        if (image && nextImage && image.src !== nextImage.src) image.src = nextImage.src
         choice.classList.toggle('active', next.classList.contains('active'))
         choice.setAttribute('aria-pressed', next.getAttribute('aria-pressed') ?? 'false')
         choice.querySelector('.setup-ghost-indicator')?.remove()

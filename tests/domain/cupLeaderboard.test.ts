@@ -62,7 +62,7 @@ it('rotates the weekly lineup and collectible at Monday UTC midnight, freezing a
   expect(first.trackIds).toHaveLength(3)
   expect(second.trackIds).not.toEqual(first.trackIds)
   expect(first.reward).toBe('blue:world-cup-racer')
-  expect(second.reward).toBe('red:world-cup-racer')
+  expect(second.reward).toBe('yellow:world-cup-racer')
   let cup = createWeeklyCup('green', 'hard', first.week)
   const standing = [{ id: 'player', player: true, car: 'green' as const, place: 1, finishTime: 25, lap: 1 }]
   for (let i = 0; i < 3; i++) cup = advanceCup(recordCupResult(cup, standing))
@@ -80,7 +80,17 @@ it('aligns weekly collectible color with the four-car paint boost rotation', () 
     expect(weeklyCup(week).car).toBe(featuredPaintCar(week))
     expect(weeklyCup(week).reward).toBe(featuredPaintCar(week) + ':world-cup-racer')
   }
-  expect(Array.from({ length: 4 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'red', 'green', 'yellow'])
+  expect(Array.from({ length: 9 }, (_, i) => weeklyCup(WEEKLY_CUP_START + i * 7).car)).toEqual(['blue', 'yellow', 'yellow', 'green', 'red', 'blue', 'red', 'green', 'yellow'])
+})
+
+it('marks only the special Vintage event and keeps the following Yellow Cup distinct', () => {
+  const vintage = weeklyCup(WEEKLY_CUP_START + 7)
+  const yellow = weeklyCup(WEEKLY_CUP_START + 14)
+  expect(vintage).toMatchObject({ car: 'yellow', special: 'vintage' })
+  expect(yellow).toMatchObject({ car: 'yellow', special: null })
+  expect(vintage.endsAt).toBe(yellow.startsAt)
+  expect(weeklyCup(WEEKLY_CUP_START).special).toBeNull()
+  expect(weeklyCup(WEEKLY_CUP_START + 35).special).toBeNull()
 })
 
 it('validates rank metadata while supporting older servers', () => {
@@ -107,7 +117,7 @@ it('keeps solo weekly results separate and rejects AI categories or incomplete r
   expect(decodeCupSubmission({ ...run, difficulty: 'hard' })).toBeUndefined()
   expect(decodeCupSubmission({ ...run, car: 'red' })).toBeUndefined()
   expect(completedCupSubmission({ ...cup, car: 'green' })).toBeUndefined()
-  expect(createSoloWeeklyCup(WEEKLY_CUP_START + 7).car).toBe('red')
+  expect(createSoloWeeklyCup(WEEKLY_CUP_START + 7).car).toBe('yellow')
   const next = createSoloWeeklyCup(WEEKLY_CUP_START + 7)
   expect(recordCupResult(next, [player])).toBe(next)
   expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...run!.rounds.slice(1)] })).toBeUndefined()

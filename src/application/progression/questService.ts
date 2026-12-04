@@ -16,6 +16,7 @@ export interface QuestSnapshot {
   readonly readOnly?: boolean
   readonly unavailable?: boolean
   readonly racerCards?: readonly RacerCardAward[]
+  readonly vintageSkin?: import('@/domain/progression/vehicleSkins').VintageSkinState
   readonly ownedOutfits?: readonly string[]
   readonly equippedOutfits?: import('@/domain/progression/outfits').OutfitSelection
 }

@@ -1,3 +1,4 @@
+import { decodeTrack } from '@/domain/track/trackCodec'
 import { asTrackId, type RoadStructure, type RouteKind, type SurfaceId, type TerrainCell, type TerrainKind, type Track, type TrackPoint } from '@/domain/model'
 import type { SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { normalizeTerrain, terrainKindAt } from '@/domain/terrain/terrainField'
@@ -204,9 +205,19 @@ export const RALLY_FINALE = officialTrack({
     ['desert-boulder', 61, -55], ['desert-cactus', 228, 6]],
 })
 
+// Frozen event courses are immutable built-ins, also available for practice.
+const eventCourseSources = import.meta.glob<unknown>('./courses/*.json', { eager: true, import: 'default' })
+export const EVENT_COURSES = Object.entries(eventCourseSources).sort(([left], [right]) => left.localeCompare(right)).map(([file, source]) => {
+  const track = decodeTrack(source, 0)
+  if (!track || track.origin !== 'seeded' || !track.id.startsWith('official-'))
+    throw new Error('Invalid built-in event course: ' + file)
+  return { track }
+})
+
 export const OFFICIAL_COURSES = [
   ...OFFICIAL_CIRCUITS,
   { track: RALLY_FINALE },
+  ...EVENT_COURSES,
 ] as const
 
 // Provisional single-lap Arcade targets; recalibrate with 60 Hz physical runs.

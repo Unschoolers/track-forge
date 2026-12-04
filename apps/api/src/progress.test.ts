@@ -2,7 +2,7 @@ import { PODIUM_CUP_START, weeklyCup } from '../../../src/domain/race/cupLeaderb
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { describe, expect, it } from "vitest";
 import { createPaintInventory } from "../../../src/domain/progression/carPaint.js";
-import { createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "./progress.js";
+import { grantVintageSkin, createProgress, grantRacerCard, acknowledgeRacerCard, claimReward, equipPaint, equipOutfit, grantVerifiedOutfit, publicProgress, requireRevision, recordVerifiedActivity, refreshProgress } from "./progress.js";
 
 const now = Date.UTC(2026, 10, 29, 12);
 describe("Track Forge cloud progression", () => {
@@ -89,3 +89,19 @@ it("keeps each Cup result, deduplicates settlement and saves reveal with equip",
   expect(publicProgress(later).racerCards?.map(card => card.rank)).toEqual([3, 1]);
   expect(later.ownedOutfits).toEqual([id]);
 });
+
+
+it('keeps permanent Vintage ownership separate from racer outfits and paint', () => {
+  const initial = createProgress('player', now)
+  const equip = { car: 'yellow', outfitId: 'yellow:vintage' }
+  expect(() => equipOutfit(initial, equip)).toThrow('not owned')
+  const owned = grantVintageSkin(initial)
+  expect(grantVintageSkin(owned)).toBe(owned)
+  expect(() => equipOutfit(owned, { ...equip, car: 'blue' })).toThrow('not owned')
+  const equipped = equipOutfit(owned, equip)
+  expect(publicProgress(equipped).vintageSkin).toBe('equipped')
+  expect(equipped.ledger).toBe(initial.ledger)
+  expect(equipped.ownedOutfits).toBe(initial.ownedOutfits)
+  expect(grantVintageSkin(equipped)).toBe(equipped)
+  expect(equipOutfit(equipped, { car: 'yellow', outfitId: 'yellow:stock-vehicle' }).vintageSkin).toBe('owned')
+})

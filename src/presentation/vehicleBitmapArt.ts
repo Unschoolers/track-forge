@@ -3,6 +3,8 @@ import blueUrl from '@/assets/vehicles/blue.webp?url&no-inline'
 import redUrl from '@/assets/vehicles/red.webp?url&no-inline'
 import greenUrl from '@/assets/vehicles/green.webp?url&no-inline'
 import yellowUrl from '@/assets/vehicles/yellow.webp?url&no-inline'
+import vintageUrl from '@/assets/vehicles/yellow-vintage.webp?url&no-inline'
+export const VINTAGE_BITMAP_URL = vintageUrl
 
 /** Cropped transparent source pixels; the original world-space length is retained. */
 const ART = {
@@ -12,18 +14,32 @@ const ART = {
   yellow: { url: yellowUrl, pixels: [768, 363], length: 49, centerX: -0.5 },
 } as const satisfies Record<CarId, { url: string; pixels: readonly [number, number]; length: number; centerX: number }>
 
-export function vehicleBitmapUrl(car: CarId): string {
-  return ART[car].url
+export function vehicleBitmapUrl(car: CarId, vintage = false): string {
+  return car === 'yellow' && vintage ? vintageUrl : ART[car].url
 }
 
-export function vehicleBitmapBounds(car: CarId): { x: number; y: number; width: number; height: number } {
+export function vehicleBitmapBounds(car: CarId, vintage = false): { x: number; y: number; width: number; height: number } {
   const { pixels, length, centerX } = ART[car]
-  const height = length * pixels[1] / pixels[0]
+  const height = length * (car === 'yellow' && vintage ? 116 / 256 : pixels[1] / pixels[0])
   return { x: centerX - length / 2, y: -height / 2, width: length, height }
 }
 
 let artwork: ReadonlyMap<CarId, HTMLImageElement> | undefined
 let loading: Promise<void> | undefined
+let vintageBitmap: HTMLImageElement | undefined
+export function getVintageBitmap(): HTMLImageElement | undefined { return vintageBitmap }
+function loadVintageBitmap(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => {
+      if (image.naturalWidth !== 256 || image.naturalHeight !== 116) { reject(new Error('Unexpected Vintage vehicle artwork dimensions')); return }
+      vintageBitmap = image
+      resolve()
+    }
+    image.onerror = () => reject(new Error('Could not load Vintage vehicle artwork'))
+    image.src = vintageUrl
+  })
+}
 
 /** Decode and validate once at startup, before either presentation can paint. */
 export function loadVehicleBitmapArt(): Promise<void> {
@@ -39,7 +55,7 @@ export function loadVehicleBitmapArt(): Promise<void> {
     }
     image.onerror = () => reject(new Error(`Could not load vehicle artwork for ${car}`))
     image.src = vehicleBitmapUrl(car)
-  }))).then(images => { artwork = new Map(images) })
+  }))).then(async images => { await loadVintageBitmap(); artwork = new Map(images) })
   return loading
 }
 

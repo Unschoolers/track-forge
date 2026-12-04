@@ -1,5 +1,6 @@
 import { isCarId, type CarId } from '../carId.js'
-import { featuredPaintCar } from '../progression/carPaint.js'
+import { weeklyCalendar, WEEKLY_CUP_START } from './weeklyEvents.js'
+export { WEEKLY_CUP_START } from './weeklyEvents.js'
 import { periodIds } from '../progression/quests.js'
 import { podiumOutfit } from '../progression/outfits.js'
 
@@ -14,7 +15,6 @@ export const SOLO_WEEKLY_BOARD = 'weekly-v2' as const
 /** Compatibility transport slot; solo competition never exposes difficulty as a choice. */
 export const SOLO_CUP_DIFFICULTY = 'normal' as const
 export function isWeeklyCupBoard(board: CupBoard): board is 'weekly-v1' | 'weekly-v2' { return board === 'weekly-v1' || board === SOLO_WEEKLY_BOARD }
-export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / 86_400_000
 export const PODIUM_CUP_START = WEEKLY_CUP_START
 const DAY_MS = 86_400_000
 export const PODIUM_SETTLEMENT_GRACE_MS = 5 * 60_000
@@ -28,9 +28,13 @@ export function weeklyCupId(now: number): number { return periodIds(now).weekly 
 export function weeklyCup(week: number) {
   if (!isWeeklyCupId(week)) throw new Error('Invalid Weekly Cup week.')
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
-  const trackIds = Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
-  const car = featuredPaintCar(week)
-  return { week, trackIds, car, reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
+  const event = weeklyCalendar.eventAt(week)
+  const trackIds: string[] = event ? [...event.trackIds]
+    : Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
+  const car = weeklyCalendar.featuredCar(week)
+  return { week, trackIds, car, special: event?.kind === 'special' ? event.id : null,
+    title: event?.title ?? 'Weekly World Cup', extraReward: event?.extraReward,
+    reward: car + ':world-cup-racer', podiumReward: podiumOutfit(car), startsAt: week * DAY_MS, endsAt: (week + 7) * DAY_MS }
 }
 export function matchesWeeklyCup(week: number, ids: readonly string[]): boolean {
   if (!isWeeklyCupId(week)) return false

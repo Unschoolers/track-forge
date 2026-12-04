@@ -218,3 +218,23 @@ it('automatically flips an earned card after mounting, without acknowledging it 
     raf.mockRestore()
   }
 })
+
+
+it('shows the locked Vintage body only for Yellow and equips it after cloud ownership arrives', () => {
+  const outfit = vi.fn()
+  const snapshot = { ledger: newQuestLedger(0), error: null, source: 'cloud' as const }
+  const modal = createGarageModal(undefined, 'yellow', { close: vi.fn(), save: vi.fn(), outfit, paint: vi.fn() }, null, snapshot)
+  const control = (action: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!
+  control('garage-paint-tab').click()
+  expect(control('garage-vintage-skin').disabled).toBe(true)
+  refreshGarageModal(modal, { ...snapshot, vintageSkin: 'owned' }, null)
+  expect(control('garage-vintage-skin').disabled).toBe(false)
+  control('garage-vintage-skin').click()
+  expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:vintage')
+  refreshGarageModal(modal, { ...snapshot, vintageSkin: 'equipped' }, null)
+  expect(modal.querySelector('.garage-art-slot img')?.getAttribute('alt')).toBe('Vintage 1920')
+  control('garage-vintage-skin').click()
+  expect(outfit).toHaveBeenLastCalledWith('yellow', 'yellow:stock-vehicle')
+  control('garage-car-blue').click()
+  expect(control('garage-vintage-skin')).toBeNull()
+})

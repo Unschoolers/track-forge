@@ -36,3 +36,18 @@ race and elevated bridge segments. Run focused component tests and
 The new images have natural proportions; Blue is slightly wider than the old
 vector shape without affecting collision. Roll back this visual PR if pacing
 or visibility regresses; no migration.
+
+## Vintage Cup collectible
+
+The December 7 special Cup grants an independent permanent Yellow body skin to
+final podium ranks (including ties). The server stores an optional Vintage
+ownership/equip state, separate from paint and racer outfits; legacy inventories
+remain valid. The existing revision-checked cosmetic endpoint handles equip and
+restore-stock operations. The garage exposes both actions and the current body.
+The local race, solo picker and flyover use the same transparent bitmap and
+original Yellow body length. AI and remote peer cosmetics retain existing
+artwork/protocols; the skin has no effect on vehicle identity, physics or scores.
+The Vintage asset is currently a 256 × 116 WebP derivative of the supplied art
+with a validated content hash; the full-resolution original may replace it
+with matching asset-dimension tests. Verify garage, setup and actual race on
+mobile/desktop and confirm server settlement and repeated equip after reload.

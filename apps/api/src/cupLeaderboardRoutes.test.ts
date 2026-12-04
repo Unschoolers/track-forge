@@ -135,14 +135,14 @@ it('keeps the combined response for old clients and includes reward data in opte
 
   vi.useFakeTimers()
   vi.setSystemTime(Date.UTC(2026, 11, 7) + 7 * 86400000 + 300000)
-  vi.mocked(settlePodium).mockResolvedValue('red:podium-racer')
+  vi.mocked(settlePodium).mockResolvedValue('yellow:podium-racer')
   const week = Date.UTC(2026, 11, 7) / 86400000
   const claim = await cupLeaderboardHandler({
     ...request('POST', { action: 'claim-reward' }, 'hard', true),
     query: new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'ack' }),
   } as unknown as HttpRequest, context)
   expect(claim.status).toBe(200)
-  expect(claim.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'red:podium-racer' })
+  expect(claim.jsonBody).toEqual({ accepted: true, action: 'claim-reward', weeklyReward: 'yellow:podium-racer' })
 })
 
 
@@ -174,10 +174,10 @@ it('retires participation claims and registers only published podium candidates 
   const week = now / 86400000
   vi.setSystemTime(now)
   const f = setup()
-  const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal') => cupLeaderboardHandler({
+  const weekly = (method: string, id: number, action?: string, board = 'weekly-v2', difficulty = 'normal', car = 'yellow') => cupLeaderboardHandler({
     method, headers: new Headers(), query: new URLSearchParams({ board, difficulty, week: String(id) }),
     text: async () => JSON.stringify({ action, policyVersion: COMMUNITY_POLICY_VERSION, name: 'Weekly Racer', run: { board, week: id, difficulty,
-      car: 'red', rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
+      car, rounds: Array.from({ length: 3 }, () => ({ points: 10, timeMs: 20000 })) } }),
   } as unknown as HttpRequest, context)
   vi.mocked(settlePodium).mockResolvedValueOnce('blue:podium-racer')
   expect((await weekly('POST', week - 7, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'blue:podium-racer' })
@@ -187,17 +187,18 @@ it('retires participation claims and registers only published podium candidates 
   expect((await weekly('POST', week, 'publish', 'weekly-v1', 'hard')).status).toBe(200)
   expect(registerPodiumCandidate).not.toHaveBeenCalled()
   expect((await weekly('GET', week)).jsonBody).toMatchObject({ totalPlayers: 0 })
+  expect((await weekly('POST', week, 'publish', 'weekly-v2', 'normal', 'red')).status).toBe(400)
   expect((await weekly('POST', week, 'publish')).status).toBe(200)
   expect(registerPodiumCandidate).toHaveBeenCalledWith(expect.anything(), '111', week, 'normal')
   expect(settlePodium).not.toHaveBeenCalled()
   vi.setSystemTime(now + 7 * 86400000 + 300000)
   expect((await weekly('POST', week, 'publish')).status).toBe(409)
-  vi.mocked(settlePodium).mockResolvedValue('red:podium-racer')
-  expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'red:podium-racer' })
+  vi.mocked(settlePodium).mockResolvedValue('yellow:podium-racer')
+  expect((await weekly('POST', week, 'claim-reward')).jsonBody).toMatchObject({ weeklyReward: 'yellow:podium-racer' })
   expect((await weekly('POST', week, 'withdraw')).status).toBe(200)
   expect(settlePodium).toHaveBeenCalledTimes(2)
   const marker = [...f.rows.values()].find(row => row.kind === 'casual-cup-withdrawn-rank')
-  expect(marker).toMatchObject({ car: 'red', timeMs: 60000 })
+  expect(marker).toMatchObject({ car: 'yellow', timeMs: 60000 })
   expect(marker).not.toHaveProperty('name')
   expect(marker).not.toHaveProperty('ghosts')
   expect((await weekly('GET', week)).jsonBody).toMatchObject({ personalBest: null, totalPlayers: 0 })

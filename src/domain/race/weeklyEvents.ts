@@ -1,0 +1,73 @@
+import { CAR_IDS, isCarId, type CarId } from '../carId.js'
+import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
+
+const DAY_MS = 86_400_000
+export const WEEKLY_CUP_START = Date.UTC(2026, 10, 30) / DAY_MS
+export interface CupReward {
+  readonly skinId: VehicleSkinId
+  readonly topRank: number
+}
+type ThreeTracks = readonly [string, string, string]
+export type WeeklyEventDefinition = {
+  readonly date: string
+  readonly id: string
+  readonly title: string
+  readonly trackIds: ThreeTracks
+  readonly extraReward?: CupReward
+} & ({ readonly kind: 'special'; readonly car: CarId } | { readonly kind: 'standard'; readonly car?: CarId })
+
+/** Append future events here. Never edit an active or historical week. */
+export const WEEKLY_EVENTS: readonly WeeklyEventDefinition[] = [
+  {
+    date: '2026-12-07',
+    id: 'vintage',
+    kind: 'special',
+    title: 'Vintage Cup',
+    car: 'yellow',
+    trackIds: ['official-vintage-desert-sand', 'official-vintage-rally', 'official-vintage-ghostly'],
+    extraReward: { skinId: 'yellow:vintage', topRank: 3 },
+  },
+]
+
+// The first standard cycle was explicitly reordered; later cycles retain CAR_IDS.
+const FIRST_STANDARD_CYCLE: readonly CarId[] = ['blue', 'yellow', 'green', 'red']
+
+export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[]) {
+  const entries = new Map<number, WeeklyEventDefinition>()
+  const ids = new Set<string>()
+  for (const event of definitions) {
+    const time = Date.parse(event.date + 'T00:00:00Z')
+    const week = time / DAY_MS
+    if (!Number.isSafeInteger(week) || new Date(time).toISOString().slice(0, 10) !== event.date ||
+        week < WEEKLY_CUP_START || (week - WEEKLY_CUP_START) % 7 !== 0) throw new Error('Cup date must be a Monday UTC: ' + event.date)
+    if (!/^[a-z0-9-]+$/.test(event.id) || ids.has(event.id) || entries.has(week) || !event.title.trim())
+      throw new Error('Invalid or duplicate weekly event: ' + event.id)
+    if (event.trackIds.length !== 3 || new Set(event.trackIds).size !== 3 || event.trackIds.some(id => !/^official-[a-z0-9-]+$/.test(id)))
+      throw new Error('Cup needs three distinct immutable tracks: ' + event.id)
+    if ((event.kind !== 'special' && event.kind !== 'standard') || (event.kind === 'special' && !isCarId(event.car)) ||
+        (event.car !== undefined && !isCarId(event.car))) throw new Error('Invalid featured car: ' + event.id)
+    if (event.extraReward) {
+      const { skinId, topRank } = event.extraReward
+      if (!Object.hasOwn(VEHICLE_SKINS, skinId) || VEHICLE_SKINS[skinId].car !== event.car ||
+          !Number.isSafeInteger(topRank) || topRank < 1 || topRank > 3)
+        throw new Error('Invalid extra podium reward: ' + event.id)
+    }
+    ids.add(event.id)
+    entries.set(week, event)
+  }
+  const specialWeeks = [...entries].filter(([, event]) => event.kind === 'special').map(([week]) => week)
+  return {
+    eventAt: (week: number) => entries.get(week),
+    featuredCar(week: number): CarId {
+      const override = entries.get(week)?.car
+      if (override) return override
+      const slot = Math.floor((week - WEEKLY_CUP_START) / 7) - specialWeeks.filter(date => date < week).length
+      const index = ((slot % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
+      const car = (slot >= 0 && slot < FIRST_STANDARD_CYCLE.length ? FIRST_STANDARD_CYCLE[slot] : CAR_IDS[index])
+      if (!car) throw new Error('Invalid featured Cup week')
+      return car
+    },
+  }
+}
+
+export const weeklyCalendar = compileWeeklyEvents(WEEKLY_EVENTS)

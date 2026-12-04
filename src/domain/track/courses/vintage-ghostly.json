@@ -1,0 +1,135 @@
+{
+  "name": "Ghostly",
+  "routeKind": "circuit",
+  "recoveryCheckpoints": [
+    0.0912442396313364,
+    0.22672811059907835,
+    0.40184331797235023,
+    0.5612903225806452,
+    0.6829493087557602,
+    0.744700460829493,
+    0.8377880184331798,
+    0.9271889400921659
+  ],
+  "autoCheckpoints": true,
+  "trees": [
+    {
+      "x": 352.3970399546879,
+      "y": -805.6403420206241,
+      "scale": 1.5
+    },
+    {
+      "x": -117.24125067553365,
+      "y": -811.628527881002,
+      "scale": 1.5
+    }
+  ],
+  "start": {
+    "ratio": 0,
+    "reversed": false
+  },
+  "environmentId": "grass",
+  "scenery": [
+    {
+      "kind": "grass-wildflowers",
+      "x": -190.13807852591333,
+      "y": -829.1647775618778
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": -149.99836036718256,
+      "y": -898.7607622783139
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": -76.74549161791623,
+      "y": -868.985018351836
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": -23.71349310825503,
+      "y": -777.0805978861832
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": -129.7774901275774,
+      "y": -730.8590244058098
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": 280.3621058859518,
+      "y": -864.849408155482
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": 363.91614753048844,
+      "y": -882.2185534526375
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": 458.153011493406,
+      "y": -826.6246466959344
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": 371.887143499996,
+      "y": -741.5222136327094
+    },
+    {
+      "kind": "grass-wildflowers",
+      "x": 271.58700906659914,
+      "y": -774.6953558844384
+    },
+    {
+      "kind": "grass-shrub",
+      "x": -53.8020420773182,
+      "y": -1147.430476661377
+    },
+    {
+      "kind": "grass-shrub",
+      "x": 284.5606462959677,
+      "y": -1152.2755789985579
+    },
+    {
+      "kind": "grass-shrub",
+      "x": 413.2499839862478,
+      "y": -1057.100433275095
+    },
+    {
+      "kind": "grass-shrub",
+      "x": -184.29283738467822,
+      "y": -1048.3249585201181
+    }
+  ],
+  "raceRevision": 1796354339128,
+  "lighting": "day",
+  "createdAt": 1796337290264,
+  "updatedAt": 1796354339128,
+  "id": "official-vintage-ghostly",
+  "creator": {
+    "id": "4e38412d-5a8f-4c7a-b93a-195e23cc0d8d",
+    "name": "JulienQC"
+  },
+  "origin": "seeded",
+  "version": 8,
+  "points": [
+    {"x": -553.1725277791877, "y": -222.61484892299217, "surface": "street", "id": "point-0", "curve": "smooth", "tension": 0.5, "structure": "surface"},
+    {"x": -560.5808085291344, "y": -643.3399311437355, "surface": "street", "id": "point-1", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": -484.72847454036463, "y": -1029.2907274265717, "surface": "street", "id": "point-2", "curve": "smooth", "tension": 0.5, "structure": "surface"},
+    {"x": -221.67836727310342, "y": -1334.1641759413242, "surface": "street", "id": "point-3", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 158.4505376076031, "y": -1404.1230355230093, "surface": "street", "id": "point-4", "curve": "smooth", "tension": 0.5, "structure": "surface"},
+    {"x": 476.8444641964846, "y": -1237.920838394304, "surface": "street", "id": "point-5", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 697.9505184887964, "y": -881.0081941950799, "surface": "street", "id": "point-6", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 690.4354358636301, "y": -372.3020469385374, "surface": "street", "id": "point-7", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 678.2085978048236, "y": 262.8254019890969, "surface": "street", "id": "point-8", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 372.7367486049409, "y": -352.6436199494794, "surface": "street", "id": "point-9", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": 153.55071016127943, "y": 73.58105324909513, "surface": "street", "id": "point-10", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": -95.8251628096543, "y": -338.6927370228342, "surface": "street", "id": "point-11", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": -321.2961958291294, "y": 238.4995974631163, "surface": "street", "id": "point-12", "curve": "smooth", "tension": 1, "structure": "surface"},
+    {"x": -549.3569759040524, "y": -230.10420183088425, "surface": "street", "id": "point-13", "curve": "smooth", "tension": 0.5, "structure": "surface"}
+  ],
+  "terrain": {
+    "cellSize": 32,
+    "cells": []
+  }
+}
