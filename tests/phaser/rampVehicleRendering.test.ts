@@ -180,7 +180,7 @@ describe('ramp vehicle rendering', () => {
 			const lower = new Graphics()
 			const scene = {
     renderGroundPresentation() {},
-				snapshot: {},
+					snapshot: { preferences: {} },
 				controller: { snapshot: () => ({ preferences: { lighting: 'day' } }) },
 				controls: {
 					consumeBoostRequest: () => false,
@@ -195,6 +195,7 @@ describe('ramp vehicle rendering', () => {
 				game: { loop: { rawDelta: 16 } },
 				raceSession: { advance() {}, snapshot: () => ({ state: current }) },
 			}
+			Object.setPrototypeOf(scene, RaceScene.prototype)
 			let current = { ...base, phase: 'running' as const }
 			let lowRampSamples = 0
 			for (const [index, point] of path.points.entries()) {
@@ -255,7 +256,7 @@ describe('ramp vehicle rendering', () => {
     const state = { ...base, phase: 'running' as const, vehicles }
     const scene = {
       renderGroundPresentation() {},
-      snapshot: {},
+      snapshot: { preferences: {} },
       controller: { snapshot: () => ({ preferences: { lighting: 'day' } }) },
       controls: { consumeBoostRequest: () => false, snapshot: () => ({ steering: 0, throttle: 1, braking: false }) },
       vehicleGraphics: lower,
@@ -267,6 +268,7 @@ describe('ramp vehicle rendering', () => {
       game: { loop: { rawDelta: 16 } },
       raceSession: { advance() {}, snapshot: () => ({ state }) },
     }
+    Object.setPrototypeOf(scene, RaceScene.prototype)
     RaceScene.prototype.update.call(scene as never, 0, 16)
     expect(lower.bodies).toEqual([])
     expect(upper.bodies).toEqual([
@@ -301,7 +303,7 @@ describe('ramp vehicle rendering', () => {
     const upper = new Graphics()
     const scene = {
       renderGroundPresentation() {},
-      snapshot: {},
+      snapshot: { preferences: {} },
       controller: { snapshot: () => ({ paused: false, currentTrack: track, preferences: {
         lighting: 'day', pedalMode: 'auto', playerIdentity: { icon: 'star', color: 'violet' },
       } }) },
@@ -315,6 +317,7 @@ describe('ramp vehicle rendering', () => {
       game: { loop: { rawDelta: 16 } },
       raceSession: { advance() {}, snapshot: () => ({ state: current, setup: { mode: 'boost-practice', lighting: 'day' } }) },
     }
+    Object.setPrototypeOf(scene, RaceScene.prototype)
     const draw = () => RaceScene.prototype.update.call(scene as never, 48, 16)
 
     draw()
@@ -371,7 +374,7 @@ describe('ramp vehicle rendering', () => {
 		}
 		const scene = {
     renderGroundPresentation() {},
-			snapshot: {},
+			snapshot: { preferences: {} },
 			controller: { snapshot: () => ({ preferences: { lighting: 'day' } }) },
 			controls: {
 				consumeBoostRequest: () => false,
@@ -387,6 +390,7 @@ describe('ramp vehicle rendering', () => {
 			isCoveredByBridgeDeck: getBridgeDeckOcclusion(buildTrackGeometry(track)),
 			raceSession: { advance() {}, snapshot: () => ({ state }) },
 		}
+		Object.setPrototypeOf(scene, RaceScene.prototype)
 		RaceScene.prototype.update.call(scene as never, 0, 16)
 		expect(lower.bodies).toHaveLength(1)
 		expect(upper.bodies).toHaveLength(0)
