@@ -13,7 +13,7 @@ export function racerCardWeek(week: number): string {
 }
 
 export function createRacerReveal(car: CarId, close: () => void, award: RacerCardAward,
-  equip?: () => void, autoReveal = false): HTMLElement {
+  equip?: () => void, autoReveal = false, preview = false): HTMLElement {
   const root = createUiSurface('section', 'racer-reveal', 'artwork')
   root.setAttribute('aria-label', 'Weekly Cup card')
   const rarity = racerCardRarity(award.rank, award.entrants)
@@ -54,7 +54,7 @@ export function createRacerReveal(car: CarId, close: () => void, award: RacerCar
     card.dataset.rarity = selected
     art.src = racerArtwork(car, selected)
     caption.textContent = selected
-    badge.textContent = 'World #' + award.rank
+    badge.textContent = (preview ? 'Example #' : 'World #') + award.rank
   }
 
   function reveal(skip = false): void {
@@ -62,7 +62,7 @@ export function createRacerReveal(car: CarId, close: () => void, award: RacerCar
     card.dataset.revealed = 'true'
     front.setAttribute('aria-hidden', 'false')
     back.setAttribute('aria-hidden', 'true')
-    status.textContent = CAR_SPECS[car].name + ' Racer · ' + rarity + ' · World #' + award.rank + ' · ' + racerCardWeek(award.week)
+    status.textContent = CAR_SPECS[car].name + ' Racer · ' + rarity + (preview ? ' · Preview only' : ' · World #' + award.rank + ' · ' + racerCardWeek(award.week))
     flip.textContent = 'Continue'
     skipButton.hidden = true
     equipButton.hidden = !equip
@@ -76,7 +76,7 @@ export function createRacerReveal(car: CarId, close: () => void, award: RacerCar
     front.setAttribute('aria-hidden', 'true')
     back.setAttribute('aria-hidden', 'false')
     renderArt(rarity)
-    status.textContent = 'Weekly Cup complete'
+    status.textContent = preview ? 'Simulated card reveal' : 'Weekly Cup complete'
     flip.textContent = 'Tap to reveal'
     skipButton.hidden = false
     equipButton.hidden = true
