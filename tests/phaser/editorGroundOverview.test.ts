@@ -24,36 +24,34 @@ describe('editor ground repeat', () => {
     }
   })
 
-  it('covers the viewport at extreme zoom without allocating world-sized backing surfaces', () => {
+  it('covers the viewport with a bounded macro tile pool at extreme zoom', () => {
     for (const zoom of [0.35, 0.02, 0.00001]) {
       const camera = { ...view, zoom }
       const window = editorGroundRepeatWindow(camera)
       if (!window) throw new Error('Expected a valid overview')
-      expect(window.x % GROUND_REPEAT_SIZE === 0).toBe(true)
-      expect(window.y % GROUND_REPEAT_SIZE === 0).toBe(true)
-      expect(window.x).toBeLessThanOrEqual(camera.centerX - camera.width / (2 * zoom))
-      expect(window.y).toBeLessThanOrEqual(camera.centerY - camera.height / (2 * zoom))
-      expect(window.x + window.width / zoom).toBeGreaterThanOrEqual(camera.centerX + camera.width / (2 * zoom))
-      expect(window.y + window.height / zoom).toBeGreaterThanOrEqual(camera.centerY + camera.height / (2 * zoom))
-      expect(window.width).toBeLessThan(camera.width + 800)
-      expect(window.height).toBeLessThan(camera.height + 800)
-      expect(editorGroundRepeatWindow({ ...camera, centerX: camera.centerX + 25 })?.width).toBe(window.width)
+      const { left, top, right, bottom, size, factor } = window
+      expect(size).toBe(GROUND_REPEAT_SIZE * factor)
+      expect(left * size).toBeLessThanOrEqual(camera.centerX - camera.width / (2 * zoom))
+      expect(top * size).toBeLessThanOrEqual(camera.centerY - camera.height / (2 * zoom))
+      expect((right + 1) * size).toBeGreaterThanOrEqual(camera.centerX + camera.width / (2 * zoom))
+      expect((bottom + 1) * size).toBeGreaterThanOrEqual(camera.centerY + camera.height / (2 * zoom))
+      expect((right - left + 1) * (bottom - top + 1)).toBeLessThanOrEqual(24)
+      expect(editorGroundRepeatWindow({ ...camera, centerX: camera.centerX + 25 })?.size).toBe(size)
     }
     expect(editorGroundRepeatWindow({ ...view, zoom: 0 })).toBeUndefined()
   })
 
-  it('reuses one full-resolution repeat and one HD base through zoom and pan, then releases them', () => {
-    const context = { drawImage: vi.fn() }
+  it('composites base and overlays once per material and reuses ordinary images within a zoom band', () => {
+    const context = { drawImage: vi.fn(), createPattern: vi.fn(() => ({})), fillRect: vi.fn() }
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       .mockReturnValue(context as unknown as CanvasRenderingContext2D)
     try {
-      const makeSprite = () => ({
+      const makeImage = () => ({
         setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
-        setPosition: vi.fn().mockReturnThis(), setSize: vi.fn().mockReturnThis(),
-        setScale: vi.fn().mockReturnThis(), setTileScale: vi.fn().mockReturnThis(),
+        setPosition: vi.fn().mockReturnThis(), setDisplaySize: vi.fn().mockReturnThis(),
         setVisible: vi.fn().mockReturnThis(), destroy: vi.fn(),
       })
-      const sprites: ReturnType<typeof makeSprite>[] = []
+      const images: ReturnType<typeof makeImage>[] = []
       const textures = new Map<string, HTMLCanvasElement>()
       const scene = {
         textures: {
@@ -61,31 +59,36 @@ describe('editor ground repeat', () => {
           exists: (key: string) => textures.has(key),
           remove: vi.fn((key: string) => textures.delete(key)),
         },
-        add: { tileSprite: vi.fn(() => { const sprite = makeSprite(); sprites.push(sprite); return sprite }) },
+        add: { image: vi.fn(() => { const image = makeImage(); images.push(image); return image }) },
       }
       const renderer = new EditorGroundOverview(scene as unknown as Phaser.Scene)
-      const base = { key: 'hd-base', width: 1024 }
+      const base = document.createElement('canvas')
+      base.width = base.height = 1024
       renderer.render(view, 'grass', false, base)
-      expect(sprites).toHaveLength(2)
-      expect(context.drawImage).toHaveBeenCalledTimes(100)
+      const initialCount = images.length
+      expect(initialCount).toBeGreaterThan(0)
+      expect(initialCount).toBeLessThanOrEqual(24)
+      expect(getEnvironmentTileImage).toHaveBeenCalledTimes(100)
       expect(getEnvironmentTileImage).toHaveBeenCalledWith('grass', expect.any(Number), false, true)
-      expect([...textures.values()][0]?.width).toBe(GROUND_REPEAT_SIZE)
-      expect(sprites[0]?.setTileScale).toHaveBeenLastCalledWith(view.zoom)
-      expect(sprites[1]?.setTileScale).toHaveBeenLastCalledWith(view.zoom / 4)
-      renderer.render({ ...view, zoom: 0.01, centerX: 10000 }, 'grass', false, base)
-      expect(sprites).toHaveLength(2)
+      expect(context.drawImage).toHaveBeenCalledWith(base, 0, 0, GROUND_TILE_SIZE, GROUND_TILE_SIZE)
+      expect([...textures.values()][0]?.width).toBe(1024)
+      expect(images[0]?.setDisplaySize).toHaveBeenLastCalledWith(16384, 16384)
+      renderer.render({ ...view, zoom: 0.021 }, 'grass', false, base)
+      expect(images).toHaveLength(initialCount)
       expect(scene.textures.addCanvas).toHaveBeenCalledTimes(1)
+      renderer.render({ ...view, zoom: 0.01 }, 'grass', false, base)
+      expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
+      expect(getEnvironmentTileImage).toHaveBeenCalledTimes(100)
+      expect(images.slice(0, initialCount).every(image => image.destroy.mock.calls.length === 1)).toBe(true)
+      const current = images.slice(initialCount)
       renderer.hide()
-      expect(sprites.every(sprite => sprite.setVisible.mock.lastCall?.[0] === false)).toBe(true)
-      renderer.render(view, 'grass', false, base)
-      expect(sprites.every(sprite => sprite.setVisible.mock.lastCall?.[0] === true)).toBe(true)
+      expect(current.every(image => image.setVisible.mock.lastCall?.[0] === false)).toBe(true)
+      renderer.render({ ...view, zoom: 0.01 }, 'grass', false, base)
+      expect(current.some(image => image.setVisible.mock.lastCall?.[0] === true)).toBe(true)
       renderer.render(view, 'grass', true)
-      expect(sprites).toHaveLength(3)
-      expect(sprites[0]?.destroy).toHaveBeenCalledOnce()
-      expect(sprites[1]?.destroy).toHaveBeenCalledOnce()
       expect(getEnvironmentTileImage).toHaveBeenLastCalledWith('grass', expect.any(Number), true, false)
       renderer.destroy()
-      expect(sprites[2]?.destroy).toHaveBeenCalledOnce()
+      expect(images.every(image => image.destroy.mock.calls.length === 1)).toBe(true)
       expect(textures.size).toBe(0)
     } finally {
       getContext.mockRestore()
