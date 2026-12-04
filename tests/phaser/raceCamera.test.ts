@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   advanceRaceCamera,
   createRaceCamera,
+  comfortCameraZoom,
+  COMFORT_CAMERA_TUNING,
 } from '@/phaser/camera/raceCamera'
 import { createRace } from '@/domain/race/raceFactory'
 import { interpolateRaceState } from '@/application/race/racePresentation'
@@ -23,6 +25,79 @@ describe('race camera', () => {
       y: viewport.height / 2 + (dx * Math.sin(rotation) + dy * Math.cos(rotation)) * camera.zoom,
     }
   }
+
+  it.each([-1, -2])('limits comfort rotation and settles at heading %s after a reversal', (targetHeading) => {
+    const options = { comfortMode: true, dynamicZoom: true, steering: 1 }
+    let camera = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
+    let previousVelocity = 0
+    const dt = 1 / 60
+    for (let frame = 0; frame < 600; frame++) {
+      const next = advanceRaceCamera(camera, {
+        target: { x: 0, y: 0 }, roadAngle: frame < 90 ? 2 : targetHeading,
+        upcomingCurve: 1, speed: 250, shake: 6,
+      }, options, dt)
+      const velocity = (next.angle - camera.angle) / dt
+      expect(Math.abs(velocity)).toBeLessThanOrEqual(Math.PI / 4 + 1e-8)
+      expect(Math.abs(velocity - previousVelocity)).toBeLessThanOrEqual(COMFORT_CAMERA_TUNING.angularAcceleration * dt + 1e-8)
+      expect(next.shake).toEqual({ x: 0, y: 0 })
+      expect(next.zoom).toBe(camera.zoom)
+      // The -1 radian case has an unambiguous reversal; the near-antipodal
+      // -2 case may continue through +π as the camera slows.
+      if (targetHeading === -1 && frame === 179) expect(velocity).toBeLessThan(0)
+      previousVelocity = velocity
+      camera = next
+    }
+    const error = Math.atan2(Math.sin(targetHeading - camera.angle), Math.cos(targetHeading - camera.angle))
+    expect(Math.abs(error)).toBeLessThan(0.01)
+    expect(Math.abs(previousVelocity)).toBeLessThan(0.01)
+  })
+
+  it('uses closer fixed framing on larger logical viewports, independent of speed and steering', () => {
+    const phone = { width: 390, height: 844 }
+    const desktop = { width: 1440, height: 900 }
+    expect(comfortCameraZoom(phone)).toBe(1.18)
+    expect(comfortCameraZoom(desktop)).toBeGreaterThan(1.5)
+    const options = { comfortMode: true, dynamicZoom: true, steering: 1, viewport: desktop }
+    const initial = createRaceCamera({ x: 0, y: 0, angle: 0 }, options)
+    const hints = { target: { x: 150, y: 0 }, preview: [{ x: 0, y: 0 }], roadAngle: 0,
+      upcomingCurve: 1, speed: 300, shake: 6 }
+    const next = advanceRaceCamera(initial, hints, options, 1 / 60)
+    expect(next.zoom).toBe(initial.zoom)
+    expect(next.x).toBeLessThan(advanceRaceCamera(initial, hints, { dynamicZoom: false, steering: 1, viewport: desktop }, 1 / 60).x)
+    const normal = advanceRaceCamera(initial, hints, { dynamicZoom: false, steering: 1, viewport: desktop }, 1 / 60)
+    expect(normal.shake).toEqual({ x: 6, y: 3 })
+    expect(normal.zoom).toBe(1.18)
+  })
+
+  it.each([
+    { width: 1920, height: 1080 },
+    { width: 2048, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 3840, height: 2160 },
+    { width: 7680, height: 4320 },
+  ])('normalizes world coverage at $width × $height logical pixels', (viewport) => {
+    const reference = { width: 1920, height: 1080 }
+    const zoom = comfortCameraZoom(viewport)
+    expect(viewport.height / zoom).toBeCloseTo(reference.height / comfortCameraZoom(reference), 8)
+    expect(viewport.width / zoom).toBeCloseTo(
+      viewport.width / viewport.height * reference.height / comfortCameraZoom(reference), 8)
+  })
+
+  it.each([{ width: 320, height: 640 }, { width: 1440, height: 900 }, { width: 2560, height: 1440 }, { width: 3840, height: 2160 }])(
+    'keeps a recovered player visible in comfort mode at $width × $height',
+    (viewport) => {
+      const options = { comfortMode: true, dynamicZoom: false, steering: 0, viewport }
+      const player = { x: 3000, y: -2400 }
+      const next = advanceRaceCamera(createRaceCamera({ x: 0, y: 0, angle: 0 }, options), {
+        target: player, preview: [player], roadAngle: Math.PI, upcomingCurve: 1, speed: 0, shake: 0,
+      }, options, 1 / 60)
+      const screen = screenPosition(player, next, viewport)
+      expect(screen.x).toBeGreaterThanOrEqual(viewport.width * 0.2 - 0.001)
+      expect(screen.x).toBeLessThanOrEqual(viewport.width * 0.8 + 0.001)
+      expect(screen.y).toBeGreaterThanOrEqual(viewport.height * 0.2 - 0.001)
+      expect(screen.y).toBeLessThanOrEqual(viewport.height * 0.8 + 0.001)
+    },
+  )
 
   it('keeps the player away from the screen edge when previewing a distant bend', () => {
     const viewport = { width: 320, height: 640 }

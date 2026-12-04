@@ -40,6 +40,38 @@ function showDownloadedUpdate() {
   return overlay
 }
 
+describe('comfort camera preference', () => {
+  beforeEach(() => native.current.mockReset().mockResolvedValue({ state: 'none' }))
+  it.each(['home', 'race'] as const)('offers comfort in Display from %s and preserves the dynamic zoom preference', (returnTo) => {
+    const preferences = { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
+    const actions = {
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
+      previewVolume: vi.fn(), setVolume: vi.fn(),
+    }
+    const render = (comfortCameraEnabled: boolean) => {
+      const modal = createOptionsModal({
+        overlay: { type: 'options', returnTo },
+        preferences: { ...preferences, comfortCameraEnabled },
+      } as AppSnapshot, actions)
+      document.body.replaceChildren(modal)
+      modal.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
+      return modal
+    }
+    const regular = render(false)
+    expect(regular.querySelector('[data-action="toggle-zoom"]')).not.toBeNull()
+    const toggle = regular.querySelector<HTMLButtonElement>('[data-action="toggle-comfort-camera"]')
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false')
+    toggle?.click()
+    expect(actions.preferences).toHaveBeenLastCalledWith({ ...preferences, comfortCameraEnabled: true })
+    const comfort = render(true)
+    expect(comfort.querySelector('[data-action="toggle-zoom"]')).toBeNull()
+    const enabled = comfort.querySelector<HTMLButtonElement>('[data-action="toggle-comfort-camera"]')
+    expect(enabled?.getAttribute('aria-pressed')).toBe('true')
+    enabled?.click()
+    expect(actions.preferences).toHaveBeenLastCalledWith({ ...preferences, comfortCameraEnabled: false })
+  })
+})
+
 describe('Play Store distribution', () => {
   it('never exposes a GitHub APK update or restores an APK download', () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })

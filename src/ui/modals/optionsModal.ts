@@ -183,6 +183,18 @@ export function createOptionsModal(
         }),
     ),
     createToggleRow(
+      'Comfort camera',
+      'Slower rotation, steady zoom and closer framing on large screens.',
+      state.preferences.comfortCameraEnabled === true,
+      'toggle-comfort-camera',
+      () => actions.preferences({
+        ...state.preferences,
+        comfortCameraEnabled: !state.preferences.comfortCameraEnabled,
+      }),
+    ),
+  )
+  if (!state.preferences.comfortCameraEnabled) frame.body.append(
+    createToggleRow(
       'Dynamic zoom',
       'Zoom in for curves and out on long straights.',
       state.preferences.dynamicZoomEnabled,
