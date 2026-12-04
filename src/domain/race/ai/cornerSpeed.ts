@@ -148,6 +148,42 @@ export function correctionBrakePressure(car: CarPhysicsSpec, surface: SurfaceId 
   return pressure * (1 / multiplier + (1 - 1 / multiplier) * pressure ** 2)
 }
 
+function plannedEntryBrakeTraction(
+  path: RoadPath, nearestIndex: number, reversed: boolean, bend: number,
+  surface: SurfaceId, carId: CarId, useAutomaticCornerPlanning: boolean,
+  playerPhysics?: PlayerPhysicsOverride,
+): number {
+  // Peak pavement service-brake force is not a cornering capability.
+  // Red needs time to release the brake and rotate before a tight apex.
+  // Keep its proven approach budget through technical bends/transitions;
+  // exploit the added straight-line braking capacity on gentle paved sweeps.
+  const chassis = playerPhysics?.car ?? CAR_SPECS[carId]
+  const serviceTraction = brakingTractionForSurface(chassis, surface)
+  const extraBrakeAllowance = serviceTraction > chassis.brakingTractionScale
+    ? (1 - clamp((bend - 0.045) / 0.10, 0, 1)) *
+      sweepingPavementAllowance(path, nearestIndex, reversed)
+    : 0
+  // Authored racing lines already own their approach and brake timing.
+  const plannedBrakeTraction = useAutomaticCornerPlanning
+    ? chassis.brakingTractionScale + (serviceTraction - chassis.brakingTractionScale) * extraBrakeAllowance
+    : serviceTraction
+  return plannedBrakeTraction
+}
+
+function entryPaceFactors(
+  steeringResponse: number, grip: number, turningPace: number, bend: number,
+  iceApexReserve: number, surface: SurfaceId, useAutomaticCornerPlanning: boolean,
+) {
+  const agileGripBonus = useAutomaticCornerPlanning
+    ? Math.min(0.12, Math.max(0, steeringResponse - 1) * 0.3) *
+      clamp((grip - 0.75) / 0.2, 0, 1)
+    : 0
+  const corneringPace = 1 - (1 - turningPace - agileGripBonus) * clamp(bend / 0.1, 0, 1)
+  const icePace = useAutomaticCornerPlanning && surface === 'ice' && bend >= 0.001
+    ? 1 - iceApexReserve * clamp(bend / 0.12, 0, 1) : 1
+  return { corneringPace, icePace }
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -220,29 +256,10 @@ export function safeEntrySpeedAhead(
     let distance = direction * (point.distance - at.distance)
     if (path.closed && distance < 0) distance += path.totalLength
     distance = Math.max(0, distance)
-    // Peak pavement service-brake force is not a cornering capability.
-    // Red needs time to release the brake and rotate before a tight apex.
-    // Keep its proven approach budget through technical bends/transitions;
-    // exploit the added straight-line braking capacity on gentle paved sweeps.
-    const chassis = playerPhysics?.car ?? CAR_SPECS[carId]
-    const serviceTraction = brakingTractionForSurface(chassis, point.surface)
-    const extraBrakeAllowance = serviceTraction > chassis.brakingTractionScale
-      ? (1 - clamp((bend - 0.045) / 0.10, 0, 1)) *
-        sweepingPavementAllowance(path, nearestIndex, reversed)
-      : 0
-    // Authored racing lines already own their approach and brake timing.
-    const plannedBrakeTraction = useAutomaticCornerPlanning
-      ? chassis.brakingTractionScale + (serviceTraction - chassis.brakingTractionScale) * extraBrakeAllowance
-      : serviceTraction
+    const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, bend, point.surface, carId, useAutomaticCornerPlanning, playerPhysics)
     const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
       VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
-    const agileGripBonus = useAutomaticCornerPlanning
-      ? Math.min(0.12, Math.max(0, steeringResponse - 1) * 0.3) *
-        clamp((grip - 0.75) / 0.2, 0, 1)
-      : 0
-    const corneringPace = 1 - (1 - turningPace - agileGripBonus) * clamp(bend / 0.1, 0, 1)
-    const icePace = useAutomaticCornerPlanning && point.surface === 'ice' && bend >= 0.001
-      ? 1 - iceApexReserve * clamp(bend / 0.12, 0, 1) : 1
+    const { corneringPace, icePace } = entryPaceFactors(steeringResponse, grip, turningPace, bend, iceApexReserve, point.surface, useAutomaticCornerPlanning)
     const entrySpeed = Math.sqrt((apexSpeed * corneringPace * icePace) ** 2 + 2 * brakeDeceleration * distance)
     allowed = Math.min(allowed, entrySpeed)
   }
