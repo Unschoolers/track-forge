@@ -70,8 +70,11 @@ describe('race effects', () => {
 
   it('splashes at water contact, not the recovered vehicle position', () => {
     const next = advanceRaceEffects(createRaceEffectsState(), [], [{ type: 'vehicle-recovered', reason: 'water', x: 12, y: 34 }], 1 / 60, { next: () => 1 })
-    expect(next.particles).toHaveLength(8)
-    expect(next.particles.every(p => p.kind === 'water' && p.x === 12 && p.y === 34)).toBe(true)
+    expect(next.particles).toHaveLength(9)
+    const drops = next.particles.filter(p => p.kind === 'water')
+    expect(drops).toHaveLength(8)
+    expect(drops.every(p => p.x === 12 && p.y === 34 && Math.hypot(p.vx, p.vy) > 30)).toBe(true)
+    expect(next.particles.find(p => p.kind === 'water-ripple')).toMatchObject({ x: 12, y: 34, vx: 0, vy: 0, life: .65 })
   })
 
   it('tracks the left and right rear tires independently through a turn', () => {
@@ -125,4 +128,18 @@ describe('race effects', () => {
     expect(expired.particles).toHaveLength(0)
     expect(expired.skids).toHaveLength(0)
   })
+})
+
+it('emits a bounded cosmetic exhaust and spark pair only on active boost ticks without drawing RNG', () => {
+  const player = vehicles()[0]
+  if (!player) throw new Error('Missing player fixture')
+  const car = { ...player, currentSurface: 'street' as const, braking: false, slip: 0,
+    speed: 140, angle: 0, x: 0, y: 0, vy: 0,
+    driftBoost: { charge: 0, phase: 'active' as const, remainingTicks: 30 } }
+  const random = { next: () => { throw new Error('Unexpected random draw') } }
+  const sample = (tick: number) => advanceRaceEffects(createRaceEffectsState(), [car], [], 1 / 60, random, tick, () => true)
+  expect(sample(6).particles.map(p => p.kind)).toEqual(['exhaust', 'spark'])
+  expect(sample(6).particles.every(p => p.x < 0 && p.vx < 0 && p.raised)).toBe(true)
+  expect(sample(7).particles).toEqual([])
+  expect(advanceRaceEffects(createRaceEffectsState(), [{ ...car, driftBoost: { ...car.driftBoost, phase: 'ready' } }], [], 1 / 60, random, 6).particles).toEqual([])
 })
