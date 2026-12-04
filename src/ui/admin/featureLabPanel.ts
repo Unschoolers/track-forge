@@ -8,13 +8,11 @@ import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { racerArtwork } from '@/presentation/racerArtwork'
-import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
-import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
+import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import type { QuestEvent } from '@/domain/progression/quests'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 
-const skinArtwork = { 'yellow:vintage': VINTAGE_BITMAP_URL } satisfies Record<VehicleSkinId, string>
 type Reveal = (reward: RewardReveal, trigger: HTMLButtonElement) => void
 
 function previewCard(car: CarId, feature: SeasonalFeature<'racer-card'>): RewardReveal {
@@ -38,7 +36,7 @@ function vehiclePreview(feature: SeasonalFeature<'vehicle-skin'>): HTMLElement {
   const section = createUiSurface('section', 'admin-case', 'dense')
   section.append(element('h3', '', feature.definition.label))
   const art = element('img', 'admin-lab-vehicle')
-  art.src = skinArtwork[feature.id]
+  art.src = SEASONAL_VEHICLE_ART[feature.id].url
   art.alt = feature.definition.label
   section.append(art, element('p', '', feature.preview.description),
     element('p', 'admin-muted', 'In the game, sign in with this Google account and open Race setup → Admin Feature Lab to test-drive it.'))

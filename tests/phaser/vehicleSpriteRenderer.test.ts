@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
-import { vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
+import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 
@@ -140,7 +140,7 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
   const { scene, images } = fakeScene()
   const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
   const vintage = { naturalWidth: 256, naturalHeight: 116 } as HTMLImageElement
-  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], vintage)
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], { id: 'yellow:vintage', car: 'yellow', bitmap: vintage, bounds: SEASONAL_VEHICLE_ART['yellow:vintage'].bounds() })
   expect(scene.textures.addImage).toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage', vintage)
   renderer.beginFrame()
   renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5)
