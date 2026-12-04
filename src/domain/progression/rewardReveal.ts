@@ -21,3 +21,8 @@ export function podiumAvatarReveal(car: CarId, revealed: boolean, preview = fals
   return { kind: 'avatar', car, rarity: PODIUM_AVATAR_FEATURE.definition.rarity, revealed, preview,
     outfitId: podiumOutfit(car), label: 'World Cup avatar', artwork: 'podium' }
 }
+
+/** Configured event outfits currently use the car's existing avatar artwork. */
+export function seasonalAvatarReveal(car: CarId, outfitId: string, label: string, rarity: RacerCardRarity, revealed: boolean, preview = false): RewardReveal {
+  return { kind: 'avatar', car, outfitId, label, rarity, revealed, preview, artwork: 'racer' }
+}

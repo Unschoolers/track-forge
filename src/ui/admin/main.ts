@@ -2,7 +2,9 @@ import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
 import '@/styles/racer-preview.css'
-import { createFeatureLabPanel, type SeasonalPreview } from './featureLabPanel'
+import { createFeatureLabPanel } from './featureLabPanel'
+import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
+import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuLayout } from '@/ui/menu/menuLayout'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
@@ -43,7 +45,7 @@ let credential: string | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
 let tab: 'moderation' | 'lab' = 'moderation'
-let seasonalEvents: SeasonalPreview[] | undefined
+let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let busy = false
 let epoch = 0
 function render(): void {
@@ -106,10 +108,10 @@ async function loadLab(): Promise<void> {
   status.textContent = 'Loading Feature Lab…'
   render()
   try {
-    const result = await request(undefined, 'feature-lab') as { seasonalEvents?: SeasonalPreview[] }
+    const result = await request(undefined, 'feature-lab') as { seasonalEvents?: unknown }
     if (session !== epoch) return
     if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
-    seasonalEvents = result.seasonalEvents
+    seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
     status.textContent = 'Preview only · No real grants'
   } catch (error) { if (session === epoch || !credential) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false; render() } }
