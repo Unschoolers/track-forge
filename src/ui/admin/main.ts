@@ -1,0 +1,167 @@
+import '@/styles/tokens.css'
+import '@/styles/menu-system.css'
+import './admin.css'
+import { button, createUiSurface, element } from '@/ui/dom'
+import { createMenuLayout } from '@/ui/menu/menuLayout'
+import { attachMenuGlass } from '@/ui/menu/menuGlass'
+import { createTrackPreview } from '@/ui/modals/trackPreview'
+import { createModerationPanel, type ModerationCase, type ModerationQueue, type Decision } from './moderationPanel'
+import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+
+interface GoogleSignIn {
+  initialize(config: { client_id: string; auto_select: boolean; callback: (result: { credential?: string }) => void }): void
+  renderButton(target: HTMLElement, config: { theme: string; size: string }): void
+  disableAutoSelect(): void
+}
+const googleIdentity = () => (window as Window & { google?: { accounts?: { id?: GoogleSignIn } } }).google?.accounts?.id
+const app = document.getElementById('app')
+if (!app) throw new Error('Admin root missing')
+const layout = createMenuLayout('static')
+layout.root.classList.add('admin')
+app.append(layout.root)
+layout.header.append(element('p', 'admin-kicker', 'TRACK FORGE · ADMIN'), element('h1', '', 'Moderation'))
+const auth = element('div', 'admin-auth')
+const status = element('p', 'admin-status', 'Sign in with the owner account.')
+status.setAttribute('role', 'status')
+const summary = createUiSurface('section', 'admin-summary')
+const list = element('div')
+const toolbar = element('div', 'admin-actions')
+const signout = button('Sign out', 'admin-signout', () => logout(), 'tf-menu-action')
+const refresh = button('Refresh', 'admin-refresh', () => { void loadQueue() }, 'tf-menu-action')
+const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
+toolbar.append(refresh, toggle, signout)
+layout.content.append(auth, status, summary, toolbar, list)
+layout.actions.append(element('small', 'admin-muted', 'Private data · No automatic bans · Weekly Cup and marketplace'))
+const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
+const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
+let credential: string | undefined
+let queue: ModerationQueue | undefined
+let showMonitoring = false
+let busy = false
+let epoch = 0
+function render(): void {
+  auth.hidden = Boolean(credential)
+  toolbar.hidden = !credential
+  summary.hidden = !queue
+  toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
+  summary.replaceChildren(element('strong', '', queue ? queue.needsReview + ' need review · ' + queue.total + ' pending cases' : ''))
+  list.replaceChildren()
+  if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
+}
+function logout(): void {
+  epoch++
+  credential = undefined
+  queue = undefined
+  busy = false
+  googleIdentity()?.disableAutoSelect()
+  status.textContent = 'Signed out.'
+  render()
+}
+async function request(body?: Record<string, unknown>): Promise<unknown> {
+  if (!credential || !endpoint) throw new Error('Sign in first.')
+  const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/review', {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + credential, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  if (response.status === 401 || response.status === 403) { logout(); throw new Error('Sign-in expired or administrator access denied.') }
+  if (response.status === 204) return undefined
+  const result = await response.json() as { error?: string }
+  if (!response.ok) throw new Error(result.error ?? 'Request failed.')
+  return result
+}
+function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
+async function loadQueue(): Promise<void> {
+  if (busy || !credential) return
+  busy = true
+  const session = epoch
+  refresh.disabled = true
+  status.textContent = 'Refreshing…'
+  try {
+    const next = await request() as ModerationQueue
+    if (session !== epoch) return
+    queue = next
+    status.textContent = 'Updated ' + new Date().toLocaleTimeString()
+    render()
+  } catch (error) { if (session === epoch || !credential) failure(error) }
+  finally { if (session === epoch) { busy = false; refresh.disabled = false } }
+}
+async function inspect(item: ModerationCase, index: number, target: HTMLElement): Promise<void> {
+  if (busy) return
+  busy = true
+  const session = epoch
+  target.textContent = 'Loading evidence…'
+  try {
+    const data = await request({ action: 'inspect', caseId: item.id, evidenceIndex: index }) as { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
+    if (session !== epoch || !target.isConnected) return
+    target.replaceChildren()
+    if (typeof data.content === 'string') {
+      const decoded = await parseSharedTrackImport(data.content)
+      if (session !== epoch || !target.isConnected) return
+      if (!decoded.ok) throw new Error(decoded.message)
+      const track = decoded.track
+      target.append(element('h3', '', track.name), createTrackPreview(new TrackGeometryService().get(track).path, track.points[0], track.environmentId),
+        element('p', 'admin-muted', track.creator?.name ?? 'Unknown author'))
+      const download = button('Save track for in-game review', 'admin-download', () => {
+        const url = URL.createObjectURL(new Blob([data.content!], { type: 'application/json' }))
+        const link = element('a')
+        link.href = url
+        link.download = 'moderation-track.trackforge'
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }, 'tf-menu-action')
+      target.append(download)
+    } else {
+      target.append(element('h3', '', data.name ?? 'Cup entry'), element('p', '', ((data.timeMs ?? 0) / 1000).toFixed(3) + ' seconds'))
+      for (const ghost of data.ghosts ?? []) {
+        const points = ghost.replay?.frames ?? []
+        if (points.length) target.append(createTrackPreview({ points, closed: false }))
+      }
+    }
+  } catch (error) { if (session === epoch && target.isConnected) target.textContent = error instanceof Error ? error.message : 'Evidence unavailable.' }
+  finally {
+    if (session === epoch) {
+      busy = false
+      if (target.isConnected && item.evidenceCount > 1) {
+        const navigation = element('div', 'admin-actions')
+        const previous = button('Previous', 'admin-evidence-prev', () => { void inspect(item, index - 1, target) }, 'tf-menu-action')
+        previous.disabled = index === 0
+        const next = button('Next', 'admin-evidence-next', () => { void inspect(item, index + 1, target) }, 'tf-menu-action')
+        next.disabled = index + 1 >= item.evidenceCount
+        navigation.append(previous, element('span', '', (index + 1) + ' / ' + item.evidenceCount), next)
+        target.append(navigation)
+      }
+    }
+  }
+}
+async function decide(item: ModerationCase, action: Decision): Promise<void> {
+  if (busy || !window.confirm(action.replaceAll('-', ' ') + ' — ' + item.title + '? This applies to the reports in this case.')) return
+  busy = true
+  const session = epoch
+  try {
+    await request({ action, caseId: item.id })
+    if (session === epoch) status.textContent = 'Decision saved.'
+  } catch (error) { if (session === epoch) failure(error) }
+  finally { if (session === epoch) busy = false }
+  if (session === epoch) await loadQueue()
+}
+function initialize(): void {
+  const google = googleIdentity()
+  if (!clientId || !endpoint || !/^https:\/\/[^/]+$/.test(endpoint)) { status.textContent = 'Admin build configuration is missing.'; return }
+  if (!google) { status.textContent = 'Google sign-in unavailable. Reload to retry.'; return }
+  google.initialize({ client_id: clientId, auto_select: false, callback: result => {
+    if (!result.credential) return
+    epoch++
+    busy = false
+    credential = result.credential
+    void loadQueue()
+    render()
+  } })
+  google.renderButton(auth, { theme: 'outline', size: 'large' })
+}
+render()
+attachMenuGlass(app, layout.root)
+if (document.readyState === 'complete') initialize()
+else window.addEventListener('load', initialize, { once: true })
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void loadQueue() })

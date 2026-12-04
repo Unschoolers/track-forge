@@ -114,8 +114,8 @@ app.http('trackForgeUnblockPublicCreator', { methods: ['DELETE', 'OPTIONS'], aut
 export async function communityReviewHandler(request: HttpRequest, context: InvocationContext) {
   try {
     const config = getConfig()
-    const safety = cosmosPublicContentSafety(config)
     if (request.method === 'GET') {
+      const safety = cosmosPublicContentSafety(config)
       const marketplace = cosmosTrackMarketplace(config)
       const queue = await safety.pending()
       return response(200, { items: await Promise.all(queue.map(async ({ _etag: _, ...report }) => {

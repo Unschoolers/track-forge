@@ -6,6 +6,10 @@ import { cosmosPublicContentSafety } from './publicContentSafety.js'
 import { moderationCases } from './moderationTriage.js'
 import { reviewCommunityReport } from './trackMarketplaceRoutes.js'
 import { isDigest } from './trackBackup.js'
+import { cosmosTrackMarketplace } from './trackMarketplace.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import { cupRevision, readCupContent } from './cupContentSafety.js'
+import type { Report } from './publicContentSafety.js'
 
 export const ADMIN_ORIGIN = 'https://unschoolers.github.io'
 
@@ -15,6 +19,10 @@ export async function authorizeModerator(request: HttpRequest): Promise<void> {
   const owner = process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim()
   if (!clientId || !/^[0-9]{1,128}$/.test(owner ?? '')) throw new HttpError(503, 'Moderation dashboard is not configured.')
   if (await verifyGoogleUser(request, clientId) !== owner) throw new HttpError(403, 'Administrator access required.')
+}
+
+function distinctEvidence(members: readonly Report[]): Report[] {
+  return [...new Map(members.map(row => [JSON.stringify([row.cupBoardId ?? '', row.trackId, row.revision]), row])).values()]
 }
 
 export async function adminReviewHandler(request: HttpRequest, context: InvocationContext) {
@@ -36,17 +44,32 @@ export async function adminReviewHandler(request: HttpRequest, context: Invocati
     const cases = moderationCases(await safety.pendingAll(), Date.now())
     if (!body) {
       // No reporter identity, Google subject, report ID or unreviewed payload is sent in the list.
-      return response(200, { items: cases.slice(0, 50).map(({ members, ...item }) => ({
-        ...item, creatorKey: members[0]!.creatorKey, trackId: members[0]!.trackId,
-      })), total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
+      const market = cosmosTrackMarketplace(config)
+      const items = await Promise.all(cases.slice(0, 50).map(async ({ members, ...item }) => {
+        const first = members[0]!
+        let title: string | undefined
+        if (first.cupBoardId) {
+          const entry = await readCupContent(cosmosContainer(config, 'records'), first.cupBoardId, first.trackId)
+          if (entry && cupRevision(entry) === first.revision) title = entry.name
+        } else {
+          const track = await market.readReviewMetadata!(first.trackId)
+          if (track?.revision === first.revision) title = item.scope === 'creator' ? track.author : track.name
+        }
+        return { ...item, title: title ?? 'Previous revision', creatorKey: first.creatorKey,
+          canSuspend: !members.some(row => row.cupLegacy), evidenceCount: distinctEvidence(members).length }
+      }))
+      return response(200, { items, total: cases.length, needsReview: cases.filter(item => item.priority !== 'monitor').length }, origin)
     }
     if (!isDigest(body.caseId)) throw new HttpError(400, 'Invalid case.')
     const item = cases.find(row => row.id === body.caseId)
     if (!item) throw new HttpError(409, 'Case is already resolved. Refresh.')
     const action = body.action
-    const first = item.members[0]!
     if (action === 'inspect') {
-      const result = await reviewCommunityReport(config, { action, reporter: first.userId, reportId: first.id })
+      const index = body.evidenceIndex ?? 0
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new HttpError(400, 'Invalid evidence index.')
+      const evidence = distinctEvidence(item.members)[index]
+      if (!evidence) throw new HttpError(404, 'Evidence no longer available.')
+      const result = await reviewCommunityReport(config, { action, reporter: evidence.userId, reportId: evidence.id })
       return response(result.status ?? 200, result.jsonBody, origin)
     }
     if (action !== 'dismissed' && action !== 'creator-suspended' && action !== 'track-hidden' && action !== 'cup-entry-hidden')

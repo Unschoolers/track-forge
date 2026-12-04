@@ -1,0 +1,43 @@
+name: Admin dashboard
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build:admin
+        env:
+          VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID: ${{ vars.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID }}
+          VITE_TRACKFORGE_ADMIN_API_URL: ${{ vars.TRACKFORGE_ADMIN_API_URL }}
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && vars.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID != '' && vars.TRACKFORGE_ADMIN_API_URL != ''
+        with:
+          path: dist-admin
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID != '' && vars.TRACKFORGE_ADMIN_API_URL != ''
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: admin-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4
