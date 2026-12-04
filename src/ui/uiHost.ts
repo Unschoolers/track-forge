@@ -726,435 +726,415 @@ export class DomUiHost implements UiHost {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     switch (state.overlay.type) {
       case 'none': return undefined
-      case 'garage': return this.renderGarageOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'account-welcome': return this.renderAccountWelcomeOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'app-exit': return this.renderAppExitOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-delete': return this.renderTrackDeleteOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-share': return this.renderTrackShareOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-market': return this.renderTrackMarketOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-publication': return this.renderTrackPublicationOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'cup': return this.renderCupOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'cup-final': return this.renderCupFinalOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'results': return this.renderResultsOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-library': return this.renderTrackLibraryOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'player-name': return this.renderPlayerNameOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'race-setup': return this.renderRaceSetupOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'options': return this.renderOptionsOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'pause': return this.renderPauseOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'editor-exit': return this.renderEditorExitOverlay(state, state.overlay, close, existingRaceSetup)
-      case 'editor-menu': return this.renderEditorMenuOverlay(state, state.overlay, close, existingRaceSetup)
+      case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
+      case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
+      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
+      case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
+      case 'app-exit': return this.renderAppExitOverlay(close)
+      case 'track-delete': return this.renderTrackDeleteOverlay(state.overlay, close)
+      case 'track-share': return this.renderTrackShareOverlay(state.overlay, close)
+      case 'track-market': return this.renderTrackMarketOverlay(state, close)
+      case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
+      case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
+      case 'cup': return this.renderCupOverlay(state, state.overlay, close)
+      case 'cup-final': return this.renderCupFinalOverlay(state)
+      case 'results': return this.renderResultsOverlay(state)
+      case 'track-library': return this.renderTrackLibraryOverlay(state, close)
+      case 'player-name': return this.renderPlayerNameOverlay(state, close)
+      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
+      case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
+      case 'options': return this.renderOptionsOverlay(state, state.overlay, close)
+      case 'pause': return this.renderPauseOverlay()
+      case 'editor-exit': return this.renderEditorExitOverlay(state)
+      case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
   }
 
-  private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
-          close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
-          paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
-          outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
-          revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
-          ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
-          registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-        }, state.notice, state.quests, overlay.showCards)
+  private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
+    return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
+      close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
+      paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+      outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
+      revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
+      ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
+      registerCleanup: cleanup => { this.overlayCleanup = cleanup },
+    }, state.notice, state.quests, overlay.showCards)
   }
-
-  private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const { week } = overlay
-        const award = state.quests?.racerCards?.find(card => card.week === week)
-        if (!award) return undefined
-        const frame = createModalFrame('Racer card earned', 'Weekly World Cup results', close, 'racer-reward-modal')
-        frame.body.append(createRacerReveal(award.car, () => {
-          this.controller.dispatch({ type: 'racer-card-revealed', week })
-          close()
-        }, award, undefined, true))
-        return frame.overlay
+  private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
+    const { week } = overlay
+    const award = state.quests?.racerCards?.find(card => card.week === week)
+    if (!award) return undefined
+    const frame = createModalFrame('Racer card earned', 'Weekly World Cup results', close, 'racer-reward-modal')
+    frame.body.append(createRacerReveal(award.car, () => {
+      this.controller.dispatch({ type: 'racer-card-revealed', week })
+      close()
+    }, award, undefined, true))
+    return frame.overlay
   }
-
-  private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        if (this.paintReceipt?.length) {
-          const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
-          frame.body.append(createPaintRewardReveal(this.paintReceipt, () => {
-            this.paintReceipt = undefined
-            if (this.previousSnapshot) this.render(this.previousSnapshot)
-          }))
-          return frame.overlay
-        }
-        return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
-          overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
-          (claims, period) => this.redeemQuests(claims, period)) : undefined
+  private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
+    if (this.paintReceipt?.length) {
+      const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
+      frame.body.append(createPaintRewardReveal(this.paintReceipt, () => {
+        this.paintReceipt = undefined
+        if (this.previousSnapshot) this.render(this.previousSnapshot)
+      }))
+      return frame.overlay
+    }
+    return state.quests ? createQuestsModal(state.quests, close, claim => this.redeemQuests([claim]),
+      overlay.period, period => this.controller.dispatch({ type: 'select-quest-period', period }),
+      (claims, period) => this.redeemQuests(claims, period)) : undefined
   }
-
-  private renderAccountWelcomeOverlay(__state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'account-welcome' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined
+  private renderAccountWelcomeOverlay(close: () => void): HTMLElement | undefined {
+    return this.runtime.cloudProgress ? createAccountWelcomeModal(this.runtime.cloudProgress, close, this.runtime.enableDeviceSync) : undefined
   }
-
-  private renderAppExitOverlay(__state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'app-exit' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createAppExitModal(close, this.runtime.exitApp)
+  private renderAppExitOverlay(close: () => void): HTMLElement | undefined {
+    return createAppExitModal(close, this.runtime.exitApp)
   }
-
-  private renderTrackDeleteOverlay(_state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-delete' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const { track } = overlay
-        const frame = createModalFrame('Delete track?', track.name, undefined, 'track-delete-modal')
-        frame.body.append(element('p', 'modal-subtitle',
-          'This permanently removes the track and its saved race records from this device.'))
-        frame.footer.append(
-          button('Cancel', 'cancel-track-delete', close, 'button'),
-          button('Delete track', 'confirm-track-delete', () =>
-            this.controller.dispatch({ type: 'confirm-track-delete', id: track.id }), 'button button-danger'),
+  private renderTrackDeleteOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-delete' }>, close: () => void): HTMLElement | undefined {
+    const { track } = overlay
+    const frame = createModalFrame('Delete track?', track.name, undefined, 'track-delete-modal')
+    frame.body.append(element('p', 'modal-subtitle',
+      'This permanently removes the track and its saved race records from this device.'))
+    frame.footer.append(
+      button('Cancel', 'cancel-track-delete', close, 'button'),
+      button('Delete track', 'confirm-track-delete', () =>
+        this.controller.dispatch({ type: 'confirm-track-delete', id: track.id }), 'button button-danger'),
+    )
+    return frame.overlay
+  }
+  private renderTrackShareOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>, close: () => void): HTMLElement | undefined {
+    const { track, challenge } = overlay
+    const nearby = this.runtime.nearby
+    const frame = createModalFrame('Share track', track.name, close, 'track-share-modal')
+    const ghost = challenge ?? track.creatorChallenge
+    frame.body.classList.add('menu-buttons')
+    frame.body.append(element('p', 'modal-subtitle', ghost
+      ? `Ghost included · ${CAR_SPECS[ghost.car].name} · ${formatRaceTime(ghost.time)} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`
+      : 'No saved ghost for this track and race setup.'))
+    frame.body.append(element('p', 'modal-subtitle', 'Both options include a signed, read-only track file.'))
+    const send = button('NEARBY', 'share-nearby', () =>
+      this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
+    send.disabled = !nearby || nearby.snapshot().phase !== 'idle'
+    frame.body.append(send)
+    if (send.disabled) frame.body.append(element('p', 'modal-subtitle', 'Nearby is unavailable right now.'))
+    frame.body.append(button('EXPORT', 'share-export', () => {
+      close()
+      void this.shareTrackChallenge(track, challenge)
+    }, 'button'))
+    frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
+    return frame.overlay
+  }
+  private renderTrackMarketOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    this.marketAccount = this.runtime.cloudProgress?.snapshot()?.userId
+    this.marketEpoch = this.runtime.cloudProgress?.accountEpoch?.()
+    this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
+    this.marketMode = state.mode
+    return createTrackMarketModal(this.runtime.cloudProgress, close,
+      (content, owner, epoch, isCurrent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent) ??
+        Promise.reject(new Error('Track import is unavailable.')))
+  }
+  private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
+    const track = overlay.track
+    const path = this.runtime.geometry.get(track).path
+    return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path))
+  }
+  private renderNearbyOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'nearby' }>, close: () => void): HTMLElement | undefined {
+    const nearby = this.runtime.nearby
+    if (!nearby) {
+      const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
+      const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
+      tracks.setAttribute('aria-label', 'Tracks')
+      tracks.append(element('h3', 'setup-label', 'TRACKS'),
+        button('MARKETPLACE', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
+      frame.body.append(tracks, element('p', 'modal-subtitle', 'Nearby racing and track transfers are unavailable on this device.'))
+      frame.footer.append(button('Back', 'nearby-back', close))
+      return frame.overlay
+    }
+    if (overlay.confirmLeave) return createNearbyLeaveConfirmation(nearby.snapshot().role, {
+      stay: close,
+      leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
+    })
+    const lobby = nearby.snapshot()
+    const track = lobby.lobbyTrack
+    const geometry = track && this.runtime.geometry.get(track)
+    const flyover = track && geometry && geometry.path.points.length > 1
+      ? this.flyover.get(track, geometry, lobby.localCar, lobby.lighting ?? track.lighting, false, true, state.quests?.vintageSkin === 'equipped')
+      : undefined
+    return createNearbyRaceModal(nearby, {
+      close,
+      downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
+      openMarket: () => this.controller.dispatch({ type: 'open-track-market' }),
+      chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
+      configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
+      scan: () => this.controller.dispatch({ type: 'scan-nearby' }),
+      connectByIp: (ip) => nearby.connectByIp(ip),
+      scanTracks: () => this.controller.dispatch({ type: 'scan-nearby-track' }),
+      saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
+      declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
+    }, this.runtime.nearbyConnections, flyover)
+  }
+  private renderCupOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>, close: () => void): HTMLElement | undefined {
+    if (overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
+      const latest = state.cupProgress.lastCompleted
+      const pending = pendingCupPublications(state.cupProgress)
+      const latestKey = cupPublicationKey(latest)
+      const modal = createCupFinalModal(latest,
+        () => this.publishCompletedCup(), state.preferences.displayName,
+        { close, retryable: pending.some(cup => cupPublicationKey(cup) === latestKey) })
+      this.appendPendingCupResults(modal, state)
+      return this.decorateCupFinish(modal, state, true)
+    }
+    const modal = createCupModal(state, {
+      close,
+      navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
+      difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
+      addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
+      loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
+      loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
+      removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
+      moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
+      start: () => this.controller.dispatch({ type: 'start-cup' }),
+      racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
+      startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
+      resume: () => this.controller.dispatch({ type: 'resume-cup' }),
+      ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
+    }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
+      rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
+      reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
+      integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
+    if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
+    if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
+    if (modal.dataset.cupView === 'hub') this.overlayCleanup = attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress)
+    return modal
+  }
+  private renderCupFinalOverlay(state: AppSnapshot): HTMLElement | undefined {
+    return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
+  }
+  private renderResultsOverlay(state: AppSnapshot): HTMLElement | undefined {
+    const result = this.runtime.raceSession.snapshot().result
+    if (!result) return undefined
+    const nearby = this.runtime.nearby
+    if (result.mode === 'nearby' && nearby) {
+      const results = createNearbyRaceResults(nearby, result, {
+        leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
+        race: () => this.controller.dispatch({ type: 'nearby-race-again' }),
+        selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
+        downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby, true),
+      })
+      this.overlayCleanup = results.cleanup
+      return results.element
+    }
+    const modal = createResultsModal(result, {
+      retry: () => this.controller.dispatch({ type: 'restart-race' }),
+      exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
+      diagnosticsOpened: () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }),
+      raceBestGhost: (() => {
+        const { track, setup } = this.runtime.raceSession.snapshot()
+        return track && setup && this.runtime.raceSession.ghostTime?.(track, setup) != null
+          ? () => this.controller.dispatch({ type: 'race-best-ghost' }) : undefined
+      })(),
+      shareChallengeResult: (() => {
+        const { track, setup } = this.runtime.raceSession.snapshot()
+        if (track?.origin !== 'imported' || !track.creatorChallenge ||
+            isSeededTrack(track) || setup?.mode !== 'ghost') return undefined
+        const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
+        return challenge ? () => this.openTrackShare(track, challenge) : undefined
+      })(),
+      changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
+      edit: () => this.controller.dispatch({ type: 'open-editor' }),
+      home: () => this.controller.dispatch({ type: 'go-home' }),
+    }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
+    const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
+    if (standings && result.rivalsFinishing) {
+      let previous = result
+      this.overlayCleanup = this.runtime.raceSession.subscribe(({ result: next }) => {
+        if (!next || next === previous) return
+        previous = next
+        updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
+      })
+    }
+    return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
+  }
+  private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    return createTrackLibraryModal(state, {
+      close,
+      create: () =>
+        this.controller.dispatch({
+          type: 'open-track-name',
+          purpose: 'create',
+        }),
+      toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
+      selectForEdit: (id) =>
+        this.controller.dispatch({
+          type: 'select-track-for-edit',
+          id,
+        }),
+      selectForRace: (id) =>
+        this.controller.dispatch({
+          type: 'select-track-for-race',
+          id,
+        }),
+      share: (track) => this.openTrackShare(track),
+      publish: track => this.controller.dispatch({ type: 'open-track-publication', track }),
+      importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
+      delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
+    }, this.runtime.geometry, this.trackLibraryViewState)
+  }
+  private renderPlayerNameOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    return createPlayerNameModal(state, (name) =>
+      this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
+  }
+  private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
+    return createNameModal(state, {
+      close,
+      submit: (name) =>
+        this.controller.dispatch({
+          type:
+            overlay.type === 'track-name' && overlay.purpose === 'rename'
+              ? 'rename-track'
+              : overlay.type === 'track-name' && overlay.purpose === 'save-as'
+                ? 'save-as-track'
+                : 'create-track',
+          name,
+        }),
+    })
+  }
+  private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
+    const { currentTrack, preferences } = state
+    const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
+    const ghostSetup = {
+      car: preferences.car,
+      difficulty: preferences.difficulty,
+      laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
+    } as const
+    const availability = currentTrack
+      ? this.runtime.raceSession.ghostAvailability?.(currentTrack, ghostSetup) ??
+        (() => { const time = this.runtime.raceSession.ghostTime?.(currentTrack, ghostSetup); return time == null ? { kind: 'none' as const } : { kind: 'exact' as const, time } })()
+      : { kind: 'none' as const }
+    const ghostTime = availability.kind === 'exact' ? availability.time : null
+    const geometry = currentTrack && this.runtime.geometry.get(currentTrack)
+    const flyover = currentTrack && geometry && geometry.path.points.length > 1
+      ? this.flyover.get(
+          currentTrack,
+          geometry,
+          preferences.car,
+          lighting,
+          preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
+          true,
+          state.quests?.vintageSkin === 'equipped',
         )
-        return frame.overlay
+      : undefined
+    if (currentTrack && geometry && flyover && !this.racePreparation) {
+      const cancel = this.runtime.prepareRace?.(currentTrack, geometry, lighting)
+      if (cancel) this.racePreparation = { track: currentTrack, lighting, cancel }
+    }
+    return createRaceSetupModal(state, {
+      close,
+      lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
+      options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
+      garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
+      preferences: (preferences) =>
+        this.controller.dispatch({
+          type: 'set-preferences',
+          preferences,
+        }),
+      start: () =>
+        this.controller.dispatch({ type: 'start-race' }),
+      previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
+    }, availability, flyover, currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existingRaceSetup)
   }
-
-  private renderTrackShareOverlay(__state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const { track, challenge } = overlay
-        const nearby = this.runtime.nearby
-        const frame = createModalFrame('Share track', track.name, close, 'track-share-modal')
-        const ghost = challenge ?? track.creatorChallenge
-        frame.body.classList.add('menu-buttons')
-        frame.body.append(element('p', 'modal-subtitle', ghost
-          ? `Ghost included · ${CAR_SPECS[ghost.car].name} · ${formatRaceTime(ghost.time)} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`
-          : 'No saved ghost for this track and race setup.'))
-        frame.body.append(element('p', 'modal-subtitle', 'Both options include a signed, read-only track file.'))
-        const send = button('NEARBY', 'share-nearby', () =>
-          this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
-        send.disabled = !nearby || nearby.snapshot().phase !== 'idle'
-        frame.body.append(send)
-        if (send.disabled) frame.body.append(element('p', 'modal-subtitle', 'Nearby is unavailable right now.'))
-        frame.body.append(button('EXPORT', 'share-export', () => {
-          close()
-          void this.shareTrackChallenge(track, challenge)
-        }, 'button'))
-        frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
-        return frame.overlay
+  private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void): HTMLElement | undefined {
+    return createOptionsModal(state, {
+      close,
+      previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
+      editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
+      setVolume: (setting, volume) => this.controller.dispatch({
+        type: 'set-preferences',
+        preferences: {
+          ...this.controller.snapshot().preferences,
+          ...(setting === 'soundEffectsVolume' ? { audioEnabled: volume > 0 } : {}),
+          [setting]: volume,
+        },
+      }),
+      preferences: (preferences) =>
+        this.controller.dispatch({
+          type: 'set-preferences',
+          preferences,
+        }),
+    }, {
+      initialTab: this.previousOverlayType !== 'options' ? overlay.tab : undefined,
+      availableUpdate: this.availableUpdate,
+      cloudProgress: this.runtime.cloudProgress,
+      syncDevice: this.runtime.syncDevice,
+      cloudSyncInfo: this.runtime.cloudSyncInfo,
+      subscribeCloudSync: this.runtime.subscribeCloudSync,
+      registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
+      disableDeviceSync: this.runtime.disableDeviceSync,
+      enableDeviceSync: this.runtime.enableDeviceSync,
+    })
   }
-
-  private renderTrackMarketOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'track-market' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        this.marketAccount = this.runtime.cloudProgress?.snapshot()?.userId
-        this.marketEpoch = this.runtime.cloudProgress?.accountEpoch?.()
-        this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
-        this.marketMode = state.mode
-        return createTrackMarketModal(this.runtime.cloudProgress, close,
-          (content, owner, epoch, isCurrent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent) ??
-            Promise.reject(new Error('Track import is unavailable.')))
+  private renderPauseOverlay(): HTMLElement | undefined {
+    const nearby = this.runtime.nearby
+    if (this.runtime.raceSession.snapshot().setup?.mode === 'nearby') {
+      return createNearbyRaceMenu(
+        () => this.controller.dispatch({ type: 'resume-race' }),
+        () => this.controller.dispatch({ type: 'leave-nearby' }),
+        nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
+      )
+    }
+    return createPauseModal({
+      resume: () =>
+        this.controller.dispatch({ type: 'resume-race' }),
+      restart: () =>
+        this.controller.dispatch({ type: 'restart-race' }),
+      options: () =>
+        this.controller.dispatch({
+          type: 'open-options',
+          returnTo: 'race',
+        }),
+      home: () => this.controller.dispatch({ type: 'go-home' }),
+      exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
+    })
   }
-
-  private renderTrackPublicationOverlay(__state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const track = overlay.track
-        const path = this.runtime.geometry.get(track).path
-        return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path))
+  private renderEditorExitOverlay(state: AppSnapshot): HTMLElement | undefined {
+    return createEditorExitModal({
+      save: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' }),
+      saveAs: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'save-as' }),
+      discard: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' }),
+      cancel: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'cancel' }),
+    }, state.notice)
   }
-
-  private renderNearbyOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'nearby' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const nearby = this.runtime.nearby
-        if (!nearby) {
-          const frame = createModalFrame('Multiplayer', 'Discover community circuits.', close, 'nearby-race-modal nearby-static-modal')
-          const tracks = createUiSurface('section', 'nearby-entry-section', 'dense')
-          tracks.setAttribute('aria-label', 'Tracks')
-          tracks.append(element('h3', 'setup-label', 'TRACKS'),
-            button('MARKETPLACE', 'nearby-market', () => this.controller.dispatch({ type: 'open-track-market' })))
-          frame.body.append(tracks, element('p', 'modal-subtitle', 'Nearby racing and track transfers are unavailable on this device.'))
-          frame.footer.append(button('Back', 'nearby-back', close))
-          return frame.overlay
-        }
-        if (overlay.confirmLeave) return createNearbyLeaveConfirmation(nearby.snapshot().role, {
-          stay: close,
-          leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
-        })
-        const lobby = nearby.snapshot()
-        const track = lobby.lobbyTrack
-        const geometry = track && this.runtime.geometry.get(track)
-        const flyover = track && geometry && geometry.path.points.length > 1
-          ? this.flyover.get(track, geometry, lobby.localCar, lobby.lighting ?? track.lighting, false, true, state.quests?.vintageSkin === 'equipped')
-          : undefined
-        return createNearbyRaceModal(nearby, {
-          close,
-          downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby),
-          openMarket: () => this.controller.dispatch({ type: 'open-track-market' }),
-          chooseTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'nearby-host' }),
-          configureCup: () => this.controller.dispatch({ type: 'open-cup' }),
-          scan: () => this.controller.dispatch({ type: 'scan-nearby' }),
-          connectByIp: (ip) => nearby.connectByIp(ip),
-          scanTracks: () => this.controller.dispatch({ type: 'scan-nearby-track' }),
-          saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
-          declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
-        }, this.runtime.nearbyConnections, flyover)
-  }
-
-  private renderCupOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        if (overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
-          const latest = state.cupProgress.lastCompleted
-          const pending = pendingCupPublications(state.cupProgress)
-          const latestKey = cupPublicationKey(latest)
-          const modal = createCupFinalModal(latest,
-            () => this.publishCompletedCup(), state.preferences.displayName,
-            { close, retryable: pending.some(cup => cupPublicationKey(cup) === latestKey) })
-          this.appendPendingCupResults(modal, state)
-          return this.decorateCupFinish(modal, state, true)
-        }
-        const modal = createCupModal(state, {
-          close,
-          navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
-          difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
-          addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
-          loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
-          loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
-          removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
-          moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
-          start: () => this.controller.dispatch({ type: 'start-cup' }),
-          racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
-          startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
-          resume: () => this.controller.dispatch({ type: 'resume-cup' }),
-          ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
-        }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
-          rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
-          reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
-          integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
-        if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
-        if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
-        if (modal.dataset.cupView === 'hub') this.overlayCleanup = attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress)
-        return modal
-  }
-
-  private renderCupFinalOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'cup-final' }>, __close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
-  }
-
-  private renderResultsOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'results' }>, __close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const result = this.runtime.raceSession.snapshot().result
-        if (!result) return undefined
-        const nearby = this.runtime.nearby
-        if (result.mode === 'nearby' && nearby) {
-          const results = createNearbyRaceResults(nearby, result, {
-            leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
-            race: () => this.controller.dispatch({ type: 'nearby-race-again' }),
-            selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
-            downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby, true),
-          })
-          this.overlayCleanup = results.cleanup
-          return results.element
-        }
-        const modal = createResultsModal(result, {
-          retry: () => this.controller.dispatch({ type: 'restart-race' }),
-          exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
-          diagnosticsOpened: () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }),
-          raceBestGhost: (() => {
-            const { track, setup } = this.runtime.raceSession.snapshot()
-            return track && setup && this.runtime.raceSession.ghostTime?.(track, setup) != null
-              ? () => this.controller.dispatch({ type: 'race-best-ghost' }) : undefined
-          })(),
-          shareChallengeResult: (() => {
-            const { track, setup } = this.runtime.raceSession.snapshot()
-            if (track?.origin !== 'imported' || !track.creatorChallenge ||
-                isSeededTrack(track) || setup?.mode !== 'ghost') return undefined
-            const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
-            return challenge ? () => this.openTrackShare(track, challenge) : undefined
-          })(),
-          changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
-          edit: () => this.controller.dispatch({ type: 'open-editor' }),
-          home: () => this.controller.dispatch({ type: 'go-home' }),
-        }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
-        const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
-        if (standings && result.rivalsFinishing) {
-          let previous = result
-          this.overlayCleanup = this.runtime.raceSession.subscribe(({ result: next }) => {
-            if (!next || next === previous) return
-            previous = next
-            updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
-          })
-        }
-        return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
-  }
-
-  private renderTrackLibraryOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'track-library' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createTrackLibraryModal(state, {
-          close,
-          create: () =>
-            this.controller.dispatch({
-              type: 'open-track-name',
-              purpose: 'create',
-            }),
-          toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
-          selectForEdit: (id) =>
-            this.controller.dispatch({
-              type: 'select-track-for-edit',
-              id,
-            }),
-          selectForRace: (id) =>
-            this.controller.dispatch({
-              type: 'select-track-for-race',
-              id,
-            }),
-          share: (track) => this.openTrackShare(track),
-          publish: track => this.controller.dispatch({ type: 'open-track-publication', track }),
-          importFile: (content) => this.controller.dispatch({ type: 'import-track', content }),
-          delete: (track) => this.controller.dispatch({ type: 'delete-track', id: track.id }),
-        }, this.runtime.geometry, this.trackLibraryViewState)
-  }
-
-  private renderPlayerNameOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'player-name' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createPlayerNameModal(state, (name) =>
-          this.controller.dispatch({ type: 'set-player-name', name }), close, this.runtime.cloudProgress?.snapshot()?.userId)
-  }
-
-  private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createNameModal(state, {
-          close,
-          submit: (name) =>
-            this.controller.dispatch({
-              type:
-                overlay.type === 'track-name' && overlay.purpose === 'rename'
-                  ? 'rename-track'
-                  : overlay.type === 'track-name' && overlay.purpose === 'save-as'
-                    ? 'save-as-track'
-                    : 'create-track',
-              name,
-            }),
-        })
-  }
-
-  private renderRaceSetupOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'race-setup' }>, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const { currentTrack, preferences } = state
-        const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
-        const ghostSetup = {
-          car: preferences.car,
-          difficulty: preferences.difficulty,
-          laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
-        } as const
-        const availability = currentTrack
-          ? this.runtime.raceSession.ghostAvailability?.(currentTrack, ghostSetup) ??
-            (() => { const time = this.runtime.raceSession.ghostTime?.(currentTrack, ghostSetup); return time == null ? { kind: 'none' as const } : { kind: 'exact' as const, time } })()
-          : { kind: 'none' as const }
-        const ghostTime = availability.kind === 'exact' ? availability.time : null
-        const geometry = currentTrack && this.runtime.geometry.get(currentTrack)
-        const flyover = currentTrack && geometry && geometry.path.points.length > 1
-          ? this.flyover.get(
-              currentTrack,
-              geometry,
-              preferences.car,
-              lighting,
-              preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
-              true,
-              state.quests?.vintageSkin === 'equipped',
-            )
-          : undefined
-        if (currentTrack && geometry && flyover && !this.racePreparation) {
-          const cancel = this.runtime.prepareRace?.(currentTrack, geometry, lighting)
-          if (cancel) this.racePreparation = { track: currentTrack, lighting, cancel }
-        }
-        return createRaceSetupModal(state, {
-          close,
-          lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
-          options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
-          garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
-          preferences: (preferences) =>
-            this.controller.dispatch({
-              type: 'set-preferences',
-              preferences,
-            }),
-          start: () =>
-            this.controller.dispatch({ type: 'start-race' }),
-          previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
-        }, availability, flyover, currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existingRaceSetup)
-  }
-
-  private renderOptionsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'options' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createOptionsModal(state, {
-          close,
-          previewVolume: (setting, volume) => this.runtime.previewAudioVolume?.(setting, volume),
-          editPlayerName: () => this.controller.dispatch({ type: 'open-player-name' }),
-          setVolume: (setting, volume) => this.controller.dispatch({
-            type: 'set-preferences',
-            preferences: {
-              ...this.controller.snapshot().preferences,
-              ...(setting === 'soundEffectsVolume' ? { audioEnabled: volume > 0 } : {}),
-              [setting]: volume,
-            },
-          }),
-          preferences: (preferences) =>
-            this.controller.dispatch({
-              type: 'set-preferences',
-              preferences,
-            }),
-        }, {
-          initialTab: this.previousOverlayType !== 'options' ? overlay.tab : undefined,
-          availableUpdate: this.availableUpdate,
-          cloudProgress: this.runtime.cloudProgress,
-          syncDevice: this.runtime.syncDevice,
-          cloudSyncInfo: this.runtime.cloudSyncInfo,
-          subscribeCloudSync: this.runtime.subscribeCloudSync,
-          registerCloudPanelCleanup: cleanup => { this.overlayCleanup = cleanup },
-          disableDeviceSync: this.runtime.disableDeviceSync,
-          enableDeviceSync: this.runtime.enableDeviceSync,
-        })
-  }
-
-  private renderPauseOverlay(__state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'pause' }>, __close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        const nearby = this.runtime.nearby
-        if (this.runtime.raceSession.snapshot().setup?.mode === 'nearby') {
-          return createNearbyRaceMenu(
-            () => this.controller.dispatch({ type: 'resume-race' }),
-            () => this.controller.dispatch({ type: 'leave-nearby' }),
-            nearby ? () => this.downloadNearbyDiagnostics(nearby, true) : undefined,
-          )
-        }
-        return createPauseModal({
-          resume: () =>
-            this.controller.dispatch({ type: 'resume-race' }),
-          restart: () =>
-            this.controller.dispatch({ type: 'restart-race' }),
-          options: () =>
-            this.controller.dispatch({
-              type: 'open-options',
-              returnTo: 'race',
-            }),
-          home: () => this.controller.dispatch({ type: 'go-home' }),
-          exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
-        })
-  }
-
-  private renderEditorExitOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'editor-exit' }>, __close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createEditorExitModal({
-          save: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' }),
-          saveAs: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'save-as' }),
-          discard: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' }),
-          cancel: () => this.controller.dispatch({ type: 'resolve-editor-exit', choice: 'cancel' }),
-        }, state.notice)
-  }
-
-  private renderEditorMenuOverlay(state: AppSnapshot, _overlay: Extract<AppSnapshot['overlay'], { type: 'editor-menu' }>, close: () => void, __existingRaceSetup?: HTMLElement): HTMLElement | undefined {
-        return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
-          close,
-          setRouteKind: (routeKind) =>
-            this.controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
-          setEnvironment: (environmentId) =>
-            this.controller.dispatch({
-              type: 'editor',
-              command: { type: 'set-environment', environmentId },
-            }),
-          share: () => {
-            const track = this.controller.snapshot().currentTrack
-            if (track) this.openTrackShare(track)
-          },
-          publish: state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
-            const track = this.controller.snapshot().currentTrack
-            if (track) this.controller.dispatch({ type: 'open-track-publication', track })
-          } : undefined,
-          save: () =>
-            this.controller.dispatch({ type: 'save-current-track' }),
-          race: () =>
-            this.controller.dispatch({ type: 'race-current-track' }),
-          saveAs: () =>
-            this.controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
-          rename: () =>
-            this.controller.dispatch({
-              type: 'open-track-name',
-              purpose: 'rename',
-            }),
-          home: () => this.controller.dispatch({ type: 'go-home' }),
-        }, isSharedTrack(state.currentTrack))
+  private renderEditorMenuOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    return createEditorMenuModal(state.currentTrack?.name ?? 'NO TRACK', state.editor.environmentId, state.editor.routeKind, {
+      close,
+      setRouteKind: (routeKind) =>
+        this.controller.dispatch({ type: 'editor', command: { type: 'set-route-kind', routeKind } }),
+      setEnvironment: (environmentId) =>
+        this.controller.dispatch({
+          type: 'editor',
+          command: { type: 'set-environment', environmentId },
+        }),
+      share: () => {
+        const track = this.controller.snapshot().currentTrack
+        if (track) this.openTrackShare(track)
+      },
+      publish: state.currentTrack && !isSeededTrack(state.currentTrack) ? () => {
+        const track = this.controller.snapshot().currentTrack
+        if (track) this.controller.dispatch({ type: 'open-track-publication', track })
+      } : undefined,
+      save: () =>
+        this.controller.dispatch({ type: 'save-current-track' }),
+      race: () =>
+        this.controller.dispatch({ type: 'race-current-track' }),
+      saveAs: () =>
+        this.controller.dispatch({ type: 'open-track-name', purpose: 'save-as' }),
+      rename: () =>
+        this.controller.dispatch({
+          type: 'open-track-name',
+          purpose: 'rename',
+        }),
+      home: () => this.controller.dispatch({ type: 'go-home' }),
+    }, isSharedTrack(state.currentTrack))
   }
 
 }
