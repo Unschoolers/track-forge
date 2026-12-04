@@ -194,6 +194,12 @@ it('reports a creator with the current revision and allows blocking and unblocki
   control(root, 'market-block-' + id).click()
   await vi.waitFor(() => expect(cloud.blockPublicCreator).toHaveBeenCalledWith(id))
   await vi.waitFor(() => expect(control(root, 'market-blocked-creators').disabled).toBe(false))
+  expect(root.querySelector('.market-toolbar [data-action="market-blocked-creators"]')).toBeNull()
+  const disclosure = root.querySelector<HTMLDetailsElement>('.market-community-safety')
+  if (!disclosure) throw new Error('Missing community safety disclosure')
+  expect(disclosure.open).toBe(false)
+  expect(cloud.listBlockedCreators).not.toHaveBeenCalled()
+  disclosure.open = true
   control(root, 'market-blocked-creators').click()
   const key = 'd'.repeat(64)
   await vi.waitFor(() => expect(control(root, 'market-unblock-' + key).disabled).toBe(false))

@@ -14,7 +14,8 @@ On a marketplace item owned by another player, **Report or block** opens
 to a fixed list of reasons and the specific viewed revision. The server derives
 the target from the publication, not from a caller-supplied identity. A duplicate
 does not create another report or consume quota; each account can file up to 20
-new reports per UTC day. **Blocked creators** opens the list and allows unblocking.
+new reports per UTC day. Expand **Community safety** below the marketplace
+tracks, then choose **Blocked creators** to view the list and unblock.
 Blocking filters catalog results, including search, and rejects downloads and votes
 for that creator, even by direct link. Existing offline copies are not erased.
 
@@ -22,7 +23,8 @@ Cup results remain public after the racer accepts the same rules at publication.
 Declining saves the result locally; Completed Cups allows publishing later. New
 publications (including retries) need an up-to-date client. Use **Report or block**
 on a public standings row to report the result or racer, or block the racer.
-Unblock from either surface. Linked Cup results and marketplace tracks share a
+Expand **Community safety** below the standings and choose **Blocked racers** to
+unblock from the Cup. Linked Cup results and marketplace tracks share a
 block. Historic rows with no creator key can only be blocked on that entry; the
 server never guesses a creator from a name. Blocking or takedown masks the name
 as **Hidden racer** and withholds a matching Weekly leader replay. Times, rank,

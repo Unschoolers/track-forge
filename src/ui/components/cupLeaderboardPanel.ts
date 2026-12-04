@@ -124,7 +124,9 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     if (!safetyPanel.hidden && safetyPanel.dataset.view === 'blocked') closeSafety(manage)
     else void runSafety(showBlocked)
   }, 'button cup-secondary-action')
-  manage.hidden = !managesBlocks || !owner
+  const communitySafety = element('details', 'cup-community-safety')
+  communitySafety.append(element('summary', 'cup-format-note', 'Community safety'), manage)
+  communitySafety.hidden = !managesBlocks || !owner
 
   function currentBoard(): CupBoardContext {
     return { board, difficulty: board === SOLO_WEEKLY_BOARD ? SOLO_CUP_DIFFICULTY : level,
@@ -155,6 +157,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
   async function showBlocked() {
     const list = await cloud!.listBlockedCreators!()
     if (!currentAccount()) return
+    communitySafety.append(safetyPanel)
     safetyPanel.dataset.view = 'blocked'
     safetyPanel.hidden = false
     safetyPanel.replaceChildren(element('h3', 'cup-lineup-heading', 'Blocked racers'))
@@ -212,9 +215,10 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
         clearStandings()
         current = undefined
         await request()
-        if (currentAccount()) safetyStatus.textContent = 'Racer blocked. Use Blocked racers to undo.'
+        if (currentAccount()) safetyStatus.textContent = 'Racer blocked. Open Community safety below the standings to undo.'
       })
     }, 'button'), button('Cancel', 'cup-cancel-report', () => { if (!safetyBusy) closeSafety(trigger) }, 'button'))
+    safetyStatus.after(safetyPanel)
     safetyPanel.hidden = false
     safetyPanel.dataset.view = 'entry'
     safetyPanel.replaceChildren(heading, kind, reason, actions)
@@ -330,7 +334,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     controls(false)
     void request()
   }
-  root.append(boards, levels, weeklyLabel, weekNav, status, manage, safetyStatus, safetyPanel, personal, topHeading, rows, nearbyHeading, nearby, more, load)
+  root.append(boards, levels, weeklyLabel, weekNav, status, safetyStatus, safetyPanel, personal, topHeading, rows, nearbyHeading, nearby, more, load, communitySafety)
   reset()
   return { element: root, cleanup: () => { disposed = true; active?.abort() } }
 }

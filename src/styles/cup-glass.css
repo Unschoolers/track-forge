@@ -292,3 +292,8 @@
   padding-inline: .5rem;
 }
 #app .cup-safety-panel bdi { overflow-wrap: anywhere; }
+
+#app .cup-community-safety { min-inline-size: 0; }
+#app .cup-community-safety[hidden] { display: none; }
+#app .cup-community-safety > summary { cursor: pointer; min-block-size: 44px; line-height: 44px; }
+#app .cup-community-safety > .cup-safety-panel { margin-block-start: .4rem; }
