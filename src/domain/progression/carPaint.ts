@@ -42,11 +42,14 @@ export function paintUnlockCost(car: CarId, paint: PaintColor): number | undefin
 const NORMAL_DROP_RATES = [70, 20, 9, 1] as const
 const FEATURED_DROP_RATES = [68, 20, 9, 3] as const
 const FEATURED_START_WEEK = Date.UTC(2026, 10, 30) / 86_400_000
+export const VINTAGE_CUP_WEEK = Date.UTC(2026, 11, 7) / 86_400_000
 
 /** Weekly IDs are the Monday UTC day IDs produced by periodIds. */
 export function featuredPaintCar(weeklyId: number): CarId {
-  const week = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
-  // One-off Vintage Cup: exchange the December 7 and 21 events only.
+  const calendarWeek = Math.floor((weeklyId - FEATURED_START_WEEK) / 7)
+  if (calendarWeek === 1) return 'yellow' // Vintage Cup does not consume a standard slot.
+  const week = calendarWeek > 1 ? calendarWeek - 1 : calendarWeek
+  // Preserve the previously requested Red/Yellow exchange for the first standard cycle.
   if (week === 1) return 'yellow'
   if (week === 3) return 'red'
   const index = ((week % CAR_IDS.length) + CAR_IDS.length) % CAR_IDS.length
