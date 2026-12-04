@@ -123,154 +123,10 @@ export function advanceRaceEffects(
   const previousTires: Record<string, readonly [Vector2, Vector2]> = {}
 
   for (const vehicle of vehicles) {
-    const particleStart = particles.length
-    const skidStart = skids.length
-    const size = EFFECT_SIZE[vehicle.car]
-    const intensity = Math.min(1, vehicle.speed / 260 + vehicle.slip / 100)
-    const activeBoost = vehicle.driftBoost?.phase === 'active'
-    if (
-      vehicle.grounded &&
-      vehicle.speed > 50 &&
-      (vehicle.currentSurface === 'dirt' ||
-        vehicle.currentSurface === 'grass') &&
-      random.next() < 0.62
-    ) {
-      particles.push(
-        particle(
-          vehicle.currentSurface,
-          vehicle,
-          random,
-          vehicle.currentSurface === 'grass' ? 0.48 : 0.62,
-          (vehicle.currentSurface === 'grass' ? 2.2 : 3.5) * size.dust * (0.6 + 0.4 * intensity),
-        ),
-      )
-    }
-    if (
-      vehicle.grounded &&
-      vehicle.currentSurface === 'ice' &&
-      vehicle.speed > 65 &&
-      (vehicle.braking || vehicle.slip > 14) &&
-      random.next() < 0.55
-    ) {
-      particles.push(particle('ice', vehicle, random, 0.42, 2 + intensity))
-    }
-    if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
-      // Keep the legacy random draws even when a loose surface uses dust instead of smoke.
-      const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
-      if (vehicle.currentSurface === 'street') particles.push(smoke)
-    } else if (vehicle.grounded && vehicle.currentSurface === 'street' && vehicle.speed > 70 && vehicle.slip > 24 && tick % 4 === 0) {
-      // Additional presentation-only emissions never consume the race random stream.
-      const visualRandom = { next: () => ((tick * 17 + vehicle.pathIndex * 13) % 19) / 19 }
-      particles.push(particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity))
-    }
-    if (
-      vehicle.player &&
-      vehicle.speed > 215 &&
-      random.next() < 0.45
-    ) {
-      const windIntensity = Math.min(1, (vehicle.speed - 215) / 150 + (activeBoost ? 0.25 : 0))
-      particles.push(particle('speed-line', vehicle, random, 0.18 + 0.06 * windIntensity, (0.6 + 0.65 * windIntensity) * size.speed))
-    }
-    const skidThreshold =
-      vehicle.currentSurface === 'ice'
-        ? 17
-        : vehicle.currentSurface === 'dirt'
-          ? 30
-          : 42
-    const tires = [rearTirePoint(vehicle, -1), rearTirePoint(vehicle, 1)] as const
-    const previous = state.previousTires[vehicle.id]
-    const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
-    if (
-      !recovered &&
-      vehicle.grounded &&
-      vehicle.speed > 58 &&
-      vehicle.currentSurface !== 'grass' &&
-      (vehicle.braking || vehicle.slip > skidThreshold)
-    ) {
-      for (const index of [0, 1] as const) {
-        const tire = tires[index]
-        const from = previous?.[index] ?? { x: tire.x - vehicle.vx * dt, y: tire.y - vehicle.vy * dt }
-        // Manual recovery or a discontinuous pose must not leave a long line across the map.
-        if (Math.hypot(tire.x - from.x, tire.y - from.y) > vehicle.speed * dt + 12) continue
-        skids.push({
-          start: from, end: tire, life: 2.2, maxLife: 2.2,
-          width: (vehicle.currentSurface === 'ice' ? 1 : 1.8) * size.skid,
-        })
-      }
-    }
-    if (vehicle.grounded) previousTires[vehicle.id] = tires
-    if ((particles.length > particleStart || skids.length > skidStart) && isRaised(vehicle)) {
-      for (let i = particleStart; i < particles.length; i++) {
-        const item = particles[i]
-        if (item) particles[i] = { ...item, raised: true }
-      }
-      for (let i = skidStart; i < skids.length; i++) {
-        const item = skids[i]
-        if (item) skids[i] = { ...item, raised: true }
-      }
-    }
+    emitVehicleEffects(state, vehicle, events, dt, tick, random, particles, skids, previousTires, isRaised)
   }
 
-  for (const event of events) {
-    if (event.reason === 'water' && (event.type === 'vehicle-recovered' || event.type === 'race-finished')) {
-      const vehicle = vehicles.find(v => event.vehicleId ? v.id === event.vehicleId : v.player)
-      const x = event.x ?? vehicle?.x
-      const y = event.y ?? vehicle?.y
-      if (x !== undefined && y !== undefined) {
-        for (let i = 0; i < 8; i++) {
-          const angle = i * Math.PI / 4
-          particles.push({ kind: 'water', x, y, vx: Math.cos(angle) * 32, vy: Math.sin(angle) * 32,
-            life: 0.28, maxLife: 0.28, size: 2.1 })
-        }
-      }
-    }
-    if (event.type === 'vehicle-jumped') {
-      const vehicle = vehicles.find(({ id }) => id === event.vehicleId)
-      if (!vehicle) continue
-      const cosine = Math.cos(vehicle.angle)
-      const sine = Math.sin(vehicle.angle)
-      // A brief lip release, anchored to the ramp rather than chasing the car.
-      // Deterministic decorative emissions do not advance the race RNG.
-      for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-        const life = 0.16 + i * 0.035
-        particles.push({ kind: 'jump-launch', raised: true,
-          x: (event.x ?? vehicle.x) - cosine * (8 + i * 3) - side * sine * 7,
-          y: (event.y ?? vehicle.y) - sine * (8 + i * 3) + side * cosine * 7,
-          vx: -cosine * (22 + i * 9) - side * sine * 20,
-          vy: -sine * (22 + i * 9) + side * cosine * 20,
-          life, maxLife: life, size: 1.5 + i * 0.4 })
-      }
-    }
-    if (event.type === 'vehicle-landed') {
-      const vehicle = vehicles.find(({ id }) => id === event.vehicleId)
-      if (!vehicle) continue
-      const strength = event.jump ? Math.max(0.4, event.strength ?? 0) : event.strength ?? 0
-      const raised = isRaised(vehicle)
-      const cosine = Math.cos(vehicle.angle)
-      const sine = Math.sin(vehicle.angle)
-      const kind = vehicle.currentSurface === 'street' ? 'landing-dust' : vehicle.currentSurface
-      for (const side of [-1, 1]) {
-        for (const axle of [-1, 1]) {
-          const count = event.jump ? 3 : 1
-          for (let i = 0; i < count; i++) {
-            const life = 0.18 + strength * 0.14 + i * 0.08
-            particles.push({
-              kind,
-              ...(raised ? { raised: true as const } : {}),
-              x: vehicle.x + axle * cosine * 10 - side * sine * 7,
-              y: vehicle.y + axle * sine * 10 + side * cosine * 7,
-              vx: -vehicle.vx * 0.04 - side * sine * (28 + i * 16) * strength,
-              vy: -vehicle.vy * 0.04 + side * cosine * (28 + i * 16) * strength,
-              life,
-              maxLife: life,
-              size: (1.6 + strength * 2.4 + i * 0.55) * EFFECT_SIZE[vehicle.car].landing,
-            })
-          }
-        }
-      }
-      continue
-    }
-  }
+  emitEventEffects(events, vehicles, particles, isRaised)
 
   let nextEmissionId = state.nextEmissionId ?? 0
   return {
@@ -279,5 +135,152 @@ export function advanceRaceEffects(
     skids: skids.slice(-MAX_SKIDS),
     previousTires,
     nextEmissionId,
+  }
+}
+
+function emitVehicleEffects(
+  state: RaceEffectsState, vehicle: RaceVehicle, events: readonly RaceEffectEvent[], dt: number, tick: number,
+  random: RandomSource, particles: RaceParticle[], skids: SkidMark[],
+  previousTires: Record<string, readonly [Vector2, Vector2]>, isRaised: (vehicle: RaceVehicle) => boolean,
+): void {
+  const particleStart = particles.length
+  const skidStart = skids.length
+  const intensity = Math.min(1, vehicle.speed / 260 + vehicle.slip / 100)
+  emitSurfaceParticles(vehicle, intensity, tick, random, particles)
+  const tires = [rearTirePoint(vehicle, -1), rearTirePoint(vehicle, 1)] as const
+  emitSkidMarks(state, vehicle, events, dt, skids, tires)
+  if (vehicle.grounded) previousTires[vehicle.id] = tires
+  markRaisedEmissions(vehicle, particleStart, skidStart, particles, skids, isRaised)
+}
+
+function emitSurfaceParticles(vehicle: RaceVehicle, intensity: number, tick: number, random: RandomSource, particles: RaceParticle[]): void {
+  const size = EFFECT_SIZE[vehicle.car]
+  const activeBoost = vehicle.driftBoost?.phase === 'active'
+  if (vehicle.grounded && vehicle.speed > 50 && (vehicle.currentSurface === 'dirt' || vehicle.currentSurface === 'grass') && random.next() < 0.62) {
+    particles.push(particle(vehicle.currentSurface, vehicle, random,
+      vehicle.currentSurface === 'grass' ? 0.48 : 0.62,
+      (vehicle.currentSurface === 'grass' ? 2.2 : 3.5) * size.dust * (0.6 + 0.4 * intensity)))
+  }
+  if (vehicle.grounded && vehicle.currentSurface === 'ice' && vehicle.speed > 65 &&
+      (vehicle.braking || vehicle.slip > 14) && random.next() < 0.55) {
+    particles.push(particle('ice', vehicle, random, 0.42, 2 + intensity))
+  }
+  emitTireSmoke(vehicle, intensity, tick, random, particles, size)
+  if (vehicle.player && vehicle.speed > 215 && random.next() < 0.45) {
+    const windIntensity = Math.min(1, (vehicle.speed - 215) / 150 + (activeBoost ? 0.25 : 0))
+    particles.push(particle('speed-line', vehicle, random, 0.18 + 0.06 * windIntensity,
+      (0.6 + 0.65 * windIntensity) * size.speed))
+  }
+}
+
+function emitTireSmoke(
+  vehicle: RaceVehicle, intensity: number, tick: number, random: RandomSource,
+  particles: RaceParticle[], size: typeof EFFECT_SIZE[keyof typeof EFFECT_SIZE],
+): void {
+  if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
+    const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
+    if (vehicle.currentSurface === 'street') particles.push(smoke)
+  } else if (vehicle.grounded && vehicle.currentSurface === 'street' && vehicle.speed > 70 && vehicle.slip > 24 && tick % 4 === 0) {
+    const visualRandom = { next: () => ((tick * 17 + vehicle.pathIndex * 13) % 19) / 19 }
+    particles.push(particle('tire-smoke', vehicle, visualRandom, 0.38, 3 * size.smoke * intensity))
+  }
+}
+
+function emitSkidMarks(
+  state: RaceEffectsState, vehicle: RaceVehicle, events: readonly RaceEffectEvent[], dt: number,
+  skids: SkidMark[], tires: readonly [Vector2, Vector2],
+): void {
+  const threshold = vehicle.currentSurface === 'ice' ? 17 : vehicle.currentSurface === 'dirt' ? 30 : 42
+  const recovered = events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === vehicle.id)
+  if (recovered || !vehicle.grounded || vehicle.speed <= 58 || vehicle.currentSurface === 'grass' ||
+      (!vehicle.braking && vehicle.slip <= threshold)) return
+  for (const index of [0, 1] as const) {
+    const tire = tires[index]
+    const from = state.previousTires[vehicle.id]?.[index] ?? { x: tire.x - vehicle.vx * dt, y: tire.y - vehicle.vy * dt }
+    if (Math.hypot(tire.x - from.x, tire.y - from.y) > vehicle.speed * dt + 12) continue
+    skids.push({ start: from, end: tire, life: 2.2, maxLife: 2.2,
+      width: (vehicle.currentSurface === 'ice' ? 1 : 1.8) * EFFECT_SIZE[vehicle.car].skid })
+  }
+}
+
+function markRaisedEmissions(
+  vehicle: RaceVehicle, particleStart: number, skidStart: number, particles: RaceParticle[], skids: SkidMark[],
+  isRaised: (vehicle: RaceVehicle) => boolean,
+): void {
+  if (particles.length === particleStart && skids.length === skidStart || !isRaised(vehicle)) return
+  for (let index = particleStart; index < particles.length; index++) {
+    const item = particles[index]
+    if (item) particles[index] = { ...item, raised: true }
+  }
+  for (let index = skidStart; index < skids.length; index++) {
+    const item = skids[index]
+    if (item) skids[index] = { ...item, raised: true }
+  }
+}
+
+function emitEventEffects(
+  events: readonly RaceEffectEvent[], vehicles: readonly RaceVehicle[], particles: RaceParticle[],
+  isRaised: (vehicle: RaceVehicle) => boolean,
+): void {
+  for (const event of events) {
+    emitWaterEvent(event, vehicles, particles)
+    emitJumpEvent(event, vehicles, particles)
+    emitLandingEvent(event, vehicles, particles, isRaised)
+  }
+}
+
+function emitWaterEvent(event: RaceEffectEvent, vehicles: readonly RaceVehicle[], particles: RaceParticle[]): void {
+  if (event.reason !== 'water' || (event.type !== 'vehicle-recovered' && event.type !== 'race-finished')) return
+  const vehicle = vehicles.find(candidate => event.vehicleId ? candidate.id === event.vehicleId : candidate.player)
+  const x = event.x ?? vehicle?.x
+  const y = event.y ?? vehicle?.y
+  if (x === undefined || y === undefined) return
+  for (let index = 0; index < 8; index++) {
+    const angle = index * Math.PI / 4
+    particles.push({ kind: 'water', x, y, vx: Math.cos(angle) * 32, vy: Math.sin(angle) * 32,
+      life: 0.28, maxLife: 0.28, size: 2.1 })
+  }
+}
+
+function emitJumpEvent(event: RaceEffectEvent, vehicles: readonly RaceVehicle[], particles: RaceParticle[]): void {
+  if (event.type !== 'vehicle-jumped') return
+  const vehicle = vehicles.find(candidate => candidate.id === event.vehicleId)
+  if (!vehicle) return
+  const cosine = Math.cos(vehicle.angle)
+  const sine = Math.sin(vehicle.angle)
+  for (const side of [-1, 1]) for (let index = 0; index < 3; index++) {
+    const life = 0.16 + index * 0.035
+    particles.push({ kind: 'jump-launch', raised: true,
+      x: (event.x ?? vehicle.x) - cosine * (8 + index * 3) - side * sine * 7,
+      y: (event.y ?? vehicle.y) - sine * (8 + index * 3) + side * cosine * 7,
+      vx: -cosine * (22 + index * 9) - side * sine * 20,
+      vy: -sine * (22 + index * 9) + side * cosine * 20,
+      life, maxLife: life, size: 1.5 + index * 0.4 })
+  }
+}
+
+function emitLandingEvent(
+  event: RaceEffectEvent, vehicles: readonly RaceVehicle[], particles: RaceParticle[],
+  isRaised: (vehicle: RaceVehicle) => boolean,
+): void {
+  if (event.type !== 'vehicle-landed') return
+  const vehicle = vehicles.find(candidate => candidate.id === event.vehicleId)
+  if (!vehicle) return
+  const strength = event.jump ? Math.max(0.4, event.strength ?? 0) : event.strength ?? 0
+  const raised = isRaised(vehicle)
+  const cosine = Math.cos(vehicle.angle)
+  const sine = Math.sin(vehicle.angle)
+  const kind = vehicle.currentSurface === 'street' ? 'landing-dust' : vehicle.currentSurface
+  for (const side of [-1, 1]) for (const axle of [-1, 1]) {
+    const count = event.jump ? 3 : 1
+    for (let index = 0; index < count; index++) {
+      const life = 0.18 + strength * 0.14 + index * 0.08
+      particles.push({ kind, ...(raised ? { raised: true as const } : {}),
+        x: vehicle.x + axle * cosine * 10 - side * sine * 7,
+        y: vehicle.y + axle * sine * 10 + side * cosine * 7,
+        vx: -vehicle.vx * 0.04 - side * sine * (28 + index * 16) * strength,
+        vy: -vehicle.vy * 0.04 + side * cosine * (28 + index * 16) * strength,
+        life, maxLife: life, size: (1.6 + strength * 2.4 + index * 0.55) * EFFECT_SIZE[vehicle.car].landing })
+    }
   }
 }
