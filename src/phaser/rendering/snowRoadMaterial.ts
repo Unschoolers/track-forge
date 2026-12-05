@@ -1,4 +1,17 @@
 import type Phaser from 'phaser'
+import snowUrl from '@/assets/weather/snow-deposits.png?url&no-inline'
+import type { WeatherId } from '@/domain/race/weather'
+
+const SNOW_DEPOSITS = 'weather-snow-deposits'
+
+export function preloadSnowDeposits(scene: Phaser.Scene, weather: WeatherId | undefined): void {
+  if (weather === 'snowstorm' && !scene.textures.exists(SNOW_DEPOSITS)) scene.load.image(SNOW_DEPOSITS, snowUrl)
+}
+
+export function snowDepositImage(scene: Phaser.Scene): CanvasImageSource {
+  if (!scene.textures.exists(SNOW_DEPOSITS)) throw new Error('Snow deposit artwork is not loaded')
+  return scene.textures.get(SNOW_DEPOSITS).getSourceImage() as CanvasImageSource
+}
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { groundedRoadQuads, planWetRoadMask } from '@/presentation/wetRoadMask'
@@ -35,7 +48,7 @@ export class SnowRoadMaterial {
         context.closePath()
       }
       context.clip()
-      applyMaterial(context, 'snow', { x: 0, y: 0, width: plan.width, height: plan.height }, { night, surface: 'road' })
+      applyMaterial(context, 'snow', { x: 0, y: 0, width: plan.width, height: plan.height }, { night, surface: 'road', snowImage: snowDepositImage(scene) })
       context.restore()
       if (captureCoverage) this.coverage = createMaterialCoverage(plan, context.getImageData(0, 0, plan.width, plan.height).data)
       texture.refresh()
