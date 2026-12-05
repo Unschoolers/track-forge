@@ -36,6 +36,36 @@
 .track-library-modal .track-library-filter-button.active { background: rgb(232 239 242 / 76%); color: #141b25; box-shadow: inset 0 1px 1px #fff9; }
 .track-library-modal .track-library-filter-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .track-library-modal .track-library-count { margin: 0; color: #c1cad4; font: 650 .72rem/1.2 var(--menu-mono); white-space: nowrap; }
+.track-library-modal .track-library-environment,
+.track-library-modal .track-library-ghost-duration {
+  min-height: 44px;
+  min-width: 0;
+  padding: .35rem .7rem;
+  border: 1px solid #8393a580;
+  border-radius: .8rem;
+  background: rgb(15 28 41 / 52%);
+  color: #edf2f6;
+  font: 650 .76rem/1.2 system-ui, sans-serif;
+}
+.track-library-modal .track-library-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .2rem; }
+.track-library-modal .track-library-tag-filter { min-height: 44px; padding-inline: .58rem; font-size: .72rem; }
+.track-library-modal .track-library-tag-filter:disabled { opacity: .45; cursor: not-allowed; }
+.track-library-modal .track-library-pager { display: flex; justify-content: center; align-items: center; gap: .65rem; padding: .7rem; }
+.track-library-modal .track-library-pager[hidden] { display: none; }
+.track-library-modal .track-library-pager .button { min-height: 44px; min-width: 5rem; }
+.track-library-modal .track-library-pager .button:disabled { opacity: .45; }
+.track-library-modal .track-library-page-label { color: #c1cad4; font: 650 .75rem/1.2 var(--menu-mono); }
+.track-library-modal .track-card-code,
+.track-library-modal .track-card-ghost-time,
+.track-library-modal .track-card-tags,
+.track-library-modal .track-card-tag-note { color: #c1cad4; font: 650 .62rem/1.3 var(--menu-mono); }
+.track-library-modal .track-card-code { color: #ffd09c; }
+.track-library-modal .track-card-overflow[open] .track-card-menu { max-width: min(19rem, calc(100vw - 2rem)); }
+.track-library-modal .track-tag-editor { display: flex; flex-wrap: wrap; gap: .18rem; padding: .25rem; border-top: 1px solid #8393a533; }
+.track-library-modal .track-card-tag-option { min-height: 44px; padding: .3rem .45rem; font-size: .65rem; }
+.track-library-modal .track-card-tag-option:disabled { opacity: .4; }
+.track-library-modal .track-card-tag-note { flex-basis: 100%; padding: .25rem .4rem; }
+.track-library-modal .track-card-tag-save { min-height: 44px; }
 .track-library-modal .track-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -218,6 +248,8 @@
    The count remains available to assistive technology without taking a column. */
 @media (max-width: 500px) {
   .track-library-modal .track-library-toolbar { grid-template-columns: minmax(0, 1fr) 44px; }
+  .track-library-modal .track-library-environment,
+  .track-library-modal .track-library-ghost-duration { grid-column: 1 / -1; width: 100%; }
   .track-library-modal .track-library-filter { justify-self: stretch; flex-wrap: nowrap; gap: 0; }
   .track-library-modal .track-library-filter-button {
     flex: 1 1 auto;

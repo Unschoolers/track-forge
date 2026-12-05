@@ -100,6 +100,23 @@ describe('TrackLibraryService', () => {
     expect(trackStore.find(second.id)).toBeUndefined()
     expect(scoreStore.removeTrack).toHaveBeenCalledWith(second.id)
   })
+  it('saves up to three tags without invalidating race records and rejects read-only imports', () => {
+    const legacy = createStarterTrack(asTrackId('taggable'), 20)
+    const imported = { ...createStarterTrack(asTrackId('imported-tags'), 25), origin: 'imported' as const }
+    const { service, trackStore } = setup([legacy, imported])
+
+    expect(service.setTags(legacy.id, ['technical', 'bridges', 'jumps'])).toMatchObject({
+      ok: true,
+      track: { tags: ['technical', 'bridges', 'jumps'], raceRevision: legacy.raceRevision ?? legacy.updatedAt, updatedAt: 500 },
+    })
+    expect(service.setTags(legacy.id, ['technical', 'bridges', 'jumps', 'drifting'])).toEqual({
+      ok: false, message: 'Choose up to 3 supported tags.',
+    })
+    expect(service.setTags(imported.id, ['technical'])).toEqual({
+      ok: false, message: 'This track’s tags are read-only.',
+    })
+    expect(trackStore.find(imported.id)?.tags).toBeUndefined()
+  })
   it('attributes old local tracks, but preserves imported credits across renames and share copies', async () => {
     const legacy = createStarterTrack(asTrackId('legacy-local'), 42)
     const imported = { ...createStarterTrack(asTrackId('imported'), 30), origin: 'imported' as const }

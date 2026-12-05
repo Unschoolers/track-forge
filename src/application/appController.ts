@@ -49,7 +49,7 @@ import { parseSharedTrackImport } from '@/application/library/trackImport'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isTrackShortCode, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { isTrackShortCode } from '@/domain/track/trackDiscovery'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type {
   AppCommand,
@@ -359,6 +359,7 @@ export class AppController {
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
   async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void> {
+    if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
       const account = cloud?.snapshot()
@@ -369,18 +370,26 @@ export class AppController {
     if (!this.destroyed && sameAccount() && isCurrent()) this.update({ ...this.state, ...this.librarySnapshot() })
   }
 
-  persistPublishedShortCode(id: TrackId, shortCode: string): void {
-    if (!isTrackShortCode(shortCode) || isSeededTrack(this.library.select(id)) || isSharedTrack(this.library.select(id))) return
+  async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
+    if (!isTrackShortCode(shortCode)) return
+    await this.waitForImportAvailability()
+    if (this.destroyed) throw new Error('Track code save was canceled.')
+    if (this.persistencePending || this.state.cupPublishing) return this.persistPublishedShortCode(id, shortCode)
     const track = this.library.select(id)
-    if (!track || track.shortCode === shortCode) return
-    this.completePersistence(this.dependencies.trackStore.save({ ...track, shortCode }), saved => {
-      if (!saved) {
-        this.update({ ...this.state, notice: 'Published track code could not be saved on this device.' })
-        return
+    if (!track || isSeededTrack(track) || isSharedTrack(track)) return
+    if (track.shortCode === shortCode) return
+    const finishPersistence = this.beginPersistence()
+    try {
+      if (!await this.dependencies.trackStore.save({ ...track, shortCode })) {
+        throw new Error('Published track code could not be saved on this device.')
       }
-      const tracks = this.library.list()
-      this.update({ ...this.state, tracks, ...(this.state.currentTrack?.id === id ? { currentTrack: { ...this.state.currentTrack, shortCode } } : {}) })
-    })
+      if (this.state.overlay.type !== 'track-publication') {
+        const tracks = this.library.list()
+        this.update({ ...this.state, tracks, ...(this.state.currentTrack?.id === id ? { currentTrack: { ...this.state.currentTrack, shortCode } } : {}) })
+      }
+    } finally {
+      finishPersistence()
+    }
   }
 
   async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
@@ -1026,6 +1035,17 @@ case 'confirm-track-delete': {
 
   private dispatchLibraryMutation(command: AppCommand): boolean {
     switch (command.type) {
+      case 'set-track-tags':
+        if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
+          this.completePersistence(this.library.setTags(command.id, command.tags), result => {
+            if (!result.ok) {
+              this.update({ ...this.state, notice: result.message })
+              return
+            }
+            this.update({ ...this.state, tracks: this.library.list(), notice: null })
+          })
+        }
+        break
       case 'create-track':
         this.completePersistence(this.library.create(command.name, this.creator()), result => this.applyTrackMutation(result, true))
         break
@@ -1427,7 +1447,14 @@ case 'select-track-for-race':
       this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
       return true
     }
-    if (overlay.type === 'track-publication' || overlay.type === 'track-share' || overlay.type === 'track-delete') {
+    if (overlay.type === 'track-publication') {
+      const track = this.library.select(overlay.track.id)
+      this.update({ ...this.state, ...this.librarySnapshot(),
+        ...(track?.shortCode && this.state.currentTrack?.id === track.id ? { currentTrack: { ...this.state.currentTrack, shortCode: track.shortCode } } : {}),
+        overlay: overlay.returnTo, notice: null })
+      return true
+    }
+    if (overlay.type === 'track-share' || overlay.type === 'track-delete') {
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return true
     }

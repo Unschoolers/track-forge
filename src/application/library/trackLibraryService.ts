@@ -185,10 +185,10 @@ export class TrackLibraryService {
     if (!existing) return { ok: false, message: 'Track unavailable.' }
     if (isSharedTrack(existing) || isSeededTrack(existing)) return { ok: false, message: 'This track’s tags are read-only.' }
     const tags = normalizeTrackTags(values)
-    if (!Array.isArray(values) || tags.length !== values.length || tags.length > MAX_TRACK_TAGS) {
+    if (!Array.isArray(values) || !tags || tags.length !== values.length || tags.length > MAX_TRACK_TAGS) {
       return { ok: false, message: `Choose up to ${MAX_TRACK_TAGS} supported tags.` }
     }
-    const track: Track = { ...existing, tags, updatedAt: this.dependencies.now() }
+    const track: Track = { ...existing, tags, raceRevision: existing.raceRevision ?? existing.updatedAt, updatedAt: this.dependencies.now() }
     return this.persist(track, 'Track tags could not be saved.')
   }
 
