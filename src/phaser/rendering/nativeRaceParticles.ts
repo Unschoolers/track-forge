@@ -66,7 +66,7 @@ function paintSurfaceParticle(ctx: CanvasRenderingContext2D, shape: 'droplet' | 
   ctx.fillRect(3, 7, 10, 2)
 }
 
-function particleTexture(scene: Phaser.Scene, shape: ParticleShape): string {
+export function particleTexture(scene: Phaser.Scene, shape: ParticleShape): string {
   const key = `trackforge-particle-${shape === 'puff' ? 'cloud-v1' : shape}`
   if (scene.textures.exists(key)) return key
   const size = shape === 'puff' ? CLOUD_TEXTURE_SIZE : 16

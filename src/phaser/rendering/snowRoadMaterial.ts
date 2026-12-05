@@ -4,6 +4,8 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { groundedRoadQuads, planWetRoadMask } from '@/presentation/wetRoadMask'
 import { applyMaterial } from '@/presentation/surfaceMaterial'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
+import { createMaterialCoverage } from '@/presentation/materialCoverage'
+import type { Vector2 } from '@/domain/model'
 
 const SIZE = { high: 1024, medium: 768, low: 512 } as const satisfies Record<GraphicsQuality, number>
 let nextId = 0
@@ -12,8 +14,9 @@ let nextId = 0
 export class SnowRoadMaterial {
   private readonly key?: string
   private readonly image?: Phaser.GameObjects.Image
+  readonly coverage: (point: Vector2) => number = () => 0
 
-  constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, quality: GraphicsQuality, night: boolean) {
+  constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, quality: GraphicsQuality, night: boolean, captureCoverage = false) {
     const quads = groundedRoadQuads(geometry)
     const plan = planWetRoadMask(quads, SIZE[quality])
     if (!plan) return
@@ -34,6 +37,7 @@ export class SnowRoadMaterial {
       context.clip()
       applyMaterial(context, 'snow', { x: 0, y: 0, width: plan.width, height: plan.height }, { night, surface: 'road' })
       context.restore()
+      if (captureCoverage) this.coverage = createMaterialCoverage(plan, context.getImageData(0, 0, plan.width, plan.height).data)
       texture.refresh()
       this.image = scene.add.image(plan.origin.x + plan.extent.x / 2, plan.origin.y + plan.extent.y / 2, key)
         .setDisplaySize(plan.extent.x, plan.extent.y).setDepth(WORLD_RENDER_DEPTH.road + .3)

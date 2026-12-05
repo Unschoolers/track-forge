@@ -18,7 +18,7 @@ export function puddleCoverage({ x, y }: Vector2): number {
 }
 
 type SprayVehicle = Pick<RaceVehicle, 'x' | 'y' | 'angle' | 'speed' | 'grounded' | 'currentSurface' | 'structureRunId' | 'pathIndex' | 'finishedAt'>
-export interface WetWheel extends Vector2 {
+export interface MaterialWheel extends Vector2 {
   readonly index: number
   readonly side: -1 | 1
   readonly coverage: number
@@ -33,43 +33,55 @@ function inTriangle(p: Vector2, a: Vector2, b: Vector2, c: Vector2): boolean {
 }
 
 function inRoadQuad(point: Vector2, quad: RoadRibbonQuad): boolean {
-  if (quad.surface !== 'street' || quad.from.structure !== 'surface' || quad.to.structure !== 'surface') return false
+  if (quad.from.structure !== 'surface' || quad.to.structure !== 'surface') return false
   const [a, b, c, d] = quad.road
   return inTriangle(point, a, b, c) || inTriangle(point, a, c, d)
 }
 
-/** Uses the canonical asphalt quads, examining only the short route window
- * around the vehicle's existing contact index. */
-export class PuddleContact {
+export interface WheelMaterial {
+  readonly coverage: (point: Vector2) => number
+  readonly acceptsSurface: (surface: SprayVehicle['currentSurface']) => boolean
+  readonly threshold: number
+}
+
+const PUDDLE_MATERIAL: WheelMaterial = { coverage: puddleCoverage, acceptsSurface: surface => surface === 'street', threshold: .35 }
+
+/** Examines only the canonical road quads around the vehicle contact index. */
+export class SurfaceContact {
   private readonly quads: readonly RoadRibbonQuad[]
-  constructor(private readonly geometry: TrackGeometry) {
+  constructor(private readonly geometry: TrackGeometry, private readonly material: WheelMaterial) {
     this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   }
 
-  private onWetRoad(point: Vector2, pathIndex: number): boolean {
+  private onMaterialRoad(point: Vector2, pathIndex: number): boolean {
     const count = this.quads.length
     if (!count) return false
     for (let offset = -4; offset <= 4; offset++) {
       const raw = Math.round(pathIndex) + offset
       const index = this.geometry.path.closed ? ((raw % count) + count) % count : raw
       const quad = this.quads[index]
-      if (quad && inRoadQuad(point, quad)) return true
+      if (quad && this.material.acceptsSurface(quad.surface) && inRoadQuad(point, quad)) return true
     }
     return false
   }
 
-  wheels(vehicle: SprayVehicle): readonly WetWheel[] {
-    if (!vehicle.grounded || vehicle.currentSurface !== 'street' || vehicle.structureRunId !== null ||
+  wheels(vehicle: SprayVehicle): readonly MaterialWheel[] {
+    if (!vehicle.grounded || !this.material.acceptsSurface(vehicle.currentSurface) || vehicle.structureRunId !== null ||
         vehicle.finishedAt !== null || vehicle.speed < 35) return []
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
-    const result: WetWheel[] = []
+    const result: MaterialWheel[] = []
     let index = 0
     for (const axle of [10, -10]) for (const side of [-1, 1] as const) {
       const point = { x: vehicle.x + c * axle - s * side * 7, y: vehicle.y + s * axle + c * side * 7 }
-      const coverage = puddleCoverage(point)
-      if (coverage > .35 && this.onWetRoad(point, vehicle.pathIndex)) result.push({ ...point, index, side, coverage })
+      const coverage = this.material.coverage(point)
+      if (coverage > this.material.threshold && this.onMaterialRoad(point, vehicle.pathIndex)) result.push({ ...point, index, side, coverage })
       index++
     }
     return result
   }
+}
+
+/** Existing rain contact uses the shared geometry and wheel policy. */
+export class PuddleContact extends SurfaceContact {
+  constructor(geometry: TrackGeometry) { super(geometry, PUDDLE_MATERIAL) }
 }
