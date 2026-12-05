@@ -38,6 +38,8 @@ test('High storm renders in a real night race and retains weather on replay', as
     expect(pixels.groundSnow).toBeGreaterThan(256 * 256 * .90)
     expect(pixels.actualGroundSnow).toBeGreaterThan(256 * 256 * .90)
     expect(pixels.snowEdgesMatch).toBe(true)
+    // The real atlas must contribute visible coverage beyond the uniform undercoat.
+    expect(pixels.texturedGroundPixels).toBeGreaterThan(256 * 256 * .02)
     expect(pixels.wetPixel).not.toEqual([40, 72, 48, 255])
     expect(pixels.wetPixel[3]).toBe(255)
     expect(pixels.wetOutside).toEqual([0, 0, 0, 0])
