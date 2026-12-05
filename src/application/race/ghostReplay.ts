@@ -1,4 +1,6 @@
 import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { PaintColor } from '@/domain/progression/carPaint'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { normalizeRouteKind, type CarId, type Track } from '@/domain/model'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -38,6 +40,8 @@ export interface GhostPose extends GhostFrame {
   readonly identity?: PlayerIdentity
   /** Nearby lineup cosmetic, not a recorded replay or physics property. */
   readonly paint?: PaintChoice
+  readonly skin?: VehicleSkinId
+  readonly neonColor?: PaintColor
 }
 export interface GhostStore {
   availableSetups?(track: Track): readonly GhostSetup[]

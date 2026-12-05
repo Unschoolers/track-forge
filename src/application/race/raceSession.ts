@@ -163,12 +163,13 @@ export interface RaceSessionPort {
   presentationState?(): RaceState | null
   nearbyGhosts?(): readonly GhostPose[]
   nearbyPaints?(): readonly { car: CarId; paint: PaintChoice }[]
+  nearbySkins?(): readonly { car: CarId; skin: import('@/domain/progression/vehicleSkins').VehicleSkinId }[]
   subscribe(listener: (snapshot: RaceSessionSnapshot) => void): Unsubscribe
   destroy(): void
 }
 
 export interface RaceSessionDependencies {
-  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices'>>) | undefined
+  readonly nearby?: (Pick<NearbyRace, 'update' | 'remotePoses' | 'recovered' | 'finish' | 'captureFinalFrame'> & Partial<Pick<NearbyRace, 'livePosition' | 'synchronizedElapsed' | 'paintChoices' | 'skinChoices'>>) | undefined
   readonly scoreStore: ScoreStore
   readonly random: RandomSource
   readonly feedback: FeedbackPort
@@ -715,6 +716,10 @@ export class RaceSession implements RaceSessionPort {
 
   nearbyPaints(): readonly { car: CarId; paint: PaintChoice }[] {
     return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.paintChoices?.() ?? [] : []
+  }
+
+  nearbySkins(): readonly { car: CarId; skin: import('@/domain/progression/vehicleSkins').VehicleSkinId }[] {
+    return this.current.setup?.mode === 'nearby' ? this.dependencies.nearby?.skinChoices?.() ?? [] : []
   }
 
   nearbyGhosts(): readonly GhostPose[] {

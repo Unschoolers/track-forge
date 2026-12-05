@@ -1,4 +1,5 @@
-import { isPaintColor, type PaintChoice } from '@/domain/progression/carPaint'
+import { isPaintColor, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId, type LightingMode } from '@/domain/model'
 import { NEARBY_START_GRID_SIZE } from '@/domain/race/startGrid'
 import { isPlayerIdentity, type PlayerIdentity } from '@/application/multiplayer/playerIdentity'
@@ -24,9 +25,9 @@ export interface LobbyPlayer {
 
 export type Control =
   | { type: 'prepare'; slot: number; laps: number; lighting: LightingMode; round?: number; protocolVersion?: number; cupIndex?: number; cupTotal?: number }
-  | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
+  | { type: 'ready'; car: CarId; identity: PlayerIdentity; paint?: PaintChoice; skin?: VehicleSkinId; neonColor?: PaintColor; round?: number; protocolVersion?: number; name?: string; accepted?: boolean; choice?: number }
   | { type: 'lobby'; round: number; revision: number; players: LobbyPlayer[] }
-  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[] }
+  | { type: 'lineup'; cars: (CarId | null)[]; identities: (PlayerIdentity | null)[]; positions: (number | null)[]; round?: number; names?: (string | null)[]; paints?: (PaintChoice | null)[]; skins?: (VehicleSkinId | null)[]; neonColors?: (PaintColor | null)[] }
   | { type: 'clock-probe'; round: number; probe: number }
   | { type: 'clock-reply'; round: number; probe: number; receivedAt: number; sentAt: number }
   | { type: 'ranking'; round: number; sequence: number; order: number[] }
@@ -72,6 +73,20 @@ export function validLineupPositions(
 
 function validPaint(value: unknown): value is PaintChoice {
   return value === 'factory' || isPaintColor(value)
+}
+
+function validSkin(value: unknown): value is VehicleSkinId {
+  return typeof value === 'string' && Object.hasOwn(VEHICLE_SKINS, value)
+}
+
+function validLineupSkins(skins: unknown, cars: readonly (CarId | null)[]): boolean {
+  return skins === undefined || Array.isArray(skins) && skins.length === MAX_PLAYERS &&
+    skins.every((skin, index) => cars[index] === null ? skin === null : skin === null || validSkin(skin))
+}
+
+function validLineupNeonColors(colors: unknown, cars: readonly (CarId | null)[]): boolean {
+  return colors === undefined || Array.isArray(colors) && colors.length === MAX_PLAYERS &&
+    colors.every((color, index) => cars[index] === null ? color === null : color === null || isPaintColor(color))
 }
 
 function validLineupPaints(paints: unknown, cars: readonly (CarId | null)[]): boolean {
@@ -151,6 +166,8 @@ function validPrepare(message: ControlRecord): boolean {
 function validReady(message: ControlRecord): boolean {
   return isCar(message.car) && isPlayerIdentity(message.identity) &&
     (message.paint === undefined || validPaint(message.paint)) &&
+    (message.skin === undefined || validSkin(message.skin)) &&
+    (message.neonColor === undefined || isPaintColor(message.neonColor)) &&
     validProtocolVersion(message.protocolVersion) &&
     (message.name === undefined || normalizeDisplayName(message.name) === message.name) &&
     ((message.accepted === undefined && message.choice === undefined) ||
@@ -166,7 +183,8 @@ function validLineup(message: ControlRecord): boolean {
   return identities.every((identity, index) => cars[index] === null
     ? identity === null : isPlayerIdentity(identity)) &&
     validLineupPositions(cars, positions) && validLineupNames(message.names, cars) &&
-    validLineupPaints(message.paints, cars)
+    validLineupPaints(message.paints, cars) && validLineupSkins(message.skins, cars) &&
+    validLineupNeonColors(message.neonColors, cars)
 }
 
 function validClockReply(message: ControlRecord): boolean {
