@@ -59,6 +59,9 @@ export class FallingRain {
       return {
         profile, carry: 0, random, seeded: false,
         emitter: scene.add.particles(0, 0, key, {
+          // CanvasTexture has a single __BASE frame. Explicit selection avoids
+          // Phaser 4.2.1 getFrame() falling through to GetRandom on an empty frame list.
+          frame: '__BASE',
           emitting: false, maxAliveParticles: profile.maxAlive, reserve: profile.maxAlive,
           radial: false, speedX: profile.speed * .19,
           speedY: () => profile.speed * (.85 + random() * .30),

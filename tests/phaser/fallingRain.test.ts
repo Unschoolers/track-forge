@@ -14,10 +14,12 @@ describe('weather particle quality budget', () => {
 })
 
 it('emits from above the viewport, advances only with the supplied clock and destroys both pools', () => {
+  const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
   const pools: { emit: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
   const scene = {
     textures: { exists: () => true },
-    add: { particles: () => {
+    add: { particles: (_x: number, _y: number, _texture: string, config: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig) => {
+      configs.push(config)
       const pool = { emit: vi.fn(), step: vi.fn(), destroy: vi.fn() }
       pools.push(pool)
       const emitter = { setDepth: () => emitter, setActive: () => emitter, setPosition: () => emitter,
@@ -28,6 +30,7 @@ it('emits from above the viewport, advances only with the supplied clock and des
   } as unknown as Phaser.Scene
   const camera = { width: 800, height: 400, zoom: 2, scrollX: 10, scrollY: 20 } as Phaser.Cameras.Scene2D.Camera
   const rain = new FallingRain(scene, 1, 'high', true)
+  expect(configs.map(config => config.frame)).toEqual(['__BASE', '__BASE'])
   rain.render(camera, 1, 0, 0)
   const seeded = pools.map(pool => pool.emit.mock.calls.length)
   expect(seeded.every(count => count > 0)).toBe(true)

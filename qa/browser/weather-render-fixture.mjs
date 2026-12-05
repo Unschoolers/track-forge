@@ -28,8 +28,10 @@ function verifyNativeRain(scene) {
   const rain = new FallingRain(scene, 1, 'high', true)
   const previous = Math.random
   let randomCalls = 0
+  let randomStack = null
   Math.random = () => {
     randomCalls++
+    if (randomStack === null) randomStack = new Error('Unexpected global RNG draw from rain').stack
     return .5
   }
   try {
@@ -38,7 +40,7 @@ function verifyNativeRain(scene) {
     rain.render(scene.cameras.main, 1, 0, 0)
     rain.render(scene.cameras.main, 1, 0, .1)
     rain.render(scene.cameras.main, 1, 0, .1)
-    return randomCalls
+    return { randomCalls, randomStack }
   } finally {
     Math.random = previous
     rain.destroy()
@@ -77,7 +79,7 @@ export async function verifyStormRendering() {
                     mirrored: sample(gl, 100, 160),
                     maskGap: sample(gl, 180, 40),
                     maskRoad: sample(gl, 180, 160),
-                    randomCalls: verifyNativeRain(this),
+                    ...verifyNativeRain(this),
                   }
                   resolve(result)
                 } catch (error) { reject(error) }
