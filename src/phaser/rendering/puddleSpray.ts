@@ -74,11 +74,11 @@ export class WheelMaterialSpray {
           if (particle) this.appearance.set(particle, { size: this.size, opacity: this.opacity })
           return this.size
         },
-        onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.size ?? value) * (snow ? 1 + 1.8 * cloudExpansion(t) : 1 - t * .75),
+        onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.size ?? value) * (snow ? 1 + .65 * cloudExpansion(t) : 1 - t * .75),
       },
       alpha: { onEmit: () => this.opacity, onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.opacity ?? value) * (snow ? cloudOpacity(t) : 1 - t) },
       rotate: () => this.angle,
-    }).setDepth(WORLD_RENDER_DEPTH.lowerRaceEffect + .02).setActive(false)
+    }).setDepth(snow ? WORLD_RENDER_DEPTH.lowerVehicle - .1 : WORLD_RENDER_DEPTH.lowerRaceEffect + .02).setActive(false)
   }
 
   render(vehicles: readonly RaceVehicle[], deltaSeconds: number): void {
@@ -124,10 +124,10 @@ export class WheelMaterialSpray {
       const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
       const vx = (-c * back - s * side) * (snow ? .52 : 1) + wind
       const vy = (-s * back + c * side) * (snow ? .52 : 1)
-      this.size = (snow ? .18 + strength * .32 + drift * .12 : .27 + strength * .48) * (.7 + this.random() * .6)
-      this.opacity = (.45 + strength * .45) * (this.night ? .8 : 1)
+      this.size = (snow ? .12 + strength * .20 + drift * .07 : .27 + strength * .48) * (.7 + this.random() * .6)
+      this.opacity = (snow ? .30 + strength * .30 : .45 + strength * .45) * (this.night ? .8 : 1)
       this.angle = snow ? this.random() * 360 : Math.atan2(vy, vx) * 180 / Math.PI
-      this.emitter.setParticleLifespan(snow ? 950 + strength * 650 + this.random() * 300 : 240 + strength * 190 + this.random() * 90)
+      this.emitter.setParticleLifespan(snow ? 450 + strength * 350 + this.random() * 150 : 240 + strength * 190 + this.random() * 90)
       const drop = this.emitter.emitParticleAt(wheel.x, wheel.y, 1)
       if (drop) { drop.velocityX = vx; drop.velocityY = vy }
     }
