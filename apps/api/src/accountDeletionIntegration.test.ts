@@ -272,6 +272,11 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
     seed('tracks', { id: publicTrackVoteId(owner), kind: 'public-track-vote', trackId, userId: owner, epoch: trackId, value: 1 })
   }
   for (const trackId of ownedTracks) seed('tracks', { id: 'published', kind: 'public-track', trackId, userId: owner })
+  const permanentCode = 'ABCDE'
+  seed('tracks', { id: 'public-code-index', trackId: 'public-code:' + permanentCode, kind: 'public-track-code-index',
+    code: permanentCode, ownerTrackId: ownedTracks[0], userId: owner })
+  seed('tracks', { id: 'public-code-claim', trackId: ownedTracks[0], kind: 'public-track-code-claim',
+    code: permanentCode, userId: owner })
   failDelete.add(owner + ':progress')
   now += DELETION_GRACE_MS
   const before = mutations()
@@ -295,6 +300,11 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
     expect(rows.tracks.has(trackId + ':' + publicTrackVoteId(owner))).toBe(false)
   }
   expect(ownedTracks.every(trackId => !rows.tracks.has(trackId + ':published'))).toBe(true)
+  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index'))
+    .toMatchObject({ code: permanentCode, kind: 'public-track-code-index' })
+  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index')).not.toHaveProperty('ownerTrackId')
+  expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index')).not.toHaveProperty('userId')
+  expect(rows.tracks.has(ownedTracks[0] + ':public-code-claim')).toBe(false)
   expect((await personalSyncHandler(request(ownerToken, {}), context)).status).toBe(410)
 
   failDelete.clear()

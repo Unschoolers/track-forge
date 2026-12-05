@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { digest } from './trackBackup.js'
 import type { Container } from '@azure/cosmos'
 import { HttpError } from './http.js'
-import { TrackMarketplace, publicTrackId, publicTrackVoteScore, listPublicTrackRows, reservePublicTrackCode, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
+import { TrackMarketplace, publicTrackId, publicTrackVoteScore, listPublicTrackRows, reservePublicTrackCode, backfillPublicTrackDiscovery, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
 import { creatorSafetyKey } from './publicContentSafety.js'
 import { encodeContent } from './compressedContent.js'
 
@@ -234,6 +234,34 @@ it('recovers when an index create commits but its response is lost before the cl
   const recovered = await reservePublicTrackCode(container, 'track-retry', 'owner')
   expect(documents.get('track-retry:public-code-claim')).toMatchObject({ code: recovered, userId: 'owner' })
   await expect(reservePublicTrackCode(container, 'track-retry', 'different-owner', recovered)).rejects.toThrow('Invalid public track code claim.')
+})
+
+it('backfills legacy listings by bounded resumable pages without skipping a page tail', async () => {
+  const legacyRows = ['one', 'two', 'three'].map((key, index): PublicTrackRow => {
+    const trackId = digest(key)
+    return { id: 'published', trackId, userId: 'owner-' + key, localTrackId: key, kind: 'public-track', revision: digest(content),
+      name: 'Old name', author: 'Creator', authorVerified: false, publishedAt: index, _etag: String(index), payload: encodeContent(content, 6_000_000) }
+  })
+  const calls: { options?: { maxItemCount: number; continuationToken?: string } }[] = []
+  const container = { items: { query: vi.fn((_spec: unknown, options: { maxItemCount: number; continuationToken?: string }) => {
+    calls.push({ options })
+    let fetched = false
+    return { hasMoreResults: () => !fetched, fetchNext: async () => {
+      fetched = true
+      const start = options.continuationToken === 'after-two' ? 2 : 0
+      const resources = legacyRows.slice(start, start + options.maxItemCount)
+      return { resources, ...(start + resources.length < legacyRows.length ? { continuationToken: 'after-two' } : {}) }
+    } }
+  }) } } as unknown as Container
+  const validate = vi.fn(async () => ({ valid: true as const, track: validatedTrack, name: 'Harbor', routeKind: 'circuit',
+    signatureVerified: true, signedReply: true, creatorGhostVerified: true,
+    preview: { environmentId: 'desert' as const, closed: true, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] } }))
+  const first = await backfillPublicTrackDiscovery(container, 2, false, undefined, validate)
+  expect(first).toMatchObject({ inspected: 2, updated: 2, skipped: 0, cursor: 'after-two' })
+  const second = await backfillPublicTrackDiscovery(container, 2, false, first.cursor, validate)
+  expect(second).toMatchObject({ inspected: 1, updated: 1, skipped: 0 })
+  expect(second).not.toHaveProperty('cursor')
+  expect(calls.map(call => call.options)).toEqual([{ maxItemCount: 2 }, { maxItemCount: 2, continuationToken: 'after-two' }])
 })
 
 it('enforces creator blocks on listing, direct downloads and votes without affecting other viewers', async () => {

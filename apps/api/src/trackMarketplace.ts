@@ -114,6 +114,19 @@ function exportedTrackId(content: string): string {
   if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new HttpError(400, 'Invalid track metadata.')
   return id
 }
+type ReadyPublication = Extract<Awaited<ReturnType<typeof validatePublication>>, { valid: true }>
+async function preparePublication(validate: typeof validatePublication, content: string, localTrackId: string,
+  accountName?: string | null): Promise<{ readonly author: string; readonly authorVerified: boolean; readonly validation: ReadyPublication; readonly discovery: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'> }> {
+  const validation = await validate(content)
+  if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
+  if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
+  if (exportedTrackId(content) !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
+  const trusted = accountName ? normalizeDisplayName(accountName) : undefined
+  const creatorName = normalizeDisplayName(validation.track.creator?.name.normalize('NFKC'))
+  return { validation, author: creatorName ?? trusted ?? 'Unknown creator', authorVerified: Boolean(creatorName && trusted && creatorName === trusted),
+    discovery: { name: validation.track.name.trim().slice(0, 128), ghostTime: validation.track.creatorChallenge?.time,
+      tags: normalizeTrackTags(validation.track.tags) } }
+}
 
 /** Authenticated public catalog operations. Public content contains only rows explicitly published by their owner. */
 export class TrackMarketplace {
@@ -149,17 +162,9 @@ export class TrackMarketplace {
   }
   async publish(userId: string, localTrackId: string, content: string, now: number, accountName?: string | null): Promise<PublicTrackListing> {
     if (await this.safety?.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Your access to public publishing is suspended.')
-    const validation = await this.validate(content)
-    if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
-    if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
-    const track = validation.track
-    if (exportedTrackId(content) !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
-    const trusted = accountName ? normalizeDisplayName(accountName) : undefined
-    const creatorName = normalizeDisplayName(track.creator?.name.normalize('NFKC'))
-    const author = creatorName ?? trusted ?? 'Unknown creator'
-    const discovery = { name: track.name.trim().slice(0, 128), ghostTime: track.creatorChallenge?.time, tags: normalizeTrackTags(track.tags) }
-    const row = await this.store.publish(userId, localTrackId, content, author,
-      Boolean(creatorName && trusted && creatorName === trusted), now, validation.preview, discovery)
+    const prepared = await preparePublication(this.validate, content, localTrackId, accountName)
+    const row = await this.store.publish(userId, localTrackId, content, prepared.author,
+      prepared.authorVerified, now, prepared.validation.preview, prepared.discovery)
     if (row.revision !== digest(content)) throw new Error('Published track revision mismatch.')
     return listing(row, userId)
   }
