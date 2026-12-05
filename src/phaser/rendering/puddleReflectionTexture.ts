@@ -7,6 +7,8 @@ import { getTrackEnvironment } from '@/presentation/environments'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
 import { planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
 import type { MaskPlan } from '@/presentation/wetRoadMask'
+import { buildLampPosts, type LampPost } from './lampPostRenderer'
+import { lampMirrorSegment } from '@/presentation/puddleReflections'
 
 type AuthoredScenery = Pick<Track, 'trees' | 'scenery'>
 
@@ -41,12 +43,30 @@ function paintReflection(context: CanvasRenderingContext2D, reflection: PuddleRe
   context.restore()
 }
 
+function paintLampMirror(context: CanvasRenderingContext2D, lamp: LampPost, night: boolean): void {
+  const segment = lampMirrorSegment(lamp.position, lamp.roadAnchor, lamp.height)
+  context.save()
+  context.lineCap = 'round'
+  context.strokeStyle = night ? '#9ca8b4' : '#677985'
+  context.lineWidth = 3.4
+  context.beginPath()
+  context.moveTo(segment.base.x, segment.base.y)
+  context.lineTo(segment.tip.x, segment.tip.y)
+  context.stroke()
+  context.fillStyle = night ? '#ffe4a3' : '#d8dde0'
+  context.beginPath()
+  context.arc(segment.tip.x, segment.tip.y, 4, 0, Math.PI * 2)
+  context.fill()
+  context.restore()
+}
+
 /** One static, low-resolution atlas of actual reflected scenery artwork.
  * The wet-road shader performs clipping, ripple distortion and blending. */
 export function createPuddleReflectionTexture(scene: Phaser.Scene, key: string, plan: MaskPlan,
   geometry: TrackGeometry, track: AuthoredScenery, environment: TrackEnvironmentId, night: boolean, maxSize: number): string | undefined {
   const reflections = planPuddleReflections(geometry.ribbon, reflectionSources(track, environment))
-  if (!reflections.length) return undefined
+  const lamps = buildLampPosts(geometry).filter(lamp => !lamp.bridge)
+  if (!reflections.length && !lamps.length) return undefined
   const scale = Math.min(1, maxSize / Math.max(plan.width, plan.height))
   const width = Math.max(1, Math.floor(plan.width * scale))
   const height = Math.max(1, Math.floor(plan.height * scale))
@@ -56,6 +76,7 @@ export function createPuddleReflectionTexture(scene: Phaser.Scene, key: string, 
   const sx = width / plan.extent.x, sy = height / plan.extent.y
   context.setTransform(sx, 0, 0, sy, -plan.origin.x * sx, -plan.origin.y * sy)
   for (const reflection of reflections) paintReflection(context, reflection, night)
+  for (const lamp of lamps) paintLampMirror(context, lamp, night)
   texture.refresh()
   return key
 }

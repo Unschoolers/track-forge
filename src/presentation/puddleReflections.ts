@@ -73,3 +73,17 @@ export function planPuddleReflections(ribbon: readonly RoadRibbonSample[], sourc
   }
   return result
 }
+
+/** Top-down reflection of the actual roadside pole, projected inward from
+ * the asphalt edge. This is separate from the lamp's additive light halo. */
+export function lampMirrorSegment(position: Vector2, roadAnchor: Vector2, height: number): { base: Vector2; tip: Vector2 } {
+  const dx = roadAnchor.x - position.x, dy = roadAnchor.y - position.y
+  const distance = Math.max(.001, Math.hypot(dx, dy))
+  const x = dx / distance, y = dy / distance
+  // roadAnchor is eight units from the centre line. Mirror the fixture
+  // inward from the road edge rather than projecting a light blob at it.
+  const edge = HALF_ROAD - 8
+  const base = { x: roadAnchor.x - x * edge, y: roadAnchor.y - y * edge }
+  const length = height * 1.7
+  return { base, tip: { x: base.x + x * length, y: base.y + y * length } }
+}
