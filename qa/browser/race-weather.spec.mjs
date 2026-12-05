@@ -23,7 +23,7 @@ test('High storm renders in a real night race and retains weather on replay', as
   await setup.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.state?.elapsed ?? 0), { timeout: 20_000 }).toBeGreaterThan(1)
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0), { timeout: 20_000 }).toBeGreaterThan(1)
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()
