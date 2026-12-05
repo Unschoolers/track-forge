@@ -1,6 +1,6 @@
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
-export function wetRoadFragment(high: boolean, lightCount: number): string {
+export function wetRoadFragment(high: boolean, lightCount: number, scenery = false): string {
   const lights = Array.from({ length: lightCount }, (_, i) => 'uniform vec4 light' + i + ';').join('\n')
   const contributions = Array.from({ length: lightCount }, (_, i) => 'reflections += reflection(light' + i + ', world, n);').join('\n')
   return `
@@ -8,6 +8,7 @@ precision highp float;
 varying vec2 outTexCoord;
 uniform sampler2D roadMask;
 uniform sampler2D roadNormals;
+${scenery ? 'uniform sampler2D sceneryReflection;' : ''}
 uniform vec2 worldOrigin;
 uniform vec2 worldExtent;
 uniform vec2 viewAxis;
@@ -71,9 +72,20 @@ void main() {
   // Preserve dry-road detail away from lights, but let illuminated wet patches
   // carry stronger contrast rather than dimming all highlights equally.
   float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
-  vec3 wetColor = sky * (.35 + pool * .48) + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
+  vec3 reflectedBase = sky * (.35 + pool * .48);
+  float sceneryWeight = 0.0;
+  ${scenery ? `
+  // Reflect actual surroundings in irregular pools, not over the whole road.
+  float puddle = smoothstep(.48, .86, pool * (.87 + .13 * cos(world.y * .047 + world.x * .013)));
+  vec2 reflectionUV = outTexCoord + vec2(n.x, -n.y) * 5.0 / worldExtent;
+  vec4 objectReflection = texture2D(sceneryReflection, reflectionUV);
+  sceneryWeight = puddle * objectReflection.a * .92;
+  vec3 objectColor = objectReflection.rgb / max(objectReflection.a, .01);
+  reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
+  ` : ''}
+  vec3 wetColor = reflectedBase + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
   wetColor += vec3(.58,.75,.90) * ring * .10;
-  float alpha = mask.a * wetness * min(.88, .36 + pool * .32 + lightEnergy * .25);
+  float alpha = mask.a * wetness * min(.88, .36 + pool * .32 + lightEnergy * .25 + sceneryWeight * .18);
   gl_FragColor = vec4(clamp(wetColor, 0.0, 1.0) * alpha, alpha);
 }`;
 }

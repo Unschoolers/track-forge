@@ -49,6 +49,9 @@ test('wet-road reflection follows top-left world coordinates and native rain doe
   // A red brake light at world y=40 must not reflect at y=160.
   expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
   expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
+  // The day reflection must show authored green scenery at its actual world location.
+  expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
+  expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
   expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
   expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
   expect(pixels.randomCalls, pixels.randomStack ?? 'Rain must not consume the global RNG').toBe(0)

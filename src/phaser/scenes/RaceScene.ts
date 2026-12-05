@@ -239,6 +239,7 @@ export class RaceScene extends Phaser.Scene {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
       environment: normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId),
       reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+      track: this.snapshot?.currentTrack ?? undefined,
     })
   }
 
