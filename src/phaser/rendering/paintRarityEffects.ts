@@ -125,7 +125,7 @@ export class PaintRarityEffects {
         frame: '__BASE', emitting: false, radial: false,
         maxAliveParticles: this.budget, reserve: this.budget,
         speedX: 0, speedY: 0, lifespan: 520,
-        scale: { onEmit: () => .13 + this.random() * .10, onUpdate: (_particle, _key, t, value) => value * (1 - t * .025) },
+        scale: () => .13 + this.random() * .10,
         alpha: { onEmit: () => 1, onUpdate: (_particle, _key, t) => (1 - t) * (.78 + .22 * Math.cos(t * 12)) },
         rotate: () => this.random() * 360,
       }).setDepth((upper ? WORLD_RENDER_DEPTH.upperRaceEffect : WORLD_RENDER_DEPTH.lowerRaceEffect) + .03).setActive(false)
