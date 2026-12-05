@@ -31,6 +31,7 @@ export interface TrackLibraryActions {
 export interface TrackLibraryViewState {
   readonly searchQuery: string
   readonly searchOpen?: boolean
+  readonly filtersOpen?: boolean
   readonly filter: 'all' | 'favorites'
   readonly scope?: 'all' | 'mine' | 'downloaded'
   readonly scrollTop?: number
@@ -46,6 +47,7 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
   return {
     searchQuery: search?.value ?? '',
     searchOpen: search ? !search.hidden : false,
+    filtersOpen: modal.querySelector('[data-action="library-discovery-toggle"]')?.getAttribute('aria-expanded') === 'true',
     filter: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed') === 'true'
       ? 'favorites'
       : 'all',
@@ -349,7 +351,27 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   updateScopeButtons()
   updateFavoriteButton()
   const count = element('p', 'track-library-count')
-  toolbar.append(scopeControls, count, searchToggle, search)
+  const discovery = element('div', 'track-library-discovery')
+  discovery.id = 'track-library-discovery'
+  discovery.hidden = !initial?.filtersOpen
+  const discoveryToggle = iconAction('More filters', 'filter', 'library-discovery-toggle', () => {
+    discovery.hidden = !discovery.hidden
+    updateDiscoveryToggle()
+  }, 'track-library-search-toggle track-library-discovery-toggle')
+  discoveryToggle.setAttribute('aria-controls', discovery.id)
+  const updateDiscoveryToggle = () => {
+    const active = Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
+    discoveryToggle.setAttribute('aria-expanded', String(!discovery.hidden))
+    discoveryToggle.setAttribute('aria-label', active ? `More filters (${active} active)` : 'More filters')
+    discoveryToggle.title = discoveryToggle.getAttribute('aria-label') ?? 'More filters'
+    discoveryToggle.classList.toggle('active', active > 0)
+  }
+  const changeDiscovery = () => {
+    view.page = 0
+    updateDiscoveryToggle()
+    onChange()
+  }
+  toolbar.append(scopeControls, count, discoveryToggle, searchToggle, search, discovery)
 
   const environments = [...new Set([...state.tracks, ...OFFICIAL_TRACKS].map(track => normalizeTrackEnvironmentId(track.environmentId)))]
   const environment = document.createElement('select')
@@ -358,13 +380,13 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   environment.append(new Option('All environments', 'all'), ...environments.map(id => new Option(id.replaceAll('-', ' '), id)))
   environment.value = environments.some(id => id === view.environment) ? view.environment : 'all'
   view.environment = environment.value
-  environment.addEventListener('change', () => { view.environment = environment.value; view.page = 0; onChange() })
+  environment.addEventListener('change', () => { view.environment = environment.value; changeDiscovery() })
   const duration = document.createElement('select')
   duration.className = 'track-library-ghost-duration'
   duration.setAttribute('aria-label', 'Filter by ghost duration')
   for (const [value, label] of [['all', 'Any ghost'], ['short', 'Short · under 60s'], ['medium', 'Medium · 60–180s'], ['long', 'Long · over 180s']] as const) duration.add(new Option(label, value))
   duration.value = view.ghostDuration
-  duration.addEventListener('change', () => { view.ghostDuration = duration.value as MutableLibraryView['ghostDuration']; view.page = 0; onChange() })
+  duration.addEventListener('change', () => { view.ghostDuration = duration.value as MutableLibraryView['ghostDuration']; changeDiscovery() })
   const tagControls = element('div', 'track-library-tags')
   tagControls.setAttribute('role', 'group')
   tagControls.setAttribute('aria-label', 'Filter by tags')
@@ -380,15 +402,15 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
       if (view.tags.has(tag.id)) view.tags.delete(tag.id)
       else if (view.tags.size < 3) view.tags.add(tag.id)
       updateTags()
-      view.page = 0
-      onChange()
+      changeDiscovery()
     }, 'track-library-filter-button track-library-tag-filter')
     control.dataset.tag = tag.id
     tags.set(tag.id, control)
     tagControls.append(control)
   }
   updateTags()
-  toolbar.append(environment, duration, tagControls)
+  discovery.append(environment, duration, tagControls)
+  updateDiscoveryToggle()
   const pager = element('nav', 'track-library-pager')
   pager.setAttribute('aria-label', 'Track pages')
   const previousPage = button('Previous', 'library-page-previous', () => { view.page = Math.max(0, view.page - 1); onChange() })
@@ -434,7 +456,12 @@ export function createTrackLibraryModal(
   const libraryContent = element('div', 'track-library-content')
   const list = element('div', 'track-list')
   list.setAttribute('aria-live', 'polite')
-  const controls = createTrackLibraryControls(state, initialViewState, () => renderTracks())
+  const controls = createTrackLibraryControls(state, initialViewState, () => {
+    renderTracks()
+    // An explicit filter or page change starts a new result view. Reset the
+    // previous scroll offset before comparing populated and empty layouts.
+    frame.body.scrollTop = 0
+  })
   const { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view } = controls
   libraryContent.append(toolbar, list)
 
