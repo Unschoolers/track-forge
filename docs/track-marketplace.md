@@ -36,3 +36,23 @@ Public discovery reuses the Track Garage's two-column grid, track-card identity,
 The marketplace supports server-side case-insensitive substring search by circuit name or author (`q`, up to 128 characters), before pagination in both New and Top. Changing search or sort starts a new page sequence. Own publications remain visible with their vote totals, but downloading them is forbidden by the API and omitted from the UI. Top retains the indexed ranking phases; production query diagnostics include the operation, status, substatus and activity ID without logging credentials, search text or user data.
 
 Both sort modes and search use at most 25 metadata rows per page. Top advances through positive, neutral (including legacy missing scores) and negative phases using Cosmos continuation tokens. Empty SDK pages are resumed without treating a genuine query exception as success. The client replaces the previous page's tiles rather than accumulating the entire catalog in the DOM; Previous/Next keep only cursor history. A ranking refresh after voting restarts at page one. No full catalog scan.
+
+## Track discovery
+
+Published tracks receive a server-reserved five-character uppercase
+alphanumeric code, separate from the existing internal ID and export
+signature. A code stays with the publication across updates and unpublishing;
+its reservation is never reassigned to another track. Unpublished local
+tracks do not need a code. Downloads retain the marketplace code in their local
+library metadata without changing the signed source.
+
+The marketplace and local library can filter by environment, one of the shared
+track tags and ghost duration. A track can have up to three preset tags.
+Duration uses an actual saved ghost: Short is under 60 seconds, Medium is
+60 through 180 seconds, and Long is over 180 seconds. Tracks with no saved
+ghost do not match a duration filter. The marketplace applies filters before
+pagination; local results are paged to keep large libraries responsive.
+
+Discovery metadata is independent of physics and existing score or ghost keys.
+A Save As copy is a new track and must not inherit the source publication code.
+The existing publication and account deletion rules continue to apply.

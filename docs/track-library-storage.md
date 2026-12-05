@@ -31,3 +31,13 @@ Normal startup remains fail-visible when a persisted track cannot be decoded. Th
 ## Verification
 
 Check large imported libraries beyond 5 MiB, migration and reload, transaction aborts, IDs/revisions, and retry without false success. Verify explicit-save and cancel behavior, share acknowledgement timing and production startup. The original Android quota error is still unconfirmed.
+
+## Discovery metadata
+
+Tracks may store up to three known descriptive tags and, for a marketplace
+publication or download, its five-character discovery code. These optional
+fields do not replace the internal ID and must not change the race revision or
+invalidate saved ghosts. A copied track retains descriptive tags but receives
+no publication code. Missing fields in older tracks remain valid. Codes from
+untrusted imported files are not treated as marketplace assignments; the
+marketplace supplies the code separately after validating the download.
