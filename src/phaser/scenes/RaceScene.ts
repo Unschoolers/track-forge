@@ -195,7 +195,7 @@ export class RaceScene extends Phaser.Scene {
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
       weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
-    this.createVehicleLayers(this.snapshot)
+    this.createVehicleLayers(this.snapshot, night)
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
@@ -227,7 +227,7 @@ export class RaceScene extends Phaser.Scene {
     this.bindRaceSceneLifecycle()
   }
 
-  private createVehicleLayers(snapshot: AppSnapshot): void {
+  private createVehicleLayers(snapshot: AppSnapshot, night: boolean): void {
     this.shadowGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
@@ -238,7 +238,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, this.snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia('(prefers-reduced-motion: reduce)').matches, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'))
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'))
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
