@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyMaterial, materialPatches } from '@/presentation/surfaceMaterial'
+import { applyMaterial, groundSnowBanks, materialPatches } from '@/presentation/surfaceMaterial'
 
 describe('shared surface weathering', () => {
   it('stamps the supplied artwork into the clipped snow material', () => {
     const drawImage = vi.fn()
-    const context = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), drawImage, globalAlpha: 1 } as unknown as CanvasRenderingContext2D
+    const context = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })), fillRect: vi.fn(), drawImage, globalAlpha: 1 } as unknown as CanvasRenderingContext2D
     const image = {} as CanvasImageSource
     applyMaterial(context, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'road', snowImage: image })
     expect(drawImage).toHaveBeenCalled()
+    expect(context.fillRect).toHaveBeenCalledBefore(drawImage)
     expect(drawImage.mock.calls.every(call => call[0] === image)).toBe(true)
     expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(4)
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
@@ -30,6 +31,22 @@ describe('shared surface weathering', () => {
     expect(patches).toEqual(materialPatches(area, options))
     expect(patches).not.toEqual(materialPatches(area, { ...options, seed: 2 }))
     expect(patches.some(p => p.radiusX > 20 && p.radiusY > 10)).toBe(true)
+  })
+  it('places broad deterministic ground banks without hard tile edges', () => {
+    const area = { x: 0, y: 0, width: 256, height: 256 }
+    const banks = groundSnowBanks(area, 17)
+    expect(banks).toHaveLength(4)
+    expect(banks).toEqual(groundSnowBanks(area, 17))
+    expect(banks).not.toEqual(groundSnowBanks(area, 18))
+    for (const bank of banks) {
+      const radius = Math.max(bank.radiusX, bank.radiusY)
+      expect(bank.radiusX * 2).toBeGreaterThan(90)
+      expect(bank.x - radius).toBeGreaterThan(0)
+      expect(bank.y - radius).toBeGreaterThan(0)
+      expect(bank.x + radius).toBeLessThan(area.width)
+      expect(bank.y + radius).toBeLessThan(area.height)
+    }
+    expect(groundSnowBanks({ ...area, width: 0 })).toEqual([])
   })
   it('makes a denser, sprite-scale deposit while keeping the same material contract', () => {
     const area = { x: 256, y: 0, width: 256, height: 256 }

@@ -58,6 +58,40 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
   return patches
 }
 
+/** A few broad, softly feathered banks per cached ground tile. Their support
+ * stays inside the tile so neighboring variants cannot create hard seams. */
+export function groundSnowBanks(area: MaterialArea, seed = 0x61c88647): readonly MaterialPatch[] {
+  const size = Math.min(area.width, area.height)
+  if (!(size > 0) || !Number.isFinite(area.width + area.height)) return []
+  const random = createRainRandom(seed ^ 0x5b1d3f27)
+  return Array.from({ length: 4 }, (_, index) => ({
+    x: area.x + area.width * (.25 + (index % 2) * .5 + (random() - .5) * .04),
+    y: area.y + area.height * (.25 + Math.floor(index / 2) * .5 + (random() - .5) * .04),
+    radiusX: size * (.19 + random() * .035),
+    radiusY: size * (.14 + random() * .06),
+    angle: random() * Math.PI,
+    opacity: .70 + random() * .23,
+  }))
+}
+
+/** Restore the soft coverage that existed before the authored atlas. The
+ * artwork adds surface detail, but its transparent gutters cannot erase snow. */
+function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, night: boolean, strength: number, scaleX = 1, scaleY = 1): void {
+  const color = night ? '155,183,211' : '225,239,248'
+  const opacity = patch.opacity * strength
+  context.save()
+  context.translate(patch.x, patch.y)
+  context.rotate(patch.angle)
+  context.scale(patch.radiusX * scaleX, patch.radiusY * scaleY)
+  const gradient = context.createRadialGradient(0, 0, .12, 0, 0, 1)
+  gradient.addColorStop(0, 'rgba(' + color + ',' + opacity + ')')
+  gradient.addColorStop(.68, 'rgba(' + color + ',' + opacity * .85 + ')')
+  gradient.addColorStop(1, 'rgba(' + color + ',0)')
+  context.fillStyle = gradient
+  context.fillRect(-1, -1, 2, 2)
+  context.restore()
+}
+
 type MaterialPainter = (context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions) => void
 
 function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
@@ -77,6 +111,13 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     [0, 750, 630, 380], [700, 750, 500, 380],
   ] as const
   const patches = materialPatches(area, options)
+  if (options.surface === 'ground') {
+    for (const bank of groundSnowBanks(area, options.seed)) paintSnowBase(context, bank, options.night, 1)
+  }
+  for (const patch of patches) {
+    if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
+    else paintSnowBase(context, patch, options.night, options.surface === 'ground' ? .35 : .65)
+  }
   for (const [index, patch] of patches.entries()) {
     const [x, y, width, height] = cells[index % cells.length]!
     context.save()
