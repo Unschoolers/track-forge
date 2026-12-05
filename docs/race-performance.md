@@ -1,5 +1,7 @@
 # Race performance baseline
 
+Options → Display → Show FPS enables a compact live frame-rate indicator during races. It is off by default, persists across sessions, and samples browser animation frames once per second while the race is running. It stops sampling on pause, when the page is hidden, and when the HUD is destroyed. The indicator is a live approximation, not a substitute for frame interval percentiles or GPU profiling.
+
 ## Imported track editor profiling
 
 Use the opt-in SSR profiler to separate JSON import, domain geometry, terrain
