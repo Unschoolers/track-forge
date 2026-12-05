@@ -35,9 +35,15 @@ test('shares a saved creator ghost and opens the imported challenge with its lap
   const download = page.waitForEvent('download')
   await garage.getByRole('button', { name: `Share ${OWNED_TRACK_NAME}`, exact: true }).click()
   await page.getByRole('button', { name: 'EXPORT', exact: true }).click()
-  const challengeContent = await readFile(await (await download).path(), 'utf8')
+  const downloaded = await download
+  expect(downloaded.suggestedFilename()).toMatch(/\.trackforge$/)
+  const challengeContent = await readFile(await downloaded.path(), 'utf8')
   const challenge = JSON.parse(challengeContent)
+  expect(challenge.format).toBe('trackforge-track')
   expect(challenge.formatVersion).toBe(2)
+  expect(challenge.track.name).toBe(OWNED_TRACK_NAME)
+  expect(challenge.track.points.length).toBeGreaterThan(8)
+  expect(challenge.track.terrain).toBeDefined()
   expect(challenge.signature).toMatchObject({ algorithm: 'ECDSA-P256-SHA256' })
   expect(challenge.track.creatorChallenge).toMatchObject({ car: 'blue', time: 31.5, laps: 1 })
   await garage.locator('input[type="file"]').setInputFiles({

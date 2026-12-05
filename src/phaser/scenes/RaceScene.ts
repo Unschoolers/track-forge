@@ -69,6 +69,7 @@ import {
   type BridgeDeckOcclusion,
 } from '@/phaser/rendering/bridgeRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
+import { preloadSnowDeposits } from '@/phaser/rendering/snowRoadMaterial'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
 import { weatherDefinition } from '@/domain/race/weather'
@@ -141,6 +142,7 @@ export class RaceScene extends Phaser.Scene {
   preload(): void {
     const snapshot = this.controller.snapshot()
     const track = snapshot.currentTrack
+    preloadSnowDeposits(this, this.raceSession.snapshot().setup?.weather)
     if (track) preloadWetRoadNormal(this, normalizeTrackEnvironmentId(track.environmentId), this.raceSession.snapshot().setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
     const config = raceSunConfig(window.location.search,
       this.raceSession.snapshot().setup?.lighting === 'night',

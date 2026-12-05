@@ -2039,6 +2039,33 @@ describe('AppController', () => {
 })
 
 describe('scenery persistence', () => {
+  it('preserves authored scenery through environment changes and undo/redo before an explicit save', () => {
+    const original = createStarterTrack(asTrackId('theme-round-trip'), 1)
+    const { controller, trackStore } = setup(original)
+    try {
+      controller.dispatch({ type: 'open-editor' })
+      controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId: 'cityscape' } })
+      const placed = { kind: 'city-bus-stop' as const, x: 40, y: 40 }
+      const moved = { ...placed, x: 86, y: 9 }
+      controller.dispatch({ type: 'editor', command: { type: 'add-scenery-prop', prop: placed } })
+      controller.dispatch({ type: 'editor', command: { type: 'move-scenery-prop', index: 0, position: { x: moved.x, y: moved.y } } })
+      expect(controller.snapshot().editor.scenery).toEqual([moved])
+      controller.dispatch({ type: 'editor', command: { type: 'undo' } })
+      expect(controller.snapshot().editor.scenery).toEqual([placed])
+      controller.dispatch({ type: 'editor', command: { type: 'redo' } })
+      expect(controller.snapshot().editor.scenery).toEqual([moved])
+      for (const environmentId of ['desert', 'cityscape'] as const) {
+        controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId } })
+        expect(controller.snapshot().editor.scenery).toEqual([moved])
+      }
+      expect(trackStore.find(original.id)?.scenery ?? []).toEqual([])
+      controller.dispatch({ type: 'save-current-track' })
+      expect(trackStore.find(original.id)).toMatchObject({ environmentId: 'cityscape', scenery: [moved] })
+    } finally {
+      controller.destroy()
+    }
+  })
+
   it('saves scenery changes as race-affecting edits and preserves road revision increments', () => {
     const original = createStarterTrack(asTrackId('first'), 1)
     const { controller, trackStore } = setup(original)

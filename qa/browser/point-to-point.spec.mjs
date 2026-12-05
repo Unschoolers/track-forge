@@ -16,7 +16,8 @@ test('persists an open route and displays its ordered finish splits', async ({ p
         { x: 600, y: 0, surface: 'street' },
         { x: 1_200, y: 0, surface: 'street' },
       ],
-      recoveryCheckpoints: [0.25, 0.5, 0.75],
+      recoveryCheckpoints: [0.25, 0.75], autoCheckpoints: false,
+      environmentId: 'cityscape', scenery: [{ kind: 'city-trash-bin', x: 560, y: -24 }],
       trees: [], terrain: { cellSize: 32, cells: [] },
     }]))
     localStorage.setItem('trackforge-library-v1-migrated', '1')
@@ -27,7 +28,21 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   await page.getByRole('button', { name: 'Edit Open Stage', exact: true }).click()
   await page.getByRole('button', { name: 'Editor menu' }).click()
   await page.getByRole('combobox', { name: 'Route type' }).selectOption('point-to-point')
-  await page.getByRole('button', { name: 'SAVE TRACK', exact: true }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.locator('summary.editor-toolbox-summary').click()
+  await page.getByRole('button', { name: 'Place checkpoint' }).click()
+  const camera = await page.evaluate(() => window.__trackForgeQa.snapshot().camera)
+  const canvas = await page.locator('#game-container canvas').boundingBox()
+  if (!canvas || !camera) throw new Error('Missing editor camera')
+  await page.touchscreen.tap(canvas.x + canvas.width / 2 + (400 - camera.x) * camera.zoom,
+    canvas.y + canvas.height / 2 - camera.y * camera.zoom)
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().editor.recoveryCheckpoints.length)).toBe(3)
+  await page.getByRole('button', { name: 'Save track', exact: true }).click()
+  const marks = async () => (await readSavedTracks(page)).find(track => track.id === trackId)?.recoveryCheckpoints
+  await expect.poll(marks).toHaveLength(3)
+  const checkpoint = (await marks())[1]
+  expect(checkpoint).toBeGreaterThan(0.3)
+  expect(checkpoint).toBeLessThan(0.36)
   await expect.poll(async () => (await readSavedTracks(page))
     .find(track => track.id === trackId)?.routeKind).toBe('point-to-point')
   await expect(page.locator('[data-tool="start"]')).toHaveCount(0)
@@ -61,6 +76,12 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   await setup.getByRole('button', { name: 'Start Time Trial', exact: true }).click()
   await expect.poll(race).toMatchObject({ setup: { mode: 'time-trial', laps: 1 }, vehicleCount: 1 })
   await expect(page.locator('[data-race-lap]')).toHaveText(/%$/)
+  await expect.poll(async () => (await race())?.player?.y).toBe(-24)
+  await page.evaluate(() => window.__trackForgeQa.advanceRace(4.7))
+  await expect.poll(async () => {
+    const current = await race()
+    return current?.phase === 'running' && current.player.y < -10
+  }, { timeout: 15_000 }).toBe(true)
   await expectSplits()
   await expect(results.getByText('BEST GHOST SAVED')).toBeVisible()
 

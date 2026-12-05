@@ -20,6 +20,7 @@ export interface MaterialOptions {
   readonly night: boolean
   readonly surface: 'road' | 'prop'
   readonly snowTransform?: SnowDepositTransform
+  readonly snowImage?: CanvasImageSource
 }
 
 export interface MaterialPatch {
@@ -59,7 +60,7 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
 type MaterialPainter = (context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions) => void
 
 function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
-  const color = options.night ? '155,183,211' : '225,239,248'
+  if (!options.snowImage) throw new Error('Snow deposit artwork is not loaded')
   const transform = options.surface === 'prop' ? options.snowTransform : undefined
   if (transform) {
     const cx = area.x + area.width / 2, cy = area.y + area.height / 2
@@ -68,17 +69,20 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     context.translate(-cx, -cy)
     context.globalAlpha *= transform.opacity
   }
-  for (const patch of materialPatches(area, options)) {
+  // Four separate authored deposits in the supplied 1254px atlas. Crop each
+  // quadrant with its transparent gutter to avoid sampling neighboring shapes.
+  const cells = [
+    [0, 90, 620, 520], [620, 90, 634, 520],
+    [0, 750, 630, 380], [700, 750, 500, 380],
+  ] as const
+  const patches = materialPatches(area, options)
+  for (const [index, patch] of patches.entries()) {
+    const [x, y, width, height] = cells[index % cells.length]!
     context.save()
     context.translate(patch.x, patch.y)
     context.rotate(patch.angle)
-    context.scale(patch.radiusX, patch.radiusY)
-    const gradient = context.createRadialGradient(0, 0, .12, 0, 0, 1)
-    gradient.addColorStop(0, 'rgba(' + color + ',' + patch.opacity + ')')
-    gradient.addColorStop(.68, 'rgba(' + color + ',' + patch.opacity * .85 + ')')
-    gradient.addColorStop(1, 'rgba(' + color + ',0)')
-    context.fillStyle = gradient
-    context.fillRect(-1, -1, 2, 2)
+    context.globalAlpha *= patch.opacity * (options.night ? .7 : 1)
+    context.drawImage(options.snowImage, x, y, width, height, -patch.radiusX, -patch.radiusY, patch.radiusX * 2, patch.radiusY * 2)
     context.restore()
   }
 }

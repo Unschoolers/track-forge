@@ -1,7 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { materialPatches } from '@/presentation/surfaceMaterial'
+import { describe, expect, it, vi } from 'vitest'
+import { applyMaterial, materialPatches } from '@/presentation/surfaceMaterial'
 
 describe('shared surface weathering', () => {
+  it('stamps the supplied artwork into the clipped snow material', () => {
+    const drawImage = vi.fn()
+    const context = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), drawImage, globalAlpha: 1 } as unknown as CanvasRenderingContext2D
+    const image = {} as CanvasImageSource
+    applyMaterial(context, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'road', snowImage: image })
+    expect(drawImage).toHaveBeenCalled()
+    expect(drawImage.mock.calls.every(call => call[0] === image)).toBe(true)
+    expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(4)
+    expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
+  })
+
   it('creates reproducible irregular deposits without unbounded work on a road mask', () => {
     const area = { x: 0, y: 0, width: 2048, height: 1024 }
     const options = { night: false, surface: 'road' as const }

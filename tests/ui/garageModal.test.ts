@@ -27,6 +27,16 @@ describe('garage modal', () => {
     expect(neon).toHaveBeenCalledWith('violet')
   })
 
+  it('keeps the garage open when saving a neon color fails', () => {
+    const close = vi.fn()
+    const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
+    const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, null, { ledger, error: null })
+    const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
+    click('garage-paint-tab')
+    click('garage-neon-cyan')
+    click('garage-paint-done')
+    expect(close).not.toHaveBeenCalled()
+  })
   it('keeps independent drafts, prevents overspending and saves only complete builds', () => {
     const save = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save })
