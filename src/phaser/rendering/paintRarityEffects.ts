@@ -1,0 +1,158 @@
+import type Phaser from 'phaser'
+import type { GraphicsQuality } from '@/application/ports/storage'
+import type { CarId } from '@/domain/model'
+import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
+import { createRainRandom } from '@/presentation/raceWeather'
+import { WORLD_RENDER_DEPTH } from './renderLayers'
+
+export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitter' | undefined {
+  if (paint === 'factory') return undefined
+  const rarity = paintRarity(car, paint)
+  if (rarity === 'Super rare') return 'glitter'
+  if (rarity === 'Rare') return 'neon'
+  return undefined
+}
+
+const STAR_KEY = 'trackforge-paint-gold-star-v1'
+const glowKey = (paint: PaintColor) => 'trackforge-paint-neon-v1-' + paint
+
+function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
+  const key = glowKey(paint)
+  if (scene.textures.exists(key)) return key
+  const texture = scene.textures.createCanvas(key, 64, 64)
+  if (!texture) throw new Error('Could not create paint neon texture')
+  const ctx = texture.context
+  const color = PAINT_COLORS[paint].swatch
+  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 31)
+  gradient.addColorStop(0, color)
+  gradient.addColorStop(.44, color + 'f0')
+  gradient.addColorStop(.65, color + 'b0')
+  gradient.addColorStop(.82, color + '40')
+  gradient.addColorStop(1, color + '00')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 64, 64)
+  texture.refresh()
+  return key
+}
+
+function starTexture(scene: Phaser.Scene): string {
+  if (scene.textures.exists(STAR_KEY)) return STAR_KEY
+  const texture = scene.textures.createCanvas(STAR_KEY, 24, 24)
+  if (!texture) throw new Error('Could not create gold star texture')
+  const ctx = texture.context
+  const glow = ctx.createRadialGradient(12, 12, 0, 12, 12, 11)
+  glow.addColorStop(0, '#ffdc7899')
+  glow.addColorStop(1, '#ffb42a00')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, 24, 24)
+  ctx.beginPath()
+  for (let i = 0; i < 10; i++) {
+    const angle = -Math.PI / 2 + i * Math.PI / 5
+    const radius = i % 2 === 0 ? 9 : 3.5
+    const x = 12 + Math.cos(angle) * radius, y = 12 + Math.sin(angle) * radius
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.closePath()
+  ctx.fillStyle = '#ffd15b'
+  ctx.fill()
+  ctx.strokeStyle = '#fff1b7'
+  ctx.lineWidth = .8
+  ctx.stroke()
+  texture.refresh()
+  return STAR_KEY
+}
+
+interface PaintEffectPose {
+  readonly x: number
+  readonly y: number
+  readonly angle: number
+  readonly width: number
+  readonly height: number
+  readonly rear: number
+  readonly depth: number
+}
+
+/** Scene-owned cosmetic effects. Cached soft light sprites avoid a per-car
+ * post-processing pass; native world-space star particles share two height pools. */
+export class PaintRarityEffects {
+  private readonly glows: Phaser.GameObjects.Image[] = []
+  private readonly stars = new Map<boolean, Phaser.GameObjects.Particles.ParticleEmitter>()
+  private readonly random = createRainRandom(0x75ab3241)
+  private used = 0
+  private carry = 0
+  private emit = false
+  private readonly budget: number
+
+  constructor(private readonly scene: Phaser.Scene, quality: GraphicsQuality, private readonly night: boolean, reducedMotion: boolean, nativeParticles: boolean) {
+    this.budget = reducedMotion || !nativeParticles ? 0 : quality === 'high' ? 32 : quality === 'medium' ? 16 : 8
+  }
+
+  beginFrame(deltaSeconds: number, running: boolean): void {
+    this.used = 0
+    const dt = Math.max(0, Math.min(.1, deltaSeconds))
+    for (const emitter of this.stars.values()) if (dt > 0) emitter.preUpdate(0, dt * 1000)
+    this.carry += running ? dt : 0
+    const interval = this.budget === 32 ? .075 : this.budget === 16 ? .12 : .20
+    this.emit = this.budget > 0 && running && dt > 0 && this.carry >= interval
+    if (this.emit) this.carry %= interval
+  }
+
+  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean): void {
+    const tier = paintEffectTier(car, paint)
+    if (!tier || paint === 'factory') return
+    const key = neonTexture(this.scene, paint)
+    let glow = this.glows[this.used++]
+    if (!glow) {
+      glow = this.scene.add.image(pose.x, pose.y, key)
+      this.glows.push(glow)
+    }
+    if (glow.texture.key !== key) glow.setTexture(key)
+    // Both bridge layers place the light above contact shadows, below every body.
+    const depth = pose.depth - .15
+    if (glow.depth !== depth) glow.setDepth(depth)
+    glow.setPosition(pose.x, pose.y).setRotation(pose.angle)
+      .setDisplaySize(pose.width * 1.55, pose.height * 2.05)
+      .setAlpha(this.night ? .93 : .68).setVisible(true)
+    if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
+  }
+
+  private emitStar(pose: PaintEffectPose): void {
+    const upper = pose.depth === WORLD_RENDER_DEPTH.upperVehicle
+    let emitter = this.stars.get(upper)
+    if (!emitter) {
+      emitter = this.scene.add.particles(0, 0, starTexture(this.scene), {
+        frame: '__BASE', emitting: false, radial: false,
+        maxAliveParticles: this.budget, reserve: this.budget,
+        speedX: 0, speedY: 0, lifespan: 520,
+        scale: { onEmit: () => .13 + this.random() * .10, onUpdate: (_particle, _key, t, value) => value * (1 - t * .025) },
+        alpha: { onEmit: () => 1, onUpdate: (_particle, _key, t) => (1 - t) * (.78 + .22 * Math.cos(t * 12)) },
+        rotate: () => this.random() * 360,
+      }).setDepth((upper ? WORLD_RENDER_DEPTH.upperRaceEffect : WORLD_RENDER_DEPTH.lowerRaceEffect) + .03).setActive(false)
+      this.stars.set(upper, emitter)
+    }
+    // Share the budget across elevations; never grow pools with race duration.
+    let alive = 0
+    for (const pool of this.stars.values()) alive += pool.getAliveParticleCount()
+    if (alive >= this.budget) return
+    const c = Math.cos(pose.angle), s = Math.sin(pose.angle)
+    const side = (this.random() - .5) * pose.height * .75
+    const back = -pose.rear + 2 + this.random() * 3
+    const star = emitter.emitParticleAt(pose.x - c * back - s * side, pose.y - s * back + c * side, 1)
+    if (star) {
+      const spread = (this.random() - .5) * 18
+      star.velocityX = -c * 12 - s * spread
+      star.velocityY = -s * 12 + c * spread
+    }
+  }
+
+  endFrame(): void {
+    for (let i = this.used; i < this.glows.length; i++) this.glows[i]?.setVisible(false)
+  }
+
+  destroy(): void {
+    for (const glow of this.glows.splice(0)) glow.destroy()
+    for (const emitter of this.stars.values()) emitter.destroy()
+    this.stars.clear()
+  }
+}
