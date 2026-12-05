@@ -23,6 +23,8 @@ describe('wet road shader variants', () => {
     const withoutScenery = wetRoadFragment(true, 16)
     expect(withScenery).toContain('texture2D(sceneryReflection, reflectionUV)')
     expect(withScenery).toContain('puddle * objectReflection.a')
+    expect(withScenery).toContain('smoothstep(.52, .67, basin)')
+    expect(withScenery).toContain('sky * mix(1.08, 1.75, night)')
     expect(withScenery).toContain('reflectedBase + reflections * 1.28')
     expect(withScenery.indexOf('mask.a < .01')).toBeLessThan(withScenery.indexOf('texture2D(sceneryReflection'))
     expect(withoutScenery).not.toContain('sceneryReflection')

@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
-import { planPuddleReflections, type ReflectionSource } from '@/presentation/puddleReflections'
+import { lampMirrorSegment, planPuddleReflections, type ReflectionSource } from '@/presentation/puddleReflections'
 
 const road = buildTrackGeometry({
   routeKind: 'point-to-point',
   terrain: { cellSize: 32, cells: [] },
   points: [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }],
+})
+
+it('projects a recognizable pole from the roadside into asphalt on both sides', () => {
+  for (const side of [-1, 1]) {
+    const { base, tip } = lampMirrorSegment({ x: 100, y: 54.5 * side }, { x: 100, y: 8 * side }, 18)
+    expect(base).toEqual({ x: 100, y: 36 * side })
+    expect(tip.x).toBe(100)
+    expect(tip.y).toBeCloseTo(5.4 * side)
+  }
 })
 const source: ReflectionSource = { x: 300, y: 80, kind: 'tree-autumn', size: 124, rotation: .4 }
 
