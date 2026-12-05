@@ -266,3 +266,16 @@ it('rolls back the atlas when a frame fails to register or the diffuse bitmap ca
   expect(() => start(scene)).toThrow('Diffuse texture upload failed')
   expect(scene.textures.exists(key)).toBe(false)
 })
+
+it('applies independent neon colors to local and nearby cars of the same model', () => {
+  const { scene } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
+    { blue: { equipped: 'silver', owned: ['silver'] } }, [{ car: 'blue', paint: 'silver' }], undefined, undefined, effects as never, undefined, 'cyan')
+  renderer.beginFrame(.1, true)
+  renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5, true)
+  renderer.drawPaint('blue', 'silver', 10, 0, 0, 1, 1, 5, undefined, 'magenta')
+  expect(effects.draw.mock.calls.map(call => call[4])).toEqual(['cyan', 'magenta'])
+  renderer.destroy()
+})
