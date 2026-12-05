@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import { FallingRain, RAIN_LAYERS } from '@/phaser/rendering/fallingRain'
+import { FallingRain, RAIN_LAYERS, SNOW_LAYERS } from '@/phaser/rendering/fallingRain'
 
 describe('weather particle quality budget', () => {
   it('keeps two falling rain layers on High and progressively reduces budgets', () => {
@@ -10,6 +10,11 @@ describe('weather particle quality budget', () => {
     expect(budget('medium')).toBeLessThan(budget('high'))
     expect(budget('low')).toBeLessThan(budget('medium'))
     expect(RAIN_LAYERS.high.every(layer => layer.speed > 0)).toBe(true)
+    const snowBudget = (quality: keyof typeof SNOW_LAYERS) => SNOW_LAYERS[quality].reduce((total, layer) => total + layer.maxAlive, 0)
+    expect(snowBudget('high')).toBeGreaterThan(budget('high'))
+    expect(snowBudget('medium')).toBeLessThan(snowBudget('high'))
+    expect(snowBudget('low')).toBeLessThan(snowBudget('medium'))
+    expect(SNOW_LAYERS.high.every(layer => layer.speed < RAIN_LAYERS.high[0]!.speed)).toBe(true)
   })
 })
 

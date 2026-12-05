@@ -1,5 +1,6 @@
 import { TREE_SIZE, sceneryScale, sceneryRotation, scenerySquareHalfExtent } from '@/domain/track/sceneryTransform'
 import type Phaser from 'phaser'
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
@@ -242,6 +243,7 @@ export function renderTrees(
   viewBounds?: TreeViewBounds,
   staticGpuBatch = false,
   canopyGraphics = graphics,
+  material: SurfaceWeathering = 'none',
 ): void {
   graphics.clear()
   if (canopyGraphics !== graphics) canopyGraphics.clear()
@@ -251,7 +253,7 @@ export function renderTrees(
   const hasCanopies = primitives.some(item => item.layer === 'canopy')
   let texture: string | undefined
   if (hasCanopies && atlas) {
-    texture = registerSceneryAtlas(graphics.scene, atlas, night)
+    texture = registerSceneryAtlas(graphics.scene, atlas, night, material)
   } else if (hasCanopies && bitmap) {
     texture = `trackforge-meadow-tree-${night ? 'night' : 'day'}`
     if (!graphics.scene.textures.exists(texture) && !graphics.scene.textures.addCanvas(texture, bitmap)) {

@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import type { SurfaceWeathering } from '@/domain/race/weather'
 import type { Vector2 } from '@/domain/model'
 import type { SceneryProp, SceneryPropKind, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { groundViewportBounds, GROUND_TILE_SIZE, type GroundViewport } from '@/presentation/environments/groundTexture'
@@ -17,7 +18,7 @@ export class SceneryRenderer {
   private readonly sprites: Phaser.GameObjects.Image[] = []
 
   constructor(private readonly graphics: Phaser.GameObjects.Graphics, private readonly resolveBitmap: SceneryBitmapResolver = resolveAtlas,
-    private readonly foreground?: Phaser.GameObjects.Graphics) {}
+    private readonly foreground?: Phaser.GameObjects.Graphics, private readonly material: SurfaceWeathering = 'none') {}
 
   render(view: GroundViewport, environmentId: TrackEnvironmentId, props: readonly SceneryProp[], night: boolean, preview?: { index: number; position: Vector2; rotation?: number }): void {
     const bounds = groundViewportBounds(view)
@@ -44,7 +45,7 @@ export class SceneryRenderer {
       const prop = plan.sprites[index]
       if (!prop) throw new Error('Missing scenery sprite presentation')
       const scene = this.graphics.scene
-      const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night) : undefined
+      const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material) : undefined
       const texture = native?.key ?? `trackforge-scenery-${prop.kind}-${night ? 'night' : 'day'}`
       if (!native && !scene.textures.exists(texture)) {
         const created = 'naturalWidth' in prop.image

@@ -2,9 +2,13 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Vector2 } from '@/domain/model'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 
-export function wetRoadQuads(geometry: TrackGeometry): readonly RoadRibbonQuad[] {
+export function groundedRoadQuads(geometry: TrackGeometry): readonly RoadRibbonQuad[] {
   return buildRoadRibbonQuads(geometry.path, geometry.ribbon).filter(quad =>
-    quad.surface === 'street' && quad.from.structure === 'surface' && quad.to.structure === 'surface')
+    quad.from.structure === 'surface' && quad.to.structure === 'surface')
+}
+
+export function wetRoadQuads(geometry: TrackGeometry): readonly RoadRibbonQuad[] {
+  return groundedRoadQuads(geometry).filter(quad => quad.surface === 'street')
 }
 
 export interface MaskPlan {

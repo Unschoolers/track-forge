@@ -23,6 +23,9 @@ describe('last race storage', () => {
     const race = { trackId: asTrackId('storm'), course: 'v3:123', setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2, mode: 'normal' as const, lighting: 'day' as const, weather: 'thunderstorm' as const } }
     expect(store.save(race)).toBe(true)
     expect(store.load()).toEqual(race)
+    const snow = { ...race, setup: { ...race.setup, weather: 'snowstorm' as const } }
+    expect(store.save(snow)).toBe(true)
+    expect(store.load()).toEqual(snow)
     const saved = JSON.parse(data.get(STORAGE_KEYS.lastRace) ?? 'null') as { setup: Record<string, unknown> }
     saved.setup.weather = 'unknown'
     data.set(STORAGE_KEYS.lastRace, JSON.stringify(saved))

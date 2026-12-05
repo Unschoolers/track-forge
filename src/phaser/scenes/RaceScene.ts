@@ -70,6 +70,7 @@ import {
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
+import { weatherDefinition } from '@/domain/race/weather'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -191,6 +192,7 @@ export class RaceScene extends Phaser.Scene {
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
       undefined,
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
+      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
     this.shadowGraphics = this.add
       .graphics()
@@ -306,6 +308,7 @@ export class RaceScene extends Phaser.Scene {
       normalizeTrackEnvironmentId(track.environmentId), undefined,
       this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
       treeCanopies,
+      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
   }
 
