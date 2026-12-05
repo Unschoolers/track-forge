@@ -81,20 +81,27 @@ async function presentModerationCase(config: ReturnType<typeof getConfig>,
   market: ReturnType<typeof cosmosTrackMarketplace>,
   titleCache: Map<string, Promise<{ revision: string; title: string; author?: string } | undefined>>,
   { members, ...item }: ModerationCase) {
-  const first = members[0]!
+  const first = members[0]
+  if (!first) throw new Error('Moderation case has no members.')
   const lookup = moderationLookup(first)
   const cacheKey = first.cupBoardId ? JSON.stringify(['cup', first.cupBoardId, first.trackId]) : JSON.stringify(['track', first.trackId])
   let titleRead = titleCache.get(cacheKey)
   if (!titleRead) {
     titleRead = first.cupBoardId
       ? readCupReviewMetadata(cosmosContainer(config, 'records'), first.cupBoardId, first.trackId).then(entry => entry ? { revision: cupRevision(entry), title: entry.name } : undefined)
-      : market.readReviewMetadata!(first.trackId).then(track => track ? { revision: track.revision, title: track.name, author: track.author } : undefined)
+      : readTrackReviewTitle(market, first.trackId)
     titleCache.set(cacheKey, titleRead)
   }
   const metadata = await titleRead
   const title = metadata?.revision === first.revision ? (item.scope === 'creator' && metadata.author ? metadata.author : metadata.title) : undefined
   return { ...item, lookup, title: title ?? 'Previous revision', creatorKey: first.creatorKey,
     canSuspend: !members.some(row => row.cupLegacy), evidenceCount: distinctEvidence(members).length }
+}
+
+async function readTrackReviewTitle(market: ReturnType<typeof cosmosTrackMarketplace>, trackId: string) {
+  if (!market.readReviewMetadata) throw new Error('Marketplace review metadata is unavailable.')
+  const track = await market.readReviewMetadata(trackId)
+  return track ? { revision: track.revision, title: track.name, author: track.author } : undefined
 }
 
 async function reviewModerationCase(config: ReturnType<typeof getConfig>, safety: ReviewSafety,
