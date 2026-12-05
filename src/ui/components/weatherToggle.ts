@@ -22,6 +22,9 @@ function weatherIcon(weather: WeatherId): SVGSVGElement {
   if (weather === 'clear') {
     path(svg, 'M20 4v4 M20 32v4 M4 20h4 M32 20h4 M8.7 8.7l2.8 2.8 M28.5 28.5l2.8 2.8 M8.7 31.3l2.8-2.8 M28.5 11.5l2.8-2.8', '#ffd66a')
     path(svg, 'M20 11a9 9 0 1 1 0 18a9 9 0 1 1 0-18Z', '#ffe6a0', '#edb638')
+  } else if (weather === 'snowstorm') {
+    path(svg, 'M10 22a7 7 0 0 1-1-14a10 10 0 0 1 19-1a7.5 7.5 0 0 1 1 15Z', '#e3f1ff', '#7892ae')
+    path(svg, 'M11 26v10 M6.7 28.5l8.6 5 M6.7 33.5l8.6-5 M28 25v11 M23.3 27.7l9.4 5.5 M23.3 33.2l9.4-5.5', '#d5f1ff')
   } else {
     path(svg, 'M10 25a7 7 0 0 1-1-14a10 10 0 0 1 19-1a7.5 7.5 0 0 1 1 15Z', '#c5dcfa', '#536b90')
     path(svg, 'M12 28l-3 6 M29 28l-3 6 M34 27l-3 6', '#8acbff')
