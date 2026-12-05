@@ -105,3 +105,19 @@ it('validates optional equipped paint on ready and per occupied lineup slot with
   expect(decodeControl(packet({ ...painted, paints: ['cyan', 'gold', 'lime', 'black', 'silver', 'rose', 'teal', null] }))).toBeNull()
   expect(decodeControl(encodeControl(lineup))).toEqual(lineup)
 })
+
+it('validates cosmetic skin and independent neon color for ready and each lineup slot', () => {
+  const ready: Control = { type: 'ready', car: 'yellow', identity, skin: 'yellow:vintage', neonColor: 'cyan' }
+  expect(decodeControl(encodeControl(ready))).toEqual(ready)
+  expect(decodeControl(packet({ ...ready, skin: 'unregistered:skin' }))).toBeNull()
+  expect(decodeControl(packet({ ...ready, car: 'blue' }))).toBeNull()
+  expect(decodeControl(packet({ ...ready, neonColor: 'untrusted-glow' }))).toBeNull()
+
+  const skins = Array.from({ length: MAX_PLAYERS }, (_, index) => index === 3 ? 'yellow:vintage' as const : null)
+  const neonColors = Array.from({ length: MAX_PLAYERS }, (_, index) => index === 0 ? 'magenta' as const : null)
+  const appearance: Control = { ...lineup, skins, neonColors }
+  expect(decodeControl(encodeControl(appearance))).toEqual(appearance)
+  expect(decodeControl(packet({ ...appearance, skins: [null] }))).toBeNull()
+  expect(decodeControl(packet({ ...appearance, skins: [null, null, null, null, null, null, 'yellow:vintage', null] }))).toBeNull()
+  expect(decodeControl(packet({ ...appearance, neonColors: ['unknown'] }))).toBeNull()
+})

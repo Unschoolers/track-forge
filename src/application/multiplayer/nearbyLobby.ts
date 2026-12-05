@@ -1,4 +1,6 @@
 import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { PaintColor } from '@/domain/progression/carPaint'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { CarId } from '@/domain/model'
 import type { LobbyPlayer } from './controlProtocol'
 import type { PlayerIdentity } from './playerIdentity'
@@ -7,6 +9,8 @@ interface PeerChoice {
   readonly car: CarId
   readonly identity: PlayerIdentity
   readonly paint?: PaintChoice
+  readonly skin?: VehicleSkinId
+  readonly neonColor?: PaintColor
   readonly name?: string
   readonly accepted: boolean
   readonly choice: number

@@ -153,3 +153,17 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
   renderer.destroy()
   expect(scene.textures.remove).not.toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage')
 })
+
+it('renders Legendary star trails for both local and nearby Vintage skins', () => {
+  const { scene } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const vintage = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap: image, bounds: vehicleBitmapBounds('yellow', true) }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], vintage, undefined, effects as never)
+  renderer.beginFrame(.1, true)
+  renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5, true)
+  renderer.drawPaint('yellow', 'blue', 10, 0, 0, 1, 1, 5, 'yellow:vintage', 'cyan')
+  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
+  expect(effects.draw).not.toHaveBeenCalled()
+  renderer.destroy()
+})

@@ -1,4 +1,5 @@
-import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
+import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { EventBus } from '@/application/eventBus'
 import { NearbyOperationQueue } from './nearbyOperationQueue'
 import { NearbyTrackShare } from './nearbyTrackShare'
@@ -138,6 +139,8 @@ export class NearbyRace {
   private localCar: CarId = CAR_IDS[0]
   private localIdentity: PlayerIdentity = DEFAULT_PLAYER_IDENTITY
   private localPaint: (car: CarId) => PaintChoice = () => 'factory'
+  private localSkin: (car: CarId) => VehicleSkinId | undefined = () => undefined
+  private localNeonColor: () => PaintColor | undefined = () => undefined
   private localDisplayName: string | undefined
   private readonly rooms = new Map<string, string>()
   private readonly pendingPairs = new Set<string>()
@@ -254,8 +257,16 @@ export class NearbyRace {
   /** Read the equipped paint for the actual lobby car, including car changes and rematches. */
   setPaintProvider(provider: (car: CarId) => PaintChoice): void { this.localPaint = provider }
 
+  setSkinProvider(provider: (car: CarId) => VehicleSkinId | undefined): void { this.localSkin = provider }
+
+  setNeonColorProvider(provider: () => PaintColor | undefined): void { this.localNeonColor = provider }
+
   paintChoices(): readonly { car: CarId; paint: PaintChoice }[] {
     return [...this.racers.values()].map(racer => ({ car: racer.ghost.car, paint: racer.paint ?? 'factory' }))
+  }
+
+  skinChoices(): readonly { car: CarId; skin: VehicleSkinId }[] {
+    return [...this.racers.values()].flatMap(racer => racer.skin ? [{ car: racer.ghost.car, skin: racer.skin }] : [])
   }
 
   setDisplayName(name: unknown): void {
@@ -470,9 +481,12 @@ export class NearbyRace {
 
   private sendLobbyChoice(): void {
     if (!this.hostId) return
+    const skin = this.localSkin(this.localCar)
+    const neonColor = this.localNeonColor()
     this.sendControl([this.hostId], {
       type: 'ready', car: this.localCar, identity: this.localIdentity, round: this.round,
       paint: this.localPaint(this.localCar),
+      ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}),
       protocolVersion: NEARBY_WIRE_PROTOCOL_VERSION, accepted: this.lobby.localAccepted, choice: this.lobby.localChoice,
       ...(this.localDisplayName ? { name: this.localDisplayName } : {}),
     })
@@ -983,6 +997,8 @@ export class NearbyRace {
       if (!this.lobby.receiveChoice(id, { car: message.car, identity: message.identity,
         ...(message.name ? { name: message.name } : {}),
         ...(message.paint ? { paint: message.paint } : {}),
+        ...(message.skin ? { skin: message.skin } : {}),
+        ...(message.neonColor ? { neonColor: message.neonColor } : {}),
         accepted: message.accepted, choice: message.choice })) return true
       if (this.lobby.peerCount === this.guests.size) this.clearTimeout()
       this.publishLobby()
@@ -1003,7 +1019,7 @@ export class NearbyRace {
     if (!fromHost || this.phase !== 'lobby' || message.type !== 'lineup' || incomingRound !== this.round ||
         !this.course || !(this.lobby.localAccepted || this.lobby.unlockPending) ||
         !message.cars[0] || message.cars[this.slot] !== this.localCar) return false
-      this.stage(this.course, message.cars, message.identities, message.positions, message.names, message.paints)
+      this.stage(this.course, message.cars, message.identities, message.positions, message.names, message.paints, message.skins, message.neonColors)
     return true
   }
 
@@ -1075,9 +1091,13 @@ export class NearbyRace {
     const identities: (PlayerIdentity | null)[] = Array(MAX_PLAYERS).fill(null)
     const names: (string | null)[] = Array(MAX_PLAYERS).fill(null)
     const paints: (PaintChoice | null)[] = Array(MAX_PLAYERS).fill(null)
+    const skins: (VehicleSkinId | null)[] = Array(MAX_PLAYERS).fill(null)
+    const neonColors: (PaintColor | null)[] = Array(MAX_PLAYERS).fill(null)
     cars[0] = this.course.car
     identities[0] = this.localIdentity
     paints[0] = this.localPaint(this.course.car)
+    skins[0] = this.localSkin(this.course.car) ?? null
+    neonColors[0] = this.localNeonColor() ?? null
     names[0] = this.localDisplayName ?? null
     for (const [id, slot] of this.guests) {
       const guest = this.lobby.peer(id)
@@ -1085,6 +1105,8 @@ export class NearbyRace {
       cars[slot] = guest.car
       identities[slot] = guest.identity
       paints[slot] = guest.paint ?? 'factory'
+      skins[slot] = guest.skin ?? null
+      neonColors[slot] = guest.neonColor ?? null
       names[slot] = guest.name ?? null
     }
     // Assign one unique spawn pad per connected racer, including the host.
@@ -1094,12 +1116,12 @@ export class NearbyRace {
       (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32)
     const positions: (number | null)[] = Array(MAX_PLAYERS).fill(null)
     occupied.forEach((slot, index) => { positions[slot] = shuffled[index]! })
-    this.stage(this.course, cars, identities, positions, names, paints)
-    this.sendControl([...this.guests.keys()], { type: 'lineup', cars, identities, positions, round: this.round, paints,
+    this.stage(this.course, cars, identities, positions, names, paints, skins, neonColors)
+    this.sendControl([...this.guests.keys()], { type: 'lineup', cars, identities, positions, round: this.round, paints, skins, neonColors,
       ...(names.some(name => name !== null) ? { names } : {}) })
   }
 
-  private stage(course: Course, cars: (CarId | null)[], identities: (PlayerIdentity | null)[], positions: (number | null)[], names?: (string | null)[], paints?: (PaintChoice | null)[]): void {
+  private stage(course: Course, cars: (CarId | null)[], identities: (PlayerIdentity | null)[], positions: (number | null)[], names?: (string | null)[], paints?: (PaintChoice | null)[], skins?: (VehicleSkinId | null)[], neonColors?: (PaintColor | null)[]): void {
     const gridSlot = positions[this.slot]
     if (gridSlot === null || gridSlot === undefined || !validLineupPositions(cars, positions)) {
       this.fail('The multiplayer starting grid is invalid.')
@@ -1108,9 +1130,12 @@ export class NearbyRace {
     this.lineup = cars
     cars.forEach((car, slot) => {
       const name = names?.[slot] ?? (slot === this.slot ? this.localDisplayName : undefined)
+      const skin = car ? slot === this.slot ? this.localSkin(car) : skins?.[slot] ?? undefined : undefined
+      const neonColor = slot === this.slot ? this.localNeonColor() : neonColors?.[slot] ?? undefined
       if (car) this.racers.set(slot, {
         ghost: new RemoteGhost(car), identity: identities[slot] ?? DEFAULT_PLAYER_IDENTITY,
         paint: slot === this.slot ? this.localPaint(car) : paints?.[slot] ?? 'factory',
+        ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}),
         ...(name ? { name } : {}),
       })
     })
