@@ -17,6 +17,26 @@ test('High storm renders in a real night race and retains weather on replay', as
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/?qa')
   expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1)
+  await test.step('Native material orientation, alpha and random stream', async () => {
+    const pixels = await page.evaluate(async () => {
+      const { verifyStormRendering } = await import('/qa/browser/weather-render-fixture.mjs')
+      return verifyStormRendering()
+    })
+    // A red brake light at world y=40 must not reflect at y=160.
+    expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
+    expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
+    // The day reflection must show authored green scenery at its actual world location.
+    expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
+    expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
+    expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
+    expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
+    expect(pixels.randomCalls, pixels.randomStack ?? 'Precipitation and wheel spray must not consume the global RNG').toBe(0)
+    expect(pixels.snowyPixels).toBeGreaterThan(0)
+    expect(pixels.transparentPixels).toBe(128 * 128 - 64 * 64)
+    expect(pixels.wetPixel).not.toEqual([40, 72, 48, 255])
+    expect(pixels.wetPixel[3]).toBe(255)
+    expect(pixels.wetOutside).toEqual([0, 0, 0, 0])
+  })
   await enterTrackForge(page)
   await page.getByRole('button', { name: 'Race', exact: true }).click()
   await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
@@ -47,26 +67,4 @@ test('High storm renders in a real night race and retains weather on replay', as
   const grid = await page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.gridPositions)
   expect([...grid].sort()).toEqual([0, 1, 2, 3])
   expect(errors).toEqual([])
-})
-
-test('wet-road reflection follows top-left world coordinates and native rain does not consume race RNG', async ({ page }) => {
-  await page.goto('/?qa')
-  const pixels = await page.evaluate(async () => {
-    const { verifyStormRendering } = await import('/qa/browser/weather-render-fixture.mjs')
-    return verifyStormRendering()
-  })
-  // A red brake light at world y=40 must not reflect at y=160.
-  expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
-  expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
-  // The day reflection must show authored green scenery at its actual world location.
-  expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
-  expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
-  expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
-  expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
-  expect(pixels.randomCalls, pixels.randomStack ?? 'Precipitation and wheel spray must not consume the global RNG').toBe(0)
-  expect(pixels.snowyPixels).toBeGreaterThan(0)
-  expect(pixels.transparentPixels).toBe(128 * 128 - 64 * 64)
-  expect(pixels.wetPixel).not.toEqual([40, 72, 48, 255])
-  expect(pixels.wetPixel[3]).toBe(255)
-  expect(pixels.wetOutside).toEqual([0, 0, 0, 0])
 })
