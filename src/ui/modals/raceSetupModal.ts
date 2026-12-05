@@ -140,15 +140,30 @@ export function createRaceSetupModal(
   }
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(start)
-  const lab = createUiSurface('section', 'setup-section')
-  lab.append(element('h3', 'setup-label', 'Admin Feature Lab'), element('p', 'modal-subtitle', 'Unranked preview · no rewards or records saved.'))
-  for (const skin of featureLabCatalog().skins) lab.append(button('Test ' + skin.label, 'setup-lab-' + skin.id, () => actions.previewSkin?.(skin.id), 'tf-menu-action'))
-  frame.body.append(lab)
+  let lab: HTMLElement | undefined
+  const canPreview = () => state.featureLab === true && Boolean(actions.previewSkin) && !state.cup
+  function syncFeatureLab(): void {
+    if (!canPreview()) {
+      lab?.remove()
+      lab = undefined
+      return
+    }
+    if (lab) return
+    const panel = createUiSurface('section', 'setup-section')
+    panel.append(element('h3', 'setup-label', 'Admin Feature Lab'), element('p', 'modal-subtitle', 'Unranked preview · no rewards or records saved.'))
+    for (const skin of featureLabCatalog().skins) {
+      panel.append(button('Test ' + skin.label, 'setup-lab-' + skin.id, () => {
+        if (lab === panel && canPreview()) actions.previewSkin?.(skin.id)
+      }, 'tf-menu-action'))
+    }
+    lab = panel
+    frame.body.append(panel)
+  }
 
   let previousPickerKey: string | undefined
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
-    lab.hidden = !state.featureLab || !actions.previewSkin
+    syncFeatureLab()
     function updateMode() {
     const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
     const ghostTime = ghost.kind === 'exact' ? ghost.time : null
