@@ -238,7 +238,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'))
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'), snapshot.preferences.neonColor)
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {

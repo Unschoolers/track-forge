@@ -64,6 +64,15 @@ describe('equipped paint effects', () => {
     expect(paintEffectTier('blue', 'gold')).toBeUndefined()
   })
 
+  it('uses the selected neon independently from the paint', () => {
+    const { scene, phaser } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'high', false, false, true)
+    fx.beginFrame(.1, true)
+    fx.draw('blue', 'silver', pose, true, 'violet')
+    expect(scene.textures.createCanvas).toHaveBeenCalledWith('trackforge-paint-neon-v1-violet', 64, 64)
+    fx.destroy()
+  })
+
   it('keeps the neon below both car layers, reuses its texture and hides unused sprites', () => {
     const { scene, phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', true, false, true)

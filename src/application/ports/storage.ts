@@ -1,3 +1,4 @@
+import type { PaintColor } from '@/domain/progression/carPaint'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type {
@@ -78,6 +79,8 @@ export interface Preferences {
   readonly comfortCameraEnabled?: boolean
   readonly graphicsQuality?: GraphicsQuality
   readonly showFps?: boolean
+  /** Device-local preferred neon color; absent follows the equipped paint. */
+  readonly neonColor?: PaintColor
   readonly steeringLayout?: 'drag' | 'buttons'
   readonly steeringHand?: 'left' | 'right'
   readonly controlSize?: 'standard' | 'large'

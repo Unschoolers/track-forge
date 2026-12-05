@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   comfortCamera: 'trackforge-comfort-camera',
   graphicsQuality: 'trackforge-graphics-quality',
   showFps: 'trackforge-show-fps',
+  neonColor: 'trackforge-neon-color',
   pedalMode: 'trackforge-pedal-mode',
   raceLaps: 'trackforge-race-laps',
   raceMode: 'trackforge-race-mode',
