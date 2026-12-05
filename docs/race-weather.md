@@ -61,3 +61,5 @@ Snow-only rotation, local offset (up to 13% of the sprite cell per axis), and op
 ### Authored snow deposits
 
 Snowstorm preloads a shared four-shape snow atlas and stamps it into the existing clipped road mask and scenery atlas variants. Placement remains seeded and baked once; no per-frame texture uploads or gameplay changes are introduced. The original artwork includes bright blue edge artifacts, so its appearance needs visual review on device.
+
+Ground snow uses the existing bounded visible-ground tile pool, with one cached transparent 256px tile per ground variant and lighting condition. Road deposits are larger and denser. Ground deposits render below terrain, road and scenery; this is static visual coverage and does not change grip. The ground layer adds one sprite per visible ground tile and cached textures; Android frame pacing and tile-edge appearance require device validation.
