@@ -130,7 +130,24 @@ function verifySnowBase(snowImage) {
   for (let i = 3; i < ground.length; i += 4) {
     if (ground[i] > 128) groundSnow++
   }
-  return { propSnow, propTransparent, groundSnow }
+  // Independent tile variants must have identical edge pixels even with the real artwork.
+  const edges = []
+  let actualGroundSnow = 0
+  for (let variant = 0; variant < 8; variant++) {
+    context.clearRect(0, 0, 256, 256)
+    applyMaterial(context, 'snow', area, { night: false, surface: 'ground', snowImage, seed: 0x61c88647 + variant })
+    const pixels = context.getImageData(0, 0, 256, 256).data
+    const edge = []
+    let covered = 0
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const i = (y * 256 + x) * 4
+      if (pixels[i + 3] >= 200) covered++
+      if (x === 0 || y === 0 || x === 255 || y === 255) edge.push(...pixels.slice(i, i + 4))
+    }
+    edges.push(edge.join(','))
+    actualGroundSnow = Math.max(actualGroundSnow, covered)
+  }
+  return { propSnow, propTransparent, groundSnow, actualGroundSnow, snowEdgesMatch: new Set(edges).size === 1 }
 }
 
 export async function verifyStormRendering() {
