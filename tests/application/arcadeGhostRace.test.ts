@@ -152,7 +152,7 @@ describe('Arcade ghost racing', () => {
     expect(race.snapshot().result?.ghostSaveFailed).toBe(true)
     expect(store.load(track, setup)?.time).toBe(1)
   })
-  it('saves a completed Arcade race including water recovery', () => {
+  it('makes a completed Arcade race including water recovery available as a creator challenge', () => {
     const store = new BrowserGhostRepository(memory())
     const race = session(store, finishAt(0.2, true))
     race.start(track, setup)
@@ -162,7 +162,9 @@ describe('Arcade ghost racing', () => {
     const saved = store.load(track, setup)
     expect(saved).not.toBeNull()
     expect(saved?.frames.some((frame) => frame.cut)).toBe(true)
-    expect(race.creatorGhostChallenge(track, setup)).toBeNull()
+    const challenge = race.creatorGhostChallenge(track, setup)
+    expect(challenge?.time).toBe(saved?.time)
+    expect(challenge?.frames.some((frame) => frame.cut)).toBe(true)
     expect(race.creatorGhostChallenge(track, setup, true)?.frames.some((frame) => frame.cut)).toBe(true)
   })
   it('saves manual recoveries without interpolating across their teleport', () => {
@@ -174,6 +176,7 @@ describe('Arcade ghost racing', () => {
     race.resetPlayer()
     race.advance(0.25, input)
     expect(store.load(track, setup)?.frames.some((frame) => frame.cut)).toBe(true)
+    expect(race.creatorGhostChallenge(track, setup)?.frames.some((frame) => frame.cut)).toBe(true)
   })
   it('holds the pre-recovery position until the exact recovery timestamp', () => {
     const run = { car: 'blue' as const, time: 1,
