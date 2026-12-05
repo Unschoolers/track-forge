@@ -1,9 +1,10 @@
 import type Phaser from 'phaser'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { lightningIntensity, rainDrop, wetRoadPatches } from '@/presentation/raceWeather'
+import { lightningIntensity, rainDrop, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { chunkSpatialItems, terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
+import { buildLampPosts } from '@/phaser/rendering/lampPostRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 export interface RaceWeatherRenderer {
@@ -41,11 +42,15 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.rain = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 1)
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
     this.count = Math.round((options.lowQuality ? 32 : 84) * profile.precipitationIntensity)
-    this.wet = chunkSpatialItems(wetRoadPatches(geometry.ribbon, options.lowQuality ? 256 : 512), patch => [patch.start, patch.end], 32, 12).map(batch => {
+    const patches = [...wetRoadPatches(geometry.ribbon, options.lowQuality ? 256 : 512),
+      ...(options.night ? wetLampPatches(geometry.ribbon, buildLampPosts(geometry), options.lowQuality ? 64 : 128) : [])]
+    this.wet = chunkSpatialItems(patches, patch => [patch.start, patch.end], 32, 12).map(batch => {
       const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road + .3)
       for (const patch of batch.items) {
         const color = patch.tone === 'warm' && options.night ? 0xffb963 : 0xa6cde9
-        graphics.lineStyle(patch.width, color, .12)
+        graphics.lineStyle(patch.width * 1.4, color, .055)
+        graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
+        graphics.lineStyle(patch.width, color, .18)
         graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
         graphics.lineStyle(Math.max(1, patch.width * .25), color, .26)
         graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
@@ -72,12 +77,15 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       if (visible) batch.graphics.setAlpha(this.profile.roadWetness * (.7 + .3 * intensity))
     }
     const frame = Math.floor(elapsed * 30)
-    if (frame !== this.lastFrame || width !== this.width || height !== this.height) {
-      this.lastFrame = frame
+    const resized = width !== this.width || height !== this.height
+    if (resized) {
       this.width = width
       this.height = height
-      this.paintRain(this.options.reducedMotion ? 0 : elapsed)
       this.paintFlash()
+    }
+    if (resized || frame !== this.lastFrame) {
+      this.lastFrame = frame
+      this.paintRain(this.options.reducedMotion ? 0 : elapsed)
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
   }

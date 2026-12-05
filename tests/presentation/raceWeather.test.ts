@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isWeatherId, nextWeather, weatherDefinition } from '@/domain/race/weather'
-import { lightningIntensity, rainDrop, wetRoadPatches } from '@/presentation/raceWeather'
+import { lightningIntensity, rainDrop, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -30,6 +30,17 @@ describe('race weather presentation', () => {
       expect(drop.y).toBeGreaterThanOrEqual(0)
       expect(drop.y).toBeLessThan(1)
     }
+  })
+
+  it('anchors warm reflections to actual ground-road lamp distances', () => {
+    const geometry = new TrackGeometryService().get(createStarterTrack(asTrackId('lamp-wet'), 1))
+    const street = geometry.ribbon.map(sample => ({ ...sample, surface: 'street' as const, center: { ...sample.center, structure: 'surface' as const } }))
+    const lamp = { pathDistance: street[3]?.center.distance ?? 0, side: 1 as const, bridge: false }
+    const patches = wetLampPatches(street, [lamp])
+    expect(patches).toHaveLength(1)
+    expect(patches[0]?.tone).toBe('warm')
+    expect(wetLampPatches(street, [{ ...lamp, bridge: true }])).toEqual([])
+    expect(wetLampPatches(street.map(sample => ({ ...sample, surface: 'ice' as const })), [lamp])).toEqual([])
   })
 
   it('bounds road glint geometry and excludes dirt and bridge surfaces', () => {

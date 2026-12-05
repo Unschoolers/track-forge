@@ -47,3 +47,39 @@ export function wetRoadPatches(ribbon: readonly RoadRibbonSample[], limit = 512)
   }
   return patches
 }
+
+/** Geometry-only view of a lamp. The presentation layer never imports Phaser. */
+interface WetLampSource {
+  readonly pathDistance: number
+  readonly side: -1 | 1
+  readonly bridge: boolean
+}
+
+/** Soft amber streaks near actual road lamps, using the same ribbon as the road.
+ * Cap the result independently of track size and skip non-grounded asphalt. */
+export function wetLampPatches(ribbon: readonly RoadRibbonSample[], lamps: readonly WetLampSource[], limit = 128): readonly WetRoadPatch[] {
+  if (limit < 1) return []
+  const patches: WetRoadPatch[] = []
+  const stride = Math.max(1, Math.ceil(lamps.length / limit))
+  let index = 0
+  for (let i = 0; i < lamps.length; i += stride) {
+    const lamp = lamps[i]
+    if (!lamp || lamp.bridge) continue
+    while (index + 1 < ribbon.length && (ribbon[index + 1]?.center.distance ?? Infinity) <= lamp.pathDistance) index++
+    const a = ribbon[Math.max(0, index - 1)]
+    const b = ribbon[index]
+    const c = ribbon[index + 1]
+    if (!a || !b || !c || [a, b, c].some(sample => sample.surface !== 'street' || sample.center.structure !== 'surface')) continue
+    const offset = lamp.side * .15
+    const point = (sample: RoadRibbonSample): Vector2 => ({
+      x: sample.center.x + (sample.right.x - sample.left.x) * offset,
+      y: sample.center.y + (sample.right.y - sample.left.y) * offset,
+    })
+    const start = point(a)
+    const end = point(c)
+    const roadWidth = Math.hypot(b.right.x - b.left.x, b.right.y - b.left.y)
+    if (roadWidth <= 0 || Math.hypot(end.x - start.x, end.y - start.y) < .01) continue
+    patches.push({ start, end, width: Math.min(12, roadWidth * .17), tone: 'warm' })
+  }
+  return patches
+}

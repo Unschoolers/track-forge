@@ -24,6 +24,25 @@ const state: AppSnapshot = {
 }
 const actions = () => ({ close: vi.fn(), preferences: vi.fn(), lighting: vi.fn(), start: vi.fn(), options: vi.fn() })
 describe('Shared race preparation', () => {
+  it('keeps lighting and weather controls independent across in-place updates', () => {
+    const callbacks = { ...actions(), weather: vi.fn() }
+    const modal = createRaceSetupModal(state, callbacks)
+    const row = modal.querySelector('.setup-lighting-weather-row')
+    const weather = row?.querySelector<HTMLButtonElement>('[data-action="weather-toggle"]')
+    const lighting = row?.querySelector<HTMLButtonElement>('[data-action="lighting-toggle"]')
+    expect(weather?.dataset.weather).toBe('clear')
+    weather?.click()
+    expect(callbacks.weather).toHaveBeenCalledWith('thunderstorm')
+    expect(callbacks.lighting).not.toHaveBeenCalled()
+    const updated = createRaceSetupModal({ ...state, raceWeather: 'thunderstorm' }, callbacks, null, undefined, undefined, modal)
+    expect(updated).toBe(modal)
+    expect(row?.querySelector('[data-action="weather-toggle"]')).toBe(weather)
+    expect(weather?.dataset.weather).toBe('thunderstorm')
+    expect(lighting?.dataset.lightingMode).toBe(track.lighting)
+    lighting?.click()
+    expect(callbacks.lighting).toHaveBeenCalledOnce()
+  })
+
   it('uses identical preview and car picker structure with distinct mode controls', () => {
     const preview = () => {
       const panel = document.createElement('div')
