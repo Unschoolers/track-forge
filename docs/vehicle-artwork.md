@@ -61,8 +61,8 @@ its own body artwork and does not inherit the equipped paint's neon or glitter.
 ## Paint rarity race effects
 
 The existing paint palette order remains authoritative: Rare adds
-paint-matched neon under the car. Super rare adds the same neon plus tiny
-five-point gold stars trailing the rear. Factory, Common, Uncommon and legacy
+paint-matched neon under the car. Super rare adds the same neon, tiny
+five-point gold stars trailing the rear and a metallic body finish. Factory, Common, Uncommon and legacy
 paints are unchanged. No drop rate, ownership,
 protocol, physics or replay changes. The Vintage skin overrides paint artwork
 and its effects. Solid Nearby players use the paint already in their lineup;
@@ -77,6 +77,17 @@ random sequence and are advanced by the unpaused presentation clock. The
 local car must move before emitting. Reduced motion and Canvas retain the
 static glow but omit glitter. Scene teardown releases images and emitters;
 small reusable textures are retained. No extra full-screen render target.
+
+Metallic paint uses the existing factory-hue paint mask so the reflected
+bands stay on the painted panels. Medium/High WebGL generates one padded
+24-direction atlas per equipped Super rare body at scene boot. A pooled image
+follows each solid car's dimensions, rotation and bridge depth. Its frame
+tracks the world light's direction relative to the car, with daytime intensity
+from RaceSun and a cool night fill. Texture generation and pixel reads stay
+outside the race loop. The garage preview, Low quality, Canvas and reduced
+motion bake a static studio reflection into the diffuse bitmap. Nearby uses
+the same material from its existing car and paint data. This cosmetic can be
+reverted independently of the paint inventory and race state.
 
 Verify all paint tiers on day/night races, ramp/bridge layering, Nearby and
 pause/restart. Run the focused paint-effects and vehicle-renderer tests, then

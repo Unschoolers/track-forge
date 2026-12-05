@@ -73,6 +73,7 @@ import { preloadSnowDeposits } from '@/phaser/rendering/snowRoadMaterial'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
 import { weatherDefinition } from '@/domain/race/weather'
+import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -240,7 +241,20 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'), snapshot.preferences.neonColor, this.raceSession.nearbySkins?.())
+    const quality = snapshot.preferences.graphicsQuality ?? 'medium'
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    const webgl = this.game.renderer?.type === Phaser.WEBGL
+    const rarityEffects = new PaintRarityEffects(this, quality, night, reducedMotion, webgl && typeof this.add.particles === 'function')
+    const reflectionLight = this.raceSun?.reflectionLight ?? {
+      angle: night ? -.65 : Math.atan2(-WORLD_LIGHTING.sunShadowDirection.y, -WORLD_LIGHTING.sunShadowDirection.x),
+      strength: night ? .66 : .56,
+    }
+    const skin = seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ??
+      (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined))
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
+      this.raceSession.nearbyPaints?.(), skin, this.raceSun, rarityEffects, {
+        ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
+      }, snapshot.preferences.neonColor, this.raceSession.nearbySkins?.())
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
