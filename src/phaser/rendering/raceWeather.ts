@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import type { RaceVehicle } from '@/domain/race/raceState'
-import { PuddleSpray } from './puddleSpray'
+import { WheelMaterialSpray } from './puddleSpray'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -35,7 +35,7 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly precipitation: FallingPrecipitation | undefined
   private readonly snow: SnowRoadMaterial | undefined
-  private readonly spray: PuddleSpray | undefined
+  private readonly spray: WheelMaterialSpray | undefined
   private readonly flash: Phaser.GameObjects.Graphics
   private readonly wet: WetRoadMaterial | undefined
   private readonly atmosphere: Phaser.GameObjects.Graphics
@@ -46,9 +46,12 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   constructor(scene: Phaser.Scene, private readonly profile: WeatherDefinition, geometry: TrackGeometry, private readonly options: WeatherRenderOptions) {
     this.precipitation = profile.precipitation !== 'none' && !options.reducedMotion
       ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
-    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night) : undefined
-    this.spray = profile.roadWetness > 0 && options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
-      ? new PuddleSpray(scene, geometry, options.quality, options.night) : undefined
+    const contactEffects = options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
+    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, contactEffects) : undefined
+    if (contactEffects && options.quality !== 'low') {
+      if (this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
+      else if (profile.roadWetness > 0) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'water' })
+    }
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
     this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
     this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness, options.track) : undefined
