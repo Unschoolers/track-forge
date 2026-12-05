@@ -31,7 +31,7 @@ vec3 reflection(vec4 source, vec2 world, vec3 n) {
   float side = dot(distorted, across);
   float streak = exp(-4.0 * (side * side / (radius * radius * .16) + along * along / (radius * radius)));
   vec3 halfVector = normalize(normalize(vec3(delta, radius * .6)) + vec3(0.0, 0.0, 1.0));
-  float specular = pow(max(dot(n, halfVector), 0.0), 18.0);
+  float specular = pow(max(dot(n, halfVector), 0.0), 14.0);
   vec3 tint = source.w < 0.0 ? vec3(1.0, .08, .13) : (radius > 75.0 ? vec3(1.0, .63, .27) : vec3(.80, .91, 1.0));
   return tint * streak * (.25 + .75 * specular) * abs(source.w);
 }
@@ -68,9 +68,12 @@ void main() {
   float skyBand = .5 + .5 * sin(world.x * .009 + world.y * .014 + n.x * 12.0);
   vec3 sky = mix(vec3(.17,.24,.31), vec3(.35,.47,.61), skyBand);
   sky *= mix(1.0, .46, night);
-  vec3 wetColor = sky * (.35 + pool * .48) + reflections + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
+  // Preserve dry-road detail away from lights, but let illuminated wet patches
+  // carry stronger contrast rather than dimming all highlights equally.
+  float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
+  vec3 wetColor = sky * (.35 + pool * .48) + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
   wetColor += vec3(.58,.75,.90) * ring * .10;
-  float alpha = mask.a * wetness * (.36 + pool * .36);
+  float alpha = mask.a * wetness * min(.88, .36 + pool * .32 + lightEnergy * .25);
   gl_FragColor = vec4(clamp(wetColor, 0.0, 1.0) * alpha, alpha);
 }`;
 }

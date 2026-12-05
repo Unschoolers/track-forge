@@ -31,3 +31,17 @@ test('High storm renders in a real night race and retains weather on replay', as
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ weather: 'thunderstorm' })
   expect(errors).toEqual([])
 })
+
+test('wet-road reflection follows top-left world coordinates and native rain does not consume race RNG', async ({ page }) => {
+  await page.goto('/?qa')
+  const pixels = await page.evaluate(async () => {
+    const { verifyStormRendering } = await import('/qa/browser/weather-render-fixture.mjs')
+    return verifyStormRendering()
+  })
+  // A red brake light at world y=40 must not reflect at y=160.
+  expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
+  expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
+  expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
+  expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
+  expect(pixels.randomCalls).toBe(0)
+})

@@ -62,7 +62,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       this.width = width
       this.height = height
       this.paintFlash()
-      this.atmosphere.clear().fillStyle(0x152638, this.options.night ? .09 : .20)
+      this.atmosphere.clear().fillStyle(0x152638, this.options.night ? .05 : .17)
         .fillRect(-width / 2, -height / 2, width, height)
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
