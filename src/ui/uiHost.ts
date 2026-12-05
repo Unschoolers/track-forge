@@ -1031,6 +1031,7 @@ export class DomUiHost implements UiHost {
     return createRaceSetupModal(state, {
       close,
       lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
+      weather: (weather) => this.controller.dispatch({ type: 'set-race-weather', weather }),
       options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
       garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' }),
       preferences: (preferences) =>

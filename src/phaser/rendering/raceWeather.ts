@@ -1,0 +1,99 @@
+import type Phaser from 'phaser'
+import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
+import type { TrackGeometry } from '@/domain/track/trackGeometry'
+import { lightningIntensity } from '@/presentation/raceWeather'
+import { WetRoadMaterial } from './wetRoadMaterial'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { VehicleLightTransform } from './vehicleRenderer'
+import { FallingRain } from '@/phaser/rendering/fallingRain'
+import type { GraphicsQuality } from '@/application/ports/storage'
+import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
+
+export interface RaceWeatherRenderer {
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void
+  destroy(): void
+}
+
+interface WeatherRenderOptions {
+  readonly night: boolean
+  readonly quality: GraphicsQuality
+  readonly environment: TrackEnvironmentId
+  readonly reducedMotion: boolean
+}
+
+export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | undefined, geometry: TrackGeometry, options: WeatherRenderOptions): RaceWeatherRenderer | undefined {
+  const profile = weatherDefinition(weather)
+  if (profile.precipitation === 'none' && !profile.lightning && profile.roadWetness === 0) return undefined
+  return new StormWeatherRenderer(scene, profile, geometry, options)
+}
+
+class StormWeatherRenderer implements RaceWeatherRenderer {
+  private readonly rain: FallingRain | undefined
+  private readonly flash: Phaser.GameObjects.Graphics
+  private readonly wet: WetRoadMaterial | undefined
+  private readonly atmosphere: Phaser.GameObjects.Graphics
+  private clock = 0
+  private width = 0
+  private height = 0
+
+  constructor(scene: Phaser.Scene, private readonly profile: WeatherDefinition, geometry: TrackGeometry, private readonly options: WeatherRenderOptions) {
+    this.rain = profile.precipitation === 'rain' && !options.reducedMotion
+      ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
+    this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
+    this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
+    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness) : undefined
+  }
+
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
+    const ratio = Math.max(1, pixelRatio)
+    const zoom = Math.max(.001, camera.zoom)
+    const centerX = camera.scrollX + camera.width / 2
+    const centerY = camera.scrollY + camera.height / 2
+    const width = camera.width / ratio
+    const height = camera.height / ratio
+    this.flash.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
+    this.atmosphere.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
+    if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
+    this.rain?.render(camera, ratio, rotation, deltaSeconds)
+    const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
+    this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
+    const resized = width !== this.width || height !== this.height
+    if (resized) {
+      this.width = width
+      this.height = height
+      this.paintFlash()
+      this.atmosphere.clear().fillStyle(0x152638, this.options.night ? .05 : .17)
+        .fillRect(-width / 2, -height / 2, width, height)
+    }
+    this.flash.setVisible(intensity > 0).setAlpha(intensity)
+  }
+
+  private paintFlash(): void {
+    const graphics = this.flash
+    graphics.clear()
+    if (!this.profile.lightning || this.options.reducedMotion) return
+    // Small atmospheric exposure lift; no full-white flash or repeated strobe.
+    graphics.fillStyle(0xa6c9ef, .09)
+    graphics.fillRect(-this.width / 2, -this.height / 2, this.width, this.height)
+    // A distant, branching bolt at the upper edge of the view.
+    const x = this.width * .32
+    const y = -this.height * .5
+    graphics.lineStyle(2, 0xe1edff, .6)
+    graphics.beginPath()
+    graphics.moveTo(x, y)
+    graphics.lineTo(x - 19, y + 28)
+    graphics.lineTo(x - 7, y + 40)
+    graphics.lineTo(x - 36, y + 77)
+    graphics.moveTo(x - 19, y + 28)
+    graphics.lineTo(x + 6, y + 45)
+    graphics.lineTo(x - 2, y + 59)
+    graphics.strokePath()
+  }
+
+  destroy(): void {
+    this.rain?.destroy()
+    this.flash.destroy()
+    this.atmosphere.destroy()
+    this.wet?.destroy()
+  }
+}

@@ -1,3 +1,4 @@
+import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { Preferences } from '@/application/ports/storage'
 import type { RaceSetup } from '@/application/race/raceSession'
@@ -19,6 +20,7 @@ export function raceSetupFromPreferences(
   preferences: Preferences,
   lighting: LightingMode,
   random: () => number,
+  weather: WeatherId = DEFAULT_WEATHER,
 ): RaceSetup {
   const open = track.routeKind === 'point-to-point'
   const selectedMode = preferences.raceMode ?? 'normal'
@@ -33,6 +35,7 @@ export function raceSetupFromPreferences(
     laps: open ? 1 : preferences.raceLaps ?? 2,
     mode,
     lighting,
+    ...(weather !== DEFAULT_WEATHER ? { weather } : {}),
     ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),
   }, random)
 }

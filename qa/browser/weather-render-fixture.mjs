@@ -1,0 +1,96 @@
+// Vite-served browser fixture: exercises the installed Phaser and the actual
+// production fragment source, not a reimplementation of the GPU equation.
+import Phaser from 'phaser'
+import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
+import { FallingRain } from '../../src/phaser/rendering/fallingRain.ts'
+
+function makeTextures(scene) {
+  const mask = scene.textures.createCanvas('test-road-mask', 200, 200)
+  mask.context.fillStyle = 'rgb(128,255,255)'
+  mask.context.fillRect(0, 0, 200, 200)
+  // A deliberately asymmetric gap verifies the mask was not flipped along
+  // with world coordinates.
+  mask.context.clearRect(160, 0, 40, 100)
+  mask.refresh()
+  const normals = scene.textures.createCanvas('test-road-normals', 768, 256)
+  normals.context.fillStyle = 'rgb(128,128,255)'
+  normals.context.fillRect(0, 0, 768, 256)
+  normals.refresh()
+}
+
+function sample(gl, x, y) {
+  const pixel = new Uint8Array(4)
+  gl.readPixels(x, 199 - y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+  return Array.from(pixel)
+}
+
+function verifyNativeRain(scene) {
+  const rain = new FallingRain(scene, 1, 'high', true)
+  const previous = Math.random
+  let randomCalls = 0
+  let randomStack = null
+  Math.random = () => {
+    randomCalls++
+    if (randomStack === null) randomStack = new Error('Unexpected global RNG draw from rain').stack
+    return .5
+  }
+  try {
+    // Synchronous instrumentation only: no other simulation frame or
+    // asynchronous scene work can execute while the spy is installed.
+    rain.render(scene.cameras.main, 1, 0, 0)
+    rain.render(scene.cameras.main, 1, 0, .1)
+    rain.render(scene.cameras.main, 1, 0, .1)
+    return { randomCalls, randomStack }
+  } finally {
+    Math.random = previous
+    rain.destroy()
+  }
+}
+
+export async function verifyStormRendering() {
+  const parent = document.createElement('div')
+  document.body.append(parent)
+  let game
+  try {
+    return await new Promise((resolve, reject) => {
+      game = new Phaser.Game({
+        type: Phaser.WEBGL, width: 200, height: 200, parent,
+        backgroundColor: '#000000', banner: false, audio: { noAudio: true },
+        scene: {
+          create() {
+            try {
+              makeTextures(this)
+              this.add.shader({
+                name: 'test-wet-road-orientation',
+                fragmentSource: wetRoadFragment(false, 1),
+                setupUniforms: set => {
+                  set('roadMask', 0); set('roadNormals', 1)
+                  set('worldOrigin', [0, 0]); set('worldExtent', [200, 200])
+                  set('viewAxis', [0, 1]); set('time', 0)
+                  set('wetness', 1); set('night', 1); set('flash', 0)
+                  set('light0', [100, 40, 39, -.95])
+                },
+              }, 100, 100, 200, 200, ['test-road-mask', 'test-road-normals'])
+              this.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
+                try {
+                  const gl = this.game.renderer.gl
+                  const result = {
+                    near: sample(gl, 100, 40),
+                    mirrored: sample(gl, 100, 160),
+                    maskGap: sample(gl, 180, 40),
+                    maskRoad: sample(gl, 180, 160),
+                    ...verifyNativeRain(this),
+                  }
+                  resolve(result)
+                } catch (error) { reject(error) }
+              })
+            } catch (error) { reject(error) }
+          },
+        },
+      })
+    })
+  } finally {
+    game?.destroy(true)
+    parent.remove()
+  }
+}

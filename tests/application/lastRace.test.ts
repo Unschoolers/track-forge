@@ -17,6 +17,18 @@ describe('last race storage', () => {
     expect(store.load()).toBeNull()
   })
 
+  it('round trips storm weather and rejects unknown weather ids without changing legacy records', () => {
+    const data = new Map<string, string>()
+    const store = new BrowserLastRaceRepository({ get: key => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true }, remove: key => data.delete(key) })
+    const race = { trackId: asTrackId('storm'), course: 'v3:123', setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2, mode: 'normal' as const, lighting: 'day' as const, weather: 'thunderstorm' as const } }
+    expect(store.save(race)).toBe(true)
+    expect(store.load()).toEqual(race)
+    const saved = JSON.parse(data.get(STORAGE_KEYS.lastRace) ?? 'null') as { setup: Record<string, unknown> }
+    saved.setup.weather = 'unknown'
+    data.set(STORAGE_KEYS.lastRace, JSON.stringify(saved))
+    expect(store.load()).toBeNull()
+  })
+
   it('round trips the exact garage allocation and rejects incompatible modes or revisions', () => {
     const data = new Map<string, string>()
     const store = new BrowserLastRaceRepository({ get: (key) => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true }, remove: (key) => data.delete(key) })

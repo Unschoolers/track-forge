@@ -1,3 +1,5 @@
+import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
+import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
 import { featureLabCatalog } from '@/domain/progression/featureLab'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import type { LightingMode } from '@/domain/model'
@@ -17,6 +19,7 @@ type Actions = {
   readonly close: () => void
   readonly preferences: (preferences: AppSnapshot['preferences']) => void
   readonly lighting: (lighting: LightingMode) => void
+  readonly weather?: (weather: WeatherId) => void
   readonly start: () => void
   readonly options: () => void
   readonly garage?: () => void
@@ -77,7 +80,15 @@ export function createRaceSetupModal(
   const lightingSection = createUiSurface('section', 'setup-section setup-lighting-section', 'artwork')
   lightingSection.append(element('h3', 'setup-label', 'Lighting'))
   const lightingToggle = createLightingToggle(state.raceLighting ?? state.currentTrack?.lighting ?? 'day', actions.lighting)
-  lightingSection.append(lightingToggle)
+  const weatherToggle = actions.weather ? createWeatherToggle(state.raceWeather ?? DEFAULT_WEATHER, actions.weather) : undefined
+  const lightingRow = element('div', 'setup-lighting-weather-row')
+  lightingRow.append(lightingToggle)
+  if (weatherToggle) {
+    const heading = lightingSection.querySelector('h3')
+    if (heading) heading.textContent = 'Lighting & Weather'
+    lightingRow.append(weatherToggle)
+  }
+  lightingSection.append(lightingRow)
 
   let nextMode: (() => void) | undefined
   const mode = element('section', 'setup-section')
@@ -203,6 +214,7 @@ export function createRaceSetupModal(
     const savedSetups = updateLaps()
     const lighting = state.raceLighting ?? state.currentTrack?.lighting ?? 'day'
     updateLightingToggle(lightingToggle, lighting)
+    if (weatherToggle) updateWeatherToggle(weatherToggle, state.raceWeather ?? DEFAULT_WEATHER)
     const meta = frame.body.querySelector<HTMLElement>('.race-preparation-meta')
     if (meta) meta.textContent = DIFFICULTY_SPECS[state.preferences.difficulty].name + (openRoute ? ' · Single run' : '')
     const previousPreview = frame.body.querySelector('.race-flyover-panel')

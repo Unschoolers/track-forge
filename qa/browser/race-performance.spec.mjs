@@ -6,17 +6,27 @@ import { selectRaceLighting } from './race-lighting.mjs'
 
 const trackDirectory = process.env.TRACKFORGE_RACE_PERF_TRACKS
 const customTrack = process.env.TRACKFORGE_RACE_PERF_TRACK
-const scenarios = customTrack ? [{ name: 'custom', filename: customTrack, lighting: 'day' }] : trackDirectory ? [
+const quality = process.env.TRACKFORGE_RACE_PERF_QUALITY
+const weatherMode = process.env.TRACKFORGE_RACE_PERF_WEATHER ?? 'clear'
+const customLighting = process.env.TRACKFORGE_RACE_PERF_LIGHTING ?? 'day'
+if (quality && !['low', 'medium', 'high'].includes(quality)) throw new Error('Invalid graphics quality')
+if (!['clear', 'thunderstorm', 'both'].includes(weatherMode)) throw new Error('Invalid weather mode')
+if (!['day', 'night'].includes(customLighting)) throw new Error('Invalid lighting mode')
+const weathers = weatherMode === 'both' ? ['clear', 'thunderstorm'] : [weatherMode]
+const baseScenarios = customTrack ? [{ name: 'custom', filename: customTrack, lighting: customLighting }] : trackDirectory ? [
   { name: 'City Harbor', filename: 'City-Harbor.trackforge.json', lighting: 'day' },
   { name: 'City Harbor', filename: 'City-Harbor.trackforge.json', lighting: 'night' },
   { name: 'Rally', filename: 'Rally.trackforge.json', lighting: 'day' },
   { name: 'Sandy Beach', filename: 'Sandy-Beach.trackforge.json', lighting: 'day' },
 ] : [{ name: 'Harbor Grid', lighting: 'day' }]
 
+const scenarios = baseScenarios.flatMap(scenario => weathers.map(weather => ({ ...scenario, weather })))
+
 for (const scenario of scenarios) {
-  test(`records a four-car benchmark for ${scenario.name} (${scenario.lighting})`, async ({ page }, testInfo) => {
+  test(`records a four-car benchmark for ${scenario.name} (${scenario.lighting}, ${scenario.weather}, ${quality ?? 'default quality'})`, async ({ page }, testInfo) => {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
+    if (quality) await page.addInitScript(value => localStorage.setItem('trackforge-graphics-quality', value), quality)
     await page.setViewportSize({ width: 844, height: 390 })
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/?racePerf')
@@ -59,6 +69,9 @@ for (const scenario of scenarios) {
       const setup = page.getByRole('dialog', { name: 'Race setup' })
       await selectRaceLighting(page, scenario.lighting)
       await selectRaceMode(page, 'normal')
+      const weather = setup.locator('[data-action="weather-toggle"]')
+      if (await weather.getAttribute('data-weather') !== scenario.weather) await weather.click()
+      await expect(weather).toHaveAttribute('data-weather', scenario.weather)
       if (scenario.filename) {
         await expect(setup.getByRole('button', { name: /^(Double flyover speed|Pause flyover)$/ })).toBeVisible()
         await page.waitForTimeout(5_000)
@@ -75,6 +88,7 @@ for (const scenario of scenarios) {
           setup: { car: 'blue', mode: 'normal', difficulty: 'normal', lighting: scenario.lighting },
         },
       })
+      expect(metrics.race.setup.weather ?? 'clear').toBe(scenario.weather)
       expect(metrics.startToCountdownMs).toBeGreaterThanOrEqual(0)
       expect(metrics.sampleCount).toBeGreaterThan(0)
       for (const sample of [metrics.frameIntervalMs, metrics.raceUpdateMs, metrics.simulationMs, metrics.renderSubmissionMs]) {
@@ -82,7 +96,7 @@ for (const scenario of scenarios) {
         expect(sample.p95).toBeGreaterThanOrEqual(sample.p50)
         expect(sample.p99).toBeGreaterThanOrEqual(sample.p95)
       }
-      await testInfo.attach(scenario.filename ? `race-performance-${run}.json` : 'race-performance.json', {
+      await testInfo.attach(scenario.filename ? `race-performance-${scenario.weather}-${run}.json` : `race-performance-${scenario.weather}.json`, {
         body: JSON.stringify(metrics, null, 2),
         contentType: 'application/json',
       })

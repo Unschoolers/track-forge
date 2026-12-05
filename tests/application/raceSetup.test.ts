@@ -31,6 +31,13 @@ describe('race setup policies', () => {
     expect(prefs.raceLaps).toBe(3)
   })
 
+  it('snapshots storm weather independently of day/night and retains it on retry', () => {
+    const setup = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'thunderstorm')
+    expect(setup).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
+    expect(withFreshStartGrid(setup, () => 0).weather).toBe('thunderstorm')
+    expect(raceSetupFromPreferences(track, prefs, 'day', () => 0).weather).toBeUndefined()
+  })
+
   it('converts unsupported circuit Time Trial into a normal race with a shuffled grid', () => {
     expect(raceSetupFromPreferences(track, { ...prefs, raceMode: 'time-trial' }, 'day', () => 0).mode).toBe('normal')
     expect(raceSetupFromPreferences(track, { ...prefs, raceMode: 'time-trial' }, 'day', () => 0).gridPositions)

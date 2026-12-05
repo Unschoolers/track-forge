@@ -17,6 +17,7 @@ import type {
 } from '@/domain/editor/editorState'
 /** Application navigation state; host adapters consume this instead of owning it. */
 export type AppMode = 'home' | 'editor' | 'race'
+import type { WeatherId } from '@/domain/race/weather'
 import type { CreatorGhostChallenge, LightingMode, RoadStructure, Track, TrackId } from '@/domain/model'
 import type {
   EditorCommandRejection,
@@ -85,6 +86,7 @@ export interface AppSnapshot {
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
+  readonly raceWeather?: WeatherId
   readonly raceAgainTrackName?: string | undefined
   readonly cup?: CircuitCup | null
   readonly cupProgress?: CupProgress | undefined
@@ -171,6 +173,7 @@ export type AppCommand =
   | { readonly type: 'leave-nearby' }
   | { readonly type: 'nearby-scene-ready' }
   | { readonly type: 'set-race-lighting'; readonly lighting: LightingMode }
+  | { readonly type: 'set-race-weather'; readonly weather: WeatherId }
   | { readonly type: 'race-again' }
   | { readonly type: 'open-cup' }
   | { readonly type: 'cup-navigate'; readonly view: CupMenuView }
