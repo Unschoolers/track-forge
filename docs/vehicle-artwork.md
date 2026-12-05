@@ -55,12 +55,10 @@ mobile/desktop and confirm server settlement and repeated equip after reload.
 
 ## Paint rarity race effects
 
-The existing paint palette order remains authoritative: Super rare adds
-paint-matched neon under the car. Factory, Common, Uncommon, Rare and legacy
-paints are unchanged. The renderer supports a separate explicit Legendary
-mode with the same light plus tiny five-point gold stars trailing the rear;
-no Legendary paint currently exists, so the entitlement source is pending
-product confirmation and the star mode is not enabled in production. No drop rate, ownership,
+The existing paint palette order remains authoritative: Rare adds
+paint-matched neon under the car. Super rare adds the same neon plus tiny
+five-point gold stars trailing the rear. Factory, Common, Uncommon and legacy
+paints are unchanged. No drop rate, ownership,
 protocol, physics or replay changes. The Vintage skin overrides paint artwork
 and its effects. Solid Nearby players use the paint already in their lineup;
 AI and saved translucent ghosts do not gain these effects.
