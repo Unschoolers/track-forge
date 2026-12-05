@@ -5,11 +5,11 @@ import { PAINT_COLORS, paintRarity, type PaintChoice, type PaintColor } from '@/
 import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
-export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitter' | undefined {
+export function paintEffectTier(car: CarId, paint: PaintChoice, legendary = false): 'neon' | 'glitter' | undefined {
+  if (legendary) return 'glitter'
   if (paint === 'factory') return undefined
   const rarity = paintRarity(car, paint)
-  if (rarity === 'Super rare') return 'glitter'
-  if (rarity === 'Rare') return 'neon'
+  if (rarity === 'Super rare') return 'neon'
   return undefined
 }
 
@@ -98,10 +98,10 @@ export class PaintRarityEffects {
     if (this.emit) this.carry %= interval
   }
 
-  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean): void {
-    const tier = paintEffectTier(car, paint)
-    if (!tier || paint === 'factory') return
-    const key = neonTexture(this.scene, paint)
+  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean, legendary = false): void {
+    const tier = paintEffectTier(car, paint, legendary)
+    if (!tier) return
+    const key = neonTexture(this.scene, paint === 'factory' ? car : paint)
     let glow = this.glows[this.used++]
     if (!glow) {
       glow = this.scene.add.image(pose.x, pose.y, key)
