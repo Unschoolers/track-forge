@@ -3,6 +3,8 @@
 import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
 import { FallingRain } from '../../src/phaser/rendering/fallingRain.ts'
+import { PuddleSpray } from '../../src/phaser/rendering/puddleSpray.ts'
+import { buildTrackGeometry } from '../../src/domain/track/trackGeometry.ts'
 
 function makeTextures(scene) {
   const mask = scene.textures.createCanvas('test-road-mask', 200, 200)
@@ -31,6 +33,11 @@ function sample(gl, x, y) {
 
 function verifyNativeRain(scene) {
   const rain = new FallingRain(scene, 1, 'high', true)
+  const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: { cellSize: 32, cells: [] },
+    points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }] })
+  const spray = new PuddleSpray(scene, geometry, 'high', false)
+  const car = { id: 'fixture', player: true, x: 0, y: 0, angle: 0, speed: 240, grounded: true,
+    currentSurface: 'street', pathIndex: 50, structureRunId: null, finishedAt: null }
   const previous = Math.random
   let randomCalls = 0
   let randomStack = null
@@ -45,10 +52,13 @@ function verifyNativeRain(scene) {
     rain.render(scene.cameras.main, 1, 0, 0)
     rain.render(scene.cameras.main, 1, 0, .1)
     rain.render(scene.cameras.main, 1, 0, .1)
+    spray.render([car], .1)
+    spray.render([car], .1)
     return { randomCalls, randomStack }
   } finally {
     Math.random = previous
     rain.destroy()
+    spray.destroy()
   }
 }
 

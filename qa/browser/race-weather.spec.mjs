@@ -54,5 +54,5 @@ test('wet-road reflection follows top-left world coordinates and native rain doe
   expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
   expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
   expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
-  expect(pixels.randomCalls, pixels.randomStack ?? 'Rain must not consume the global RNG').toBe(0)
+  expect(pixels.randomCalls, pixels.randomStack ?? 'Rain and wheel spray must not consume the global RNG').toBe(0)
 })

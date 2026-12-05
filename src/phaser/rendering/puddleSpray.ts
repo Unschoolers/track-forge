@@ -43,19 +43,26 @@ export class PuddleSpray {
   private readonly profile: typeof SPRAY_PROFILES[keyof typeof SPRAY_PROFILES]
   private readonly random = createRainRandom(0x6147c8af)
   private readonly states = new Map<string, WheelState>()
+  private readonly appearance = new WeakMap<Phaser.GameObjects.Particles.Particle, { size: number; opacity: number }>()
   private size = .6
   private opacity = .7
   private angle = 0
 
-  constructor(scene: Phaser.Scene, geometry: TrackGeometry, quality: Exclude<GraphicsQuality, 'low'>, night: boolean) {
+  constructor(scene: Phaser.Scene, geometry: TrackGeometry, quality: Exclude<GraphicsQuality, 'low'>, private readonly night: boolean) {
     this.contact = new PuddleContact(geometry)
     this.profile = SPRAY_PROFILES[quality]
     this.emitter = scene.add.particles(0, 0, sprayTexture(scene), {
       frame: '__BASE', emitting: false, radial: false,
       maxAliveParticles: this.profile.maxAlive, reserve: this.profile.maxAlive,
       speedX: 0, speedY: 0, lifespan: 330,
-      scale: { onEmit: () => this.size, onUpdate: (_particle, _key, t) => .65 * (1 - t * .75) },
-      alpha: { onEmit: () => this.opacity, onUpdate: (_particle, _key, t) => (night ? .65 : .85) * (1 - t) },
+      scale: {
+        onEmit: particle => {
+          if (particle) this.appearance.set(particle, { size: this.size, opacity: this.opacity })
+          return this.size
+        },
+        onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.size ?? value) * (1 - t * .75),
+      },
+      alpha: { onEmit: () => this.opacity, onUpdate: (particle, _key, t, value) => (this.appearance.get(particle)?.opacity ?? value) * (1 - t) },
       rotate: () => this.angle,
     }).setDepth(WORLD_RENDER_DEPTH.lowerRaceEffect + .02).setActive(false)
   }
@@ -64,7 +71,9 @@ export class PuddleSpray {
     const dt = Math.max(0, Math.min(.1, deltaSeconds))
     if (dt === 0) return
     this.emitter.preUpdate(0, dt * 1000)
-    for (const vehicle of vehicles) this.renderVehicle(vehicle, dt)
+    // Give the local player first access to the bounded pool under four-car spray.
+    for (const vehicle of vehicles) if (vehicle.player) this.renderVehicle(vehicle, dt)
+    for (const vehicle of vehicles) if (!vehicle.player) this.renderVehicle(vehicle, dt)
   }
 
   private renderVehicle(vehicle: RaceVehicle, dt: number): void {
@@ -91,11 +100,12 @@ export class PuddleSpray {
     const strength = Math.min(1, vehicle.speed / 240) * wheel.coverage
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
     for (let i = 0; i < count; i++) {
+      if (this.emitter.getAliveParticleCount() >= this.profile.maxAlive) break
       const side = wheel.side * (25 + strength * 110) * (.65 + this.random() * .65)
       const back = 15 + vehicle.speed * .19 + this.random() * 20
       const vx = -c * back - s * side, vy = -s * back + c * side
       this.size = (.27 + strength * .48) * (.7 + this.random() * .6)
-      this.opacity = .45 + strength * .45
+      this.opacity = (.45 + strength * .45) * (this.night ? .8 : 1)
       this.angle = Math.atan2(vy, vx) * 180 / Math.PI
       this.emitter.setParticleLifespan(240 + strength * 190 + this.random() * 90)
       const drop = this.emitter.emitParticleAt(wheel.x, wheel.y, 1)
