@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyMaterial, groundSnowBanks, materialPatches } from '@/presentation/surfaceMaterial'
+import { applyMaterial, groundSnowBanks, groundSnowDetail, materialPatches } from '@/presentation/surfaceMaterial'
 
 describe('shared surface weathering', () => {
   it('stamps the supplied artwork into the clipped snow material', () => {
@@ -47,6 +47,21 @@ describe('shared surface weathering', () => {
       expect(bank.y + radius).toBeLessThan(area.height)
     }
     expect(groundSnowBanks({ ...area, width: 0 })).toEqual([])
+  })
+  it('keeps all rotated ground detail inside the tile for every cached variant', () => {
+    const area = { x: 0, y: 0, width: 256, height: 256 }
+    for (let variant = 0; variant < 8; variant++) {
+      const options = { night: false, surface: 'ground' as const, seed: 0x61c88647 + variant }
+      const patches = groundSnowDetail(area, options)
+      expect(patches.length).toBeGreaterThan(0)
+      for (const patch of patches) {
+        const radius = Math.hypot(patch.radiusX, patch.radiusY)
+        expect(patch.x - radius).toBeGreaterThan(0)
+        expect(patch.y - radius).toBeGreaterThan(0)
+        expect(patch.x + radius).toBeLessThan(area.width)
+        expect(patch.y + radius).toBeLessThan(area.height)
+      }
+    }
   })
   it('makes a denser, sprite-scale deposit while keeping the same material contract', () => {
     const area = { x: 256, y: 0, width: 256, height: 256 }
