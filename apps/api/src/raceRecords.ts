@@ -91,7 +91,7 @@ export function describeVerifiedRace(race: VerifiedRace, now: number): { record:
 export async function requireOwnedRevision(tracks: TrackRevisionReader, userId: string, trackId: string, revision: string) {
   if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Track revision not found.')
   const row = await tracks.read(trackId, revision)
-  if (!row || row.kind !== 'private-track-revision' || row.userId !== userId ||
+  if (row?.kind !== 'private-track-revision' || row.userId !== userId ||
       row.trackId !== trackId || row.id !== revision || row.revision !== revision) throw new HttpError(404, 'Track revision not found.')
 }
 

@@ -22,7 +22,7 @@ export function ensureDocumentFits(document: unknown): void {
 }
 
 export function decodeContent(payload: CompressedContent, maximumBytes: number): string {
-  if (!payload || payload.encoding !== 'gzip-base64-v1' || typeof payload.data !== 'string' ||
+  if (payload?.encoding !== 'gzip-base64-v1' || typeof payload.data !== 'string' ||
       payload.data.length > MAX_COSMOS_DOCUMENT_BYTES || !Number.isSafeInteger(payload.bytes) ||
       payload.bytes < 1 || payload.bytes > maximumBytes) throw new Error('Invalid compressed cloud content.')
   const compressed = Buffer.from(payload.data, 'base64')

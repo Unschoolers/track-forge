@@ -31,7 +31,8 @@ export function moderationCases(reports: readonly Report[], now: number) {
   }
   return [...grouped].map(([id, members]) => {
     const ordered = [...members].sort((a, b) => a.createdAt - b.createdAt || a.userId.localeCompare(b.userId) || a.id.localeCompare(b.id))
-    const first = ordered[0]!
+    const first = ordered[0]
+    if (!first) throw new Error('Moderation case has no members.')
     const distinct = (since: number) => new Set(ordered.filter(row => row.createdAt >= since && row.createdAt <= now).map(row => row.userId)).size
     const reporters24h = distinct(now - DAY)
     const reporters7d = distinct(now - 7 * DAY)

@@ -219,9 +219,11 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       const hidden = await hiddenForViewer([...top.resources, ...nearby, ...(mine ? [mine] : [])])
       const ranks = new Map<number, Promise<number>>()
       for (const row of nearby) if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
-      const neighbors = await Promise.all(nearby.map(async row => ({
-        ...entry(row, id, hidden(row)), rank: (await ranks.get(row.timeMs)!) + 1,
-      })))
+      const neighbors = await Promise.all(nearby.map(async row => {
+        const rank = ranks.get(row.timeMs)
+        if (!rank) throw new Error('Missing leaderboard rank.')
+        return { ...entry(row, id, hidden(row)), rank: (await rank) + 1 }
+      }))
       return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id, hidden(row))), personalBest: mine ? entry(mine, id, hidden(mine)) : null,
         personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
     }

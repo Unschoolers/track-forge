@@ -12,7 +12,7 @@ export function getConfig(): ApiConfig {
   const googleClientId = process.env.TRACKFORGE_GOOGLE_CLIENT_ID?.trim()
   let endpoint: URL | undefined
   try { if (cosmosEndpoint) endpoint = new URL(cosmosEndpoint) } catch { /* Invalid configuration is rejected below. */ }
-  if (!endpoint || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+  if (endpoint?.protocol !== 'https:' || endpoint.username || endpoint.password ||
       endpoint.pathname !== '/' || endpoint.search || endpoint.hash ||
       databaseId !== 'trackforge-prod' || !googleClientId) {
     throw new HttpError(503, 'Track Forge cloud storage is not configured.')

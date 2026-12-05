@@ -70,8 +70,9 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
         if (next.length > maxBlocks) throw new HttpError(409, 'You have reached the blocked creator limit.')
         if (!current && !next.length) return
         const row: BlockList = { id: blockId, userId, kind: 'public-content-blocks', creators: next }
+        const etag = current?._etag
         try {
-          if (current?._etag) await withCosmosRetry(() => players.item(blockId, userId).replace(row, { accessCondition: { type: 'IfMatch', condition: current._etag! } }))
+          if (etag) await withCosmosRetry(() => players.item(blockId, userId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
           else await withCosmosRetry(() => players.items.create(row))
           return
         } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
@@ -147,12 +148,13 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
       return row?.type === 'public-content-report' ? row : undefined
     },
     async reviewState(report: Report, patch: { review: Report['review']; requestedReview?: ReviewAction }): Promise<void> {
-      if (!report._etag) throw new Error('Missing report concurrency token.')
+      const etag = report._etag
+      if (!etag) throw new Error('Missing report concurrency token.')
       const { requestedReview: previous, ...base } = report
       void previous
       try {
         await withCosmosRetry(() => players.item(report.id, report.userId).replace({ ...base, ...patch }, {
-          accessCondition: { type: 'IfMatch', condition: report._etag! },
+          accessCondition: { type: 'IfMatch', condition: etag },
         }))
       } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Report changed. Refresh the queue.'); throw error }
     },

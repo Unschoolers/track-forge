@@ -61,7 +61,7 @@ async function commitReservation(config: ApiConfig, owner: string, name: string,
     const result = await container.items.batch([
       ...(!sameKey ? [{ operationType: 'Create' as const, resourceBody: reservation }] : []),
       current
-        ? { operationType: 'Replace' as const, id: document.id, ifMatch: current._etag!, resourceBody: document }
+        ? replaceOwnerOperation(current, document)
         : { operationType: 'Create' as const, resourceBody: document },
       ...(current && !sameKey ? [{ operationType: 'Delete' as const, id: nameId(current.name) }] : []),
     ], partition)
@@ -70,6 +70,11 @@ async function commitReservation(config: ApiConfig, owner: string, name: string,
     if (isRetryableReservationError(error)) return false
     throw error
   }
+}
+
+function replaceOwnerOperation(current: Owner, document: Owner) {
+  if (!current._etag) throw new Error('Invalid player name owner.')
+  return { operationType: 'Replace' as const, id: document.id, ifMatch: current._etag, resourceBody: document }
 }
 
 function reservationCommitted(statuses: number[], sameKey: boolean, hasCurrent: boolean): boolean {

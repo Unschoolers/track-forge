@@ -176,7 +176,7 @@ export class TrackMarketplace {
   async download(userId: string, trackId: string) {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     const row = await this.store.read(trackId)
-    if (!row || row.kind !== 'public-track' || row.trackId !== trackId || !await this.visible(userId, row)) throw new HttpError(404, 'Public track not found.')
+    if (row?.kind !== 'public-track' || row.trackId !== trackId || !await this.visible(userId, row)) throw new HttpError(404, 'Public track not found.')
     if (row.userId === userId) throw new HttpError(403, 'You cannot download your own publication. Open it in your track library.')
     const content = decodeContent(row.payload, MAX_TRACK_BYTES)
     if (digest(content) !== row.revision) throw new Error('Published track content is corrupted.')
@@ -205,10 +205,11 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       ensureDocumentFits(row)
       try {
         if (existing) {
-          if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !existing._etag) {
+          const etag = existing._etag
+          if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !etag) {
             throw new Error('Public track ownership record is invalid.')
           }
-          await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: existing._etag! } }))
+          await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
         } else await withCosmosRetry(() => container.items.create(row))
       } catch (error) {
         if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
@@ -230,20 +231,22 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     async hide(trackId, revision) {
       const row = await read(trackId)
       if (!row) throw new HttpError(409, 'Track was already unpublished. Dismiss the report or take action on the creator.')
-      if (row.revision !== revision || !row._etag) throw new HttpError(409, 'Publication changed. Review the current version first.')
+      const etag = row._etag
+      if (row.revision !== revision || !etag) throw new HttpError(409, 'Publication changed. Review the current version first.')
       if (row.moderated) return
       try {
         await withCosmosRetry(() => container.item('published', trackId).replace({ ...row, moderated: true }, {
-          accessCondition: { type: 'IfMatch', condition: row._etag! },
+          accessCondition: { type: 'IfMatch', condition: etag },
         }))
       } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Publication changed. Review the current version first.'); throw error }
     },
     async unpublish(userId, trackId) {
       const row = await read(trackId)
-      if (!row || row.kind !== 'public-track' || row.userId !== userId || row.trackId !== trackId) throw new HttpError(404, 'Public track not found.')
+      if (row?.kind !== 'public-track' || row.userId !== userId || row.trackId !== trackId) throw new HttpError(404, 'Public track not found.')
       if (row.moderated) return
-      if (!row._etag) throw new Error('Public track has no concurrency token.')
-      try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } })) }
+      const etag = row._etag
+      if (!etag) throw new Error('Public track has no concurrency token.')
+      try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
       catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
     },
     async list(cursor, sort = 'new', search = '') {
@@ -339,15 +342,23 @@ async function commitTrackVote(container: Container, userId: string, trackId: st
 
 function voteOperation(vote: PublicVoteRow | null, document: { id: string; trackId: string; userId: string;
   kind: string; epoch: string; value: PublicTrackVote }, value: PublicTrackVote) {
-  if (value === 0) return vote ? { operationType: 'Delete' as const, id: vote.id, ifMatch: vote._etag! } : undefined
-  if (vote) return { operationType: 'Replace' as const, id: vote.id, ifMatch: vote._etag!, resourceBody: document }
-  return { operationType: 'Create' as const, resourceBody: document }
+  if (!vote) return value === 0 ? undefined : { operationType: 'Create' as const, resourceBody: document }
+  const etag = vote._etag
+  if (!etag) throw new Error('Invalid stored public vote.')
+  return value === 0
+    ? { operationType: 'Delete' as const, id: vote.id, ifMatch: etag }
+    : { operationType: 'Replace' as const, id: vote.id, ifMatch: etag, resourceBody: document }
+}
+
+function publicationVoteOperation(next: PublicTrackRow, etag: string | undefined) {
+  if (!etag) throw new Error('Invalid published track.')
+  return { operationType: 'Replace' as const, id: 'published', ifMatch: etag, resourceBody: { ...next, payload: { ...next.payload } } }
 }
 
 async function applyTrackVoteBatch(container: Container, trackId: string, operation: NonNullable<ReturnType<typeof voteOperation>>,
   row: PublicTrackRow | undefined, next: PublicTrackRow | undefined): Promise<PublicTrackRow | null | undefined> {
-  const operations = [operation, ...(next ? [{ operationType: 'Replace' as const, id: 'published',
-    ifMatch: row!._etag!, resourceBody: { ...next, payload: { ...next.payload } } }] : [])]
+  const etag = row?._etag
+  const operations = [operation, ...(next ? [publicationVoteOperation(next, etag)] : [])]
   const result = await container.items.batch(operations, trackId)
   const statuses = result.result?.map(item => item.statusCode) ?? []
   if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null

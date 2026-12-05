@@ -154,7 +154,8 @@ export async function communityReviewHandler(request: HttpRequest, context: Invo
           const entry = await readCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId)
           return { ...report, cupEntry: entry && cupRevision(entry) === report.revision ? { name: entry.name } : null }
         }
-        const track = await marketplace.readReviewMetadata!(report.trackId)
+        if (!marketplace.readReviewMetadata) throw new Error('Marketplace review metadata is unavailable.')
+        const track = await marketplace.readReviewMetadata(report.trackId)
         return { ...report, publication: track ? { name: track.name, author: track.author, revision: track.revision, hidden: track.moderated === true } : null }
       })) })
     }
@@ -220,7 +221,11 @@ async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typ
   if (report.review === action) return response(204)
   if (report.requestedReview !== action) throw new HttpError(409, 'A different review is already in progress.')
   try {
-    if (action === 'track-hidden') await cosmosTrackMarketplace(config).hide!(report.trackId, report.revision)
+    if (action === 'track-hidden') {
+      const marketplace = cosmosTrackMarketplace(config)
+      if (!marketplace.hide) throw new Error('Marketplace moderation is unavailable.')
+      await marketplace.hide(report.trackId, report.revision)
+    }
     if (action === 'cup-entry-hidden' && report.cupBoardId)
       await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
     if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
