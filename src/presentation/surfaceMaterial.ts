@@ -18,7 +18,8 @@ export interface SnowDepositTransform {
 
 export interface MaterialOptions {
   readonly night: boolean
-  readonly surface: 'road' | 'prop'
+  readonly surface: 'road' | 'prop' | 'ground'
+  readonly seed?: number
   readonly snowTransform?: SnowDepositTransform
   readonly snowImage?: CanvasImageSource
 }
@@ -39,16 +40,16 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
   const prop = options.surface === 'prop'
   // Whole-pixel spacing prevents accumulated fractional steps from creating a phantom edge cell.
   const spacing = Math.ceil(Math.max(Math.max(width, height) / 46, prop ? Math.max(12, Math.min(width, height) / 6) : 22))
-  const random = createRainRandom(0x61c88647)
+  const random = createRainRandom(options.seed ?? 0x61c88647)
   const patches: MaterialPatch[] = []
   for (let y = 0; y < height; y += spacing) {
     for (let x = 0; x < width; x += spacing) {
-      if (random() < (prop ? .25 : .47)) continue
+      if (random() < (prop ? .25 : options.surface === 'ground' ? .25 : .30)) continue
       patches.push({
         x: area.x + x + random() * Math.min(spacing, width - x),
         y: area.y + y + random() * Math.min(spacing, height - y),
-        radiusX: spacing * (.40 + random() * .55),
-        radiusY: spacing * (.22 + random() * .30),
+        radiusX: spacing * (prop ? .40 + random() * .55 : .75 + random() * .65),
+        radiusY: spacing * (prop ? .22 + random() * .30 : .45 + random() * .40),
         angle: (random() - .5) * 1.6,
         opacity: .52 + random() * .43,
       })

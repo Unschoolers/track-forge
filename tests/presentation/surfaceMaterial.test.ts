@@ -22,6 +22,15 @@ describe('shared surface weathering', () => {
     expect(patches).toEqual(materialPatches(area, options))
     expect(patches.every(p => p.radiusX > 0 && p.radiusY > 0 && p.opacity <= 1)).toBe(true)
   })
+  it('produces visible, varied ground deposits without changing between renders', () => {
+    const area = { x: 0, y: 0, width: 256, height: 256 }
+    const options = { night: false, surface: 'ground' as const, seed: 1 }
+    const patches = materialPatches(area, options)
+    expect(patches.length).toBeGreaterThan(10)
+    expect(patches).toEqual(materialPatches(area, options))
+    expect(patches).not.toEqual(materialPatches(area, { ...options, seed: 2 }))
+    expect(patches.some(p => p.radiusX > 20 && p.radiusY > 10)).toBe(true)
+  })
   it('makes a denser, sprite-scale deposit while keeping the same material contract', () => {
     const area = { x: 256, y: 0, width: 256, height: 256 }
     const prop = materialPatches(area, { night: false, surface: 'prop' })

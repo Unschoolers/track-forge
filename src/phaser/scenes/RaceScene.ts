@@ -189,7 +189,7 @@ export class RaceScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(palette.raceGround)
     this.cameras.main.setZoom(this.renderPixelRatio())
     this.raceSun?.start(this.geometry.get(track).path.points)
-    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun)
+    this.groundRenderer = new GroundTextureRenderer(this, false, this.raceSun, weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering === 'snow')
     this.renderGroundPresentation(night)
     this.environmentSceneryRenderer = new SceneryRenderer(
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
