@@ -67,6 +67,7 @@ import {
   type BridgeDeckOcclusion,
 } from '@/phaser/rendering/bridgeRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
+import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -79,6 +80,7 @@ const EMPTY_BITMAP_COVERAGE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const
 export class RaceScene extends Phaser.Scene {
   private groundRenderer: GroundTextureRenderer | undefined
   private raceSun: RaceSun | undefined
+  private raceWeather: RaceWeatherRenderer | undefined
   private environmentSceneryRenderer: SceneryRenderer | undefined
   private terrainChunks: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; hill: boolean; primitives: number }[] = []
   // Updated only when the culling window changes, not for every display frame.
@@ -216,6 +218,10 @@ export class RaceScene extends Phaser.Scene {
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.createLampLayers(geometry, night)
+    this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
+      night, lowQuality: this.snapshot.preferences.graphicsQuality === 'low',
+      reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+    })
     this.checkpointGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
     const initialRace = this.raceSession.snapshot().state
     this.renderedNextCheckpoint = initialPlayer && initialRace
@@ -385,6 +391,7 @@ export class RaceScene extends Phaser.Scene {
     this.renderRaceEffects(race, player, cameraRotation)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
     this.renderNightVehicleLights(race, visibleVehicles)
+    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio())
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     if (this.frameDiagnostics) {
@@ -768,6 +775,8 @@ export class RaceScene extends Phaser.Scene {
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
     this.environmentSceneryRenderer = undefined
+    this.raceWeather?.destroy()
+    this.raceWeather = undefined
     this.raceSun?.destroy()
     this.raceSun = undefined
     this.updateRoadRibbonVisibility = undefined

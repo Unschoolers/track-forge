@@ -1,6 +1,7 @@
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createPlayerTuning, resolvePlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
+import type { WeatherId } from '@/domain/race/weather'
 import { CAR_IDS, normalizeRouteKind, type LightingMode, type RouteKind } from '@/domain/model'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type { RandomSource } from '@/application/ports/random'
@@ -54,8 +55,6 @@ import type { DriftBoostRules } from '@/domain/race/driftBoost'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
-
-import type { WeatherId } from '@/domain/race/weather'
 
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */

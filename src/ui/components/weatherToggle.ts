@@ -45,5 +45,7 @@ export function updateWeatherToggle(toggle: HTMLButtonElement, weather: WeatherI
   toggle.setAttribute('aria-label', 'Weather: ' + weatherDefinition(weather).label + '. Next: ' + weatherDefinition(nextWeather(weather)).label)
   toggle.title = weatherDefinition(weather).label
   toggle.setAttribute('aria-pressed', String(weather !== DEFAULT_WEATHER))
-  toggle.replaceChildren(weatherIcon(weather))
+  // Keep the mounted LiquidGlass panel and native focus intact.
+  toggle.querySelector('.weather-toggle-icon')?.remove()
+  toggle.append(weatherIcon(weather))
 }

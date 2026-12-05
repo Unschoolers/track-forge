@@ -19,6 +19,7 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [AI lane checker](ai-lane-checker.md) | Deterministic simulation diagnostics and regressions |
 | [AI difficulty tuning](ai-difficulty-tuning.md) | Hard-first calibration, Green's grip advantage, and Easy/Normal/Hard ordering |
 | [Race performance](race-performance.md) | Repeatable Chromium/Android measurements |
+| [Race weather](race-weather.md) | Independent weather selection, reusable profiles, storm rendering and compatibility |
 | [Night presentation](night-presentation.md) | Preview/race lighting parity and rendering budget |
 | [Kids' Room environment](kids-room-environment.md) | Toy props, carpet hills, juice spills and visual-only road skins |
 | [Environment material presentation](environment-materials.md) | Ground, road and terrain styling, visual parity, caching, and performance limits |
