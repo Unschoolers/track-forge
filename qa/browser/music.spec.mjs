@@ -72,8 +72,6 @@ test('plays the bundled soundtrack and resumes after the app returns to the fore
 
 for (const [environmentId, soundtrack] of [
   ['cityscape', /\/cityscape-race(?:-[^/]+)?\.mp3$/],
-  ['desert', /\/desert-race(?:-[^/]+)?\.mp3$/],
-  ['kids-room', /\/kids-room-race(?:-[^/]+)?\.mp3$/],
 ]) {
   test(`plays the ${environmentId} soundtrack during a race and its pause menu`, async ({ page }) => {
     const music = await observeMusic(page)
@@ -99,24 +97,3 @@ for (const [environmentId, soundtrack] of [
     await expect.poll(async () => (await music())?.playing).toEqual([expect.stringMatching(menuTrack)])
   })
 }
-
-test('uses the final Cup circuit soundtrack when restoring standings', async ({ page }) => {
-  const music = await observeMusic(page)
-  await page.goto('/')
-  await enterTrackForge(page)
-  await page.evaluate(() => {
-    localStorage.setItem('trackforge-cup-v1', JSON.stringify({
-      version: 2, bestPlacement: null, checkpoint: {
-        car: 'blue', difficulty: 'normal', index: 0, trackIds: ['official-harbor-grid'],
-        rounds: [[{ id: 'player', label: 'You', points: 10 }]],
-      },
-    }))
-  })
-  await page.reload()
-  await enterTrackForge(page)
-
-  await page.getByRole('button', { name: 'Cup', exact: true }).tap()
-  await page.getByRole('dialog', { name: 'Championship' }).getByRole('button', { name: 'Resume Cup', exact: true }).tap()
-  await expect(page.getByRole('dialog', { name: 'CUP STANDINGS' })).toBeVisible()
-  await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false })
-})

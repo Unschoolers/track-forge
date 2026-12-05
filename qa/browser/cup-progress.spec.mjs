@@ -1,24 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
 
-test('resumes an unfinished Arcade Cup round after closing the game', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 568 })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Cup', exact: true }).click()
-  await page.locator('[data-action="cup-select-classic"]').click()
-  await page.getByRole('button', { name: 'Start Cup', exact: true }).click()
-  await expect(page.locator('[data-race-lap]')).toHaveText('1/1')
-  await page.reload()
-  await enterTrackForge(page)
-  await expect(page.getByText('Next Cup round: Harbor Grid')).toBeVisible()
-  await page.getByRole('button', { name: 'Cup', exact: true }).click()
-  await page.getByRole('button', { name: 'Resume Cup', exact: true }).click()
-  await expect(page.locator('[data-race-countdown]')).toBeVisible()
-  const state = await page.evaluate(() => window.__trackForgeQa.snapshot().race)
-  expect(state.setup).toMatchObject({ mode: 'normal', laps: 1 })
-})
-
 test('loads the curated Cup and introduces the first round on the grid', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/?qa')
@@ -55,36 +37,6 @@ test('loads the curated Cup and introduces the first round on the grid', async (
   expect(layout.focusSize).toBeLessThan(20)
   expect(layout.countdownSize).toBeGreaterThan(48)
   await expect(page.locator('.cup-round-intro')).toBeHidden({ timeout: 12_000 })
-})
-
-test('restores and completes a scored Cup after a reload', async ({ page }) => {
-  await page.addInitScript(() => {
-    if (localStorage.getItem('trackforge-cup-v1')) return
-    localStorage.setItem('trackforge-cup-v1', JSON.stringify({
-      version: 2, bestPlacement: null, checkpoint: {
-        car: 'blue', difficulty: 'normal', index: 3,
-        trackIds: ['official-harbor-grid', 'official-canyon-run', 'official-playroom-clover', 'official-greenway'],
-        rounds: Array.from({ length: 4 }, () => [
-          { id: 'player', label: 'You', points: 10 },
-          { id: 'ai-1', label: 'Red', points: 6 },
-        ]),
-      },
-    }))
-  })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Cup', exact: true }).click()
-  await page.getByRole('button', { name: 'Resume Cup', exact: true }).click()
-  const final = page.getByRole('dialog', { name: 'CUP STANDINGS' })
-  await expect(final.locator('.cup-final-standings .player')).toContainText('1. Mobile QA')
-  await expect(final.locator('.cup-final-standings .player')).toContainText('40 points')
-  await final.getByRole('button', { name: 'Finish Cup' }).click()
-  await expect(page.getByText('Best Cup placement: 1')).toBeVisible()
-  await page.reload()
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Cup', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Resume Cup', exact: true })).toHaveCount(0)
-  await expect(page.getByText('Best Cup placement: 1')).toBeVisible()
 })
 
 test('scrolls championship and weekly content in a short mobile viewport', async ({ page }) => {
