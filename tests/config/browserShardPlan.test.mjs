@@ -52,6 +52,27 @@ describe('deterministic browser QA sharding', () => {
     expect(planBrowserShard(suites, 1, 2, durationsMs)).toEqual(first)
   })
 
+  it('matches repository-relative timings against real testDir-relative discovery paths', () => {
+    const relative = [{ specs: [
+      { file: 'a.spec.mjs', title: 'long' },
+      { file: 'a.spec.mjs', title: 'short' },
+      { file: 'b.spec.mjs', title: 'long' },
+      { file: 'b.spec.mjs', title: 'new' },
+    ] }]
+    const timings = {
+      'qa/browser/a.spec.mjs › long': 40_000,
+      'qa/browser/a.spec.mjs › short': 2_000,
+      'qa/browser/b.spec.mjs › long': 30_000,
+    }
+    const first = planBrowserShard(relative, 1, 2, timings)
+    const second = planBrowserShard(relative, 2, 2, timings)
+    expect(first.measuredCount).toBe(3)
+    expect(first.selected).toEqual(['a.spec.mjs › long', 'a.spec.mjs › short'])
+    expect(second.selected).toEqual(['b.spec.mjs › long', 'b.spec.mjs › new'])
+    expect(first.estimatedMs).toBe(42_000)
+    expect(second.estimatedMs).toBe(42_000)
+  })
+
   it('rejects invalid measured durations', () => {
     expect(() => planBrowserShard(suites, 1, 2, {
       'qa/browser/a.spec.mjs › first': 0,

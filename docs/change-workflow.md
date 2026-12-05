@@ -76,3 +76,7 @@ GitHub's `build.yml` separates web verification/build, conditional Android compi
 - **AI & Physics Lab** (ai-optimization.yml): manual studies for optimization, balance, passing, jumps, lanes, matched physics, reliability, fast experiment and historic Hard AI diagnostics. Run the relevant AI tuning study before promoting changes intended to improve car times. No speculative optimization sweep runs on unrelated PRs. The all option runs the four standard tuning studies plus lanes; physics requires an explicit full base SHA.
 
 Existing check names under the consolidated workflows should be reviewed in GitHub branch protection/rulesets before enforcing required checks. Retired workflow histories are retained by GitHub; only the live definitions are removed. Never bypass a required regression because a workflow was renamed.
+
+### Browser shard timing keys
+
+The browser QA runner uses testDir-relative names from Playwright's JSON discovery for its test lists, but the measured duration snapshot uses repository-relative names. Normalize only timing lookup keys, keep original selectors, and report the number of timing matches. A nonempty snapshot with zero matches is a configuration error rather than an apparently balanced run using only default weights. New tests still use the default weight and are never skipped.
