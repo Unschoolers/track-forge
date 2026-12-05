@@ -101,6 +101,20 @@
 .garage-paint-count { color: #d9e6f3; font-size: .7rem; font-variant-numeric: tabular-nums; }
 #app .garage-modal .garage-paint-choice:disabled { opacity: .72; cursor: default; }
 #app .garage-modal .garage-paint-choice[aria-pressed='true'] { opacity: 1; }
+/* Equipped finishes are persistent state, so give their tiles a clear orange
+   glass tint. These controls sit inside the paint panel's single lens and
+   remain paint-only; no nested backdrop filter is introduced. */
+#app .garage-modal :is(.garage-skin-choice, .garage-paint-choice)[aria-pressed='true'] {
+  background: var(--menu-static-selection-fill);
+  border: 1px solid #ffd0ba;
+  color: #20130f;
+  box-shadow: var(--menu-static-selection-rim), 0 0 0 1px #ff925c66;
+  text-shadow: none;
+}
+#app .garage-modal .garage-skin-choice[aria-pressed='true']:disabled { opacity: 1; }
+#app .garage-modal :is(.garage-skin-choice, .garage-paint-choice)[aria-pressed='true'] :is(.garage-skin-state, .garage-paint-rarity, .garage-paint-count, .garage-paint-state) {
+  color: #382116;
+}
 #app .garage-modal .modal-footer:has([data-action='garage-paint-done']:not([hidden])) { grid-template-columns: 1fr; }
 @media (max-width: 640px) and (orientation: portrait) {
   .garage-art-slot { grid-row: 1 / 4; }

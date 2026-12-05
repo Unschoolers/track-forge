@@ -1,6 +1,8 @@
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { getVehicleBitmap, vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { GhostSetup } from '@/application/race/ghostReplay'
 import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { button, element } from '@/ui/dom'
@@ -15,10 +17,21 @@ function carSilhouette(car: CarId, vintage = false): HTMLImageElement {
   return image
 }
 
+function carArtwork(car: CarId, vintage: boolean, paint: PaintChoice | undefined): HTMLImageElement {
+  const image = carSilhouette(car, vintage)
+  if (car === 'yellow' && vintage) return image
+  if (paint && paint !== 'factory') {
+    const bitmap = getVehicleBitmap(car)
+    if (bitmap) image.src = createPaintedVehicleBitmap(bitmap, car, paint).toDataURL('image/png')
+    image.dataset.paint = paint
+  }
+  return image
+}
+
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
-  options: { disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined } = {},
+  options: { disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
@@ -32,7 +45,7 @@ export function createCarPicker(
       `car-choice${car === selected ? ' active' : ''}`,
     )
     choice.disabled = options.disabled ?? false
-    choice.prepend(carSilhouette(car, options.vintage))
+    choice.prepend(carArtwork(car, options.vintage ?? false, options.paints?.[car]))
     choice.dataset.car = car
     choice.style.setProperty('--car-color', spec.color)
     choice.setAttribute(
