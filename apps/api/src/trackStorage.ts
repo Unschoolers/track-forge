@@ -57,8 +57,10 @@ export function cosmosGhostContent(config: ApiConfig, maximumBytes: number): Gho
   const container = cosmosContainer(config, 'ghosts')
   function address(key: string) {
     const match = /^([a-f0-9]{64})\/([a-f0-9]{64})\.json$/.exec(key)
-    if (!match) throw new Error('Invalid ghost content key.')
-    return { ghostId: match[1]!, id: match[2]! }
+    const ghostId = match?.[1]
+    const id = match?.[2]
+    if (!ghostId || !id) throw new Error('Invalid ghost content key.')
+    return { ghostId, id }
   }
   const read = async (key: string): Promise<string | null> => {
     const { ghostId, id } = address(key)
