@@ -416,7 +416,7 @@ export class RaceScene extends Phaser.Scene {
   }
 
   private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
-    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds, lights)
+    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds, lights, race.vehicles, race.phase === 'running')
   }
 
   private renderCameraAndGround(

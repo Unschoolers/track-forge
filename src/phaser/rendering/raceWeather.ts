@@ -1,4 +1,6 @@
-import type Phaser from 'phaser'
+import Phaser from 'phaser'
+import type { RaceVehicle } from '@/domain/race/raceState'
+import { PuddleSpray } from './puddleSpray'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
@@ -11,7 +13,7 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 export interface RaceWeatherRenderer {
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[], vehicles: readonly RaceVehicle[], running: boolean): void
   destroy(): void
 }
 
@@ -31,6 +33,7 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
 
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly rain: FallingRain | undefined
+  private readonly spray: PuddleSpray | undefined
   private readonly flash: Phaser.GameObjects.Graphics
   private readonly wet: WetRoadMaterial | undefined
   private readonly atmosphere: Phaser.GameObjects.Graphics
@@ -41,12 +44,14 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   constructor(scene: Phaser.Scene, private readonly profile: WeatherDefinition, geometry: TrackGeometry, private readonly options: WeatherRenderOptions) {
     this.rain = profile.precipitation === 'rain' && !options.reducedMotion
       ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
+    this.spray = profile.roadWetness > 0 && options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
+      ? new PuddleSpray(scene, geometry, options.quality, options.night) : undefined
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
     this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
     this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness, options.track) : undefined
   }
 
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[], vehicles: readonly RaceVehicle[], running: boolean): void {
     const ratio = Math.max(1, pixelRatio)
     const zoom = Math.max(.001, camera.zoom)
     const centerX = camera.scrollX + camera.width / 2
@@ -57,6 +62,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.atmosphere.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
     if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
     this.rain?.render(camera, ratio, rotation, deltaSeconds)
+    this.spray?.render(running ? vehicles : [], deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
     this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
     const resized = width !== this.width || height !== this.height
@@ -94,6 +100,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
 
   destroy(): void {
     this.rain?.destroy()
+    this.spray?.destroy()
     this.flash.destroy()
     this.atmosphere.destroy()
     this.wet?.destroy()

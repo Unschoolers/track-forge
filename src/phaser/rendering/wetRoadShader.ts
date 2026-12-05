@@ -1,3 +1,5 @@
+import { puddleBasinGLSL } from '@/presentation/stormPuddles'
+
 /** Single Phaser shader pass. Light uniforms are deliberately fixed and
  * expanded at compile time: no WebGL uniform-array indexing restrictions. */
 export function wetRoadFragment(high: boolean, lightCount: number, scenery = false): string {
@@ -52,10 +54,7 @@ void main() {
   vec2 crossRoad = vec2(-tangent.y, tangent.x);
   vec2 micro = crossRoad * normalSample.x + tangent * normalSample.y;
   // World-anchored irregular pools with a distinct shoreline, not broad bands.
-  float basin = .52 + .28 * sin(world.x * .021 + sin(world.y * .035))
-    + .20 * cos(world.y * .041 - world.x * .017);
-  float pool = smoothstep(.42, .64, basin);
-  float puddle = smoothstep(.52, .67, basin);
+  ${puddleBasinGLSL}
   vec3 n = normalize(vec3(micro * mix(.46, .19, pool), 1.0));
   float ring = 0.0;
   ${high ? `
@@ -77,19 +76,19 @@ void main() {
   // carry stronger contrast rather than dimming all highlights equally.
   float lightEnergy = clamp(max(max(reflections.r, reflections.g), reflections.b), 0.0, 1.0);
   // Dark wet asphalt between pools; a brighter sky mirror inside them.
-  vec3 reflectedBase = mix(sky * .22, sky * mix(1.08, 1.75, night), puddle);
+  vec3 reflectedBase = mix(sky * .22, sky * mix(.90, 1.45, night), puddle);
   float sceneryWeight = 0.0;
   ${scenery ? `
   // Reflect actual surroundings in irregular pools, not over the whole road.
-  vec2 reflectionUV = outTexCoord + vec2(n.x, -n.y) * 5.0 / worldExtent;
+  vec2 reflectionUV = outTexCoord + vec2(n.x, -n.y) * 9.0 / worldExtent;
   vec4 objectReflection = texture2D(sceneryReflection, reflectionUV);
-  sceneryWeight = puddle * objectReflection.a;
+  sceneryWeight = puddle * objectReflection.a * .60;
   vec3 objectColor = objectReflection.rgb / max(objectReflection.a, .01);
   reflectedBase = mix(reflectedBase, objectColor, sceneryWeight);
   ` : ''}
   vec3 wetColor = reflectedBase + reflections * 1.28 + vec3(.60,.79,1.0) * flash * (.20 + pool * .40);
   wetColor += vec3(.58,.75,.90) * ring * .10;
-  float alpha = mask.a * wetness * min(1.0, .23 + puddle * .72 + lightEnergy * .25 + sceneryWeight * .15);
+  float alpha = mask.a * wetness * min(1.0, .23 + puddle * .59 + lightEnergy * .25 + sceneryWeight * .12);
   gl_FragColor = vec4(clamp(wetColor, 0.0, 1.0) * alpha, alpha);
 }`;
 }
