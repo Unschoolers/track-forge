@@ -7,7 +7,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
+import { captureTrackLibraryViewState, createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
 import {
   DomUiHost,
   type UiControllerPort,
@@ -594,23 +594,27 @@ describe('modal application flows', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="new-track"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'open-track-name',
-      purpose: 'create',
+      type: 'start-track-draft',
     })
 
     update(
-      state({
+      { ...state({
         type: 'track-name',
-        purpose: 'create',
-        returnTo: { type: 'track-library', purpose: 'edit' },
-      }),
+        purpose: 'first-save',
+        returnTo: { type: 'none' },
+      }), mode: 'editor' },
     )
     const input = root.querySelector<HTMLInputElement>('[name="track-name"]')
     if (input) input.value = 'Coastal Run'
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-technical"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-jumps"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-bridges"]')?.click()
+    expect(root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-drifting"]')?.disabled).toBe(true)
     root.querySelector<HTMLButtonElement>('[data-action="save-name"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'create-track',
+      type: 'save-new-track',
       name: 'Coastal Run',
+      tags: ['technical', 'jumps', 'bridges'],
     })
 
     update(state({ type: 'track-library', purpose: 'edit' }))
@@ -849,4 +853,108 @@ it('exposes contextual publication without embedding marketplace browsing in the
   expect(edit.querySelector('[data-action="publish-downloaded"]')).toBeNull()
   edit.querySelector<HTMLButtonElement>('[data-action="publish-ready"]')?.click()
   expect(publish).toHaveBeenCalledWith(personal)
+})
+
+it('searches verified short codes and filters own tracks by tags', () => {
+  const tagged = { ...ready, id: asTrackId('coded-track'), origin: 'local' as const, shortCode: 'AB12C', tags: ['technical', 'bridges'] as const }
+  const other = { ...ready, id: asTrackId('other-track'), origin: 'local' as const, name: 'Other route' }
+  const modal = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks: [tagged, other],
+  }, {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(), setTags: vi.fn(),
+  }, new TrackGeometryService())
+
+  expect(modal.querySelector('.track-card-code')?.textContent).toBe('#AB12C')
+  const disclosure = modal.querySelector<HTMLButtonElement>('[data-action="library-discovery-toggle"]')
+  const filters = modal.querySelector<HTMLElement>('.track-library-discovery')
+  if (!disclosure || !filters) throw new Error('Missing discovery filters')
+  expect(filters.hidden).toBe(true)
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+  disclosure.click()
+  expect(filters.hidden).toBe(false)
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true')
+  modal.querySelector<HTMLButtonElement>('[data-action="library-tag-technical"]')?.click()
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
+  expect(modal.querySelector('[data-action="select-edit-coded-track"]')).not.toBeNull()
+  disclosure.click()
+  expect(filters.hidden).toBe(true)
+  expect(disclosure.getAttribute('aria-label')).toBe('More filters (1 active)')
+  expect(captureTrackLibraryViewState(modal)).toMatchObject({ filtersOpen: false, tags: ['technical'] })
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
+  disclosure.click()
+  expect(captureTrackLibraryViewState(modal).filtersOpen).toBe(true)
+  modal.querySelector<HTMLButtonElement>('[data-action="library-tag-technical"]')?.click()
+  expect(disclosure.getAttribute('aria-label')).toBe('More filters')
+  const search = modal.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
+  if (!search) throw new Error('Missing library search')
+  search.value = '#ab12c'
+  search.dispatchEvent(new Event('input'))
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(1)
+  expect(modal.querySelector('[data-action="select-edit-coded-track"]')).not.toBeNull()
+})
+
+it('stages at most three tag edits and saves them in one action', () => {
+  const setTags = vi.fn()
+  const modal = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks: [{ ...ready, origin: 'local' as const }],
+  }, {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(), setTags,
+  }, new TrackGeometryService())
+  modal.querySelector<HTMLElement>('.track-card-overflow summary')?.click()
+  for (const tag of ['technical', 'bridges', 'jumps', 'drifting']) {
+    modal.querySelector<HTMLButtonElement>(`[data-action="tag-ready-${tag}"]`)?.click()
+  }
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="tag-ready-drifting"]')?.disabled).toBe(true)
+  expect(setTags).not.toHaveBeenCalled()
+  modal.querySelector<HTMLButtonElement>('[data-action="save-tags-ready"]')?.click()
+  expect(setTags).toHaveBeenCalledWith(ready.id, ['technical', 'bridges', 'jumps'])
+})
+
+it('renders 1,000 tracks in bounded pages and resets the page when search changes', () => {
+  const tracks = Array.from({ length: 1_000 }, (_, index) => ({
+    ...ready,
+    id: asTrackId(`library-${index}`),
+    name: `Circuit ${index}`,
+    updatedAt: index,
+  }))
+  const modal = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks,
+  }, {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }, new TrackGeometryService())
+
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(32)
+  expect(modal.querySelector('.track-library-count')?.textContent).toContain('of 1000')
+  modal.querySelector<HTMLButtonElement>('[data-action="library-page-next"]')?.click()
+  expect(modal.querySelectorAll('.track-card')).toHaveLength(32)
+  expect(modal.querySelector('.track-library-page-label')?.textContent).toBe('2 / 32')
+  expect(modal.querySelector('.track-card-name')?.textContent).toContain('Circuit 967')
+
+  const toggle = modal.querySelector<HTMLButtonElement>('[data-action="library-search-toggle"]')
+  toggle?.click()
+  const search = modal.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
+  if (!search) throw new Error('Missing library search')
+  search.value = 'Circuit 2'
+  search.dispatchEvent(new Event('input'))
+  expect(modal.querySelector('.track-library-page-label')?.textContent).toBe('1 / 4')
+  expect(modal.querySelectorAll('.track-card').length).toBeLessThanOrEqual(32)
+})
+
+it('captures discovery filters and restores the selected page', () => {
+  const tracks = Array.from({ length: 40 }, (_, index) => ({
+    ...ready, id: asTrackId(`view-${index}`), tags: ['technical'] as const,
+  }))
+  const modal = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks,
+  }, {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }, new TrackGeometryService(), { searchQuery: '', filter: 'all', scope: 'all', environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
+
+  const captured = captureTrackLibraryViewState(modal)
+  expect(captured).toMatchObject({ environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
+  expect(modal.querySelector('.track-library-page-label')?.textContent).toBe('2 / 2')
 })

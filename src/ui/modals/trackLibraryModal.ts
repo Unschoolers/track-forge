@@ -11,6 +11,8 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
+import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/track/trackDiscovery'
+import { formatRaceTime } from '@/ui/format'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
@@ -21,15 +23,22 @@ export interface TrackLibraryActions {
   readonly selectForEdit: (id: TrackId) => void
   readonly selectForRace: (id: TrackId) => void
   readonly toggleFavorite: (id: TrackId) => void
+  readonly setTags?: (id: TrackId, tags: readonly TrackTagId[]) => void
+  readonly ghostTime?: (track: Track) => number | undefined
   readonly delete: (track: Track) => void
 }
 
 export interface TrackLibraryViewState {
   readonly searchQuery: string
   readonly searchOpen?: boolean
+  readonly filtersOpen?: boolean
   readonly filter: 'all' | 'favorites'
   readonly scope?: 'all' | 'mine' | 'downloaded'
   readonly scrollTop?: number
+  readonly environment?: string
+  readonly ghostDuration?: 'all' | 'short' | 'medium' | 'long'
+  readonly tags?: readonly TrackTagId[]
+  readonly page?: number
 }
 
 /** Capture the library's user-facing view without making its markup host policy. */
@@ -38,6 +47,7 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
   return {
     searchQuery: search?.value ?? '',
     searchOpen: search ? !search.hidden : false,
+    filtersOpen: modal.querySelector('[data-action="library-discovery-toggle"]')?.getAttribute('aria-expanded') === 'true',
     filter: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed') === 'true'
       ? 'favorites'
       : 'all',
@@ -47,6 +57,10 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
         ? 'mine'
         : 'all',
     scrollTop: modal.querySelector<HTMLElement>('.modal-body')?.scrollTop ?? 0,
+    environment: modal.querySelector<HTMLSelectElement>('.track-library-environment')?.value ?? 'all',
+    ghostDuration: (modal.querySelector<HTMLSelectElement>('.track-library-ghost-duration')?.value as TrackLibraryViewState['ghostDuration']) ?? 'all',
+    tags: [...modal.querySelectorAll<HTMLButtonElement>('.track-library-tag-filter[aria-pressed="true"]')].map(tag => tag.dataset.tag as TrackTagId),
+    page: Number(modal.querySelector<HTMLElement>('.track-list')?.dataset.page ?? 0),
   }
 }
 
@@ -54,6 +68,8 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
 export function restoreTrackLibraryViewState(modal: HTMLElement, state: TrackLibraryViewState): void {
   const body = modal.querySelector<HTMLElement>('.modal-body')
   if (body) body.scrollTop = state.scrollTop ?? 0
+  const list = modal.querySelector<HTMLElement>('.track-list')
+  if (list) list.dataset.page = String(state.page ?? 0)
 }
 
 // Built-in tracks are immutable; reuse identity collections on each library redraw.
@@ -68,6 +84,347 @@ export function orderLibraryTracks(tracks: readonly Track[], favoriteIds: readon
     b.updatedAt - a.updatedAt ||
     a.name.localeCompare(b.name),
   )
+}
+
+interface LibraryTrackFilters {
+  readonly query: string
+  readonly scope: 'all' | 'mine' | 'downloaded'
+  readonly favoriteOnly: boolean
+  readonly favorites: ReadonlySet<string>
+  readonly environment: string
+  readonly tags: ReadonlySet<TrackTagId>
+  readonly duration: 'all' | 'short' | 'medium' | 'long'
+  readonly ghostTime: (track: Track) => number | undefined
+}
+
+interface TrackCardContext {
+  readonly state: AppSnapshot
+  readonly actions: TrackLibraryActions
+  readonly geometry: TrackGeometryService
+  readonly race: boolean
+  readonly racePicker: boolean
+  readonly choosingNearby: boolean
+  readonly cupSelection: boolean
+  readonly nearbyHosting: boolean
+  readonly favorites: ReadonlySet<string>
+  readonly list: HTMLElement
+  readonly ghostTime: (track: Track) => number | undefined
+}
+
+interface MutableLibraryView {
+  filter: 'all' | 'favorites'
+  scope: 'all' | 'mine' | 'downloaded'
+  environment: string
+  ghostDuration: 'all' | 'short' | 'medium' | 'long'
+  tags: Set<TrackTagId>
+  page: number
+}
+
+interface TrackLibraryControls {
+  readonly toolbar: HTMLElement
+  readonly search: HTMLInputElement
+  readonly count: HTMLElement
+  readonly pager: HTMLElement
+  readonly previousPage: HTMLButtonElement
+  readonly nextPage: HTMLButtonElement
+  readonly pageLabel: HTMLElement
+  readonly view: MutableLibraryView
+}
+
+function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters): boolean {
+  if (filters.scope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
+  if (filters.scope === 'downloaded' && !isSharedTrack(track)) return false
+  if (filters.favoriteOnly && !filters.favorites.has(track.id)) return false
+  if (filters.environment !== 'all' && normalizeTrackEnvironmentId(track.environmentId) !== filters.environment) return false
+  if (filters.tags.size && ![...filters.tags].every(tag => track.tags?.includes(tag))) return false
+  if (filters.duration !== 'all' && classifyGhostDuration(track.creatorChallenge?.time ?? filters.ghostTime(track)) !== filters.duration) return false
+  if (!filters.query) return true
+  return `#${track.shortCode ?? ''} ${track.shortCode ?? ''} ${track.name} ${track.creator?.name ?? ''}`
+    .toLocaleLowerCase().includes(filters.query)
+}
+
+function createTagEditor(track: Track, actions: TrackLibraryActions, closeMenu: () => void): HTMLElement | undefined {
+  if (!actions.setTags) return undefined
+  const editor = element('div', 'track-tag-editor')
+  editor.setAttribute('role', 'group')
+  editor.setAttribute('aria-label', `Tags for ${track.name}`)
+  const draftTags = new Set(track.tags ?? [])
+  const choices = new Map<TrackTagId, HTMLButtonElement>()
+  const updateChoices = () => choices.forEach((control, id) => {
+    const selected = draftTags.has(id)
+    control.classList.toggle('active', selected)
+    control.setAttribute('aria-pressed', String(selected))
+    control.disabled = !selected && draftTags.size >= 3
+  })
+  for (const tag of TRACK_TAGS) {
+    const control = button(tag.label, `tag-${track.id}-${tag.id}`, () => {
+      if (draftTags.has(tag.id)) draftTags.delete(tag.id)
+      else if (draftTags.size < 3) draftTags.add(tag.id)
+      updateChoices()
+    }, 'track-library-filter-button track-card-tag-option')
+    control.setAttribute('aria-pressed', String(draftTags.has(tag.id)))
+    choices.set(tag.id, control)
+    editor.append(control)
+  }
+  if (track.shortCode) editor.append(element('span', 'track-card-tag-note', 'Republish to update marketplace tags.'))
+  editor.append(button('Save tags', `save-tags-${track.id}`, () => {
+    actions.setTags?.(track.id, [...draftTags])
+    closeMenu()
+  }, 'track-library-filter-button track-card-tag-save'))
+  updateChoices()
+  return editor
+}
+
+function createTrackCardMenu(track: Track, official: boolean, context: TrackCardContext): HTMLElement | undefined {
+  if (official || context.choosingNearby) return undefined
+  const options = element('details', 'track-card-overflow')
+  const trigger = element('summary', 'track-menu-trigger', '⋯')
+  trigger.setAttribute('aria-label', `More actions for ${track.name}`)
+  trigger.title = `More actions for ${track.name}`
+  const menu = createUiSurface('div', 'track-card-menu', 'dense')
+  const readOnly = isSharedTrack(track)
+  if (context.racePicker) {
+    const view = readOnly ? 'VIEW' : 'EDIT'
+    const edit = iconAction(view, 'edit', `edit-${track.id}`, () => { options.open = false; context.actions.selectForEdit(track.id) })
+    edit.setAttribute('aria-label', `${view === 'VIEW' ? 'View' : 'Edit'} ${track.name}`)
+    menu.append(edit)
+  }
+  if (!isSeededTrack(track)) {
+    const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; context.actions.share(track) })
+    share.setAttribute('aria-label', `Share ${track.name}`)
+    menu.append(share)
+    if (!readOnly && (!context.race || context.racePicker) && context.actions.publish) {
+      const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; context.actions.publish?.(track) })
+      publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
+      menu.append(publish)
+    }
+  }
+  if ((!context.race || context.racePicker) && !isSeededTrack(track)) {
+    const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; context.actions.delete(track) }, 'danger')
+    remove.setAttribute('aria-label', `Delete ${track.name}`)
+    menu.append(remove)
+  }
+  if (!context.race && !readOnly && !official) {
+    const editor = createTagEditor(track, context.actions, () => { options.open = false })
+    if (editor) menu.append(editor)
+  }
+  if (!menu.childElementCount) return undefined
+  trigger.addEventListener('click', () => {
+    for (const openMenu of context.list.querySelectorAll<HTMLDetailsElement>('.track-card-overflow[open]')) {
+      if (openMenu !== options) openMenu.open = false
+    }
+  })
+  options.append(trigger, menu)
+  return options
+}
+
+function createTrackCard(track: Track, official: boolean, context: TrackCardContext): HTMLElement {
+  const readOnly = isSharedTrack(track)
+  const path = context.geometry.get(track).path
+  const validation = validateTrack(track, path.totalLength)
+  const selected = track.id === context.state.currentTrack?.id
+  const card = createUiSurface('article', `track-card${context.race ? '' : ' edit'}${selected ? ' selected' : ''}`)
+  const action = context.race
+    ? context.cupSelection ? 'Add' : context.nearbyHosting ? 'Host' : 'Race'
+    : readOnly ? 'View' : 'Edit'
+  const select = button('', context.race ? `select-race-${track.id}` : `select-edit-${track.id}`,
+    () => context.race ? context.actions.selectForRace(track.id) : context.actions.selectForEdit(track.id), 'track-card-select')
+  select.setAttribute('aria-label', `${action} ${track.name}`)
+  select.disabled = context.race && !validation.ready
+  const preview = createTrackPreview(path, track.points[0], track.environmentId)
+  const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
+  if (track.shortCode) copy.append(element('span', 'track-card-code', `#${track.shortCode}`))
+  const ghostTime = track.creatorChallenge?.time ?? context.ghostTime(track)
+  if (ghostTime !== undefined) copy.append(element('span', 'track-card-ghost-time', `GHOST · ${formatRaceTime(ghostTime)}`))
+  if (track.tags?.length) copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
+  if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
+  appendTrackStatus(copy, select, track, official, validation, context)
+  select.append(preview, copy)
+  card.append(select, createFavoriteButton(track, context))
+  const menu = createTrackCardMenu(track, official, context)
+  if (menu) card.append(menu)
+  return card
+}
+
+function appendTrackStatus(copy: HTMLElement, select: HTMLButtonElement, track: Track, official: boolean,
+  validation: ReturnType<typeof validateTrack>, context: TrackCardContext): void {
+  if (!validation.ready) {
+    const text = validation.code === 'missing-checkpoints' ? 'INCOMPLETE · Add checkpoints' : validation.message
+    const status = element('span', 'track-card-unavailable', text)
+    status.id = `track-status-${track.id}`
+    if (context.race) select.setAttribute('aria-describedby', status.id)
+    copy.append(status)
+    return
+  }
+  if (context.race && official) {
+    const medal = timeMedal(track, context.state.scoresByTrack[track.id] ?? [])
+    if (medal) copy.append(element('span', 'track-card-medal', `${medal.toUpperCase()} MEDAL`))
+  }
+}
+
+function createFavoriteButton(track: Track, context: TrackCardContext): HTMLButtonElement {
+  const favorite = context.favorites.has(track.id)
+  const control = button(favorite ? '★' : '☆', `favorite-${track.id}`, () => context.actions.toggleFavorite(track.id), 'track-card-favorite')
+  control.setAttribute('aria-label', `${favorite ? 'Remove' : 'Add'} ${track.name} ${favorite ? 'from' : 'to'} favorites`)
+  control.setAttribute('aria-pressed', String(favorite))
+  control.title = favorite ? 'Remove favorite' : 'Add favorite'
+  return control
+}
+
+function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryViewState | undefined,
+  onChange: () => void): TrackLibraryControls {
+  const toolbar = element('div', 'track-library-toolbar')
+  const view: MutableLibraryView = {
+    filter: initial?.filter ?? 'all',
+    scope: initial?.scope ?? 'all',
+    environment: initial?.environment ?? 'all',
+    ghostDuration: initial?.ghostDuration ?? 'all',
+    tags: new Set<TrackTagId>((initial?.tags ?? []).slice(0, 3)),
+    page: initial?.page ?? 0,
+  }
+  const search = document.createElement('input')
+  search.type = 'search'
+  search.className = 'track-library-search'
+  search.placeholder = 'Search circuits or creators'
+  search.setAttribute('aria-label', 'Search tracks')
+  search.value = initial?.searchQuery ?? ''
+  search.id = 'track-library-search'
+  search.dataset.action = 'library-search-input'
+  search.hidden = !(initial?.searchOpen || search.value)
+  const searchToggle = iconAction('Search circuits', 'search', 'library-search-toggle', () => setSearchOpen(Boolean(search.hidden)), 'track-library-search-toggle')
+  searchToggle.setAttribute('aria-controls', search.id)
+  const updateSearchToggle = () => {
+    const label = search.hidden ? 'Search circuits' : 'Close search'
+    searchToggle.setAttribute('aria-expanded', String(!search.hidden))
+    searchToggle.setAttribute('aria-label', label)
+    searchToggle.title = label
+  }
+  const setSearchOpen = (open: boolean) => {
+    search.hidden = !open
+    updateSearchToggle()
+    if (open) search.focus()
+    else {
+      search.value = ''
+      view.page = 0
+      onChange()
+      searchToggle.focus()
+    }
+  }
+  updateSearchToggle()
+  const scopeControls = element('div', 'track-library-filter')
+  scopeControls.setAttribute('role', 'group')
+  scopeControls.setAttribute('aria-label', 'Filter circuits')
+  const scopeButtons = new Map<'all' | 'mine' | 'downloaded', HTMLButtonElement>()
+  const addScopeButton = (label: string, scope: 'all' | 'mine' | 'downloaded') => {
+    const control = button(label, `library-filter-${scope}`, () => {
+      view.scope = scope
+      view.page = 0
+      if (scope === 'all') view.filter = 'all'
+      updateScopeButtons()
+      updateFavoriteButton()
+      onChange()
+    }, 'track-library-filter-button')
+    scopeButtons.set(scope, control)
+    scopeControls.append(control)
+  }
+  const updateScopeButtons = () => scopeButtons.forEach((control, scope) => {
+    const selected = view.scope === scope
+    control.classList.toggle('active', selected)
+    control.setAttribute('aria-pressed', String(selected))
+  })
+  addScopeButton('All', 'all')
+  scopeButtons.get('all')?.setAttribute('aria-label', 'All circuits')
+  addScopeButton('My tracks', 'mine')
+  addScopeButton('Downloaded', 'downloaded')
+  const favorites = button('Favorites', 'library-filter-favorites', () => {
+    view.filter = view.filter === 'favorites' ? 'all' : 'favorites'
+    view.page = 0
+    updateFavoriteButton()
+    onChange()
+  }, 'track-library-filter-button')
+  const updateFavoriteButton = () => {
+    const selected = view.filter === 'favorites'
+    favorites.classList.toggle('active', selected)
+    favorites.setAttribute('aria-pressed', String(selected))
+  }
+  scopeControls.append(favorites)
+  updateScopeButtons()
+  updateFavoriteButton()
+  const count = element('p', 'track-library-count')
+  const discovery = element('div', 'track-library-discovery')
+  discovery.id = 'track-library-discovery'
+  discovery.hidden = !initial?.filtersOpen
+  const discoveryToggle = iconAction('More filters', 'filter', 'library-discovery-toggle', () => {
+    discovery.hidden = !discovery.hidden
+    updateDiscoveryToggle()
+  }, 'track-library-search-toggle track-library-discovery-toggle')
+  discoveryToggle.setAttribute('aria-controls', discovery.id)
+  const updateDiscoveryToggle = () => {
+    const active = Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
+    discoveryToggle.setAttribute('aria-expanded', String(!discovery.hidden))
+    discoveryToggle.setAttribute('aria-label', active ? `More filters (${active} active)` : 'More filters')
+    discoveryToggle.title = discoveryToggle.getAttribute('aria-label') ?? 'More filters'
+    discoveryToggle.classList.toggle('active', active > 0)
+  }
+  const changeDiscovery = () => {
+    view.page = 0
+    updateDiscoveryToggle()
+    onChange()
+  }
+  toolbar.append(scopeControls, count, discoveryToggle, searchToggle, search, discovery)
+
+  const environments = [...new Set([...state.tracks, ...OFFICIAL_TRACKS].map(track => normalizeTrackEnvironmentId(track.environmentId)))]
+  const environment = document.createElement('select')
+  environment.className = 'track-library-environment'
+  environment.setAttribute('aria-label', 'Filter by environment')
+  environment.append(new Option('All environments', 'all'), ...environments.map(id => new Option(id.replaceAll('-', ' '), id)))
+  environment.value = environments.some(id => id === view.environment) ? view.environment : 'all'
+  view.environment = environment.value
+  environment.addEventListener('change', () => { view.environment = environment.value; changeDiscovery() })
+  const duration = document.createElement('select')
+  duration.className = 'track-library-ghost-duration'
+  duration.setAttribute('aria-label', 'Filter by ghost duration')
+  for (const [value, label] of [['all', 'Any ghost'], ['short', 'Short · under 60s'], ['medium', 'Medium · 60–180s'], ['long', 'Long · over 180s']] as const) duration.add(new Option(label, value))
+  duration.value = view.ghostDuration
+  duration.addEventListener('change', () => { view.ghostDuration = duration.value as MutableLibraryView['ghostDuration']; changeDiscovery() })
+  const tagControls = element('div', 'track-library-tags')
+  tagControls.setAttribute('role', 'group')
+  tagControls.setAttribute('aria-label', 'Filter by tags')
+  const tags = new Map<TrackTagId, HTMLButtonElement>()
+  const updateTags = () => tags.forEach((control, tag) => {
+    const selected = view.tags.has(tag)
+    control.classList.toggle('active', selected)
+    control.setAttribute('aria-pressed', String(selected))
+    control.disabled = !selected && view.tags.size >= 3
+  })
+  for (const tag of TRACK_TAGS) {
+    const control = button(tag.label, `library-tag-${tag.id}`, () => {
+      if (view.tags.has(tag.id)) view.tags.delete(tag.id)
+      else if (view.tags.size < 3) view.tags.add(tag.id)
+      updateTags()
+      changeDiscovery()
+    }, 'track-library-filter-button track-library-tag-filter')
+    control.dataset.tag = tag.id
+    tags.set(tag.id, control)
+    tagControls.append(control)
+  }
+  updateTags()
+  discovery.append(environment, duration, tagControls)
+  updateDiscoveryToggle()
+  const pager = element('nav', 'track-library-pager')
+  pager.setAttribute('aria-label', 'Track pages')
+  const previousPage = button('Previous', 'library-page-previous', () => { view.page = Math.max(0, view.page - 1); onChange() })
+  const pageLabel = element('span', 'track-library-page-label')
+  const nextPage = button('Next', 'library-page-next', () => { view.page += 1; onChange() })
+  pager.append(previousPage, pageLabel, nextPage)
+  search.addEventListener('input', () => { view.page = 0; onChange() })
+  search.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    setSearchOpen(false)
+  })
+  return { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view }
 }
 
 export function createTrackLibraryModal(
@@ -97,183 +454,60 @@ export function createTrackLibraryModal(
   frame.overlay.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
   const favorites = new Set(state.preferences.favoriteTrackIds ?? [])
   const libraryContent = element('div', 'track-library-content')
-  const toolbar = element('div', 'track-library-toolbar')
-  const search = document.createElement('input')
-  search.type = 'search'
-  search.className = 'track-library-search'
-  search.placeholder = 'Search circuits or creators'
-  search.setAttribute('aria-label', 'Search tracks')
-  search.value = initialViewState?.searchQuery ?? ''
-  search.id = 'track-library-search'
-  search.dataset.action = 'library-search-input'
-  search.hidden = !(initialViewState?.searchOpen || search.value)
-  const searchToggle = iconAction('Search circuits', 'search', 'library-search-toggle', () => setSearchOpen(search.hidden === true), 'track-library-search-toggle')
-  searchToggle.setAttribute('aria-controls', search.id)
-  const updateSearchToggle = () => {
-    const label = search.hidden ? 'Search circuits' : 'Close search'
-    searchToggle.setAttribute('aria-expanded', String(!search.hidden))
-    searchToggle.setAttribute('aria-label', label)
-    searchToggle.title = label
-  }
-  const setSearchOpen = (open: boolean) => {
-    search.hidden = !open
-    updateSearchToggle()
-    if (open) search.focus()
-    else {
-      search.value = ''
-      renderTracks()
-      searchToggle.focus()
-    }
-  }
-  updateSearchToggle()
-  const filter = element('div', 'track-library-filter')
-  filter.setAttribute('role', 'group')
-  filter.setAttribute('aria-label', 'Filter circuits')
-  const initialFilter = initialViewState?.filter ?? 'all'
-  const initialScope = initialViewState?.scope ?? 'all'
-  const allFilter = button('All', 'library-filter-all', () => setScope('all'), `track-library-filter-button${initialScope === 'all' ? ' active' : ''}`)
-  allFilter.setAttribute('aria-label', 'All circuits')
-  const mineFilter = button('My tracks', 'library-filter-mine', () => setScope('mine'), `track-library-filter-button${initialScope === 'mine' ? ' active' : ''}`)
-  const downloadedFilter = button('Downloaded', 'library-filter-downloaded', () => setScope('downloaded'), `track-library-filter-button${initialScope === 'downloaded' ? ' active' : ''}`)
-  allFilter.setAttribute('aria-pressed', String(initialScope === 'all'))
-  mineFilter.setAttribute('aria-pressed', String(initialScope === 'mine'))
-  downloadedFilter.setAttribute('aria-pressed', String(initialScope === 'downloaded'))
-  const favoritesFilter = button('Favorites', 'library-filter-favorites', () => setFilter(activeFilter === 'favorites' ? 'all' : 'favorites'), `track-library-filter-button${initialFilter === 'favorites' ? ' active' : ''}`)
-  favoritesFilter.setAttribute('aria-pressed', String(initialFilter === 'favorites'))
-  filter.append(allFilter, mineFilter, downloadedFilter, favoritesFilter)
-  const count = element('p', 'track-library-count')
-  toolbar.append(filter, count, searchToggle, search)
   const list = element('div', 'track-list')
   list.setAttribute('aria-live', 'polite')
+  const controls = createTrackLibraryControls(state, initialViewState, () => {
+    renderTracks()
+    // An explicit filter or page change starts a new result view. Reset the
+    // previous scroll offset before comparing populated and empty layouts.
+    frame.body.scrollTop = 0
+  })
+  const { toolbar, search, count, pager, previousPage, nextPage, pageLabel, view } = controls
   libraryContent.append(toolbar, list)
-  let activeFilter: 'all' | 'favorites' = initialFilter
-  let activeScope: 'all' | 'mine' | 'downloaded' = initialScope
-  const updateScope = () => {
-    for (const [control, scope] of [[allFilter, 'all'], [mineFilter, 'mine'], [downloadedFilter, 'downloaded']] as const) {
-      const selected = activeScope === scope
-      control.classList.toggle('active', selected)
-      control.setAttribute('aria-pressed', String(selected))
-    }
-  }
-  const setScope = (next: 'all' | 'mine' | 'downloaded') => {
-    activeScope = next
-    if (next === 'all') {
-      activeFilter = 'all'
-      favoritesFilter.classList.remove('active')
-      favoritesFilter.setAttribute('aria-pressed', 'false')
-    }
-    updateScope()
-    renderTracks()
-  }
-  const setFilter = (next: 'all' | 'favorites') => {
-    activeFilter = next
-    favoritesFilter.classList.toggle('active', next === 'favorites')
-    favoritesFilter.setAttribute('aria-pressed', String(next === 'favorites'))
-    renderTracks()
-  }
-
-  const cardFor = (track: Track, official = false): HTMLElement => {
-    const readOnly = isSharedTrack(track)
-    const path = geometry.get(track).path
-    const validation = validateTrack(track, path.totalLength)
-    const card = createUiSurface('article', `track-card${race ? '' : ' edit'}${track.id === state.currentTrack?.id ? ' selected' : ''}`)
-    const select = button('', race ? `select-race-${track.id}` : `select-edit-${track.id}`,
-      () => race ? actions.selectForRace(track.id) : actions.selectForEdit(track.id), 'track-card-select')
-    const action = race ? cupSelection ? 'Add' : nearbyHosting ? 'Host' : 'Race' : readOnly ? 'View' : 'Edit'
-    select.setAttribute('aria-label', `${action} ${track.name}`)
-    select.disabled = race && !validation.ready
-
-    const preview = createTrackPreview(path, track.points[0], track.environmentId)
-    const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
-    if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
-    if (!validation.ready) {
-      const status = element('span', 'track-card-unavailable',
-        validation.code === 'missing-checkpoints' ? 'INCOMPLETE · Add checkpoints' : validation.message)
-      status.id = `track-status-${track.id}`
-      if (race) select.setAttribute('aria-describedby', status.id)
-      copy.append(status)
-    } else if (race && official) {
-      const medal = timeMedal(track, state.scoresByTrack[track.id] ?? [])
-      if (medal) copy.append(element('span', 'track-card-medal', `${medal.toUpperCase()} MEDAL`))
-    }
-    select.append(preview, copy)
-    card.append(select)
-
-    const favorite = button(favorites.has(track.id) ? '★' : '☆', `favorite-${track.id}`, () => actions.toggleFavorite(track.id), 'track-card-favorite')
-    favorite.setAttribute('aria-label', `${favorites.has(track.id) ? 'Remove' : 'Add'} ${track.name} ${favorites.has(track.id) ? 'from' : 'to'} favorites`)
-    favorite.setAttribute('aria-pressed', String(favorites.has(track.id)))
-    favorite.title = favorites.has(track.id) ? 'Remove favorite' : 'Add favorite'
-    card.append(favorite)
-
-    function appendCardActions(): void {
-    if (!official && !choosingNearby) {
-      const options = element('details', 'track-card-overflow')
-      const trigger = element('summary', 'track-menu-trigger', '⋯')
-      trigger.setAttribute('aria-label', `More actions for ${track.name}`)
-      trigger.title = `More actions for ${track.name}`
-      const menu = element('div', 'track-card-menu')
-      if (racePicker) {
-        const edit = iconAction(readOnly ? 'VIEW' : 'EDIT', 'edit', `edit-${track.id}`, () => { options.open = false; actions.selectForEdit(track.id) })
-        edit.setAttribute('aria-label', `${readOnly ? 'View' : 'Edit'} ${track.name}`)
-        menu.append(edit)
-      }
-      if (!isSeededTrack(track)) {
-        const share = iconAction('SHARE', 'share', `share-${track.id}`, () => { options.open = false; actions.share(track) })
-        share.setAttribute('aria-label', `Share ${track.name}`)
-        menu.append(share)
-        if (!readOnly && (!race || racePicker) && actions.publish) {
-          const publish = iconAction('Publish', 'publish', `publish-${track.id}`, () => { options.open = false; actions.publish?.(track) })
-          publish.setAttribute('aria-label', `Publish ${track.name} to marketplace`)
-          menu.append(publish)
-        }
-      }
-      if ((!race || racePicker) && !isSeededTrack(track)) {
-        const remove = iconAction('DELETE', 'delete', `delete-${track.id}`, () => { options.open = false; actions.delete(track) }, 'danger')
-        remove.setAttribute('aria-label', `Delete ${track.name}`)
-        menu.append(remove)
-      }
-      if (menu.childElementCount) {
-        trigger.addEventListener('click', () => {
-          for (const openMenu of list.querySelectorAll<HTMLDetailsElement>('.track-card-overflow[open]')) {
-            if (openMenu !== options) openMenu.open = false
-          }
-        })
-        options.append(trigger, menu)
-        card.append(options)
-      }
-    }
-    }
-    appendCardActions()
-    return card
-  }
 
   // A favorite official circuit ranks above non-favorite saved tracks as well.
   const libraryTracks = race ? [...state.tracks, ...OFFICIAL_TRACKS] : state.tracks
+  const ghostTimes = new Map<string, number | undefined>()
+  const ghostTimeFor = (track: Track): number | undefined => {
+    if (!ghostTimes.has(track.id)) ghostTimes.set(track.id, actions.ghostTime?.(track))
+    return ghostTimes.get(track.id)
+  }
+  const cardContext: TrackCardContext = {
+    state, actions, geometry, race, racePicker, choosingNearby, cupSelection, nearbyHosting, favorites, list, ghostTime: ghostTimeFor,
+  }
   const renderTracks = () => {
     const query = search.value.trim().toLocaleLowerCase()
-    const tracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds).filter(track => {
-      if (activeScope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
-      if (activeScope === 'downloaded' && !isSharedTrack(track)) return false
-      if (activeFilter === 'favorites' && !favorites.has(track.id)) return false
-      if (!query) return true
-      return `${track.name} ${track.creator?.name ?? ''}`.toLocaleLowerCase().includes(query)
-    })
+    const filters: LibraryTrackFilters = {
+      query,
+      scope: view.scope,
+      favoriteOnly: view.filter === 'favorites',
+      favorites,
+      environment: view.environment,
+      tags: view.tags,
+      duration: view.ghostDuration,
+      ghostTime: ghostTimeFor,
+    }
+    const filteredTracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds)
+      .filter(track => matchesTrackLibraryFilters(track, filters))
+    const pageSize = 32
+    const pageCount = Math.max(1, Math.ceil(filteredTracks.length / pageSize))
+    view.page = Math.min(view.page, pageCount - 1)
+    const tracks = filteredTracks.slice(view.page * pageSize, (view.page + 1) * pageSize)
     list.replaceChildren()
-    count.textContent = `${tracks.length} ${tracks.length === 1 ? 'circuit' : 'circuits'}`
+    count.textContent = filteredTracks.length
+      ? `${view.page * pageSize + 1}–${view.page * pageSize + tracks.length} of ${filteredTracks.length}`
+      : `0 circuits`
+    list.dataset.page = String(view.page)
+    previousPage.disabled = view.page === 0
+    nextPage.disabled = view.page >= pageCount - 1
+    pageLabel.textContent = `${view.page + 1} / ${pageCount}`
+    pager.hidden = filteredTracks.length <= pageSize
     if (tracks.length === 0) {
       list.append(element('p', 'empty-state', libraryTracks.length === 0 ? 'No tracks saved yet.' : 'No circuits match this view.'))
       return
     }
-    for (const track of tracks) list.append(cardFor(track, OFFICIAL_TRACK_IDS.has(track.id)))
+    for (const track of tracks) list.append(createTrackCard(track, OFFICIAL_TRACK_IDS.has(track.id), cardContext))
   }
-  search.addEventListener('input', renderTracks)
-  search.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      setSearchOpen(false)
-    }
-  })
   renderTracks()
 
   const fileInput = document.createElement('input')
@@ -287,7 +521,7 @@ export function createTrackLibraryModal(
     void file.text().then(actions.importFile).catch(() => actions.importFile(''))
     fileInput.value = ''
   })
-  frame.body.append(libraryContent, fileInput)
+  frame.body.append(libraryContent, pager, fileInput)
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { digest } from './trackBackup.js'
 import type { Container } from '@azure/cosmos'
 import { HttpError } from './http.js'
-import { TrackMarketplace, publicTrackId, publicTrackVoteScore, listPublicTrackRows, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
+import { TrackMarketplace, publicTrackId, publicTrackVoteScore, listPublicTrackRows, reservePublicTrackCode, backfillPublicTrackDiscovery, type PublicTrackRow, type TrackMarketplaceStore } from './trackMarketplace.js'
 import { creatorSafetyKey } from './publicContentSafety.js'
 import { encodeContent } from './compressedContent.js'
 
@@ -12,13 +12,17 @@ afterEach(() => vi.clearAllMocks())
 
 const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 6,
   track: { id: 'local-1', name: 'Harbor', creator: { id: 'untrusted', name: 'Claimed Racer' }, points: [] } })
+const validatedTrack = { id: 'local-1', name: 'Harbor', creator: { name: 'Claimed Racer' }, environmentId: 'desert',
+  creatorChallenge: { time: 59 }, tags: ['technical', 'jumps'] }
 function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTrackRow>; store: TrackMarketplaceStore } {
   const rows = new Map<string, PublicTrackRow>()
   const store: TrackMarketplaceStore = {
-    async publish(userId, localTrackId, source, author, authorVerified, now, preview) {
+    async publish(userId, localTrackId, source, author, authorVerified, now, preview, discovery) {
       const trackId = publicTrackId(userId, localTrackId)
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision: digest(source),
-        name: 'Harbor', author, authorVerified, publishedAt: now, ...(preview ? { preview } : {}), payload: encodeContent(source, 6_000_000) }
+        shortCode: 'HBR42', discoveryVersion: 1, name: discovery?.name ?? 'Harbor', author, authorVerified, publishedAt: now,
+        ...(discovery?.ghostTime ? { ghostTime: discovery.ghostTime } : {}), ...(discovery?.tags ? { tags: discovery.tags } : {}),
+        ...(preview ? { preview } : {}), payload: encodeContent(source, 6_000_000) }
       rows.set(trackId, row)
       return row
     },
@@ -37,10 +41,11 @@ function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTra
 
 it('publishes only validated ghost-ready content and derives stable opaque ownership IDs', async () => {
   const { marketplace, rows } = fixture()
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   const listing = await marketplace.publish('111', 'local-1', content, 10, 'Trusted Name')
-  expect(listing).toMatchObject({ trackId: publicTrackId('111', 'local-1'), name: 'Harbor', author: 'Claimed Racer', authorVerified: false, isOwner: true })
+  expect(listing).toMatchObject({ trackId: publicTrackId('111', 'local-1'), shortCode: 'HBR42', ghostTime: 59,
+    tags: ['technical', 'jumps'], name: 'Harbor', author: 'Claimed Racer', authorVerified: false, isOwner: true })
   expect(listing.trackId).not.toContain('111')
   expect(listing).not.toHaveProperty('userId')
   expect(listing).not.toHaveProperty('payload')
@@ -53,13 +58,13 @@ it('publishes only validated ghost-ready content and derives stable opaque owner
 
 it('rejects missing creator ghosts, incomplete tracks and mismatched local identifiers', async () => {
   const { marketplace, rows } = fixture()
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: false, creatorGhostVerified: false, revision: digest(content), publishable: false })
   await expect(marketplace.publish('111', 'local-1', content, 1)).rejects.toMatchObject({ status: 400 })
   expect(rows.size).toBe(0)
   vi.mocked(validatePublication).mockResolvedValue({ valid: false, reason: 'Track is too short.', revision: digest(content), publishable: false })
   await expect(marketplace.publish('111', 'local-1', content, 1)).rejects.toMatchObject({ status: 400 })
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   await expect(marketplace.publish('111', 'spoofed-id', content, 1)).rejects.toMatchObject({ status: 400 })
   expect(rows.size).toBe(0)
@@ -67,7 +72,7 @@ it('rejects missing creator ghosts, incomplete tracks and mismatched local ident
 
 it('does not let another account unpublish and returns only currently public rows', async () => {
   const { marketplace, rows } = fixture()
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   const listing = await marketplace.publish('111', 'local-1', content, 10)
   await expect(marketplace.unpublish('222', listing.trackId)).rejects.toMatchObject({ status: 404 })
@@ -80,7 +85,7 @@ it('does not let another account unpublish and returns only currently public row
 
 it('looks up only the authenticated owner’s listing and rejects invalid votes', async () => {
   const { marketplace, store } = fixture()
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   const published = await marketplace.publish('111', 'local-1', content, 10)
   expect(await marketplace.findOwned('111', 'local-1')).toMatchObject({ items: [{ trackId: published.trackId, isOwner: true }] })
@@ -100,7 +105,7 @@ it('computes absolute vote transitions, including change and withdrawal', () => 
 it('persists only the validated route thumbnail in public listing metadata', async () => {
   const { marketplace } = fixture()
   const preview = { environmentId: 'desert' as const, closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] }
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false, preview })
   await expect(marketplace.publish('111', 'local-1', content, 10)).resolves.toMatchObject({ preview })
   const page = await marketplace.list('222')
@@ -127,7 +132,7 @@ it('handles undefined results in empty ranking phases and returns the neutral tr
     .mockReturnValueOnce({ hasMoreResults: () => false, fetchNext: async () => ({ resources: undefined }) })
     .mockReturnValueOnce({ hasMoreResults: () => false, fetchNext: async () => ({ resources: neutral }) })
   const container = { items: { query } } as unknown as Container
-  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows: neutral, cursor: JSON.stringify({ phase: 2 }) })
+  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows: neutral, cursor: expect.stringContaining('"phase":2') })
   expect(query).toHaveBeenCalledTimes(2)
 })
 
@@ -136,7 +141,7 @@ it('resumes through empty interim pages without skipping tracks', async () => {
   const fetchNext = vi.fn().mockResolvedValueOnce({ resources: undefined }).mockResolvedValueOnce({ resources: rows, continuationToken: 'next' })
   const query = vi.fn(() => ({ hasMoreResults: () => true, fetchNext }))
   const container = { items: { query } } as unknown as Container
-  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows, cursor: JSON.stringify({ phase: 0, token: 'next' }) })
+  await expect(listPublicTrackRows(container, undefined, 'top')).resolves.toEqual({ rows, cursor: expect.stringContaining('"token":"next"') })
   expect(fetchNext).toHaveBeenCalledTimes(2)
 })
 
@@ -162,9 +167,106 @@ it('pages a simulated 10,000-track ranked catalog without fetching the entire ca
   expect(query.mock.calls[1]?.[1]).toEqual({ maxItemCount: 25, continuationToken: '25' })
 })
 
+it('applies discovery filters and exact hash-prefixed codes before pagination', async () => {
+  const query = vi.fn(() => ({ hasMoreResults: () => false, fetchNext: async () => ({ resources: [] }) }))
+  const container = { items: { query } } as unknown as Container
+  await listPublicTrackRows(container, undefined, 'new', '#abcde', { environment: 'desert', duration: 'medium', tags: ['technical', 'jumps'] })
+  const [spec, options] = query.mock.calls[0] ?? []
+  expect(spec?.query).toContain('c.shortCode = @code')
+  expect(spec?.query).toContain('c.preview.environmentId = @environment')
+  expect(spec?.query).toContain('c.ghostTime >= 60 AND c.ghostTime <= 180')
+  expect(spec?.query).toContain('ARRAY_CONTAINS(c.tags, @tag0) AND ARRAY_CONTAINS(c.tags, @tag1)')
+  expect(spec?.query.indexOf('@tag1')).toBeLessThan(spec?.query.indexOf('ORDER BY'))
+  expect(spec?.parameters).toEqual([
+    { name: '@kind', value: 'public-track' }, { name: '@search', value: 'ABCDE' }, { name: '@code', value: 'ABCDE' },
+    { name: '@environment', value: 'desert' }, { name: '@tag0', value: 'technical' }, { name: '@tag1', value: 'jumps' },
+  ])
+  expect(options).toEqual({ maxItemCount: 25 })
+})
+
+function codeIndexContainer() {
+  const documents = new Map<string, Record<string, unknown>>()
+  const address = (partition: string, id: string) => partition + ':' + id
+  const create = vi.fn(async (document: Record<string, unknown>) => {
+    const key = address(String(document.trackId), String(document.id))
+    if (documents.has(key)) throw { statusCode: 409 }
+    documents.set(key, document)
+    return { resource: document }
+  })
+  const container = {
+    items: { create },
+    item: (id: string, partition: string) => ({
+      read: async () => {
+        const resource = documents.get(address(partition, id))
+        if (!resource) throw { statusCode: 404 }
+        return { resource }
+      },
+    }),
+  } as unknown as Container
+  return { container, documents, create }
+}
+
+it('resolves concurrent public-code collisions and returns the durable claim on republish', async () => {
+  const { container, documents } = codeIndexContainer()
+  const candidate = (trackId: string, attempt: number) => attempt === 0 ? 'ABCDE' : trackId === 'track-a' ? 'AAAAA' : 'BBBBB'
+  const [first, second] = await Promise.all([
+    reservePublicTrackCode(container, 'track-a', 'owner-a', undefined, candidate),
+    reservePublicTrackCode(container, 'track-b', 'owner-b', undefined, candidate),
+  ])
+  expect(first).not.toBe(second)
+  expect(['ABCDE', 'AAAAA', 'BBBBB']).toContain(first)
+  expect(['ABCDE', 'AAAAA', 'BBBBB']).toContain(second)
+  expect(await reservePublicTrackCode(container, 'track-a', 'owner-a', first, candidate)).toBe(first)
+  expect(documents.get('track-a:public-code-claim')).toMatchObject({ code: first, userId: 'owner-a' })
+  expect(documents.get('track-b:public-code-claim')).toMatchObject({ code: second, userId: 'owner-b' })
+})
+
+it('recovers when an index create commits but its response is lost before the claim is saved', async () => {
+  const { container, documents, create } = codeIndexContainer()
+  const createDocument = create.getMockImplementation()
+  let loseResponse = true
+  create.mockImplementation(async document => {
+    const result = await createDocument?.(document)
+    if (document.kind === 'public-track-code-index' && loseResponse) { loseResponse = false; throw new Error('simulated lost response') }
+    return result
+  })
+  await expect(reservePublicTrackCode(container, 'track-retry', 'owner')).rejects.toThrow('simulated lost response')
+  const recovered = await reservePublicTrackCode(container, 'track-retry', 'owner')
+  expect(documents.get('track-retry:public-code-claim')).toMatchObject({ code: recovered, userId: 'owner' })
+  await expect(reservePublicTrackCode(container, 'track-retry', 'different-owner', recovered)).rejects.toThrow('Invalid public track code claim.')
+})
+
+it('backfills legacy listings by bounded resumable pages without skipping a page tail', async () => {
+  const legacyRows = ['one', 'two', 'three'].map((key, index): PublicTrackRow => {
+    const trackId = digest(key)
+    return { id: 'published', trackId, userId: 'owner-' + key, localTrackId: key, kind: 'public-track', revision: digest(content),
+      name: 'Old name', author: 'Creator', authorVerified: false, publishedAt: index, _etag: String(index), payload: encodeContent(content, 6_000_000) }
+  })
+  const calls: { options?: { maxItemCount: number; continuationToken?: string } }[] = []
+  const container = { items: { query: vi.fn((_spec: unknown, options: { maxItemCount: number; continuationToken?: string }) => {
+    calls.push({ options })
+    let fetched = false
+    return { hasMoreResults: () => !fetched, fetchNext: async () => {
+      fetched = true
+      const start = options.continuationToken === 'after-two' ? 2 : 0
+      const resources = legacyRows.slice(start, start + options.maxItemCount)
+      return { resources, ...(start + resources.length < legacyRows.length ? { continuationToken: 'after-two' } : {}) }
+    } }
+  }) } } as unknown as Container
+  const validate = vi.fn(async () => ({ valid: true as const, track: validatedTrack, name: 'Harbor', routeKind: 'circuit',
+    signatureVerified: true, signedReply: true, creatorGhostVerified: true,
+    preview: { environmentId: 'desert' as const, closed: true, points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] } }))
+  const first = await backfillPublicTrackDiscovery(container, 2, false, undefined, validate)
+  expect(first).toMatchObject({ inspected: 2, updated: 2, skipped: 0, cursor: 'after-two' })
+  const second = await backfillPublicTrackDiscovery(container, 2, false, first.cursor, validate)
+  expect(second).toMatchObject({ inspected: 1, updated: 1, skipped: 0 })
+  expect(second).not.toHaveProperty('cursor')
+  expect(calls.map(call => call.options)).toEqual([{ maxItemCount: 2 }, { maxItemCount: 2, continuationToken: 'after-two' }])
+})
+
 it('enforces creator blocks on listing, direct downloads and votes without affecting other viewers', async () => {
   const { marketplace, store, rows } = fixture()
-  vi.mocked(validatePublication).mockResolvedValue({ valid: true, name: 'Harbor', routeKind: 'circuit',
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit',
     signatureVerified: true, signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   const listing = await marketplace.publish('111', 'local-1', content, 10, 'Trusted Name')
   const blocked = new Map<string, { key: string; name: string }[]>()

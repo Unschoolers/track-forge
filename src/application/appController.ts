@@ -49,6 +49,7 @@ import { parseSharedTrackImport } from '@/application/library/trackImport'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
+import { isTrackShortCode } from '@/domain/track/trackDiscovery'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type {
   AppCommand,
@@ -357,15 +358,38 @@ export class AppController {
   }
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void> {
+    if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
       const account = cloud?.snapshot()
       return Boolean(account?.userId === owner && account.trackBackupsAllowed && cloud?.accountEpoch?.() === epoch)
     }
-    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent())
+    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent(), undefined, shortCode)
     if (!result.ok) throw new Error(result.message)
     if (!this.destroyed && sameAccount() && isCurrent()) this.update({ ...this.state, ...this.librarySnapshot() })
+  }
+
+  async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
+    if (!isTrackShortCode(shortCode)) return
+    await this.waitForImportAvailability()
+    if (this.destroyed) throw new Error('Track code save was canceled.')
+    if (this.persistencePending || this.state.cupPublishing) return this.persistPublishedShortCode(id, shortCode)
+    const track = this.library.select(id)
+    if (!track || isSeededTrack(track) || isSharedTrack(track)) return
+    if (track.shortCode === shortCode) return
+    const finishPersistence = this.beginPersistence()
+    try {
+      if (!await this.dependencies.trackStore.save({ ...track, shortCode })) {
+        throw new Error('Published track code could not be saved on this device.')
+      }
+      if (this.state.overlay.type !== 'track-publication') {
+        const tracks = this.library.list()
+        this.update({ ...this.state, tracks, ...(this.state.currentTrack?.id === id ? { currentTrack: { ...this.state.currentTrack, shortCode } } : {}) })
+      }
+    } finally {
+      finishPersistence()
+    }
   }
 
   async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
@@ -402,11 +426,11 @@ export class AppController {
   }
 
   private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
-    onStart?: () => void): Promise<TrackMutationResult> {
+    onStart?: () => void, trustedShortCode?: string): Promise<TrackMutationResult> {
     await this.waitForImportAvailability()
     if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -421,7 +445,7 @@ export class AppController {
       }
       if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
-      return await this.library.importShared(track)
+      return await this.library.importShared(track, trustedShortCode)
     } finally {
       finishPersistence()
     }
@@ -900,6 +924,9 @@ case 'save-current-track':
 case 'save-as-track':
         this.editorExitFlow.saveAs(command.name)
         break
+      case 'save-new-track':
+        this.editorExitFlow.saveNew(command.name, command.tags)
+        break
 case 'resolve-editor-exit':
         this.editorExitFlow.resolve(command.choice)
         break
@@ -1011,6 +1038,20 @@ case 'confirm-track-delete': {
 
   private dispatchLibraryMutation(command: AppCommand): boolean {
     switch (command.type) {
+      case 'set-track-tags':
+        if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
+          this.completePersistence(this.library.setTags(command.id, command.tags), result => {
+            if (!result.ok) {
+              this.update({ ...this.state, notice: result.message })
+              return
+            }
+            this.update({ ...this.state, tracks: this.library.list(), notice: null })
+          })
+        }
+        break
+      case 'start-track-draft':
+        this.editorExitFlow.startDraft()
+        break
       case 'create-track':
         this.completePersistence(this.library.create(command.name, this.creator()), result => this.applyTrackMutation(result, true))
         break
@@ -1412,7 +1453,14 @@ case 'select-track-for-race':
       this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
       return true
     }
-    if (overlay.type === 'track-publication' || overlay.type === 'track-share' || overlay.type === 'track-delete') {
+    if (overlay.type === 'track-publication') {
+      const track = this.library.select(overlay.track.id)
+      this.update({ ...this.state, ...this.librarySnapshot(),
+        ...(track?.shortCode && this.state.currentTrack?.id === track.id ? { currentTrack: { ...this.state.currentTrack, shortCode: track.shortCode } } : {}),
+        overlay: overlay.returnTo, notice: null })
+      return true
+    }
+    if (overlay.type === 'track-share' || overlay.type === 'track-delete') {
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return true
     }
@@ -2179,6 +2227,7 @@ case 'select-track-for-race':
       if (this.state.mode === 'editor') this.dispatch({ type: 'open-track-name', purpose: 'save-as' })
       return
     }
+    if (this.editorExitFlow.openFirstSave()) return
     this.completePersistence(this.editorSession.save(track), saved => {
       this.update({
         ...this.state,

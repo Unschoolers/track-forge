@@ -12,6 +12,7 @@ export function requiresEditorExitConfirmation(command: AppCommand): boolean {
     case 'select-track-for-race':
     case 'open-track-library':
     case 'create-track':
+    case 'start-track-draft':
     case 'import-track':
     case 'open-nearby':
     case 'open-cup':

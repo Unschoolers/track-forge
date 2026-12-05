@@ -6,6 +6,7 @@ import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domai
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
@@ -97,6 +98,15 @@ export interface PublicTrackListing {
   readonly score: number
   readonly myVote: PublicTrackVote
   readonly preview?: TrackCatalogPreview
+  readonly shortCode?: string
+  /** Creator ghost duration in seconds. */
+  readonly ghostTime?: number
+  readonly tags?: readonly TrackTagId[]
+}
+export interface PublicTrackFilters {
+  readonly environment?: string
+  readonly duration?: 'short' | 'medium' | 'long'
+  readonly tag?: readonly TrackTagId[]
 }
 export interface PublicTrackPage {
   readonly items: readonly PublicTrackListing[]
@@ -165,7 +175,7 @@ export interface CloudProgressPort {
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
-  listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<PublicTrackPage>
+  listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<PublicTrackPage>
   votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
   downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
   reportPublicTrack?(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void>
@@ -550,10 +560,17 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
-  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = ''): Promise<PublicTrackPage> {
+  async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
     if (search.length > 128) throw new Error('Search is too long.')
-    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}) })
+    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}),
+      ...(filters.environment ? { environment: filters.environment } : {}), ...(filters.duration ? { duration: filters.duration } : {}),
+    })
+    for (const tag of filters.tag ?? []) {
+      if (!isTrackTag(tag)) throw new Error('Invalid public track tag filter.')
+      params.append('tag', tag)
+    }
+    if ((filters.tag?.length ?? 0) > 3) throw new Error('Too many public track tag filters.')
     const query = params.size ? '?' + params : ''
     return this.accountRequest('tracks/public' + query, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
@@ -915,18 +932,66 @@ export async function personalHash(content: string): Promise<string> {
 function validatePublicTrackContent(content: string): void {
   if (typeof content !== 'string' || !content.trim() || content.length > 2_000_000) throw new Error('Invalid public track content.')
 }
-function decodePublicTrack(value: unknown): PublicTrackListing {
-  if (!object(value) || !isDigest(value.trackId) || !isDigest(value.revision) ||
-      typeof value.name !== 'string' || !value.name.trim() || value.name.length > 128 ||
-      typeof value.author !== 'string' || !value.author.trim() || value.author.length > 64 ||
-      typeof value.publishedAt !== 'number' || !Number.isSafeInteger(value.publishedAt) || value.publishedAt < 0 ||
-      typeof value.isOwner !== 'boolean') throw new Error('Invalid public track listing.')
+interface PublicTrackWire extends Record<string, unknown> {
+  readonly trackId: string
+  readonly revision: string
+  readonly name: string
+  readonly author: string
+  readonly publishedAt: number
+  readonly isOwner: boolean
+}
+
+function isPublicTrackWire(value: unknown): value is PublicTrackWire {
+  return object(value) && isDigest(value.trackId) && isDigest(value.revision) &&
+    typeof value.name === 'string' && Boolean(value.name.trim()) && value.name.length <= 128 &&
+    typeof value.author === 'string' && Boolean(value.author.trim()) && value.author.length <= 64 &&
+    typeof value.publishedAt === 'number' && Number.isSafeInteger(value.publishedAt) && value.publishedAt >= 0 &&
+    typeof value.isOwner === 'boolean'
+}
+
+function isPublicTrackVote(value: unknown): value is PublicTrackVote {
+  return value === -1 || value === 0 || value === 1
+}
+
+function decodePublicVoteData(value: PublicTrackWire): { readonly score: number; readonly myVote: PublicTrackVote } {
   const score = value.score ?? 0
   const myVote = value.myVote ?? 0
-  if (typeof score !== 'number' || !Number.isSafeInteger(score) || (myVote !== -1 && myVote !== 0 && myVote !== 1)) throw new Error('Invalid public vote data.')
+  if (typeof score !== 'number' || !Number.isSafeInteger(score) || !isPublicTrackVote(myVote)) {
+    throw new Error('Invalid public vote data.')
+  }
+  return { score, myVote }
+}
+
+function decodePublicTrackDiscovery(value: PublicTrackWire): Pick<PublicTrackListing, 'shortCode' | 'ghostTime' | 'tags'> {
+  const shortCode = value.shortCode
+  if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Invalid public track discovery metadata.')
+  const ghostTime = value.ghostTime
+  if (ghostTime !== undefined && (typeof ghostTime !== 'number' || !Number.isFinite(ghostTime) || ghostTime <= 0)) {
+    throw new Error('Invalid public track discovery metadata.')
+  }
+  const tags = decodePublicTrackTags(value.tags)
+  return { ...(typeof shortCode === 'string' ? { shortCode } : {}), ...(typeof ghostTime === 'number' ? { ghostTime } : {}),
+    ...(tags ? { tags } : {}) }
+}
+
+function decodePublicTrackTags(value: unknown): readonly TrackTagId[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 3) throw new Error('Invalid public track discovery metadata.')
+  const tags: TrackTagId[] = []
+  for (const candidate of value) {
+    if (!isTrackTag(candidate) || tags.includes(candidate)) throw new Error('Invalid public track discovery metadata.')
+    tags.push(candidate)
+  }
+  return tags
+}
+
+function decodePublicTrack(value: unknown): PublicTrackListing {
+  if (!isPublicTrackWire(value)) throw new Error('Invalid public track listing.')
+  const { score, myVote } = decodePublicVoteData(value)
   const preview = decodeCatalogPreview(value.preview)
+  const discovery = decodePublicTrackDiscovery(value)
   return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
-    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}) }
+    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}), ...discovery }
 }
 function decodePersonalItem(value: unknown): PersonalSyncItem {
   if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||

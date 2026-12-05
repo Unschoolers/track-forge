@@ -1,13 +1,15 @@
 import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
-import type { CloudProgressPort, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { TrackValidationResult } from '@/domain/track/trackValidation'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { isSeededTrack } from '@/domain/track/trackCreator'
+import { classifyGhostDuration, isTrackTag, TRACK_TAGS } from '@/domain/track/trackDiscovery'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { formatRaceTime } from '@/ui/format'
 import { createModalFrame } from './modalFrame'
 import { createTrackCardCopy, createTrackPreview } from './trackPreview'
 
@@ -26,8 +28,18 @@ function statusLine(): HTMLParagraphElement {
   return status
 }
 
+function formatGhostTime(seconds: number): string {
+  const durationClass = classifyGhostDuration(seconds)
+  return durationClass === 'unknown' ? 'Time unavailable' : formatRaceTime(seconds) + ' · ' + durationClass
+}
+
+function normalizeSearch(value: string): string {
+  const trimmed = value.trim()
+  return /^[#]?[0-9a-z]{5}$/i.test(trimmed) ? trimmed.replace(/^#/, '').toUpperCase() : trimmed
+}
+
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean) => Promise<void>): HTMLElement {
+  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string) => Promise<void>): HTMLElement {
   const frame = createModalFrame('Track marketplace', 'Discover community circuits and race their creator ghosts.', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -50,6 +62,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let sort: PublicTrackSort = 'top'
   let cursor: string | undefined
   let searchQuery = ''
+  let filters: PublicTrackFilters = {}
   let pageIndex = 0
   let pageStarts: (string | undefined)[] = [undefined]
   let safetyItem: string | undefined
@@ -79,7 +92,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       })
   }
   const load = async (next?: string) => {
-    const page = await client.listPublicTracks!(next, sort, searchQuery)
+    const page = await client.listPublicTracks!(next, sort, searchQuery, filters)
     if (!current()) throw new Error('Account or screen changed.')
     items.splice(0, items.length, ...page.items)
     cursor = page.cursor
@@ -124,13 +137,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   search.type = 'search'
   search.id = 'market-search'
   search.dataset.action = 'market-search-input'
-  search.placeholder = 'Search circuits or creators'
+  search.placeholder = 'Search name, creator, or code'
   search.setAttribute('aria-label', 'Search public tracks')
   search.maxLength = 128
   search.hidden = true
   const applySearch = () => {
     if (busy || !current()) return
-    const next = search.value.trim()
+    const next = normalizeSearch(search.value)
     if (searchQuery === next) return
     searchQuery = next
     cursor = undefined
@@ -175,6 +188,74 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const searchRow = element('div', 'market-search-row')
   searchRow.append(search, searchSubmit)
   updateSearchToggle()
+  const filterControls = element('div', 'market-filters')
+  const environmentFilter = element('select', 'market-filter')
+  environmentFilter.dataset.action = 'market-filter-environment'
+  environmentFilter.setAttribute('aria-label', 'Filter by environment')
+  for (const [value, label] of [['', 'All environments'], ['grass', 'Grass'], ['cityscape', 'Cityscape'], ['desert', 'Desert'], ['kids-room', 'Kids’ Room']] as const) {
+    const option = element('option', '', label)
+    option.value = value
+    environmentFilter.append(option)
+  }
+  const durationFilter = element('select', 'market-filter')
+  durationFilter.dataset.action = 'market-filter-duration'
+  durationFilter.setAttribute('aria-label', 'Filter by creator ghost time')
+  for (const [value, label] of [['', 'Any ghost time'], ['short', 'Short · under 60 sec'], ['medium', 'Medium · 60–180 sec'], ['long', 'Long · over 180 sec']] as const) {
+    const option = element('option', '', label)
+    option.value = value
+    durationFilter.append(option)
+  }
+  const tagFilter = element('details', 'market-tag-filter')
+  const tagSummary = element('summary', '', 'Any tag')
+  tagFilter.append(tagSummary)
+  const tagOptions = element('div', 'market-tag-options')
+  const selectedTags = new Set<string>()
+  for (const tag of TRACK_TAGS) {
+    const label = element('label', 'market-tag-option')
+    const checkbox = element('input')
+    checkbox.type = 'checkbox'
+    checkbox.value = tag.id
+    checkbox.dataset.action = 'market-filter-tag-' + tag.id
+    label.append(checkbox, element('span', '', tag.label))
+    tagOptions.append(label)
+  }
+  tagFilter.append(tagOptions)
+  const syncTagControls = () => {
+    tagSummary.textContent = selectedTags.size ? 'Tags · ' + selectedTags.size : 'Any tag'
+    tagOptions.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+      input.disabled = busy || (!input.checked && selectedTags.size >= 3)
+    })
+  }
+  const applyFilters = () => {
+    if (busy || !current()) return
+    const duration = durationFilter.value
+    const tags = [...selectedTags].filter(isTrackTag)
+    const next: PublicTrackFilters = {
+      ...(environmentFilter.value ? { environment: environmentFilter.value } : {}),
+      ...(duration === 'short' || duration === 'medium' || duration === 'long' ? { duration } : {}),
+      ...(tags.length ? { tag: tags } : {}),
+    }
+    if (JSON.stringify(filters) === JSON.stringify(next)) return
+    filters = next
+    cursor = undefined
+    pageIndex = 0
+    pageStarts = [undefined]
+    items.length = 0
+    run(() => load())
+  }
+  environmentFilter.addEventListener('change', applyFilters)
+  durationFilter.addEventListener('change', applyFilters)
+  tagOptions.addEventListener('change', event => {
+    const checkbox = event.target
+    if (!(checkbox instanceof HTMLInputElement)) return
+    if (checkbox.checked && selectedTags.size >= 3) { checkbox.checked = false; return }
+    if (isTrackTag(checkbox.value)) {
+      checkbox.checked ? selectedTags.add(checkbox.value) : selectedTags.delete(checkbox.value)
+      syncTagControls()
+      applyFilters()
+    }
+  })
+  filterControls.append(environmentFilter, durationFilter, tagFilter)
   const manageBlocked = createMenuAction('Blocked creators', 'market-blocked-creators', () => {
     if (busy) return
     if (blockedCreators) { blockedCreators = undefined; render(); return }
@@ -183,7 +264,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       status.textContent = ''
     })
   })
-  toolbar.append(tabs, refresh, searchToggle, searchRow)
+  toolbar.append(tabs, refresh, searchToggle, searchRow, filterControls)
   frame.body.append(toolbar, status, list, pagination)
   // Block management is secondary to browsing, but remains available even on an empty catalog.
   if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
@@ -261,6 +342,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     search.disabled = busy
     searchToggle.disabled = busy
     searchSubmit.disabled = busy
+    environmentFilter.disabled = busy
+    durationFilter.disabled = busy
+    tagFilter.querySelectorAll<HTMLInputElement>('input').forEach(input => { input.disabled = busy || (!input.checked && selectedTags.size >= 3) })
     searchRow.hidden = search.hidden
     for (const [control, key] of [[top, 'top'], [latest, 'new']] as const) {
       control.classList.toggle('active', sort === key)
@@ -300,6 +384,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
       const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
       copy.append(element('span', 'track-card-creator', item.isOwner ? 'Your publication' : 'Creator ghost · Read-only'))
+      if (item.shortCode) copy.append(element('span', 'market-track-code', '#' + item.shortCode))
+      if (item.ghostTime !== undefined) copy.append(element('span', 'market-ghost-time', 'Ghost · ' + formatGhostTime(item.ghostTime)))
+      if (item.tags?.length) copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
       details.append(preview, copy)
       const actions = element('div', 'market-track-actions')
       const votes = element('div', 'market-votes')
@@ -337,7 +424,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
           if (!current()) throw new Error('Download cancelled because the account or screen changed.')
           if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
-          await importCopy(downloaded.content, accountId, epoch, current)
+          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
           if (!current()) return
           status.textContent = 'Imported a read-only copy to your library.'
         }, true))
@@ -357,7 +444,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
 }
 
 export function createTrackPublicationModal(client: CloudProgressPort | undefined, track: Track, close: () => void,
-  ghost: CreatorGhostChallenge | undefined, validation: TrackValidationResult): HTMLElement {
+  ghost: CreatorGhostChallenge | undefined, validation: TrackValidationResult,
+  onPublishedCode?: (shortCode: string) => void | Promise<void>): HTMLElement {
   const frame = createModalFrame('Publish track', track.name, close, 'track-publication-modal')
   const status = statusLine()
   const owner = client?.snapshot()?.userId
@@ -401,6 +489,7 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     const item = await client.findPublicTrack!(track.id)
     if (!current()) throw new Error('Account or screen changed.')
     published = item
+    if (item?.shortCode) await onPublishedCode?.(item.shortCode)
     loaded = true
     status.textContent = ''
   }
@@ -409,8 +498,10 @@ export function createTrackPublicationModal(client: CloudProgressPort | undefine
     if (!loaded || requirement || !ghost || !consent.checked) return
     const content = await serializeSharedTrack(track, ghost)
     if (!current()) throw new Error('Account or screen changed.')
-    await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
+    const listing = await client.publishPublicTrack!(track.id, content, COMMUNITY_POLICY_VERSION)
     if (!current()) throw new Error('Account or screen changed.')
+    if (listing.shortCode) status.textContent = 'Published · #' + listing.shortCode
+    if (listing.shortCode) await onPublishedCode?.(listing.shortCode)
     close()
   }), 'primary')
   const unpublish = button('Unpublish', 'publication-unpublish', () => run(async () => {

@@ -21,7 +21,7 @@ export async function validateTrack(content: string) {
   const road = buildRoadPath(points, track.terrain, 100_000, track.routeKind)
   const readiness = validateRaceReadyTrack(track, road.totalLength, road)
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
-  return { valid: true as const, name: track.name, routeKind: track.routeKind ?? 'circuit',
+  return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }

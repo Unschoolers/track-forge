@@ -11,7 +11,7 @@ import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearb
 import { exportTrack, saveJsonFile, shareTrack } from '@/infrastructure/export/trackExport'
 import { raceDiagnosticsFilename } from '@/infrastructure/export/raceExportName'
 import { formatRaceTime } from '@/ui/format'
-import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } from '@/domain/model'
+import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track, TrackId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type {
@@ -65,7 +65,8 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
-  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void>
+  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void>
+  persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
 
@@ -837,13 +838,14 @@ export class DomUiHost implements UiHost {
     this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
     this.marketMode = state.mode
     return createTrackMarketModal(this.runtime.cloudProgress, close,
-      (content, owner, epoch, isCurrent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent) ??
+      (content, owner, epoch, isCurrent, shortCode) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode) ??
         Promise.reject(new Error('Track import is unavailable.')))
   }
   private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
     const track = overlay.track
     const path = this.runtime.geometry.get(track).path
-    return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path))
+    return createTrackPublicationModal(this.runtime.cloudProgress, track, close, this.creatorGhostForTrack(track), validateTrack(track, path.totalLength, path),
+      shortCode => this.controller.persistPublishedShortCode?.(track.id, shortCode))
   }
   private renderNearbyOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'nearby' }>, close: () => void): HTMLElement | undefined {
     const nearby = this.runtime.nearby
@@ -965,12 +967,18 @@ export class DomUiHost implements UiHost {
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
       close,
-      create: () =>
-        this.controller.dispatch({
-          type: 'open-track-name',
-          purpose: 'create',
-        }),
+      create: () => this.controller.dispatch({ type: 'start-track-draft' }),
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
+      setTags: (id, tags) => this.controller.dispatch({ type: 'set-track-tags', id, tags }),
+      ghostTime: track => {
+        const preferred = { car: state.preferences.car, laps: track.routeKind === 'point-to-point' ? 1 : state.preferences.raceLaps ?? 2 }
+        const setups = [preferred, ...(this.runtime.raceSession.ghostSetups?.(track) ?? [])]
+        for (const setup of setups) {
+          const time = this.runtime.raceSession.ghostTime?.(track, { ...setup, difficulty: state.preferences.difficulty, mode: 'ghost' })
+          if (time !== null && time !== undefined) return time
+        }
+        return undefined
+      },
       selectForEdit: (id) =>
         this.controller.dispatch({
           type: 'select-track-for-edit',
@@ -994,16 +1002,16 @@ export class DomUiHost implements UiHost {
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
       close,
-      submit: (name) =>
+      submit: (name, tags) => {
+        if (overlay.purpose === 'first-save') {
+          this.controller.dispatch({ type: 'save-new-track', name, tags })
+          return
+        }
         this.controller.dispatch({
-          type:
-            overlay.type === 'track-name' && overlay.purpose === 'rename'
-              ? 'rename-track'
-              : overlay.type === 'track-name' && overlay.purpose === 'save-as'
-                ? 'save-as-track'
-                : 'create-track',
+          type: overlay.purpose === 'rename' ? 'rename-track' : overlay.purpose === 'save-as' ? 'save-as-track' : 'create-track',
           name,
-        }),
+        })
+      },
     })
   }
   private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {

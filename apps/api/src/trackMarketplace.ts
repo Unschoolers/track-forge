@@ -11,12 +11,21 @@ import { decodeCatalogPreview, type TrackCatalogPreview } from '../../../src/dom
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator } from '../../../src/domain/community/publicContentPolicy.js'
 import { creatorSafetyKey, type PublicContentSafety, type ReportInput } from './publicContentSafety.js'
 import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
+import { classifyGhostDuration, isTrackShortCode, normalizeTrackTags, type TrackTagId } from '../../../src/domain/track/trackDiscovery.js'
 
 export type PublicTrackVote = -1 | 0 | 1
 export type PublicTrackSort = 'new' | 'top'
+export interface PublicTrackFilters {
+  readonly environment?: string
+  readonly duration?: 'short' | 'medium' | 'long'
+  readonly tags?: readonly TrackTagId[]
+}
 
 export interface PublicTrackListing {
   readonly trackId: string
+  readonly shortCode?: string
+  readonly ghostTime?: number
+  readonly tags?: readonly TrackTagId[]
   readonly revision: string
   readonly name: string
   readonly author: string
@@ -31,6 +40,10 @@ export interface PublicTrackPage { readonly items: readonly PublicTrackListing[]
 export interface PublicTrackRow {
   readonly id: 'published'
   readonly trackId: string
+  readonly shortCode?: string
+  readonly ghostTime?: number
+  readonly tags?: readonly TrackTagId[]
+  readonly discoveryVersion?: 1
   readonly userId: string
   readonly localTrackId: string
   readonly kind: 'public-track'
@@ -49,9 +62,10 @@ export interface PublicTrackRow {
 }
 export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
 export interface TrackMarketplaceStore {
-  publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview): Promise<PublicTrackRow>
+  publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview,
+    discovery?: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'>): Promise<PublicTrackRow>
   unpublish(userId: string, trackId: string): Promise<void>
-  list(cursor?: string, sort?: PublicTrackSort, search?: string): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
+  list(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
   hide?(trackId: string, revision: string): Promise<void>
   readReviewMetadata?(trackId: string): Promise<Pick<PublicTrackRow, 'name' | 'author' | 'revision' | 'moderated'> | undefined>
@@ -63,37 +77,55 @@ export function publicTrackId(userId: string, localTrackId: string): string {
   return digest(JSON.stringify(['public-track-v1', userId, localTrackId]))
 }
 function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVote = 0): PublicTrackListing {
-  const { trackId, revision, name, author, authorVerified, publishedAt, userId } = row
+  const { trackId, revision, name, author, authorVerified, publishedAt, userId, shortCode, ghostTime } = row
   if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(trackId) || !isDigest(revision) ||
       typeof name !== 'string' || !name || typeof author !== 'string' || !author || !Number.isSafeInteger(publishedAt)) {
     throw new Error('Invalid public track listing.')
   }
   const score = row.score ?? 0
   if (!Number.isSafeInteger(score)) throw new Error('Invalid public track score.')
+  if (row.shortCode !== undefined && !isShortCode(row.shortCode)) throw new Error('Invalid public track code.')
+  if (row.ghostTime !== undefined && !validGhostTime(row.ghostTime)) throw new Error('Invalid public track ghost time.')
+  const tags = row.tags === undefined ? undefined : normalizeTrackTags(row.tags)
+  if (row.tags !== undefined && !tags) throw new Error('Invalid public track tags.')
   const preview = decodeCatalogPreview(row.preview)
-  return { trackId, revision, name, author, authorVerified: authorVerified === true, publishedAt, isOwner: userId === owner, score, myVote, ...(preview ? { preview } : {}) }
+  return { trackId, ...(shortCode ? { shortCode } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}),
+    ...(tags ? { tags } : {}), revision, name, author, authorVerified: authorVerified === true,
+    publishedAt, isOwner: userId === owner, score, myVote, ...(preview ? { preview } : {}) }
 }
-function trackAndName(content: string): { localTrackId: string; name: string; creatorName?: string } {
-  if (Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES) throw new HttpError(413, 'Track is too large.')
-  let envelope: unknown
-  try { envelope = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track JSON.') }
-  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) throw new HttpError(400, 'Invalid track export.')
-  let source = envelope as { format?: unknown; original?: unknown; track?: unknown }
-  if (source.format === 'trackforge-track-reply') {
-    if (typeof source.original !== 'string') throw new HttpError(400, 'Invalid track reply.')
-    let original: unknown
-    try { original = JSON.parse(source.original) } catch { throw new HttpError(400, 'Invalid track reply.') }
-    if (!original || typeof original !== 'object' || Array.isArray(original)) throw new HttpError(400, 'Invalid track reply.')
-    source = original as typeof source
+const isShortCode = isTrackShortCode
+function validGhostTime(value: unknown): value is number { return classifyGhostDuration(value) !== 'unknown' }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function exportedTrackId(content: string): string {
+  let root: unknown
+  try { root = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track export.') }
+  if (!isRecord(root)) throw new HttpError(400, 'Invalid track export.')
+  let envelope = root
+  if (envelope.format === 'trackforge-track-reply') {
+    if (typeof envelope.original !== 'string') throw new HttpError(400, 'Invalid signed track reply.')
+    try { root = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid signed track reply.') }
+    if (!isRecord(root)) throw new HttpError(400, 'Invalid signed track reply.')
+    envelope = root
   }
-  const track = source.track
-  if (!track || typeof track !== 'object' || Array.isArray(track)) throw new HttpError(400, 'Invalid track export.')
-  const value = track as { id?: unknown; name?: unknown; creator?: { name?: unknown } }
-  if (typeof value.id !== 'string' || !value.id.trim() || value.id.length > 256 || typeof value.name !== 'string' || !value.name.trim()) {
-    throw new HttpError(400, 'Invalid track metadata.')
-  }
-  const creatorName = typeof value.creator?.name === 'string' ? normalizeDisplayName(value.creator.name.normalize('NFKC')) : undefined
-  return { localTrackId: value.id, name: value.name.trim().slice(0, 128), ...(creatorName ? { creatorName } : {}) }
+  if (!isRecord(envelope.track)) throw new HttpError(400, 'Invalid track export.')
+  const id = envelope.track.id
+  if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new HttpError(400, 'Invalid track metadata.')
+  return id
+}
+type ReadyPublication = Extract<Awaited<ReturnType<typeof validatePublication>>, { valid: true }>
+async function preparePublication(validate: typeof validatePublication, content: string, localTrackId: string,
+  accountName?: string | null): Promise<{ readonly author: string; readonly authorVerified: boolean; readonly validation: ReadyPublication; readonly discovery: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'> }> {
+  const validation = await validate(content)
+  if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
+  if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
+  if (exportedTrackId(content) !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
+  const trusted = accountName ? normalizeDisplayName(accountName) : undefined
+  const creatorName = normalizeDisplayName(validation.track.creator?.name.normalize('NFKC'))
+  return { validation, author: creatorName ?? trusted ?? 'Unknown creator', authorVerified: Boolean(creatorName && trusted && creatorName === trusted),
+    discovery: { name: validation.track.name.trim().slice(0, 128), ghostTime: validation.track.creatorChallenge?.time,
+      tags: normalizeTrackTags(validation.track.tags) } }
 }
 
 /** Authenticated public catalog operations. Public content contains only rows explicitly published by their owner. */
@@ -130,15 +162,9 @@ export class TrackMarketplace {
   }
   async publish(userId: string, localTrackId: string, content: string, now: number, accountName?: string | null): Promise<PublicTrackListing> {
     if (await this.safety?.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Your access to public publishing is suspended.')
-    const parsed = trackAndName(content)
-    if (parsed.localTrackId !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
-    const validation = await this.validate(content)
-    if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
-    if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
-    const trusted = accountName ? normalizeDisplayName(accountName) : undefined
-    const author = parsed.creatorName ?? trusted ?? 'Unknown creator'
-    const row = await this.store.publish(userId, localTrackId, content, author,
-      Boolean(parsed.creatorName && trusted && parsed.creatorName === trusted), now, validation.preview)
+    const prepared = await preparePublication(this.validate, content, localTrackId, accountName)
+    const row = await this.store.publish(userId, localTrackId, content, prepared.author,
+      prepared.authorVerified, now, prepared.validation.preview, prepared.discovery)
     if (row.revision !== digest(content)) throw new Error('Published track revision mismatch.')
     return listing(row, userId)
   }
@@ -153,9 +179,12 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
-  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = ''): Promise<PublicTrackPage> {
+  async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (search.length > 128) throw new HttpError(400, 'Search is too long.')
-    const page = await this.store.list(cursor, sort, search.trim())
+    if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(400, 'Invalid ghost duration filter.')
+    if (filters.tags !== undefined && (!filters.tags.length || filters.tags.length > 3 || !normalizeTrackTags(filters.tags))) throw new HttpError(400, 'Invalid track tag filter.')
+    if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(400, 'Invalid environment filter.')
+    const page = await this.store.list(cursor, sort, search.trim(), filters)
     const blocked = new Set((await this.safety?.blocked(userId) ?? []).map(entry => entry.key))
     const checks = new Map<string, Promise<boolean>>()
     const visible = await Promise.all(page.rows.map(row => this.visible(userId, row, blocked, checks)))
@@ -184,6 +213,13 @@ export class TrackMarketplace {
   }
 }
 
+function publicTrackWriteEtag(existing: PublicTrackRow, userId: string, localTrackId: string): string {
+  if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !existing._etag) {
+    throw new Error('Public track ownership record is invalid.')
+  }
+  return existing._etag
+}
+
 export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore {
   const container: Container = cosmosContainer(config, 'tracks')
   async function read(trackId: string): Promise<PublicTrackRow | null> {
@@ -193,22 +229,24 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     } catch (error) { if (isNotFoundError(error)) return null; throw error }
   }
   return {
-    async publish(userId, localTrackId, content, author, authorVerified, now, preview) {
+    async publish(userId, localTrackId, content, author, authorVerified, now, preview, discovery) {
       const trackId = publicTrackId(userId, localTrackId)
       const revision = digest(content)
       const existing = await read(trackId)
       if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
-      const parsed = trackAndName(content)
+      const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
+      const tags = discovery ? normalizeTrackTags(discovery.tags) : existing?.tags
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
-        name: parsed.name, author, authorVerified, publishedAt: now, score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
+        shortCode, name: discovery?.name ?? existing?.name ?? 'Unknown track', author, authorVerified, publishedAt: now,
+        ...(validGhostTime(discovery?.ghostTime) ? { ghostTime: discovery.ghostTime } : {}),
+        ...(tags ? { tags } : {}),
+        discoveryVersion: 1,
+        score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
         voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), ...(preview ? { preview } : {}), payload: encodeContent(content, MAX_TRACK_BYTES) }
       ensureDocumentFits(row)
       try {
         if (existing) {
-          const etag = existing._etag
-          if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !etag) {
-            throw new Error('Public track ownership record is invalid.')
-          }
+          const etag = publicTrackWriteEtag(existing, userId, localTrackId)
           await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
         } else await withCosmosRetry(() => container.items.create(row))
       } catch (error) {
@@ -249,8 +287,8 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       try { await withCosmosRetry(() => container.item('published', trackId).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
       catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Public track changed. Retry unpublishing.'); if (!isNotFoundError(error)) throw error }
     },
-    async list(cursor, sort = 'new', search = '') {
-      return listPublicTrackRows(container, cursor, sort, search)
+    async list(cursor, sort = 'new', search = '', filters = {}) {
+      return listPublicTrackRows(container, cursor, sort, search, filters)
     },
     read,
     async readVote(userId, row) {
@@ -264,6 +302,159 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       return row
     },
   }
+}
+
+const PUBLIC_CODE_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+const PUBLIC_CODE_SPACE = 36n ** 5n
+const PUBLIC_CODE_ID = 'public-code-index'
+const PUBLIC_CODE_CLAIM_ID = 'public-code-claim'
+interface PublicCodeIndex {
+  readonly id: typeof PUBLIC_CODE_ID
+  readonly trackId: string
+  readonly kind: 'public-track-code-index'
+  readonly code: string
+  readonly ownerTrackId?: string
+  readonly userId?: string
+  readonly _etag?: string
+}
+interface PublicCodeClaim {
+  readonly id: typeof PUBLIC_CODE_CLAIM_ID
+  readonly trackId: string
+  readonly kind: 'public-track-code-claim'
+  readonly code: string
+  readonly userId: string
+}
+function codeCandidate(trackId: string, attempt: number): string {
+  let number = BigInt('0x' + digest(JSON.stringify(['public-track-code-v1', trackId, attempt])).slice(0, 16)) % PUBLIC_CODE_SPACE
+  let result = ''
+  for (let position = 0; position < 5; position++) {
+    result = PUBLIC_CODE_ALPHABET[Number(number % 36n)] + result
+    number /= 36n
+  }
+  return result
+}
+async function readPublicCodeIndex(container: Container, code: string): Promise<PublicCodeIndex | null> {
+  try {
+    const { resource } = await withCosmosRetry(() => container.item(PUBLIC_CODE_ID, 'public-code:' + code).read<PublicCodeIndex>())
+    return resource ?? null
+  } catch (error) { if (isNotFoundError(error)) return null; throw error }
+}
+async function readPublicCodeClaim(container: Container, trackId: string): Promise<PublicCodeClaim | null> {
+  try {
+    const { resource } = await withCosmosRetry(() => container.item(PUBLIC_CODE_CLAIM_ID, trackId).read<PublicCodeClaim>())
+    return resource ?? null
+  } catch (error) { if (isNotFoundError(error)) return null; throw error }
+}
+async function savePublicCodeClaim(container: Container, trackId: string, userId: string, code: string): Promise<void> {
+  const claim: PublicCodeClaim = { id: PUBLIC_CODE_CLAIM_ID, trackId, kind: 'public-track-code-claim', code, userId }
+  try { await withCosmosRetry(() => container.items.create(claim)) }
+  catch (error) {
+    if (!isConflictError(error)) throw error
+    const committed = await readPublicCodeClaim(container, trackId)
+    if (committed?.code !== code || committed.userId !== userId) throw new Error('Public track code claim changed unexpectedly.')
+  }
+}
+function ownsPublicCode(index: PublicCodeIndex | null, code: string, trackId: string, userId: string): boolean {
+  return index?.id === PUBLIC_CODE_ID && index.kind === 'public-track-code-index' &&
+    index.trackId === 'public-code:' + code && index.code === code &&
+    index.ownerTrackId === trackId && index.userId === userId
+}
+
+/** Index creation is the uniqueness lock. The candidate sequence is deterministic so a retry
+ * can recover an index write whose response was lost before its per-track claim was written. */
+export async function reservePublicTrackCode(container: Container, trackId: string, userId: string, publishedCode?: string,
+  candidateForAttempt: (trackId: string, attempt: number) => string = codeCandidate): Promise<string> {
+  const claim = await readPublicCodeClaim(container, trackId)
+  if (claim) {
+    if (claim.id !== PUBLIC_CODE_CLAIM_ID || claim.kind !== 'public-track-code-claim' || claim.trackId !== trackId ||
+        claim.userId !== userId || !isShortCode(claim.code) || (publishedCode && publishedCode !== claim.code)) throw new Error('Invalid public track code claim.')
+    const index = await readPublicCodeIndex(container, claim.code)
+    if (!ownsPublicCode(index, claim.code, trackId, userId)) throw new Error('Public track code index is inconsistent.')
+    return claim.code
+  }
+  if (publishedCode && !isShortCode(publishedCode)) throw new Error('Invalid stored public track code.')
+  for (let attempt = 0; attempt < 256; attempt++) {
+    const code = publishedCode ?? candidateForAttempt(trackId, attempt)
+    if (!isShortCode(code)) throw new Error('Invalid generated public track code.')
+    let index = await readPublicCodeIndex(container, code)
+    if (!index) {
+      const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
+        kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
+      try { await withCosmosRetry(() => container.items.create(candidate)); index = candidate }
+      catch (error) {
+        if (!isConflictError(error)) throw error
+        index = await readPublicCodeIndex(container, code)
+      }
+    }
+    if (ownsPublicCode(index, code, trackId, userId)) {
+      await savePublicCodeClaim(container, trackId, userId, code)
+      return code
+    }
+    if (publishedCode) throw new Error('Stored public track code is owned by another track.')
+  }
+  throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
+}
+
+function legacyPublicationEtag(row: PublicTrackRow): string {
+  if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(row.trackId) || !row.userId || !row._etag) {
+    throw new Error('Invalid legacy public track row.')
+  }
+  return row._etag
+}
+
+export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean, cursor?: string,
+  validate: typeof validatePublication = validatePublication): Promise<{ readonly inspected: number; readonly updated: number; readonly skipped: number; readonly conflicts: number; readonly cursor?: string }> {
+  if (!Number.isSafeInteger(maxItems) || maxItems < 1 || maxItems > 100) throw new Error('Discovery backfill page limit must be from 1 to 100.')
+  const iterator = container.items.query<PublicTrackRow>({
+    query: 'SELECT * FROM c WHERE c.kind = @kind AND NOT IS_DEFINED(c.discoveryVersion)',
+    parameters: [{ name: '@kind', value: 'public-track' }],
+  }, { maxItemCount: maxItems, ...(cursor ? { continuationToken: cursor } : {}) })
+  let inspected = 0
+  let updated = 0
+  let skipped = 0
+  let conflicts = 0
+  const invalidTrackIds: string[] = []
+  if (iterator.hasMoreResults()) {
+    let page = await iterator.fetchNext()
+    for (let emptyPages = 0; !(page.resources?.length) && iterator.hasMoreResults(); emptyPages++) {
+      if (emptyPages >= 32) throw new Error('Discovery backfill iterator did not produce a resumable page.')
+      page = await iterator.fetchNext()
+    }
+    for (const row of page.resources ?? []) {
+      inspected++
+      const etag = legacyPublicationEtag(row)
+      const content = decodeContent(row.payload, MAX_TRACK_BYTES)
+      if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
+      const validation = await validate(content)
+      if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified) {
+        skipped++
+        invalidTrackIds.push(row.trackId)
+        continue
+      }
+      const track = validation.track
+      if (!apply) { updated++; continue }
+      const shortCode = await reservePublicTrackCode(container, row.trackId, row.userId, row.shortCode)
+      const tags = normalizeTrackTags(track.tags)
+      const replacement: PublicTrackRow = { ...row, shortCode, name: track.name.trim().slice(0, 128),
+        ...(validGhostTime(track.creatorChallenge?.time) ? { ghostTime: track.creatorChallenge.time } : {}),
+        ...(tags ? { tags } : {}), ...(validation.preview ? { preview: validation.preview } : {}), discoveryVersion: 1 }
+      ensureDocumentFits(replacement)
+      try {
+        await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
+          accessCondition: { type: 'IfMatch', condition: etag },
+        }))
+        updated++
+      } catch (error) {
+        if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+        skipped++
+        conflicts++
+      }
+    }
+    if (page.continuationToken) cursor = page.continuationToken
+    else cursor = undefined
+  }
+  if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
+  return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
 }
 
 interface PublicVoteRow {
@@ -377,7 +568,7 @@ export async function erasePublicTrackVote(container: Container, userId: string,
   await changePublicTrackVote(container, userId, trackId, 0)
 }
 
-const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview,c.moderated FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.moderated) OR c.moderated = false)'
+const catalogProjection = 'SELECT c.id,c.trackId,c.userId,c.kind,c.revision,c.name,c.author,c.authorVerified,c.publishedAt,c.localTrackId,c.score,c.voteEpoch,c.preview,c.shortCode,c.ghostTime,c.tags,c.discoveryVersion,c.moderated FROM c WHERE c.kind = @kind AND (NOT IS_DEFINED(c.moderated) OR c.moderated = false)'
 const topPhases = [
   ' AND c.score > 0 ORDER BY c.score DESC',
   ' AND (NOT IS_DEFINED(c.score) OR c.score = 0) ORDER BY c.publishedAt DESC',
@@ -385,35 +576,66 @@ const topPhases = [
 ] as const
 /** Legacy listings without score are neutral, not lower than downvoted tracks.
  * Three indexed ranges keep Top global without scanning or downloading payloads. */
-export async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort, search = ''): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
-  const initial = parseTopCursor(cursor, sort)
+export async function listPublicTrackRows(container: Container, cursor: string | undefined, sort: PublicTrackSort, search = '', filters: PublicTrackFilters = {}): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }> {
+  const normalizedSearch = normalizeCatalogSearch(search)
+  const initial = parseCatalogCursor(cursor, sort, normalizedSearch, filters)
   let phase = initial.phase
   let token = initial.token
   for (; phase < (sort === 'top' ? topPhases.length : 1); phase++) {
-    const page = await fetchCatalogPage(container, sort, search, phase, token)
-    if (sort === 'new') return { rows: page.rows, ...(page.token ? { cursor: page.token } : {}) }
-    if (page.token) return { rows: page.rows, cursor: JSON.stringify({ phase, token: page.token }) }
-    if (page.rows.length) return { rows: page.rows, ...(phase + 1 < topPhases.length ? { cursor: JSON.stringify({ phase: phase + 1 }) } : {}) }
+    const page = await fetchCatalogPage(container, sort, normalizedSearch, phase, token, filters)
+    if (sort === 'new') return { rows: page.rows, ...(page.token ? { cursor: makeCatalogCursor(sort, normalizedSearch, filters, 0, page.token) } : {}) }
+    if (page.token) return { rows: page.rows, cursor: makeCatalogCursor(sort, normalizedSearch, filters, phase, page.token) }
+    if (page.rows.length) return { rows: page.rows, ...(phase + 1 < topPhases.length ? { cursor: makeCatalogCursor(sort, normalizedSearch, filters, phase + 1) } : {}) }
     token = undefined
   }
   return { rows: [] }
 }
 
-function parseTopCursor(cursor: string | undefined, sort: PublicTrackSort): { phase: number; token?: string } {
-  if (sort !== 'top' || !cursor) return { phase: 0, ...(cursor ? { token: cursor } : {}) }
-  let value: { phase?: unknown; token?: unknown }
-  try { value = JSON.parse(cursor) } catch { throw new HttpError(400, 'Invalid Top cursor.') }
-  if (!value || typeof value.phase !== 'number' || !Number.isInteger(value.phase) || value.phase < 0 || value.phase >= topPhases.length ||
-      (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Invalid Top cursor.')
-  return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+function normalizeCatalogSearch(search: string): string {
+  const value = search.trim()
+  const code = value.startsWith('#') ? value.slice(1) : value
+  return /^[0-9a-zA-Z]{5}$/.test(code) ? code.toUpperCase() : value
+}
+function filterScope(sort: PublicTrackSort, search: string, filters: PublicTrackFilters): string {
+  return JSON.stringify([sort, search, filters.environment ?? '', filters.duration ?? '', [...(filters.tags ?? [])].sort()])
+}
+function makeCatalogCursor(sort: PublicTrackSort, search: string, filters: PublicTrackFilters, phase: number, token?: string): string {
+  return JSON.stringify({ version: 1, scope: filterScope(sort, search, filters), phase, ...(token ? { token } : {}) })
+}
+function parseCatalogCursor(cursor: string | undefined, sort: PublicTrackSort, search: string,
+  filters: PublicTrackFilters): { phase: number; token?: string } {
+  if (!cursor) return { phase: 0 }
+  let value: { version?: unknown; scope?: unknown; phase?: unknown; token?: unknown }
+  try { value = JSON.parse(cursor) } catch { value = {} }
+  if (value.version === 1) {
+    if (value.scope !== filterScope(sort, search, filters) || typeof value.phase !== 'number' || !Number.isInteger(value.phase) ||
+        value.phase < 0 || value.phase >= (sort === 'top' ? topPhases.length : 1) ||
+        (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Marketplace filters changed. Start a new page sequence.')
+    return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+  }
+  if (sort === 'top' && typeof value.phase === 'number' && Number.isInteger(value.phase) && value.phase >= 0 && value.phase < topPhases.length &&
+      (value.token === undefined || typeof value.token === 'string')) return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+  if (search || filters.environment || filters.duration || filters.tags?.length) throw new HttpError(400, 'Invalid marketplace cursor.')
+  return { phase: 0, token: cursor }
 }
 
 async function fetchCatalogPage(container: Container, sort: PublicTrackSort, search: string, phase: number,
-  token?: string): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
+  token?: string, filters: PublicTrackFilters = {}): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
   const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
+  const predicates = [
+    ...(filters.environment ? [' AND c.preview.environmentId = @environment'] : []),
+    ...(filters.duration === 'short' ? [' AND c.ghostTime > 0 AND c.ghostTime < 60'] : []),
+    ...(filters.duration === 'medium' ? [' AND c.ghostTime >= 60 AND c.ghostTime <= 180'] : []),
+    ...(filters.duration === 'long' ? [' AND c.ghostTime > 180'] : []),
+    ...(filters.tags ?? []).map((_, index) => ' AND ARRAY_CONTAINS(c.tags, @tag' + index + ')'),
+  ].join('')
+  const code = isShortCode(search) ? search : undefined
+  const searchPredicate = search ? ' AND ((CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' + (code ? ' OR c.shortCode = @code' : '') + ')' : ''
   const iterator = container.items.query<PublicTrackMetadata>({
-    query: catalogProjection + (search ? ' AND (CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' : '') + suffix,
-    parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : [])],
+    query: catalogProjection + searchPredicate + predicates + suffix,
+    parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : []),
+      ...(code ? [{ name: '@code', value: code }] : []), ...(filters.environment ? [{ name: '@environment', value: filters.environment }] : []),
+      ...(filters.tags ?? []).map((tag, index) => ({ name: '@tag' + index, value: tag }))],
   }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
   const page = await fetchResumablePage(iterator)
   const rows = page.resources ?? []
