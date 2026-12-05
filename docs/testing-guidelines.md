@@ -119,7 +119,3 @@ If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, 
 ## PR proof for a test refactor
 
 Include: affected contracts; removed/consolidated tests and preserved edge cases; exact commands and results; suite runtime comparison (same machine/runner); and remaining verification gaps. The unit of success is **regressions caught per maintenance minute and CI minute**, not a smaller green number. A refactor that retains or grows the unit suite while reducing expensive browser/integration runs can be an improvement.
-
-### Touch regression placement
-
-Use one real Chromium CDP steering/brake scenario and one editor pinch/pan journey to verify native hit-testing, touch dispatch and capture. Do not multiply complete race boots by steering side or finger order: `raceCanvasSteering.test.ts` runs all four combinations through the real pointer bindings in jsdom, including off-target brake release, reversal, regrab and final release. Separate existing tests cover capture loss and coalesced moves. Additional browser cases must demonstrate a distinct browser-only failure. Required functional smoke tests must not wait for arbitrary frame counts to collect performance telemetry; use the opt-in race-performance recorder instead.

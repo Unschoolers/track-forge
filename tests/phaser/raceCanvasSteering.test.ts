@@ -244,55 +244,40 @@ describe('race canvas steering', () => {
       } finally { binding.destroy(); shutdown() }
     },
   )
-  it.each([
-    [110, 'steer-first'], [110, 'brake-first'],
-    [340, 'steer-first'], [340, 'brake-first'],
-  ] as const)(
-    'keeps steering responsive from x=%s while braking (%s)', (x, order) => {
+  it.each(['steer-first', 'brake-first'])(
+    'keeps steering responsive across the open playfield while braking (%s)', (order) => {
       const controls = new RaceInputController()
-      const canvas = document.createElement('canvas')
+      const { canvas, shutdown } = createScene(controls, { snapshot: () => ({ state: { vehicles: [] } }) } as never)
+      Object.defineProperty(canvas, 'getBoundingClientRect', {
+        value: () => ({ left: 0, width: 500, top: 0, height: 700 }),
+      })
       const brake = document.createElement('button')
-      document.body.append(canvas, brake)
-      const steering = bindRacePointer(canvas, 'steering', controls)
-      const pedal = bindRacePointer(brake, 'brake', controls)
-      const touch = (target: HTMLElement, type: string, id: number, clientX: number): void => {
-        const event = pointer(type, id, clientX)
+      document.body.append(brake)
+      const binding = bindRacePointer(brake, 'brake', controls)
+      const touch = (type: string, id: number, x: number): Event => {
+        const event = pointer(type, id, x)
         Object.defineProperty(event, 'pointerType', { value: 'touch' })
-        target.dispatchEvent(event)
+        return event
       }
-      const snapshot = () => controls.snapshot()
       try {
-        if (order === 'brake-first') touch(brake, 'pointerdown', 2, 480)
-        touch(canvas, 'pointerdown', 1, x)
-        touch(canvas, 'pointermove', 1, x + 40)
-        if (order === 'steer-first') touch(brake, 'pointerdown', 2, 480)
-        expect(snapshot().steering).toBeGreaterThan(.5)
-        expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointermove', 1, x - 40)
-        expect(snapshot().steering).toBeLessThan(-.5)
-        expect(snapshot().braking).toBe(true)
-        // The brake finger slides onto the canvas and releases without
-        // acquiring steering or interrupting the original steering finger.
-        touch(canvas, 'pointermove', 2, 480)
-        expect(snapshot().steering).toBeLessThan(-.5)
-        expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointerup', 2, 480)
-        expect(snapshot().braking).toBe(false)
-        expect(snapshot().steering).toBeLessThan(-.5)
-        touch(canvas, 'pointermove', 1, x + 40)
-        expect(snapshot().steering).toBeGreaterThan(.5)
-        touch(brake, 'pointerdown', 2, 480)
-        expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointerup', 1, x + 40)
-        expect(snapshot()).toMatchObject({ steering: 0, braking: true })
-        touch(canvas, 'pointerdown', 3, x + 10)
-        touch(canvas, 'pointermove', 3, x + 50)
-        expect(snapshot().steering).toBeGreaterThan(.5)
-        expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointerup', 3, x + 50)
-        touch(brake, 'pointerup', 2, 480)
-        expect(snapshot()).toMatchObject({ steering: 0, braking: false })
-      } finally { pedal.destroy(); steering.destroy() }
+        if (order === 'brake-first') brake.dispatchEvent(touch('pointerdown', 102, 480))
+        canvas.dispatchEvent(touch('pointerdown', 101, 350))
+        canvas.dispatchEvent(touch('pointermove', 101, 398))
+        if (order === 'steer-first') brake.dispatchEvent(touch('pointerdown', 102, 480))
+        expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
+        // Releasing/reapplying Brake must not cancel the steering finger.
+        brake.dispatchEvent(touch('pointerup', 102, 480))
+        expect(controls.snapshot()).toMatchObject({ steering: 1, braking: false })
+        brake.dispatchEvent(touch('pointerdown', 103, 480))
+        canvas.dispatchEvent(touch('pointermove', 101, 302))
+        expect(controls.snapshot()).toMatchObject({ steering: -1, braking: true })
+        canvas.dispatchEvent(touch('pointerup', 101, 302))
+        expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
+        // Regrab at the current thumb position while Brake remains held.
+        canvas.dispatchEvent(touch('pointerdown', 104, 370))
+        canvas.dispatchEvent(touch('pointermove', 104, 418))
+        expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
+      } finally { binding.destroy(); shutdown() }
     },
   )
   it('uses CSS-pixel movement and releases on capture loss and scene shutdown', () => {

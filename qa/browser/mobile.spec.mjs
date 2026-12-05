@@ -90,65 +90,73 @@ test('two-finger editing pinch pans and zooms without leaving road edits', async
   }
 })
 
-// One real CDP multitouch path checks browser hit-testing and pointer capture.
-// Side/order/regrab permutations are exercised by raceCanvasSteering.test.ts.
-test('steering survives braking, releases and regrabs (left, brake-first)', async ({ page, context }) => {
-  await launch(page)
-  await enterRace(page, { fastCountdown: true })
-  const canvas = await page.locator('#game-container canvas').boundingBox()
-  const brake = await page.getByRole('button', { name: 'Brake', exact: true }).boundingBox()
-  expect(canvas).not.toBeNull()
-  expect(brake).not.toBeNull()
-  const y = canvas.y + canvas.height * 0.52
-  const first = contact(1, canvas.x + canvas.width * 0.22, y)
-  let steering = contact(1, first.x + 40, y)
-  const pedal = contact(2, brake.x + brake.width / 2, brake.y + brake.height / 2)
-  const cdp = await context.newCDPSession(page)
-  try {
-    await touch(cdp, 'touchStart', [pedal])
-    await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(true)
-    await touch(cdp, 'touchStart', [first])
-    await touch(cdp, 'touchMove', [steering])
-    await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ braking: true })
-    await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
-    steering = contact(1, first.x - 40, y)
-    await touch(cdp, 'touchMove', [steering])
-    await expect.poll(async () => (await telemetry(page)).controls.steering).toBeLessThan(-0.5)
-    expect((await telemetry(page)).controls.braking).toBe(true)
+for (const side of ['left', 'right']) {
+  for (const order of ['steer-first', 'brake-first']) {
+    test(`steering survives braking, releases and regrabs (${side}, ${order})`, async ({ page, context }) => {
+      await launch(page)
+      await enterRace(page, { fastCountdown: true })
+      const canvas = await page.locator('#game-container canvas').boundingBox()
+      const brake = await page.getByRole('button', { name: 'Brake', exact: true }).boundingBox()
+      expect(canvas).not.toBeNull()
+      expect(brake).not.toBeNull()
+      const y = canvas.y + canvas.height * 0.52
+      const first = contact(1, canvas.x + canvas.width * (side === 'left' ? 0.22 : 0.68), y)
+      let steering = contact(1, first.x + 40, y)
+      const pedal = contact(2, brake.x + brake.width / 2, brake.y + brake.height / 2)
+      const cdp = await context.newCDPSession(page)
+      try {
+        if (order === 'brake-first') {
+          await touch(cdp, 'touchStart', [pedal])
+          await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(true)
+          await touch(cdp, 'touchStart', [first])
+          await touch(cdp, 'touchMove', [steering])
+        } else {
+          await touch(cdp, 'touchStart', [first])
+          await touch(cdp, 'touchMove', [steering])
+          await touch(cdp, 'touchStart', [pedal])
+        }
+        await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ braking: true })
+        await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
+        steering = contact(1, first.x - 40, y)
+        await touch(cdp, 'touchMove', [steering])
+        await expect.poll(async () => (await telemetry(page)).controls.steering).toBeLessThan(-0.5)
+        expect((await telemetry(page)).controls.braking).toBe(true)
 
-    // Slide the brake finger into the playfield, then lift it and reverse
-    // the still-held steering finger from the same drag.
-    const offPedal = contact(pedal.id, pedal.x, y)
-    await touch(cdp, 'touchMove', [offPedal])
-    expect((await telemetry(page)).controls.braking).toBe(true)
-    expect((await telemetry(page)).controls.steering).toBeLessThan(-0.5)
-    await touch(cdp, 'touchEnd', [offPedal])
-    await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(false)
-    expect((await telemetry(page)).controls.steering).toBeLessThan(-0.5)
-    steering = contact(1, first.x + 40, y)
-    await touch(cdp, 'touchMove', [steering])
-    await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
-    await touch(cdp, 'touchStart', [pedal])
-    await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(true)
+        // Slide the brake finger into the playfield, then lift it and reverse
+        // the still-held steering finger from the same drag.
+        const offPedal = contact(pedal.id, pedal.x, y)
+        await touch(cdp, 'touchMove', [offPedal])
+        expect((await telemetry(page)).controls.braking).toBe(true)
+        expect((await telemetry(page)).controls.steering).toBeLessThan(-0.5)
+        await touch(cdp, 'touchEnd', [offPedal])
+        await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(false)
+        expect((await telemetry(page)).controls.steering).toBeLessThan(-0.5)
+        steering = contact(1, first.x + 40, y)
+        await touch(cdp, 'touchMove', [steering])
+        await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
+        await touch(cdp, 'touchStart', [pedal])
+        await expect.poll(async () => (await telemetry(page)).controls.braking).toBe(true)
 
-    // Lift steering, then regrab while Brake remains down.
-    await touch(cdp, 'touchEnd', [steering])
-    await expect.poll(async () => (await telemetry(page)).controls.steering).toBe(0)
-    expect((await telemetry(page)).controls.braking).toBe(true)
-    const regrab = contact(3, first.x + 10, y)
-    await touch(cdp, 'touchStart', [regrab])
-    await touch(cdp, 'touchMove', [contact(3, regrab.x + 40, y)])
-    await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
-    expect((await telemetry(page)).controls.braking).toBe(true)
-    await releaseTouches(cdp)
-    await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ steering: 0, braking: false })
-  } finally {
-    await releaseTouches(cdp).catch(() => {})
-    await cdp.detach()
+        // Lift steering, then regrab while Brake remains down.
+        await touch(cdp, 'touchEnd', [steering])
+        await expect.poll(async () => (await telemetry(page)).controls.steering).toBe(0)
+        expect((await telemetry(page)).controls.braking).toBe(true)
+        const regrab = contact(3, first.x + 10, y)
+        await touch(cdp, 'touchStart', [regrab])
+        await touch(cdp, 'touchMove', [contact(3, regrab.x + 40, y)])
+        await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
+        expect((await telemetry(page)).controls.braking).toBe(true)
+        await releaseTouches(cdp)
+        await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ steering: 0, braking: false })
+      } finally {
+        await releaseTouches(cdp).catch(() => {})
+        await cdp.detach()
+      }
+    })
   }
-})
+}
 
-test('arcade race advances and preserves minimap hit testing', async ({ page }, testInfo) => {
+test('arcade race advances and produces machine-readable driving metrics', async ({ page }, testInfo) => {
   const browserErrors = []
   page.on('pageerror', error => browserErrors.push(error.message))
   await launch(page)
@@ -183,12 +191,24 @@ test('arcade race advances and preserves minimap hit testing', async ({ page }, 
   expect(Number.isFinite(state.race.player.x)).toBe(true)
   expect(Number.isFinite(state.race.player.y)).toBe(true)
   expect(browserErrors).toEqual([])
-  // Frame pacing is collected by the opt-in race-performance benchmark,
-  // not by the mandatory functional smoke test.
+  const frames = await page.evaluate(async () => {
+    const intervals = []
+    let previous = await new Promise(resolve => requestAnimationFrame(resolve))
+    for (let i = 0; i < 90; i += 1) {
+      const now = await new Promise(resolve => requestAnimationFrame(resolve))
+      intervals.push(now - previous)
+      previous = now
+    }
+    return intervals
+  })
+  const sorted = [...frames].sort((a, b) => a - b)
   const metrics = {
     elapsedSeconds: state.race.elapsed,
     currentSpeed: state.race.player.speed,
     currentSurface: state.race.player.surface,
+    frameIntervalMedianMs: sorted[Math.floor(sorted.length / 2)],
+    frameIntervalP95Ms: sorted[Math.floor(sorted.length * 0.95)],
+    sampledFrames: frames.length,
   }
   await testInfo.attach('gameplay-metrics.json', {
     body: JSON.stringify(metrics, null, 2),
