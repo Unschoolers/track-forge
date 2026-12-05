@@ -1,0 +1,75 @@
+import { ROAD_GEOMETRY } from '@/domain/config'
+import type { Vector2 } from '@/domain/model'
+import type { RoadRibbonSample } from '@/domain/track/trackGeometry'
+import type { ScenerySpriteKind } from '@/presentation/environments/sceneryBitmapArt'
+
+export interface ReflectionSource extends Vector2 {
+  readonly kind: ScenerySpriteKind
+  readonly size: number
+  readonly rotation: number
+}
+
+export interface PuddleReflection {
+  readonly source: ReflectionSource
+  readonly center: Vector2
+  /** Canvas affine transform: reflect perpendicular to the roadside, retain along-road detail. */
+  readonly matrix: readonly [number, number, number, number]
+}
+
+const CELL = 192
+const HALF_ROAD = ROAD_GEOMETRY.surfaceWidth / 2
+const COMPRESSION = .65
+const key = (x: number, y: number) => x + ':' + y
+
+function indexRoad(ribbon: readonly RoadRibbonSample[]): Map<string, RoadRibbonSample[]> {
+  const cells = new Map<string, RoadRibbonSample[]>()
+  for (const sample of ribbon) {
+    const cell = key(Math.floor(sample.center.x / CELL), Math.floor(sample.center.y / CELL))
+    const items = cells.get(cell)
+    if (items) items.push(sample)
+    else cells.set(cell, [sample])
+  }
+  return cells
+}
+
+function nearestRoad(source: ReflectionSource, cells: Map<string, RoadRibbonSample[]>): RoadRibbonSample | undefined {
+  const radius = HALF_ROAD + source.size * 1.5
+  let bestDistance = radius * radius
+  let best: RoadRibbonSample | undefined
+  for (let y = Math.floor((source.y - radius) / CELL); y <= Math.floor((source.y + radius) / CELL); y++) {
+    for (let x = Math.floor((source.x - radius) / CELL); x <= Math.floor((source.x + radius) / CELL); x++) {
+      for (const sample of cells.get(key(x, y)) ?? []) {
+        const distance = (source.x - sample.center.x) ** 2 + (source.y - sample.center.y) ** 2
+        if (distance >= bestDistance) continue
+        bestDistance = distance
+        best = sample
+      }
+    }
+  }
+  return best
+}
+
+/** Stylized top-down mirror about the nearest asphalt edge, not a shadow or
+ * screen-space duplicate. The mask later clips the projection to wet asphalt. */
+export function projectPuddleReflection(source: ReflectionSource, sample: RoadRibbonSample): PuddleReflection | undefined {
+  if (sample.surface !== 'street' || sample.center.structure !== 'surface') return undefined
+  const { x: nx, y: ny } = sample.normal
+  const lateral = (source.x - sample.center.x) * nx + (source.y - sample.center.y) * ny
+  if (Math.abs(lateral) < HALF_ROAD) return undefined
+  const k = 1 + COMPRESSION
+  const offset = -k * (lateral - Math.sign(lateral) * HALF_ROAD)
+  const center = { x: source.x + nx * offset, y: source.y + ny * offset }
+  return { source, center, matrix: [1 - k * nx * nx, -k * nx * ny, -k * nx * ny, 1 - k * ny * ny] }
+}
+
+export function planPuddleReflections(ribbon: readonly RoadRibbonSample[], sources: readonly ReflectionSource[]): PuddleReflection[] {
+  if (!sources.length) return []
+  const cells = indexRoad(ribbon)
+  const result: PuddleReflection[] = []
+  for (const source of sources) {
+    const sample = nearestRoad(source, cells)
+    const reflection = sample && projectPuddleReflection(source, sample)
+    if (reflection) result.push(reflection)
+  }
+  return result
+}
