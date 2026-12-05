@@ -11,7 +11,7 @@ import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playe
 
 describe('garage modal', () => {
   it('lets the player choose a neon color and saves it on Done', () => {
-    const neon = vi.fn()
+    const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, null, { ledger, error: null })
     const control = (name: string) => {

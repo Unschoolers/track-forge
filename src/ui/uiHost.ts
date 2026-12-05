@@ -759,6 +759,7 @@ export class DomUiHost implements UiHost {
         if (color) preferences.neonColor = color
         else delete preferences.neonColor
         this.controller.dispatch({ type: 'set-preferences', preferences })
+        return this.controller.snapshot().preferences.neonColor === color
       },
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),

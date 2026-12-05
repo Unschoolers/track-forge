@@ -35,7 +35,7 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => void },
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
   notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor): HTMLElement {
   const frame = createModalFrame('Garage', 'Customize your car', actions.close, 'garage-modal')
   let paintSnapshot = initialPaint
@@ -135,7 +135,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }, 'primary')
   const done = createMenuAction('Done', 'garage-paint-done', () => {
     if (CAR_IDS.some(changed)) setTab('performance')
-    else { if (neonColor !== initialNeon) actions.neon?.(neonColor); actions.close() }
+    else {
+      if (neonColor !== initialNeon && actions.neon && !actions.neon(neonColor)) return
+      actions.close()
+    }
   }, 'primary')
   frame.footer.append(reset, save, done)
   function changed(car: CarId): boolean {
