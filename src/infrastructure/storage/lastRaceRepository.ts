@@ -15,6 +15,10 @@ function isDriftBoostRules(value: unknown): boolean {
     Object.entries(rules).every(([key, expected]) => candidate[key] === expected))
 }
 
+function isSavedWeather(value: unknown): boolean {
+  return value === undefined || isWeatherId(value)
+}
+
 function isSavedRaceMode(value: unknown): value is Exclude<LastRace['setup']['mode'], 'nearby' | undefined> {
   return value === 'normal' || value === 'ghost' || value === 'time-trial' || value === 'boost-practice'
 }
@@ -41,7 +45,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       const mode = setup.mode
       if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || (setup.laps !== 1 && setup.laps !== 2 && setup.laps !== 3) ||
           !isSavedRaceMode(mode) || !isLightingMode(setup.lighting)) return null
-      if (setup.weather !== undefined && !isWeatherId(setup.weather)) return null
+      if (!isSavedWeather(setup.weather)) return null
       if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
       if (setup.playerTuning !== undefined && mode === 'boost-practice') return null
       const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)

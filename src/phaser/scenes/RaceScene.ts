@@ -218,10 +218,7 @@ export class RaceScene extends Phaser.Scene {
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.createLampLayers(geometry, night)
-    this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
-      night, lowQuality: this.snapshot.preferences.graphicsQuality === 'low',
-      reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
-    })
+    this.createWeather(geometry, night)
     this.checkpointGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
     const initialRace = this.raceSession.snapshot().state
     this.renderedNextCheckpoint = initialPlayer && initialRace
@@ -232,6 +229,13 @@ export class RaceScene extends Phaser.Scene {
     // first visibility update to use the race camera's actual viewport.
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
+  }
+
+  private createWeather(geometry: TrackGeometry, night: boolean): void {
+    this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
+      night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
+      reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+    })
   }
 
   private bindRaceSceneLifecycle(): void {
@@ -391,7 +395,8 @@ export class RaceScene extends Phaser.Scene {
     this.renderRaceEffects(race, player, cameraRotation)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
     this.renderNightVehicleLights(race, visibleVehicles)
-    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio())
+    this.updateWeather(race, cameraRotation, frameSeconds)
+
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
     if (this.frameDiagnostics) {
@@ -403,6 +408,10 @@ export class RaceScene extends Phaser.Scene {
         ...(this.updateRoadRibbonVisibility?.bitmap?.coverage() ?? EMPTY_BITMAP_COVERAGE),
       ])
     }
+  }
+
+  private updateWeather(race: RaceState, rotation: number, deltaSeconds: number): void {
+    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds)
   }
 
   private renderCameraAndGround(

@@ -1,20 +1,22 @@
 import type Phaser from 'phaser'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { lightningIntensity, rainDrop, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
+import { lightningIntensity, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
 import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { chunkSpatialItems, terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
 import { buildLampPosts } from '@/phaser/rendering/lampPostRenderer'
+import { FallingRain } from '@/phaser/rendering/fallingRain'
+import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 export interface RaceWeatherRenderer {
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number): void
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number): void
   destroy(): void
 }
 
 interface WeatherRenderOptions {
   readonly night: boolean
-  readonly lowQuality: boolean
+  readonly quality: GraphicsQuality
   readonly reducedMotion: boolean
 }
 
@@ -30,20 +32,18 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
 }
 
 class StormWeatherRenderer implements RaceWeatherRenderer {
-  private readonly rain: Phaser.GameObjects.Graphics
+  private readonly rain: FallingRain | undefined
   private readonly flash: Phaser.GameObjects.Graphics
   private readonly wet: readonly WetBatch[]
-  private readonly count: number
-  private lastFrame = -1
   private width = 0
   private height = 0
 
   constructor(scene: Phaser.Scene, private readonly profile: WeatherDefinition, geometry: TrackGeometry, private readonly options: WeatherRenderOptions) {
-    this.rain = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 1)
+    this.rain = profile.precipitation === 'rain' && !options.reducedMotion
+      ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
-    this.count = Math.round((options.lowQuality ? 32 : 84) * profile.precipitationIntensity)
-    const patches = [...wetRoadPatches(geometry.ribbon, options.lowQuality ? 256 : 512),
-      ...(options.night ? wetLampPatches(geometry.ribbon, buildLampPosts(geometry), options.lowQuality ? 64 : 128) : [])]
+    const patches = [...wetRoadPatches(geometry.ribbon, options.quality === 'low' ? 256 : 512),
+      ...(options.night ? wetLampPatches(geometry.ribbon, buildLampPosts(geometry), options.quality === 'low' ? 64 : 128) : [])]
     this.wet = chunkSpatialItems(patches, patch => [patch.start, patch.end], 32, 12).map(batch => {
       const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road + .3)
       for (const patch of batch.items) {
@@ -59,49 +59,29 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     })
   }
 
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number): void {
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number): void {
     const ratio = Math.max(1, pixelRatio)
     const zoom = Math.max(.001, camera.zoom)
     const centerX = camera.scrollX + camera.width / 2
     const centerY = camera.scrollY + camera.height / 2
     const width = camera.width / ratio
     const height = camera.height / ratio
-    for (const layer of [this.rain, this.flash]) {
-      layer.setPosition(centerX, centerY).setRotation(-camera.rotation).setScale(ratio / zoom)
-    }
+    this.flash.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
+    this.rain?.render(camera, ratio, rotation, deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
-    const view = groundViewportBounds({ centerX, centerY, width, height, zoom: zoom / ratio, rotation: camera.rotation })
+    const view = groundViewportBounds({ centerX, centerY, width, height, zoom: zoom / ratio, rotation })
     for (const batch of this.wet) {
       const visible = terrainChunkVisible(batch.bounds, view)
       if (batch.graphics.visible !== visible) batch.graphics.setVisible(visible)
       if (visible) batch.graphics.setAlpha(this.profile.roadWetness * (.7 + .3 * intensity))
     }
-    const frame = Math.floor(elapsed * 30)
     const resized = width !== this.width || height !== this.height
     if (resized) {
       this.width = width
       this.height = height
       this.paintFlash()
     }
-    if (resized || frame !== this.lastFrame) {
-      this.lastFrame = frame
-      this.paintRain(this.options.reducedMotion ? 0 : elapsed)
-    }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
-  }
-
-  private paintRain(elapsed: number): void {
-    const graphics = this.rain
-    graphics.clear()
-    if (this.profile.precipitation !== 'rain') return
-    graphics.lineStyle(1.2, 0xc2ddf5, this.options.night ? .32 : .42)
-    for (let index = 0; index < this.count; index++) {
-      const drop = rainDrop(index, elapsed)
-      const x = (drop.x - .5) * this.width
-      const y = (drop.y - .5) * this.height
-      const length = 9 + index % 9
-      graphics.lineBetween(x, y, x - length * .25, y - length)
-    }
   }
 
   private paintFlash(): void {
@@ -127,7 +107,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   }
 
   destroy(): void {
-    this.rain.destroy()
+    this.rain?.destroy()
     this.flash.destroy()
     for (const batch of this.wet) batch.graphics.destroy()
   }
