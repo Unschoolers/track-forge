@@ -3,6 +3,7 @@ import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { SceneryTransform } from '@/domain/track/sceneryTransform'
 import type { SceneryProp, TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackCreator } from '@/domain/track/trackCreator'
+import type { TrackTagId } from '@/domain/track/trackDiscovery'
 
 export const SURFACE_IDS = ['street', 'dirt', 'ice'] as const
 export const DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const
@@ -73,6 +74,10 @@ export type { CreatorGhostChallenge } from './track/creatorGhostChallenge.js'
 export interface Track {
   readonly id: TrackId
   readonly name: string
+  /** Optional discovery descriptors; they do not define course identity. */
+  readonly tags?: readonly TrackTagId[]
+  /** Optional five-character local discovery code. */
+  readonly shortCode?: string
   /** Creator credit is independent of the editable track name and racing identity. */
   readonly creator?: TrackCreator
   /** Explicit provenance; old saved tracks may be unclassified until first startup migration. */
