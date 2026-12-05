@@ -413,7 +413,7 @@ export class RaceSession implements RaceSessionPort {
       ? completed?.trackId === track.id && completed.car === setup.car && completed.laps === setup.laps
         ? completed.run : null
       : this.dependencies.ghostStore?.load(track, setup) ?? null
-    if (!run || (!completedRun && run.frames.some(frame => frame.cut))) return null
+    if (!run) return null
     return decodeCreatorGhostChallenge({ car: run.car, laps: setup.laps, time: run.time, frames: run.frames,
       ...(run.splits ? { splits: run.splits } : {}) }) ?? null
   }
