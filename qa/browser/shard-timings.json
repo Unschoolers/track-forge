@@ -1,23 +1,19 @@
 {
   "sourceRun": 47127157753,
   "durationsMs": {
-    "qa/browser/editor-controls.spec.mjs › creates and races a themed track on mobile": 39400,
-    "qa/browser/editor-controls.spec.mjs › mobile editor controls have vector icons, visible save and no overlapping dock": 19200,
+    "qa/browser/editor-controls.spec.mjs › mobile editor controls have vector icons, visible save and no overlapping dock": 35000,
     "qa/browser/editor-road-edits.spec.mjs › bounds editing work on a course with Sandy Beach-sized terrain and scenery": 13400,
     "qa/browser/ghost-race.spec.mjs › shares a saved creator ghost and opens the imported challenge with its lap count": 17400,
-    "qa/browser/indexeddb-track-library.spec.mjs › keeps legacy data intact when the database migration aborts and retries safely": 176,
     "qa/browser/indexeddb-track-library.spec.mjs › migrates large legacy tracks, exceeds the old quota and preserves committed records on reload": 915,
     "qa/browser/indexeddb-track-library.spec.mjs › rejects stale writes and deletes across repository instances without losing committed edits": 408,
     "qa/browser/indexeddb-track-recovery.spec.mjs › exports damaged rows and explicitly boots with healthy tracks while preserving the source row": 6900,
     "qa/browser/large-track-zoom.spec.mjs › Papou-sized terrain and road remain visible at fit and after zooming out": 19800,
     "qa/browser/mobile.spec.mjs › two-finger editing pinch pans and zooms without leaving road edits": 11300,
-    "qa/browser/point-to-point.spec.mjs › persists an open route and displays its ordered finish splits": 14000,
+    "qa/browser/point-to-point.spec.mjs › persists an open route and displays its ordered finish splits": 18000,
     "qa/browser/race-picker.spec.mjs › the race flyover follows the selected track, car, lighting and motion preference": 13800,
     "qa/browser/ramp-visibility.spec.mjs › player stays grounded and visible when driving onto a ramp (reverse=true)": 39600,
-    "qa/browser/recovery-checkpoint.spec.mjs › places a checkpoint while arcade ignores physical scenery collisions": 9900,
-    "qa/browser/track-export.spec.mjs › downloads the shared track when file sharing is unavailable": 9300,
     "qa/browser/music.spec.mjs › onboarding persists identity and bundled music survives race, pause and foreground": 23000,
-    "qa/browser/race-weather.spec.mjs › High storm renders in a real night race and retains weather on replay": 22000,
+    "qa/browser/race-weather.spec.mjs › High storm renders in a real night race and retains weather on replay": 24000,
     "qa/browser/race-picker.spec.mjs › home optics and Options layout remain accessible": 11000,
     "qa/browser/race-picker.spec.mjs › track library keeps its layout, cards and scroll across filters": 21000,
     "qa/browser/race-picker.spec.mjs › race setup and live preview fit narrow and landscape screens": 16000,
@@ -25,5 +21,6 @@
     "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › Rally fits, preserves cross-control pinch and restores its camera": 32000,
     "qa/browser/mobile.spec.mjs › arcade advances with minimap hit testing and simultaneous steering/braking": 27000,
     "qa/browser/cup-progress.spec.mjs › championship scrolls and curated Cup starts on its first grid": 13000
-  }
+  },
+  "note": "Consolidated scenario durations are provisional estimates; refresh from successful four-runner CI logs."
 }

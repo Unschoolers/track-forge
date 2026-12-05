@@ -140,6 +140,10 @@ describe('modal application flows', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Erase scenery"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-scenery', choice: 'city-bus-stop' })
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-editor-scenery', choice: 'erase-scenery' })
+    update({ ...initial, overlay: { type: 'none' }, editor: { ...initial.editor, environmentId: 'desert' },
+      editorUi: { ...initial.editorUi, tool: 'tree', sceneryChoice: 'city-bus-stop' } })
+    expect(root.querySelector('[data-scenery-kind="desert-cactus"]')).not.toBeNull()
+    expect(root.querySelector('[data-scenery-kind="city-bus-stop"]')).toBeNull()
     update({
       ...initial,
       overlay: { type: 'none' },
