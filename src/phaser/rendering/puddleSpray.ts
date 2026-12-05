@@ -8,6 +8,7 @@ import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { particleTexture } from './nativeRaceParticles'
 import { cloudExpansion, cloudOpacity } from './cloudParticleArt'
 import type { Vector2 } from '@/domain/model'
+import type { VehicleWeatherContact } from '@/domain/race/weather'
 
 const TEXTURE = 'trackforge-puddle-spray-v1'
 export const SPRAY_PROFILES = {
@@ -20,7 +21,7 @@ export const SNOW_SPRAY_PROFILES = {
   medium: { maxAlive: 64, interval: .20, burst: 5, trail: 1 },
 } as const
 
-type SprayMaterial = { readonly kind: 'water' } | { readonly kind: 'snow'; readonly coverage: (point: Vector2) => number }
+type SprayMaterial = { readonly kind: Extract<VehicleWeatherContact, 'water'> } | { readonly kind: Extract<VehicleWeatherContact, 'snow'>; readonly coverage: (point: Vector2) => number }
 interface SprayProfile { readonly maxAlive: number; readonly interval: number; readonly burst: number; readonly trail: number }
 
 function sprayTexture(scene: Phaser.Scene): string {
@@ -112,17 +113,18 @@ export class WheelMaterialSpray {
 
   private emitWheel(vehicle: RaceVehicle, wheel: MaterialWheel, count: number): void {
     const snow = this.material.kind === 'snow'
-    const strength = Math.min(1, vehicle.speed / 240 + (snow ? vehicle.slip / 100 : 0)) * wheel.coverage
+    const drift = snow ? Math.min(1, Math.abs(vehicle.slip) / 60) : 0
+    const strength = Math.min(1, vehicle.speed / 240 + drift * .5) * wheel.coverage
     const births = snow ? Math.max(1, Math.round(count * (.3 + .7 * strength))) : count
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
     for (let i = 0; i < births; i++) {
       if (this.emitter.getAliveParticleCount() >= this.profile.maxAlive) break
-      const side = wheel.side * (25 + strength * 110) * (.65 + this.random() * .65)
+      const side = wheel.side * (25 + strength * 110) * (1 + drift * .55) * (.65 + this.random() * .65)
       const back = 15 + vehicle.speed * .19 + this.random() * 20
       const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
       const vx = (-c * back - s * side) * (snow ? .52 : 1) + wind
       const vy = (-s * back + c * side) * (snow ? .52 : 1)
-      this.size = (snow ? .18 + strength * .32 : .27 + strength * .48) * (.7 + this.random() * .6)
+      this.size = (snow ? .18 + strength * .32 + drift * .12 : .27 + strength * .48) * (.7 + this.random() * .6)
       this.opacity = (.45 + strength * .45) * (this.night ? .8 : 1)
       this.angle = snow ? this.random() * 360 : Math.atan2(vy, vx) * 180 / Math.PI
       this.emitter.setParticleLifespan(snow ? 950 + strength * 650 + this.random() * 300 : 240 + strength * 190 + this.random() * 90)

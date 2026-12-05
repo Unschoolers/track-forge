@@ -38,8 +38,6 @@ function inRoadQuad(point: Vector2, quad: RoadRibbonQuad): boolean {
   return inTriangle(point, a, b, c) || inTriangle(point, a, c, d)
 }
 
-/** Uses the canonical asphalt quads, examining only the short route window
- * around the vehicle's existing contact index. */
 export interface WheelMaterial {
   readonly coverage: (point: Vector2) => number
   readonly acceptsSurface: (surface: SprayVehicle['currentSurface']) => boolean
@@ -48,6 +46,7 @@ export interface WheelMaterial {
 
 const PUDDLE_MATERIAL: WheelMaterial = { coverage: puddleCoverage, acceptsSurface: surface => surface === 'street', threshold: .35 }
 
+/** Examines only the canonical road quads around the vehicle contact index. */
 export class SurfaceContact {
   private readonly quads: readonly RoadRibbonQuad[]
   constructor(private readonly geometry: TrackGeometry, private readonly material: WheelMaterial) {

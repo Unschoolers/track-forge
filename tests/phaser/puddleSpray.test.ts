@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import { PuddleSpray, SPRAY_PROFILES } from '@/phaser/rendering/puddleSpray'
+import { PuddleSpray, SPRAY_PROFILES, WheelMaterialSpray, SNOW_SPRAY_PROFILES } from '@/phaser/rendering/puddleSpray'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createRace } from '@/domain/race/raceFactory'
 
@@ -14,13 +14,13 @@ if (!player) throw new Error('Missing spray fixture player')
 const wet = { ...player, x: 0, y: 0, angle: 0, grounded: true, currentSurface: 'street' as const,
   speed: 240, pathIndex: 50, structureRunId: null, finishedAt: null }
 
-function fixture(quality: 'high' | 'medium') {
+function fixture(quality: 'high' | 'medium', snow = false) {
   const births: { x: number; y: number; velocityX: number; velocityY: number }[] = []
   const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
-  const step = vi.fn(), destroy = vi.fn()
+  const step = vi.fn(), destroy = vi.fn(), lifespan = vi.fn()
   const emitter = {
     setDepth: () => emitter, setActive: () => emitter, preUpdate: step, destroy,
-    setParticleLifespan: vi.fn(), getAliveParticleCount: () => births.length,
+    setParticleLifespan: lifespan, getAliveParticleCount: () => births.length,
     emitParticleAt: (x: number, y: number) => {
       const particle = { x, y, velocityX: 0, velocityY: 0 }
       births.push(particle)
@@ -34,7 +34,8 @@ function fixture(quality: 'high' | 'medium') {
       return emitter
     } },
   } as unknown as Phaser.Scene
-  return { spray: new PuddleSpray(scene, geometry, quality, false), births, configs, step, destroy }
+  const spray = snow ? new WheelMaterialSpray(scene, geometry, quality, false, { kind: 'snow', coverage: point => Math.abs(point.x) < 25 ? 1 : 0 }) : new PuddleSpray(scene, geometry, quality, false)
+  return { spray, births, configs, step, destroy, lifespan }
 }
 
 describe('native puddle spray', () => {
@@ -75,5 +76,42 @@ describe('native puddle spray', () => {
     expect(births.length).toBeGreaterThan(0)
     expect(births.length).toBeLessThanOrEqual(12)
     spray.destroy()
+  })
+})
+
+describe('snow powder contact', () => {
+  it('bursts on snow entry, trails only on coverage, pauses, and respects the bounded pool', () => {
+    const { spray, births, configs, lifespan, step, destroy } = fixture('high', true)
+    expect(configs[0]?.maxAliveParticles).toBe(SNOW_SPRAY_PROFILES.high.maxAlive)
+    spray.render([{ ...wet, x: -75, pathIndex: 38 }], .1)
+    spray.render([{ ...wet, grounded: false }], .1)
+    spray.render([{ ...wet, structureRunId: 'deck' }], .1)
+    expect(births).toEqual([])
+    spray.render([{ ...wet, slip: 0 }], .016)
+    const first = births.length
+    expect(first).toBeGreaterThanOrEqual(16)
+    expect(lifespan.mock.calls.every(call => call[0] >= 950 && call[0] <= 1900)).toBe(true)
+    const steps = step.mock.calls.length
+    spray.render([wet], 0)
+    expect(step.mock.calls).toHaveLength(steps)
+    expect(births).toHaveLength(first)
+    spray.render([{ ...wet, x: -75, pathIndex: 38 }], .1)
+    expect(births).toHaveLength(first)
+    spray.render([wet], .016)
+    expect(births.length).toBeGreaterThan(first)
+    for (let i = 0; i < 100; i++) spray.render([wet], .1)
+    expect(births.length).toBeLessThanOrEqual(SNOW_SPRAY_PROFILES.high.maxAlive)
+    spray.destroy()
+    expect(destroy).toHaveBeenCalledOnce()
+  })
+  it('increases lateral powder velocity during drift without changing water behavior', () => {
+    const normal = fixture('medium', true)
+    const drifting = fixture('medium', true)
+    normal.spray.render([{ ...wet, slip: 0 }], .016)
+    drifting.spray.render([{ ...wet, slip: 60 }], .016)
+    expect(normal.births.length).toBeGreaterThan(0)
+    expect(Math.max(...drifting.births.map(p => Math.abs(p.velocityY)))).toBeGreaterThan(Math.max(...normal.births.map(p => Math.abs(p.velocityY))))
+    normal.spray.destroy()
+    drifting.spray.destroy()
   })
 })

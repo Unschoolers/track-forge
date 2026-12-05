@@ -4,7 +4,7 @@ import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
 import { FallingPrecipitation } from '../../src/phaser/rendering/fallingRain.ts'
 import { applyMaterial } from '../../src/presentation/surfaceMaterial.ts'
-import { PuddleSpray } from '../../src/phaser/rendering/puddleSpray.ts'
+import { PuddleSpray, WheelMaterialSpray } from '../../src/phaser/rendering/puddleSpray.ts'
 import { buildTrackGeometry } from '../../src/domain/track/trackGeometry.ts'
 
 function makeTextures(scene) {
@@ -38,7 +38,8 @@ function verifyNativeRain(scene) {
   const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: { cellSize: 32, cells: [] },
     points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }] })
   const spray = new PuddleSpray(scene, geometry, 'high', false)
-  const car = { id: 'fixture', player: true, x: 0, y: 0, angle: 0, speed: 240, grounded: true,
+  const powder = new WheelMaterialSpray(scene, geometry, 'high', false, { kind: 'snow', coverage: () => 1 })
+  const car = { id: 'fixture', player: true, x: 0, y: 0, angle: 0, speed: 240, slip: 40, grounded: true,
     currentSurface: 'street', pathIndex: 50, structureRunId: null, finishedAt: null }
   const previous = Math.random
   let randomCalls = 0
@@ -59,12 +60,15 @@ function verifyNativeRain(scene) {
     snow.render(scene.cameras.main, 1, 0, .1)
     spray.render([car], .1)
     spray.render([car], .1)
+    powder.render([car], .1)
+    powder.render([car], .1)
     return { randomCalls, randomStack }
   } finally {
     Math.random = previous
     rain.destroy()
     snow.destroy()
     spray.destroy()
+    powder.destroy()
   }
 }
 

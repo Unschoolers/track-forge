@@ -13,7 +13,9 @@ describe('race weather presentation', () => {
     expect(nextWeather('thunderstorm')).toBe('snowstorm')
     expect(nextWeather('snowstorm')).toBe('clear')
     expect(isWeatherId('snowstorm')).toBe(true)
-    expect(weatherDefinition('snowstorm')).toMatchObject({ precipitation: 'snow', surfaceWeathering: 'snow', roadWetness: 0, lightning: false })
+    expect(weatherDefinition('snowstorm')).toMatchObject({ precipitation: 'snow', surfaceWeathering: 'snow', roadWetness: 0, lightning: false, vehicleBehavior: { wheelContact: 'snow' } })
+    expect(weatherDefinition('thunderstorm').vehicleBehavior.wheelContact).toBe('water')
+    expect(weatherDefinition('clear').vehicleBehavior.wheelContact).toBe('none')
   })
 
   it('uses a single bounded exposure pulse and respects reduced motion', () => {
