@@ -14,7 +14,7 @@
     "cup:import": "node scripts/import-cup-courses.mjs",
     "qa:lanes": "node qa/lanes/cli.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "biome lint . --max-diagnostics=250",
+    "lint": "biome lint . --max-diagnostics=none",
     "build": "npm run typecheck && vite build",
     "build:admin": "vite build --config apps/admin/vite.config.ts",
     "verify": "npm run verify:ui && npm test && npm run lint && npm run verify:complexity && npm run build",

@@ -70,6 +70,7 @@ import {
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
+import { weatherDefinition } from '@/domain/race/weather'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -191,18 +192,9 @@ export class RaceScene extends Phaser.Scene {
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.environmentScenery),
       undefined,
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
+      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
-    this.shadowGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
-    this.vehicleGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
-    this.upperVehicleGraphics = this.add
-      .graphics()
-      .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
-    this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, this.snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (this.snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun)
+    this.createVehicleLayers(this.snapshot)
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
@@ -232,6 +224,20 @@ export class RaceScene extends Phaser.Scene {
     // first visibility update to use the race camera's actual viewport.
     this.staticGraphicsVisibilityBounds = undefined
     this.bindRaceSceneLifecycle()
+  }
+
+  private createVehicleLayers(snapshot: AppSnapshot): void {
+    this.shadowGraphics = this.add
+      .graphics()
+      .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
+    this.vehicleGraphics = this.add
+      .graphics()
+      .setDepth(WORLD_RENDER_DEPTH.lowerVehicle)
+    this.upperVehicleGraphics = this.add
+      .graphics()
+      .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
+    this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun)
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
@@ -306,6 +312,7 @@ export class RaceScene extends Phaser.Scene {
       normalizeTrackEnvironmentId(track.environmentId), undefined,
       this.game.renderer !== undefined && this.game.renderer.type === Phaser.WEBGL && typeof this.add.spriteGPULayer === 'function',
       treeCanopies,
+      weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
   }
 

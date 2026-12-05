@@ -181,7 +181,7 @@ describe('race canvas steering', () => {
       expect(renderTrees).toHaveBeenCalledWith(
         expect.objectContaining({ depth: WORLD_RENDER_DEPTH.scenery }), [], false,
         expect.anything(), 'grass', undefined, false,
-        expect.objectContaining({ depth: WORLD_RENDER_DEPTH.tallScenery }),
+        expect.objectContaining({ depth: WORLD_RENDER_DEPTH.tallScenery }), 'none',
       )
       const call = vi.mocked(renderTrees).mock.calls[0]
       expect(call?.[0]).not.toBe(call?.[7])

@@ -4,6 +4,7 @@ import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const RAIN_TEXTURE = 'trackforge-weather-rain-v2'
+const SNOW_TEXTURE = 'trackforge-weather-snow-v1'
 
 export interface RainLayerProfile {
   readonly rate: number
@@ -18,6 +19,41 @@ export const RAIN_LAYERS: Readonly<Record<GraphicsQuality, readonly RainLayerPro
     { rate: 125, maxAlive: 160, speed: 1060, scale: 1.1, opacity: .66 }],
   medium: [{ rate: 125, maxAlive: 160, speed: 780, scale: .8, opacity: .55 }],
   low: [{ rate: 55, maxAlive: 70, speed: 780, scale: .7, opacity: .5 }],
+}
+
+export const SNOW_LAYERS: Readonly<Record<GraphicsQuality, readonly RainLayerProfile[]>> = {
+  high: [{ rate: 150, maxAlive: 320, speed: 155, scale: .43, opacity: .64 },
+    { rate: 100, maxAlive: 240, speed: 235, scale: .85, opacity: .88 }],
+  medium: [{ rate: 95, maxAlive: 220, speed: 195, scale: .66, opacity: .75 }],
+  low: [{ rate: 40, maxAlive: 85, speed: 210, scale: .58, opacity: .67 }],
+}
+
+interface PrecipitationProfile {
+  readonly layers: Readonly<Record<GraphicsQuality, readonly RainLayerProfile[]>>
+  readonly texture: (scene: Phaser.Scene) => string
+  readonly windRatio: number
+  readonly rotation: number
+  readonly gust: number
+}
+
+const PRECIPITATION: Readonly<Record<'rain' | 'snow', PrecipitationProfile>> = {
+  rain: { layers: RAIN_LAYERS, texture: rainTexture, windRatio: .19, rotation: -11, gust: 0 },
+  snow: { layers: SNOW_LAYERS, texture: snowTexture, windRatio: .80, rotation: 0, gust: .23 },
+}
+
+function snowTexture(scene: Phaser.Scene): string {
+  if (scene.textures.exists(SNOW_TEXTURE)) return SNOW_TEXTURE
+  const texture = scene.textures.createCanvas(SNOW_TEXTURE, 12, 12)
+  if (!texture) throw new Error('Could not create weather snow texture')
+  const context = texture.context
+  const gradient = context.createRadialGradient(6, 6, 0, 6, 6, 5.8)
+  gradient.addColorStop(0, 'rgba(255,255,255,1)')
+  gradient.addColorStop(.55, 'rgba(239,249,255,.90)')
+  gradient.addColorStop(1, 'rgba(209,233,255,0)')
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 12, 12)
+  texture.refresh()
+  return SNOW_TEXTURE
 }
 
 function rainTexture(scene: Phaser.Scene): string {
@@ -47,12 +83,15 @@ interface RainLayer {
 /** Native pooled emitters in camera-local logical pixels. Rotation and zoom
  * are counteracted on the emitter, not on individual particles. The scene
  * explicitly advances them so rain continues in countdown but pauses with the race. */
-export class FallingRain {
+export class FallingPrecipitation {
   private readonly layers: readonly RainLayer[]
+  private readonly style: PrecipitationProfile
+  private clock = 0
 
-  constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean) {
-    const key = rainTexture(scene)
-    this.layers = RAIN_LAYERS[quality].map((profile, index) => {
+  constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean, kind: 'rain' | 'snow') {
+    this.style = PRECIPITATION[kind]
+    const key = this.style.texture(scene)
+    this.layers = this.style.layers[quality].map((profile, index) => {
       // Each visual layer owns its sequence. Phaser's min/max emitter ops
       // otherwise consume Math.random(), which is also the production race RNG.
       const random = createRainRandom(0x9e3779b9 + index * 0x85ebca6b)
@@ -63,10 +102,10 @@ export class FallingRain {
           // Phaser 4.2.1 getFrame() falling through to GetRandom on an empty frame list.
           frame: '__BASE',
           emitting: false, maxAliveParticles: profile.maxAlive, reserve: profile.maxAlive,
-          radial: false, speedX: profile.speed * .19,
+          radial: false, speedX: kind === 'rain' ? profile.speed * this.style.windRatio : () => profile.speed * (this.style.windRatio + this.style.gust * Math.sin(this.clock * 1.4) + (random() - .5) * .28),
           speedY: () => profile.speed * (.85 + random() * .30),
           scale: () => profile.scale * (.70 + random() * .60),
-          rotate: -11, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
+          rotate: this.style.rotation, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
           lifespan: 1200,
         }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),
       }
@@ -78,6 +117,8 @@ export class FallingRain {
     const height = camera.height / ratio
     if (!(width > 0 && height > 0)) return
     const delta = Math.max(0, Math.min(.1, deltaSeconds))
+    this.clock += delta
+    const overscan = height * (this.style.windRatio + this.style.gust + .03)
     for (const layer of this.layers) {
       const { emitter, profile } = layer
       emitter.setPosition(camera.scrollX + camera.width / 2, camera.scrollY + camera.height / 2)
@@ -96,12 +137,19 @@ export class FallingRain {
       const births = Math.floor(layer.carry)
       layer.carry -= births
       for (let i = 0; i < births; i++) {
-        emitter.emitParticleAt(-width / 2 - height * .22 + layer.random() * (width + height * .22), -height / 2 - 35, 1)
+        emitter.emitParticleAt(-width / 2 - overscan + layer.random() * (width + overscan), -height / 2 - 35, 1)
       }
     }
   }
 
   destroy(): void {
     for (const layer of this.layers) layer.emitter.destroy()
+  }
+}
+
+/** Compatibility entry point for the existing rain fixtures. */
+export class FallingRain extends FallingPrecipitation {
+  constructor(scene: Phaser.Scene, intensity: number, quality: GraphicsQuality, night: boolean) {
+    super(scene, intensity, quality, night, 'rain')
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
-import { FallingRain, RAIN_LAYERS } from '@/phaser/rendering/fallingRain'
+import { FallingPrecipitation, RAIN_LAYERS, SNOW_LAYERS } from '@/phaser/rendering/fallingRain'
 
 describe('weather particle quality budget', () => {
   it('keeps two falling rain layers on High and progressively reduces budgets', () => {
@@ -10,10 +10,15 @@ describe('weather particle quality budget', () => {
     expect(budget('medium')).toBeLessThan(budget('high'))
     expect(budget('low')).toBeLessThan(budget('medium'))
     expect(RAIN_LAYERS.high.every(layer => layer.speed > 0)).toBe(true)
+    const snowBudget = (quality: keyof typeof SNOW_LAYERS) => SNOW_LAYERS[quality].reduce((total, layer) => total + layer.maxAlive, 0)
+    expect(snowBudget('high')).toBeGreaterThan(budget('high'))
+    expect(snowBudget('medium')).toBeLessThan(snowBudget('high'))
+    expect(snowBudget('low')).toBeLessThan(snowBudget('medium'))
+    expect(SNOW_LAYERS.high.every(layer => RAIN_LAYERS.high.every(rain => layer.speed < rain.speed))).toBe(true)
   })
 })
 
-it('emits from above the viewport, advances only with the supplied clock and destroys both pools', () => {
+it.each(['rain', 'snow'] as const)('%s emits from above the viewport, freezes on pause and destroys both pools', kind => {
   const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
   const pools: { emit: ReturnType<typeof vi.fn>; step: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
   const scene = {
@@ -29,7 +34,7 @@ it('emits from above the viewport, advances only with the supplied clock and des
     } },
   } as unknown as Phaser.Scene
   const camera = { width: 800, height: 400, zoom: 2, scrollX: 10, scrollY: 20 } as Phaser.Cameras.Scene2D.Camera
-  const rain = new FallingRain(scene, 1, 'high', true)
+  const rain = new FallingPrecipitation(scene, 1, 'high', true, kind)
   expect(configs.map(config => config.frame)).toEqual(['__BASE', '__BASE'])
   rain.render(camera, 1, 0, 0)
   const seeded = pools.map(pool => pool.emit.mock.calls.length)

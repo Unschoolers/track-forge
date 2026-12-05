@@ -9,8 +9,11 @@ import { planWetRoadMask, wetRoadQuads } from '@/presentation/wetRoadMask'
 describe('race weather presentation', () => {
   it('defaults to clear and has an exhaustive cycling registry', () => {
     expect(weatherDefinition().precipitation).toBe('none')
-    expect(nextWeather(nextWeather('clear'))).toBe('clear')
-    expect(isWeatherId('snowstorm')).toBe(false)
+    expect(nextWeather('clear')).toBe('thunderstorm')
+    expect(nextWeather('thunderstorm')).toBe('snowstorm')
+    expect(nextWeather('snowstorm')).toBe('clear')
+    expect(isWeatherId('snowstorm')).toBe(true)
+    expect(weatherDefinition('snowstorm')).toMatchObject({ precipitation: 'snow', surfaceWeathering: 'snow', roadWetness: 0, lightning: false })
   })
 
   it('uses a single bounded exposure pulse and respects reduced motion', () => {

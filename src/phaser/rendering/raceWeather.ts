@@ -8,7 +8,8 @@ import { lightningIntensity } from '@/presentation/raceWeather'
 import { WetRoadMaterial } from './wetRoadMaterial'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { VehicleLightTransform } from './vehicleRenderer'
-import { FallingRain } from '@/phaser/rendering/fallingRain'
+import { FallingPrecipitation } from '@/phaser/rendering/fallingRain'
+import { SnowRoadMaterial } from './snowRoadMaterial'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
@@ -27,12 +28,13 @@ interface WeatherRenderOptions {
 
 export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | undefined, geometry: TrackGeometry, options: WeatherRenderOptions): RaceWeatherRenderer | undefined {
   const profile = weatherDefinition(weather)
-  if (profile.precipitation === 'none' && !profile.lightning && profile.roadWetness === 0) return undefined
+  if (profile.precipitation === 'none' && !profile.lightning && profile.surfaceWeathering === 'none') return undefined
   return new StormWeatherRenderer(scene, profile, geometry, options)
 }
 
 class StormWeatherRenderer implements RaceWeatherRenderer {
-  private readonly rain: FallingRain | undefined
+  private readonly precipitation: FallingPrecipitation | undefined
+  private readonly snow: SnowRoadMaterial | undefined
   private readonly spray: PuddleSpray | undefined
   private readonly flash: Phaser.GameObjects.Graphics
   private readonly wet: WetRoadMaterial | undefined
@@ -42,8 +44,9 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   private height = 0
 
   constructor(scene: Phaser.Scene, private readonly profile: WeatherDefinition, geometry: TrackGeometry, private readonly options: WeatherRenderOptions) {
-    this.rain = profile.precipitation === 'rain' && !options.reducedMotion
-      ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
+    this.precipitation = profile.precipitation !== 'none' && !options.reducedMotion
+      ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
+    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night) : undefined
     this.spray = profile.roadWetness > 0 && options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
       ? new PuddleSpray(scene, geometry, options.quality, options.night) : undefined
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
@@ -61,7 +64,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.flash.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
     this.atmosphere.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
     if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
-    this.rain?.render(camera, ratio, rotation, deltaSeconds)
+    this.precipitation?.render(camera, ratio, rotation, deltaSeconds)
     this.spray?.render(running ? vehicles : [], deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
     this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
@@ -70,7 +73,8 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       this.width = width
       this.height = height
       this.paintFlash()
-      this.atmosphere.clear().fillStyle(0x152638, this.options.night ? .05 : .17)
+      const snow = this.profile.surfaceWeathering === 'snow'
+      this.atmosphere.clear().fillStyle(snow ? 0xc2d8e8 : 0x152638, snow ? (this.options.night ? .07 : .13) : (this.options.night ? .05 : .17))
         .fillRect(-width / 2, -height / 2, width, height)
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
@@ -99,7 +103,8 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   }
 
   destroy(): void {
-    this.rain?.destroy()
+    this.precipitation?.destroy()
+    this.snow?.destroy()
     this.spray?.destroy()
     this.flash.destroy()
     this.atmosphere.destroy()

@@ -10,9 +10,9 @@ const quality = process.env.TRACKFORGE_RACE_PERF_QUALITY
 const weatherMode = process.env.TRACKFORGE_RACE_PERF_WEATHER ?? 'clear'
 const customLighting = process.env.TRACKFORGE_RACE_PERF_LIGHTING ?? 'day'
 if (quality && !['low', 'medium', 'high'].includes(quality)) throw new Error('Invalid graphics quality')
-if (!['clear', 'thunderstorm', 'both'].includes(weatherMode)) throw new Error('Invalid weather mode')
+if (!['clear', 'thunderstorm', 'snowstorm', 'both', 'all'].includes(weatherMode)) throw new Error('Invalid weather mode')
 if (!['day', 'night'].includes(customLighting)) throw new Error('Invalid lighting mode')
-const weathers = weatherMode === 'both' ? ['clear', 'thunderstorm'] : [weatherMode]
+const weathers = weatherMode === 'all' ? ['clear', 'thunderstorm', 'snowstorm'] : weatherMode === 'both' ? ['clear', 'thunderstorm'] : [weatherMode]
 const baseScenarios = customTrack ? [{ name: 'custom', filename: customTrack, lighting: customLighting }] : trackDirectory ? [
   { name: 'City Harbor', filename: 'City-Harbor.trackforge.json', lighting: 'day' },
   { name: 'City Harbor', filename: 'City-Harbor.trackforge.json', lighting: 'night' },
@@ -70,7 +70,7 @@ for (const scenario of scenarios) {
       await selectRaceLighting(page, scenario.lighting)
       await selectRaceMode(page, 'normal')
       const weather = setup.locator('[data-action="weather-toggle"]')
-      if (await weather.getAttribute('data-weather') !== scenario.weather) await weather.click()
+      for (let attempt = 0; attempt < 3 && await weather.getAttribute('data-weather') !== scenario.weather; attempt++) await weather.click()
       await expect(weather).toHaveAttribute('data-weather', scenario.weather)
       if (scenario.filename) {
         await expect(setup.getByRole('button', { name: /^(Double flyover speed|Pause flyover)$/ })).toBeVisible()
