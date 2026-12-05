@@ -52,6 +52,11 @@ with a validated content hash; the full-resolution original may replace it
 with matching asset-dimension tests. Verify garage, setup and actual race on
 mobile/desktop and confirm server settlement and repeated equip after reload.
 
+As the Legendary vehicle skin, moving Vintage players emit the shared gold-star
+trail from behind the car. It uses the bounded scene particle pools and visual
+clock, and follows the existing quality and reduced-motion rules. Vintage keeps
+its own body artwork and does not inherit the equipped paint's neon or glitter.
+
 
 ## Paint rarity race effects
 

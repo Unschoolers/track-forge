@@ -120,6 +120,25 @@ describe('equipped paint effects', () => {
     for (const pool of pools) expect(pool.destroy).toHaveBeenCalledOnce()
   })
 
+  it('emits the bounded gold-star trail for a moving Legendary skin without applying paint neon', () => {
+    const { phaser, images, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'medium', false, false, true)
+    fx.beginFrame(.12, true)
+    fx.drawLegendarySkin(pose, true)
+    expect(pools).toHaveLength(0)
+    fx.beginFrame(.12, true)
+    fx.drawLegendarySkin(pose, true)
+    expect(images).toHaveLength(0)
+    expect(pools).toHaveLength(1)
+    expect(pools[0]?.births[0]?.x).toBeLessThan(78)
+    expect(pools[0]?.births[0]?.y).toBeGreaterThan(42.5)
+    expect(pools[0]?.births[0]?.y).toBeLessThan(57.5)
+    fx.beginFrame(.12, false)
+    fx.drawLegendarySkin(pose, true)
+    expect(pools[0]?.births).toHaveLength(1)
+    fx.destroy()
+  })
+
   it.each([[true, true], [false, false]])('retains neon but omits animation for reduced motion or unavailable native particles', (reducedMotion, nativeParticles) => {
     const { phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
