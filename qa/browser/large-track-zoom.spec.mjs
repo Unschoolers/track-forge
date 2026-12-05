@@ -95,110 +95,112 @@ test.describe('Rally editor zoom', () => {
     await openRallyEditor(page)
   })
 
-  test('fits the actual course in landscape without zooming out below the budget floor', async ({ page, context }) => {
-    await useViewAction(page, 'Fit track')
-    const fit = await readCamera(page)
-    const canvas = page.locator('#game-container canvas')
-    const { x, y, width, height } = await canvas.boundingBox()
-    const dock = await page.locator('.editor-context-dock').boundingBox()
-    const road = await readRoadOutline(page, rallyTrack)
-    for (const point of rallyTrack.points) {
-      expect(Math.abs(point.x - fit.x) * fit.zoom).toBeLessThan(width / 2)
-      const screenY = y + height / 2 + (point.y - fit.y) * fit.zoom
-      expect(screenY).toBeGreaterThan(y)
-      expect(screenY).toBeLessThan(dock.y)
-    }
-    await expectClearRoad(page, road)
-    // The saved Rally course is longer than the manual map-editing span.
-    // Fit may frame it more widely, but normal zoom-out must not encourage extending it.
-    expect(fit.zoom).toBeLessThan(844 / 25_000)
-    await useViewAction(page, 'Zoom out')
-    const first = await readCamera(page)
-    expect(first).toEqual(fit)
-    await useViewAction(page, 'Zoom out')
-    const second = await readCamera(page)
-    expect(second).toEqual(fit)
-    await expectClearRoad(page, road)
-    expect((await roadPixels(page, await canvas.screenshot({ scale: 'css' }))).count).toBeGreaterThan(0)
+  test('Rally fits, preserves cross-control pinch and restores its camera', async ({ page, context }) => {
+    test.setTimeout(60_000)
+    await test.step("Fit and zoom floor", async () => {
+        await useViewAction(page, 'Fit track')
+        const fit = await readCamera(page)
+        const canvas = page.locator('#game-container canvas')
+        const { x, y, width, height } = await canvas.boundingBox()
+        const dock = await page.locator('.editor-context-dock').boundingBox()
+        const road = await readRoadOutline(page, rallyTrack)
+        for (const point of rallyTrack.points) {
+          expect(Math.abs(point.x - fit.x) * fit.zoom).toBeLessThan(width / 2)
+          const screenY = y + height / 2 + (point.y - fit.y) * fit.zoom
+          expect(screenY).toBeGreaterThan(y)
+          expect(screenY).toBeLessThan(dock.y)
+        }
+        await expectClearRoad(page, road)
+        // The saved Rally course is longer than the manual map-editing span.
+        // Fit may frame it more widely, but normal zoom-out must not encourage extending it.
+        expect(fit.zoom).toBeLessThan(844 / 25_000)
+        await useViewAction(page, 'Zoom out')
+        const first = await readCamera(page)
+        expect(first).toEqual(fit)
+        await useViewAction(page, 'Zoom out')
+        const second = await readCamera(page)
+        expect(second).toEqual(fit)
+        await expectClearRoad(page, road)
+        expect((await roadPixels(page, await canvas.screenshot({ scale: 'css' }))).count).toBeGreaterThan(0)
 
-    const midX = x + width / 2
-    const midY = y + height / 2
-    const cdp = await context.newCDPSession(page)
-    try {
-      await touch(cdp, 'touchStart', [contact(1, midX - 80, midY), contact(2, midX + 80, midY)])
-      await touch(cdp, 'touchMove', [contact(1, midX - 50, midY), contact(2, midX + 50, midY)])
-      expect((await readCamera(page)).zoom).toBe(second.zoom)
-    } finally {
-      await releaseTouches(cdp)
-      await cdp.detach()
-    }
+        const midX = x + width / 2
+        const midY = y + height / 2
+        const cdp = await context.newCDPSession(page)
+        try {
+          await touch(cdp, 'touchStart', [contact(1, midX - 80, midY), contact(2, midX + 80, midY)])
+          await touch(cdp, 'touchMove', [contact(1, midX - 50, midY), contact(2, midX + 50, midY)])
+          expect((await readCamera(page)).zoom).toBe(second.zoom)
+        } finally {
+          await releaseTouches(cdp)
+          await cdp.detach()
+        }
+    })
+    const drawer = page.locator('.editor-view-drawer')
+    if (await drawer.getAttribute('open') !== null) await drawer.locator('summary').click()
+    await test.step("Cross-control pinch", async () => {
+        // With the View drawer collapsed, both initial touch points land on the
+        // canvas. The second finger then crosses the visible View control.
+        const bounds = await page.locator('summary.editor-view-summary').boundingBox()
+        const x = Math.round(bounds.x + bounds.width / 2)
+        const y = Math.round(bounds.y + bounds.height / 2)
+        const first = contact(1, x - 190, y)
+        const second = contact(2, x, y + 88)
+        const overFit = contact(2, x, y)
+        const closer = contact(1, x - 95, y)
+        const fitted = await readCamera(page)
+        // Set up a manual-editing zoom with real canvas gestures. Reopening the
+        // drawer for every 1.2x zoom step consumes the browser test budget on CI.
+        const canvas = await page.locator('#game-container canvas').boundingBox()
+        if (!canvas) throw new Error('Missing editor canvas')
+        const midX = Math.round(canvas.x + canvas.width / 2)
+        const midY = Math.round(canvas.y + canvas.height / 2)
+        const readEditor = () => page.evaluate(() => window.__trackForgeQa.snapshot().editor)
+        const editor = await readEditor()
+        const cdp = await context.newCDPSession(page)
+        let chosen
+        try {
+          let initial = fitted
+          for (let step = 0; step < 3 && initial.zoom < 0.2; step += 1) {
+            await touch(cdp, 'touchStart', [contact(1, midX - 20, midY), contact(2, midX + 20, midY)])
+            await touch(cdp, 'touchMove', [contact(1, midX - 100, midY), contact(2, midX + 100, midY)])
+            await releaseTouches(cdp)
+            await expect.poll(async () => (await readCamera(page)).zoom).toBeGreaterThan(initial.zoom)
+            initial = await readCamera(page)
+          }
+          expect(initial.zoom).toBeGreaterThanOrEqual(0.2)
+          expect(await readEditor()).toEqual(editor)
+          await touch(cdp, 'touchStart', [first])
+          await touch(cdp, 'touchStart', [second])
+          await touch(cdp, 'touchMove', [contact(2, x, y + 68)])
+          await expect.poll(async () => (await readCamera(page)).zoom).toBeLessThan(initial.zoom)
+          await touch(cdp, 'touchMove', [overFit])
+          await touch(cdp, 'touchMove', [closer])
+          await expect.poll(async () => (await readCamera(page)).zoom)
+            .toBeCloseTo(initial.zoom * 95 / Math.hypot(190, 88), 6)
+          chosen = await readCamera(page)
+
+          await touch(cdp, 'touchEnd', [overFit])
+          await touch(cdp, 'touchMove', [contact(1, closer.x - 20, closer.y)])
+        } finally {
+          await releaseTouches(cdp)
+          await cdp.detach()
+        }
+
+        expect(await readCamera(page)).toEqual(chosen)
+        expect(await readEditor()).toEqual(editor)
+        await useViewAction(page, 'Fit track', 'tap')
+        expect(await readCamera(page)).toEqual(fitted)
+        expect(await readEditor()).toEqual(editor)
+    })
+    await test.step("Restore on reopen", async () => {
+        await useViewAction(page, 'Zoom in')
+        const chosen = await readCamera(page)
+        await page.getByRole('button', { name: 'Home', exact: true }).click()
+        await expect.poll(() => readCamera(page)).toBeNull()
+        await openRallyEditor(page)
+        expect(await readCamera(page)).toEqual(chosen)
+    })
   })
-
-  test('keeps a pinch active over the editor controls and holds the zoom on release', async ({ page, context }) => {
-    // With the View drawer collapsed, both initial touch points land on the
-    // canvas. The second finger then crosses the visible View control.
-    const bounds = await page.locator('summary.editor-view-summary').boundingBox()
-    const x = Math.round(bounds.x + bounds.width / 2)
-    const y = Math.round(bounds.y + bounds.height / 2)
-    const first = contact(1, x - 190, y)
-    const second = contact(2, x, y + 88)
-    const overFit = contact(2, x, y)
-    const closer = contact(1, x - 95, y)
-    const fitted = await readCamera(page)
-    // Set up a manual-editing zoom with real canvas gestures. Reopening the
-    // drawer for every 1.2x zoom step consumes the browser test budget on CI.
-    const canvas = await page.locator('#game-container canvas').boundingBox()
-    if (!canvas) throw new Error('Missing editor canvas')
-    const midX = Math.round(canvas.x + canvas.width / 2)
-    const midY = Math.round(canvas.y + canvas.height / 2)
-    const readEditor = () => page.evaluate(() => window.__trackForgeQa.snapshot().editor)
-    const editor = await readEditor()
-    const cdp = await context.newCDPSession(page)
-    let chosen
-    try {
-      let initial = fitted
-      for (let step = 0; step < 3 && initial.zoom < 0.2; step += 1) {
-        await touch(cdp, 'touchStart', [contact(1, midX - 20, midY), contact(2, midX + 20, midY)])
-        await touch(cdp, 'touchMove', [contact(1, midX - 100, midY), contact(2, midX + 100, midY)])
-        await releaseTouches(cdp)
-        await expect.poll(async () => (await readCamera(page)).zoom).toBeGreaterThan(initial.zoom)
-        initial = await readCamera(page)
-      }
-      expect(initial.zoom).toBeGreaterThanOrEqual(0.2)
-      expect(await readEditor()).toEqual(editor)
-      await touch(cdp, 'touchStart', [first])
-      await touch(cdp, 'touchStart', [second])
-      await touch(cdp, 'touchMove', [contact(2, x, y + 68)])
-      await expect.poll(async () => (await readCamera(page)).zoom).toBeLessThan(initial.zoom)
-      await touch(cdp, 'touchMove', [overFit])
-      await touch(cdp, 'touchMove', [closer])
-      await expect.poll(async () => (await readCamera(page)).zoom)
-        .toBeCloseTo(initial.zoom * 95 / Math.hypot(190, 88), 6)
-      chosen = await readCamera(page)
-
-      await touch(cdp, 'touchEnd', [overFit])
-      await touch(cdp, 'touchMove', [contact(1, closer.x - 20, closer.y)])
-    } finally {
-      await releaseTouches(cdp)
-      await cdp.detach()
-    }
-
-    expect(await readCamera(page)).toEqual(chosen)
-    expect(await readEditor()).toEqual(editor)
-    await useViewAction(page, 'Fit track', 'tap')
-    expect(await readCamera(page)).toEqual(fitted)
-    expect(await readEditor()).toEqual(editor)
-  })
-
-  test('restores the chosen zoom and center when the same course is reopened', async ({ page }) => {
-    await useViewAction(page, 'Zoom in')
-    const chosen = await readCamera(page)
-    await page.getByRole('button', { name: 'Home', exact: true }).click()
-    await expect.poll(() => readCamera(page)).toBeNull()
-    await openRallyEditor(page)
-    expect(await readCamera(page)).toEqual(chosen)
-  })
-
 
 })
 

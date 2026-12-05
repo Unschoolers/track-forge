@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
-import { OWNED_TRACK_NAME, seedOwnedTrack } from './owned-track.mjs'
+import { seedOwnedTrack } from './owned-track.mjs'
 
 async function openPicker(page) {
   await page.goto('/?qa')
@@ -9,247 +9,241 @@ async function openPicker(page) {
   return page.getByRole('dialog', { name: 'Choose a track' })
 }
 
-test('home uses the bundled LiquidGlass.dev optical component and keeps native actions', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  const actions = page.locator('.home-screen button.tf-menu-action')
-  const race = page.getByRole('button', { name: 'Race', exact: true })
-  await expect(race).toHaveAttribute('data-liquid-glass', '')
-  await expect(race.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-  expect(await actions.count()).toBeGreaterThanOrEqual(4)
-  await expect(page.locator('.home-screen button.tf-menu-action > lg-panel')).toHaveCount(await actions.count())
-  await expect(race.locator('lg-panel')).toHaveAttribute('aria-hidden', 'true')
-  await expect(race.locator('lg-panel')).toHaveCSS('pointer-events', 'none')
-  await testInfo.attach('liquidglass-home-portrait', { body: await page.screenshot(), contentType: 'image/png' })
-  // The shared token policy must remain opaque and readable when optics are disabled.
-  await page.emulateMedia({ contrast: 'more' })
-  await expect(page.locator('.home-screen lg-panel')).toHaveCount(0)
-  await expect(race).toHaveCSS('background-color', 'rgb(255, 146, 92)')
-  await expect(race).toHaveCSS('background-image', 'none')
-  await expect(race).toHaveCSS('backdrop-filter', 'none')
-  await page.emulateMedia({ contrast: 'no-preference' })
-  await expect(race.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-  await race.click()
-  await expect(page.getByRole('dialog', { name: 'Choose a track' })).toBeVisible()
-  await expect(page.locator('.home-screen lg-panel')).toHaveCount(0)
-})
-
-test('Options keeps its full available height and fixed chrome across categories', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Options', exact: true }).click()
-  const options = page.getByRole('dialog', { name: 'Options' })
-  const tabs = options.getByRole('tab')
-  const body = options.locator('.modal-body')
-  const measure = () => options.evaluate(card => {
-    const overlay = card.parentElement
-    const { paddingTop, paddingBottom } = getComputedStyle(overlay)
-    const outer = overlay.getBoundingClientRect()
-    const bounds = card.getBoundingClientRect()
-    return {
-      top: bounds.top,
-      bottom: bounds.bottom,
-      availableTop: outer.top + parseFloat(paddingTop),
-      availableBottom: outer.bottom - parseFloat(paddingBottom),
-      headerTop: card.querySelector('.modal-header').getBoundingClientRect().top,
-      tabsTop: card.querySelector('.options-tab-list').getBoundingClientRect().top,
-      footerBottom: card.querySelector('.modal-footer').getBoundingClientRect().bottom,
+test('home optics and Options layout remain accessible', async ({ page }, testInfo) => {
+  await test.step("Home optics and accessibility", async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?qa')
+    await enterTrackForge(page)
+    const actions = page.locator('.home-screen button.tf-menu-action')
+    const race = page.getByRole('button', { name: 'Race', exact: true })
+    await expect(race).toHaveAttribute('data-liquid-glass', '')
+    await expect(race.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+    expect(await actions.count()).toBeGreaterThanOrEqual(4)
+    await expect(page.locator('.home-screen button.tf-menu-action > lg-panel')).toHaveCount(await actions.count())
+    await expect(race.locator('lg-panel')).toHaveAttribute('aria-hidden', 'true')
+    await expect(race.locator('lg-panel')).toHaveCSS('pointer-events', 'none')
+    await testInfo.attach('liquidglass-home-portrait', { body: await page.screenshot(), contentType: 'image/png' })
+    // The shared token policy must remain opaque and readable when optics are disabled.
+    await page.emulateMedia({ contrast: 'more' })
+    await expect(page.locator('.home-screen lg-panel')).toHaveCount(0)
+    await expect(race).toHaveCSS('background-color', 'rgb(255, 146, 92)')
+    await expect(race).toHaveCSS('background-image', 'none')
+    await expect(race).toHaveCSS('backdrop-filter', 'none')
+    await page.emulateMedia({ contrast: 'no-preference' })
+    await expect(race.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+    await race.click()
+    await expect(page.getByRole('dialog', { name: 'Choose a track' })).toBeVisible()
+    await expect(page.locator('.home-screen lg-panel')).toHaveCount(0)
+  })
+  await test.step("Options fixed chrome", async () => {
+    await page.getByRole('dialog', { name: 'Choose a track' }).getByRole('button', { name: 'BACK', exact: true }).click()
+    await page.getByRole('button', { name: 'Options', exact: true }).click()
+    const options = page.getByRole('dialog', { name: 'Options' })
+    const tabs = options.getByRole('tab')
+    const body = options.locator('.modal-body')
+    const measure = () => options.evaluate(card => {
+      const overlay = card.parentElement
+      const { paddingTop, paddingBottom } = getComputedStyle(overlay)
+      const outer = overlay.getBoundingClientRect()
+      const bounds = card.getBoundingClientRect()
+      return {
+        top: bounds.top,
+        bottom: bounds.bottom,
+        availableTop: outer.top + parseFloat(paddingTop),
+        availableBottom: outer.bottom - parseFloat(paddingBottom),
+        headerTop: card.querySelector('.modal-header').getBoundingClientRect().top,
+        tabsTop: card.querySelector('.options-tab-list').getBoundingClientRect().top,
+        footerBottom: card.querySelector('.modal-footer').getBoundingClientRect().bottom,
+      }
+    })
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport)
+      await options.getByRole('tab', { name: 'race', exact: true }).click()
+      await expect(options.locator('.options-tab-list > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      const baseline = await measure()
+      await testInfo.attach(`options-glass-${viewport.width}x${viewport.height}`, { body: await options.screenshot(), contentType: 'image/png' })
+      expect(baseline.top).toBeCloseTo(baseline.availableTop, 0)
+      expect(baseline.bottom).toBeCloseTo(baseline.availableBottom, 0)
+      for (const tab of await tabs.all()) {
+        await tab.click()
+        expect(await measure()).toEqual(baseline)
+        await expect(options.getByRole('button', { name: 'DONE', exact: true })).toBeInViewport()
+      }
+      await options.getByRole('tab', { name: 'controls', exact: true }).click()
+      if (viewport.height < viewport.width) {
+        expect(await body.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0)
+        await body.evaluate(node => { node.scrollTop = node.scrollHeight })
+        expect(await body.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
+        expect(await measure()).toEqual(baseline)
+      }
     }
   })
-  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
-    await page.setViewportSize(viewport)
-    await options.getByRole('tab', { name: 'race', exact: true }).click()
-    await expect(options.locator('.options-tab-list > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    const baseline = await measure()
-    await testInfo.attach(`options-glass-${viewport.width}x${viewport.height}`, { body: await options.screenshot(), contentType: 'image/png' })
-    expect(baseline.top).toBeCloseTo(baseline.availableTop, 0)
-    expect(baseline.bottom).toBeCloseTo(baseline.availableBottom, 0)
-    for (const tab of await tabs.all()) {
-      await tab.click()
-      expect(await measure()).toEqual(baseline)
-      await expect(options.getByRole('button', { name: 'DONE', exact: true })).toBeInViewport()
-    }
-    await options.getByRole('tab', { name: 'controls', exact: true }).click()
-    if (viewport.height < viewport.width) {
-      expect(await body.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0)
-      await body.evaluate(node => { node.scrollTop = node.scrollHeight })
-      expect(await body.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
-      expect(await measure()).toEqual(baseline)
-    }
-  }
 })
 
-test('track library stays fullscreen with empty, filtered and populated results', async ({ page }) => {
-  await seedOwnedTrack(page)
-  const picker = await openPicker(page)
-  const all = picker.getByRole('button', { name: 'All circuits', exact: true })
-  const favorites = picker.getByRole('button', { name: 'Favorites', exact: true })
-  const cards = picker.locator('.track-card')
-  const measure = () => picker.evaluate(card => {
-    const overlay = card.parentElement
-    const style = getComputedStyle(overlay)
-    const outer = overlay.getBoundingClientRect()
-    const bounds = card.getBoundingClientRect()
-    const rect = selector => {
-      const { x, y, width, height } = card.querySelector(selector).getBoundingClientRect()
-      return { x, y, width, height }
-    }
-    return {
-      x: bounds.x, y: bounds.y, right: bounds.right, bottom: bounds.bottom,
-      availableLeft: outer.left + parseFloat(style.paddingLeft),
-      availableTop: outer.top + parseFloat(style.paddingTop),
-      availableRight: outer.right - parseFloat(style.paddingRight),
-      availableBottom: outer.bottom - parseFloat(style.paddingBottom),
-      header: rect('.modal-header'), footer: rect('.modal-footer'),
-    }
-  })
-  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1440, height: 900 }]) {
-    await page.setViewportSize(viewport)
-    await all.click()
-    const baseline = await measure()
-    expect(baseline.x).toBeCloseTo(baseline.availableLeft, 0)
-    expect(baseline.y).toBeCloseTo(baseline.availableTop, 0)
-    expect(baseline.right).toBeCloseTo(baseline.availableRight, 0)
-    expect(baseline.bottom).toBeCloseTo(baseline.availableBottom, 0)
-    await expect(cards.first()).toBeVisible()
-    const total = await cards.count()
-    expect(total).toBeGreaterThan(1)
-    await expect(picker.locator('.track-library-toolbar > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    const toolbar = await picker.locator('.track-library-toolbar').boundingBox()
-    await favorites.click()
-    await expect(cards).toHaveCount(0)
-    await expect(picker.locator('.empty-state')).toBeVisible()
-    expect(await measure()).toEqual(baseline)
-    expect(await picker.locator('.track-library-toolbar').boundingBox()).toEqual(toolbar)
-    await all.click()
-    const add = picker.getByRole('button', { name: 'Add ' + OWNED_TRACK_NAME + ' to favorites', exact: true })
-    await add.click()
-    await favorites.click()
-    await expect(cards).toHaveCount(1)
-    expect(await measure()).toEqual(baseline)
-    await expect(picker.locator('[data-action="library-back"]')).toBeInViewport()
-    await expect(picker.locator('[data-action="import-track-file"]')).toBeInViewport()
-    await picker.getByRole('button', { name: 'Search circuits' }).click()
-    const search = picker.getByRole('searchbox', { name: 'Search tracks' })
-    await search.fill('No such track 42')
-    await expect(cards).toHaveCount(0)
-    expect(await measure()).toEqual(baseline)
-    await picker.getByRole('button', { name: 'Close search' }).click()
-    await expect(cards).toHaveCount(1)
-    await picker.getByRole('button', { name: 'Remove ' + OWNED_TRACK_NAME + ' from favorites', exact: true }).click()
-    await expect(cards).toHaveCount(0)
-    await all.click()
-    await expect(cards).toHaveCount(total)
-    expect(await measure()).toEqual(baseline)
-  }
-})
+test('track library keeps its layout, cards and scroll across filters', async ({ page }) => {
 
-test('track library restores real scroll after sorted rerender and resets on a fresh visit', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 460 })
-  await seedOwnedTrack(page)
-  const picker = await openPicker(page)
-  const body = picker.locator('.modal-body')
-  await expect.poll(() => body.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0)
-  await body.evaluate(node => { node.scrollTop = node.scrollHeight })
-  const before = await body.evaluate(node => node.scrollTop)
-  expect(before).toBeGreaterThan(0)
-
-  await picker.locator('.track-card').last().locator('.track-card-favorite').click()
-  await expect.poll(() => body.evaluate(node => node.scrollTop)).toBe(before)
-
-  await picker.getByRole('button', { name: 'BACK', exact: true }).click()
-  await page.getByRole('button', { name: 'Race', exact: true }).click()
-  const freshPicker = page.getByRole('dialog', { name: 'Choose a track' })
-  await expect(freshPicker.locator('.modal-body')).toHaveJSProperty('scrollTop', 0)
-})
-
-test('track cards stay in two columns with reachable controls on narrow and landscape phones', async ({ page }) => {
-  // Track decoding caps saved names at 32 characters; use that full supported length.
   const longName = 'A Long Track Title at Max Length'
   expect(longName).toHaveLength(32)
   await seedOwnedTrack(page, 'cityscape', longName)
-
   const picker = await openPicker(page)
-  for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }]) {
-    await page.setViewportSize(viewport)
-    await expect(picker.locator('.track-library-search')).toBeHidden()
-    await expect(picker.locator('.track-card-favorite').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(picker.locator('.track-menu-trigger').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    const firstCard = picker.locator('.track-card').first()
-    await expect(firstCard).toHaveAttribute('data-liquid-glass-kind', 'card')
-    await expect(firstCard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(firstCard.locator(':scope > lg-panel .lg-surface__tint')).toHaveCSS('background-color', 'rgba(15, 28, 41, 0.42)')
-    await expect(firstCard.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    const back = picker.locator('.modal-footer [data-action="library-back"]')
-    await expect(back).toHaveAttribute('data-liquid-glass', '')
-    await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(back.locator('lg-panel .lg-surface__tint')).toHaveCSS('background-color', 'rgba(15, 28, 41, 0.2)')
-    await expect(back.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    await expect(picker.locator('.track-library-toolbar > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    await expect(picker.locator('.track-card button lg-panel, .track-card details lg-panel')).toHaveCount(0)
-    expect(await picker.locator('.track-card > lg-panel').count()).toBeLessThanOrEqual(8)
-    await expect(picker.locator('.modal-footer [data-action="library-back"]')).toHaveCSS('clip-path', 'none')
-    const searchToggle = picker.getByRole('button', { name: 'Search circuits' })
-    await expect(searchToggle).toHaveAttribute('aria-expanded', 'false')
-    expect((await picker.locator('.track-library-toolbar').boundingBox()).height).toBeLessThanOrEqual(64)
-    expect((await searchToggle.boundingBox()).width).toBeGreaterThanOrEqual(44)
+  await test.step("Full-screen filtering", async () => {
+    const all = picker.getByRole('button', { name: 'All circuits', exact: true })
+    const favorites = picker.getByRole('button', { name: 'Favorites', exact: true })
     const cards = picker.locator('.track-card')
-    await expect(cards.first()).toBeVisible()
-    const bounds = await cards.evaluateAll(nodes => nodes.map(node => {
-      const rect = node.getBoundingClientRect()
-      const favorite = node.querySelector('.track-card-favorite')?.getBoundingClientRect()
-      const overflow = node.querySelector('.track-menu-trigger')?.getBoundingClientRect()
-      const preview = node.querySelector('.track-preview').getBoundingClientRect()
-      const name = node.querySelector('.track-card-name').getBoundingClientRect()
-      const creator = node.querySelector('.track-card-creator').getBoundingClientRect()
+    const measure = () => picker.evaluate(card => {
+      const overlay = card.parentElement
+      const style = getComputedStyle(overlay)
+      const outer = overlay.getBoundingClientRect()
+      const bounds = card.getBoundingClientRect()
+      const rect = selector => {
+        const { x, y, width, height } = card.querySelector(selector).getBoundingClientRect()
+        return { x, y, width, height }
+      }
       return {
-        card: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
-        favorite: favorite && { left: favorite.left, right: favorite.right, top: favorite.top, bottom: favorite.bottom, width: favorite.width, height: favorite.height },
-        overflow: overflow && { left: overflow.left, right: overflow.right, top: overflow.top, bottom: overflow.bottom, width: overflow.width, height: overflow.height },
-        preview: { left: preview.left, right: preview.right, top: preview.top, bottom: preview.bottom, width: preview.width },
-        name: { left: name.left, right: name.right, top: name.top, bottom: name.bottom },
-        creator: { left: creator.left, right: creator.right, top: creator.top, bottom: creator.bottom },
+        x: bounds.x, y: bounds.y, right: bounds.right, bottom: bounds.bottom,
+        availableLeft: outer.left + parseFloat(style.paddingLeft),
+        availableTop: outer.top + parseFloat(style.paddingTop),
+        availableRight: outer.right - parseFloat(style.paddingRight),
+        availableBottom: outer.bottom - parseFloat(style.paddingBottom),
+        header: rect('.modal-header'), footer: rect('.modal-footer'),
       }
-    }))
-    expect(bounds.length).toBeGreaterThanOrEqual(2)
-    expect(Math.abs(bounds[0].card.top - bounds[1].card.top)).toBeLessThan(2)
-    expect(bounds[0].card.right).toBeLessThanOrEqual(bounds[1].card.left)
-    for (const item of bounds) {
-      expect(item.preview.width).toBeGreaterThan(0)
-      for (const text of [item.name, item.creator]) {
-        expect(text.left).toBeGreaterThanOrEqual(item.card.left)
-        expect(text.right).toBeLessThanOrEqual(item.card.right)
-        expect(text.bottom).toBeLessThanOrEqual(item.card.bottom)
-      }
-      if (viewport.width <= 700) {
-        expect(item.preview.top).toBeGreaterThanOrEqual(item.favorite?.bottom ?? item.card.top)
-        expect(item.name.top).toBeGreaterThanOrEqual(item.preview.bottom)
-        expect(item.creator.top).toBeGreaterThanOrEqual(item.preview.bottom)
-      } else {
-        expect(item.preview.right).toBeLessThanOrEqual(item.name.left)
-      }
-      for (const control of [item.favorite, item.overflow].filter(Boolean)) {
-        expect(control.width).toBeGreaterThanOrEqual(44)
-        expect(control.height).toBeGreaterThanOrEqual(44)
-        expect(control.left).toBeGreaterThanOrEqual(item.card.left)
-        expect(control.right).toBeLessThanOrEqual(item.card.right)
-        expect(control.top).toBeGreaterThanOrEqual(item.card.top)
-        expect(control.bottom).toBeLessThanOrEqual(item.card.bottom)
-      }
+    })
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport)
+      await all.click()
+      const baseline = await measure()
+      expect(baseline.x).toBeCloseTo(baseline.availableLeft, 0)
+      expect(baseline.y).toBeCloseTo(baseline.availableTop, 0)
+      expect(baseline.right).toBeCloseTo(baseline.availableRight, 0)
+      expect(baseline.bottom).toBeCloseTo(baseline.availableBottom, 0)
+      await expect(cards.first()).toBeVisible()
+      const total = await cards.count()
+      expect(total).toBeGreaterThan(1)
+      await expect(picker.locator('.track-library-toolbar > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      const toolbar = await picker.locator('.track-library-toolbar').boundingBox()
+      await favorites.click()
+      await expect(cards).toHaveCount(0)
+      await expect(picker.locator('.empty-state')).toBeVisible()
+      expect(await measure()).toEqual(baseline)
+      expect(await picker.locator('.track-library-toolbar').boundingBox()).toEqual(toolbar)
+      await all.click()
+      const add = picker.getByRole('button', { name: 'Add ' + longName + ' to favorites', exact: true })
+      await add.click()
+      await favorites.click()
+      await expect(cards).toHaveCount(1)
+      expect(await measure()).toEqual(baseline)
+      await expect(picker.locator('[data-action="library-back"]')).toBeInViewport()
+      await expect(picker.locator('[data-action="import-track-file"]')).toBeInViewport()
+      await picker.getByRole('button', { name: 'Search circuits' }).click()
+      const search = picker.getByRole('searchbox', { name: 'Search tracks' })
+      await search.fill('No such track 42')
+      await expect(cards).toHaveCount(0)
+      expect(await measure()).toEqual(baseline)
+      await picker.getByRole('button', { name: 'Close search' }).click()
+      await expect(cards).toHaveCount(1)
+      await picker.getByRole('button', { name: 'Remove ' + longName + ' from favorites', exact: true }).click()
+      await expect(cards).toHaveCount(0)
+      await all.click()
+      await expect(cards).toHaveCount(total)
+      expect(await measure()).toEqual(baseline)
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  }
-  await expect(picker.getByRole('button', { name: `Race ${longName}` })).toBeVisible()
-  await picker.getByRole('button', { name: 'Search circuits' }).click()
-  const search = picker.getByRole('searchbox', { name: 'Search tracks' })
-  await expect(search).toBeFocused()
-  await search.fill(longName)
-  await expect(picker.locator('.track-card')).toHaveCount(1)
-  await picker.getByRole('button', { name: 'Close search' }).click()
-  await expect(search).toBeHidden()
-  await expect(picker.getByRole('button', { name: 'Search circuits' })).toBeFocused()
+  })
+  await test.step("Responsive card layout", async () => {
+    for (const viewport of [{ width: 320, height: 740 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport)
+      await expect(picker.locator('.track-library-search')).toBeHidden()
+      await expect(picker.locator('.track-card-favorite').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(picker.locator('.track-menu-trigger').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      const firstCard = picker.locator('.track-card').first()
+      await expect(firstCard).toHaveAttribute('data-liquid-glass-kind', 'card')
+      await expect(firstCard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(firstCard.locator(':scope > lg-panel .lg-surface__tint')).toHaveCSS('background-color', 'rgba(15, 28, 41, 0.42)')
+      await expect(firstCard.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      const back = picker.locator('.modal-footer [data-action="library-back"]')
+      await expect(back).toHaveAttribute('data-liquid-glass', '')
+      await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(back.locator('lg-panel .lg-surface__tint')).toHaveCSS('background-color', 'rgba(15, 28, 41, 0.2)')
+      await expect(back.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      await expect(picker.locator('.track-library-toolbar > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      await expect(picker.locator('.track-card button lg-panel, .track-card details lg-panel')).toHaveCount(0)
+      expect(await picker.locator('.track-card > lg-panel').count()).toBeLessThanOrEqual(8)
+      await expect(picker.locator('.modal-footer [data-action="library-back"]')).toHaveCSS('clip-path', 'none')
+      const searchToggle = picker.getByRole('button', { name: 'Search circuits' })
+      await expect(searchToggle).toHaveAttribute('aria-expanded', 'false')
+      expect((await picker.locator('.track-library-toolbar').boundingBox()).height).toBeLessThanOrEqual(64)
+      expect((await searchToggle.boundingBox()).width).toBeGreaterThanOrEqual(44)
+      const cards = picker.locator('.track-card')
+      await expect(cards.first()).toBeVisible()
+      const bounds = await cards.evaluateAll(nodes => nodes.map(node => {
+        const rect = node.getBoundingClientRect()
+        const favorite = node.querySelector('.track-card-favorite')?.getBoundingClientRect()
+        const overflow = node.querySelector('.track-menu-trigger')?.getBoundingClientRect()
+        const preview = node.querySelector('.track-preview').getBoundingClientRect()
+        const name = node.querySelector('.track-card-name').getBoundingClientRect()
+        const creator = node.querySelector('.track-card-creator').getBoundingClientRect()
+        return {
+          card: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+          favorite: favorite && { left: favorite.left, right: favorite.right, top: favorite.top, bottom: favorite.bottom, width: favorite.width, height: favorite.height },
+          overflow: overflow && { left: overflow.left, right: overflow.right, top: overflow.top, bottom: overflow.bottom, width: overflow.width, height: overflow.height },
+          preview: { left: preview.left, right: preview.right, top: preview.top, bottom: preview.bottom, width: preview.width },
+          name: { left: name.left, right: name.right, top: name.top, bottom: name.bottom },
+          creator: { left: creator.left, right: creator.right, top: creator.top, bottom: creator.bottom },
+        }
+      }))
+      expect(bounds.length).toBeGreaterThanOrEqual(2)
+      expect(Math.abs(bounds[0].card.top - bounds[1].card.top)).toBeLessThan(2)
+      expect(bounds[0].card.right).toBeLessThanOrEqual(bounds[1].card.left)
+      for (const item of bounds) {
+        expect(item.preview.width).toBeGreaterThan(0)
+        for (const text of [item.name, item.creator]) {
+          expect(text.left).toBeGreaterThanOrEqual(item.card.left)
+          expect(text.right).toBeLessThanOrEqual(item.card.right)
+          expect(text.bottom).toBeLessThanOrEqual(item.card.bottom)
+        }
+        if (viewport.width <= 700) {
+          expect(item.preview.top).toBeGreaterThanOrEqual(item.favorite?.bottom ?? item.card.top)
+          expect(item.name.top).toBeGreaterThanOrEqual(item.preview.bottom)
+          expect(item.creator.top).toBeGreaterThanOrEqual(item.preview.bottom)
+        } else {
+          expect(item.preview.right).toBeLessThanOrEqual(item.name.left)
+        }
+        for (const control of [item.favorite, item.overflow].filter(Boolean)) {
+          expect(control.width).toBeGreaterThanOrEqual(44)
+          expect(control.height).toBeGreaterThanOrEqual(44)
+          expect(control.left).toBeGreaterThanOrEqual(item.card.left)
+          expect(control.right).toBeLessThanOrEqual(item.card.right)
+          expect(control.top).toBeGreaterThanOrEqual(item.card.top)
+          expect(control.bottom).toBeLessThanOrEqual(item.card.bottom)
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    }
+    await expect(picker.getByRole('button', { name: `Race ${longName}` })).toBeVisible()
+    await picker.getByRole('button', { name: 'Search circuits' }).click()
+    const search = picker.getByRole('searchbox', { name: 'Search tracks' })
+    await expect(search).toBeFocused()
+    await search.fill(longName)
+    await expect(picker.locator('.track-card')).toHaveCount(1)
+    await picker.getByRole('button', { name: 'Close search' }).click()
+    await expect(search).toBeHidden()
+    await expect(picker.getByRole('button', { name: 'Search circuits' })).toBeFocused()
+  })
+  await test.step("Scroll retention and reset", async () => {
+    await page.setViewportSize({ width: 390, height: 460 })
+    const body = picker.locator('.modal-body')
+    await expect.poll(() => body.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0)
+    await body.evaluate(node => { node.scrollTop = node.scrollHeight })
+    const before = await body.evaluate(node => node.scrollTop)
+    expect(before).toBeGreaterThan(0)
+
+    await picker.locator('.track-card').last().locator('.track-card-favorite').click()
+    await expect.poll(() => body.evaluate(node => node.scrollTop)).toBe(before)
+
+    await picker.getByRole('button', { name: 'BACK', exact: true }).click()
+    await page.getByRole('button', { name: 'Race', exact: true }).click()
+    const freshPicker = page.getByRole('dialog', { name: 'Choose a track' })
+    await expect(freshPicker.locator('.modal-body')).toHaveJSProperty('scrollTop', 0)
+  })
 })
 
 test('the race flyover follows the selected track, car, lighting and motion preference', async ({ page }, testInfo) => {
@@ -331,216 +325,221 @@ test('the race flyover follows the selected track, car, lighting and motion pref
   await expect(options.getByRole('button', { name: 'HARD', exact: true })).toHaveCount(0)
 })
 
-test('race setup actions stay visible and reachable at narrow portrait and landscape sizes', async ({ page }, testInfo) => {
-  for (const viewport of [{ width: 320, height: 640 }, { width: 640, height: 320 }]) {
-    await page.setViewportSize(viewport)
-    const picker = await openPicker(page)
+test('race setup and live preview fit narrow and landscape screens', async ({ page }, testInfo) => {
+
+  const picker = await openPicker(page)
+  await test.step("Setup layout and focus", async () => {
+    for (const viewport of [{ width: 320, height: 640 }, { width: 640, height: 320 }]) {
+      await page.setViewportSize(viewport)
+      await picker.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
+      const setup = page.getByRole('dialog', { name: 'Race setup' })
+      const footer = setup.locator('.modal-footer')
+      const actions = [
+        setup.getByRole('button', { name: 'Back', exact: true }),
+        setup.getByRole('button', { name: 'Options', exact: true }),
+        footer.getByRole('button', { name: 'Start Race', exact: true }),
+      ]
+      for (const action of actions) {
+        await expect(action).toBeVisible()
+        expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      }
+      const layout = await setup.evaluate((dialog) => {
+        const body = dialog.querySelector('.modal-body').getBoundingClientRect()
+        const footer = dialog.querySelector('.modal-footer').getBoundingClientRect()
+        return { bodyBottom: body.bottom, footerTop: footer.top, footerBottom: footer.bottom, height: innerHeight }
+      })
+      expect(layout.bodyBottom).toBeLessThanOrEqual(layout.footerTop)
+      expect(layout.footerBottom).toBeLessThanOrEqual(layout.height)
+      const cars = setup.locator('.car-picker .car-choice')
+      await expect(cars).toHaveCount(4)
+      const carBounds = await cars.evaluateAll(nodes => nodes.map(node => {
+        const { x, y, width, height } = node.getBoundingClientRect()
+        return { x, y, width, height }
+      }))
+      for (const bounds of carBounds) {
+        expect(bounds.width).toBeGreaterThanOrEqual(44)
+        expect(bounds.height).toBeGreaterThanOrEqual(48)
+        expect(bounds.y).toBe(carBounds[0].y)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width)
+      }
+      await expect(setup).toHaveCSS('background-color', 'rgba(17, 25, 35, 0.72)')
+      await expect(setup.locator('[data-action="setup-start"] > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      await expect(setup.locator('[data-action="lighting-toggle"] .lighting-sky')).toHaveCSS('filter', /url\(/)
+      await expect(footer.getByRole('button')).toHaveCount(1)
+      const group = setup.locator('.setup-settings-group')
+      const lap = setup.locator('[data-action="laps-increase"]')
+      const mode = setup.locator('[data-action="mode-cycle"]')
+      await group.scrollIntoViewIfNeeded()
+      await expect(group.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      await expect(lap.locator('lg-panel')).toHaveCount(0)
+      await expect(mode.locator('lg-panel')).toHaveCount(0)
+      // Retain the actual nodes and active lenses, not only their visual styles.
+      const before = await setup.evaluateHandle(dialog => ({
+        dialog, canvas: dialog.querySelector('canvas'), start: dialog.querySelector('[data-action="setup-start"] > lg-panel'),
+        lap: dialog.querySelector('[data-action="laps-increase"]'), mode: dialog.querySelector('[data-action="mode-cycle"]'),
+        lighting: dialog.querySelector('.lighting-sky'),
+      }))
+      await lap.click()
+      await mode.click()
+      await setup.locator('[data-action="lighting-toggle"]').click()
+      expect(await setup.evaluate((dialog, nodes) => dialog === nodes.dialog && dialog.querySelector('canvas') === nodes.canvas &&
+        dialog.querySelector('[data-action="setup-start"] > lg-panel') === nodes.start &&
+        dialog.querySelector('[data-action="laps-increase"]') === nodes.lap &&
+        dialog.querySelector('[data-action="mode-cycle"]') === nodes.mode &&
+        dialog.querySelector('.lighting-sky') === nodes.lighting, before)).toBe(true)
+      await before.dispose()
+      await mode.click()
+      await setup.locator('[data-action="laps-decrease"]').click()
+      await setup.locator('[data-action="lighting-toggle"]').click()
+      await expect(setup.locator('.race-flyover-panel lg-panel')).toHaveCount(0)
+      await testInfo.attach(`race-setup-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
+      for (const action of actions) {
+        await action.focus()
+        await expect(action).toBeFocused()
+      }
+      await actions[0].focus()
+      await page.keyboard.press('Tab')
+      await expect(actions[1]).toBeFocused()
+      await setup.getByRole('button', { name: 'Back', exact: true }).click()
+    }
+  })
+  await test.step("Short landscape live preview", async () => {
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await picker.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
     const setup = page.getByRole('dialog', { name: 'Race setup' })
-    const footer = setup.locator('.modal-footer')
-    const actions = [
-      setup.getByRole('button', { name: 'Back', exact: true }),
-      setup.getByRole('button', { name: 'Options', exact: true }),
-      footer.getByRole('button', { name: 'Start Race', exact: true }),
-    ]
-    for (const action of actions) {
-      await expect(action).toBeVisible()
-      expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44)
+    await setup.getByRole('button', { name: 'Show live track preview' }).click()
+    const preview = setup.locator('canvas.race-flyover')
+    const play = setup.getByRole('button', { name: 'Play flyover' })
+    const start = setup.getByRole('button', { name: 'Start Race', exact: true })
+    const previewBounds = await preview.boundingBox()
+    const panelBounds = await setup.locator('.race-flyover-panel').boundingBox()
+    const playBounds = await play.boundingBox()
+    const startBounds = await start.boundingBox()
+    expect(previewBounds).not.toBeNull()
+    expect(panelBounds).not.toBeNull()
+    expect(playBounds).not.toBeNull()
+    expect(startBounds).not.toBeNull()
+    expect(previewBounds.height).toBeGreaterThanOrEqual(100)
+    expect(playBounds.x).toBeGreaterThanOrEqual(panelBounds.x)
+    expect(playBounds.y).toBeGreaterThanOrEqual(panelBounds.y)
+    expect(playBounds.x + playBounds.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width)
+    expect(playBounds.y + playBounds.height).toBeLessThanOrEqual(panelBounds.y + panelBounds.height)
+    for (const bounds of [playBounds, startBounds]) {
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.y).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(844)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(390)
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
     }
-    const layout = await setup.evaluate((dialog) => {
-      const body = dialog.querySelector('.modal-body').getBoundingClientRect()
-      const footer = dialog.querySelector('.modal-footer').getBoundingClientRect()
-      return { bodyBottom: body.bottom, footerTop: footer.top, footerBottom: footer.bottom, height: innerHeight }
-    })
-    expect(layout.bodyBottom).toBeLessThanOrEqual(layout.footerTop)
-    expect(layout.footerBottom).toBeLessThanOrEqual(layout.height)
-    const cars = setup.locator('.car-picker .car-choice')
-    await expect(cars).toHaveCount(4)
-    const carBounds = await cars.evaluateAll(nodes => nodes.map(node => {
-      const { x, y, width, height } = node.getBoundingClientRect()
-      return { x, y, width, height }
-    }))
-    for (const bounds of carBounds) {
-      expect(bounds.width).toBeGreaterThanOrEqual(44)
-      expect(bounds.height).toBeGreaterThanOrEqual(48)
-      expect(bounds.y).toBe(carBounds[0].y)
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width)
-    }
-    await expect(setup).toHaveCSS('background-color', 'rgba(17, 25, 35, 0.72)')
-    await expect(setup.locator('[data-action="setup-start"] > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    await expect(setup.locator('[data-action="lighting-toggle"] .lighting-sky')).toHaveCSS('filter', /url\(/)
-    await expect(footer.getByRole('button')).toHaveCount(1)
-    const group = setup.locator('.setup-settings-group')
-    const lap = setup.locator('[data-action="laps-increase"]')
-    const mode = setup.locator('[data-action="mode-cycle"]')
-    await group.scrollIntoViewIfNeeded()
-    await expect(group.locator(':scope > lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    await expect(lap.locator('lg-panel')).toHaveCount(0)
-    await expect(mode.locator('lg-panel')).toHaveCount(0)
-    // Retain the actual nodes and active lenses, not only their visual styles.
-    const before = await setup.evaluateHandle(dialog => ({
-      dialog, canvas: dialog.querySelector('canvas'), start: dialog.querySelector('[data-action="setup-start"] > lg-panel'),
-      lap: dialog.querySelector('[data-action="laps-increase"]'), mode: dialog.querySelector('[data-action="mode-cycle"]'),
-      lighting: dialog.querySelector('.lighting-sky'),
-    }))
-    await lap.click()
-    await mode.click()
-    await setup.locator('[data-action="lighting-toggle"]').click()
-    expect(await setup.evaluate((dialog, nodes) => dialog === nodes.dialog && dialog.querySelector('canvas') === nodes.canvas &&
-      dialog.querySelector('[data-action="setup-start"] > lg-panel') === nodes.start &&
-      dialog.querySelector('[data-action="laps-increase"]') === nodes.lap &&
-      dialog.querySelector('[data-action="mode-cycle"]') === nodes.mode &&
-      dialog.querySelector('.lighting-sky') === nodes.lighting, before)).toBe(true)
-    await before.dispose()
-    await mode.click()
-    await setup.locator('[data-action="laps-decrease"]').click()
-    await setup.locator('[data-action="lighting-toggle"]').click()
-    await expect(setup.locator('.race-flyover-panel lg-panel')).toHaveCount(0)
-    await testInfo.attach(`race-setup-${viewport.width}x${viewport.height}`, { body: await setup.screenshot(), contentType: 'image/png' })
-    for (const action of actions) {
-      await action.focus()
-      await expect(action).toBeFocused()
-    }
-    await actions[0].focus()
-    await page.keyboard.press('Tab')
-    await expect(actions[1]).toBeFocused()
-    await setup.getByRole('button', { name: 'Back', exact: true }).click()
-  }
-})
-
-test('short landscape keeps the flyover legible and race actions reachable', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  const picker = await openPicker(page)
-  await picker.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
-  const setup = page.getByRole('dialog', { name: 'Race setup' })
-  await setup.getByRole('button', { name: 'Show live track preview' }).click()
-  const preview = setup.locator('canvas.race-flyover')
-  const play = setup.getByRole('button', { name: 'Play flyover' })
-  const start = setup.getByRole('button', { name: 'Start Race', exact: true })
-  const previewBounds = await preview.boundingBox()
-  const panelBounds = await setup.locator('.race-flyover-panel').boundingBox()
-  const playBounds = await play.boundingBox()
-  const startBounds = await start.boundingBox()
-  expect(previewBounds).not.toBeNull()
-  expect(panelBounds).not.toBeNull()
-  expect(playBounds).not.toBeNull()
-  expect(startBounds).not.toBeNull()
-  expect(previewBounds.height).toBeGreaterThanOrEqual(100)
-  expect(playBounds.x).toBeGreaterThanOrEqual(panelBounds.x)
-  expect(playBounds.y).toBeGreaterThanOrEqual(panelBounds.y)
-  expect(playBounds.x + playBounds.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width)
-  expect(playBounds.y + playBounds.height).toBeLessThanOrEqual(panelBounds.y + panelBounds.height)
-  for (const bounds of [playBounds, startBounds]) {
-    expect(bounds.x).toBeGreaterThanOrEqual(0)
-    expect(bounds.y).toBeGreaterThanOrEqual(0)
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(844)
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(390)
-    expect(bounds.height).toBeGreaterThanOrEqual(44)
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await play.click()
-  await start.click()
-  await expect(page.locator('[data-race-countdown]')).toBeVisible()
-})
-
-test('nearby entry uses the shared glass actions in its body and footer', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  await page.evaluate(async () => {
-    const { createNearbyRaceModal } = await import('/src/ui/modals/nearbyRaceModal.ts')
-    const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
-    const noop = () => undefined
-    const root = document.querySelector('#ui-root')
-    const nearby = { snapshot: () => ({ phase: 'idle' }) }
-    let mode = 'android'
-    const connections = {
-      choices: [
-        { mode: 'android', label: 'ANDROID NEARBY', description: 'Bluetooth / Wi-Fi Direct' },
-        { mode: 'lan', label: 'LOCAL WI-FI', description: 'Same Wi-Fi' },
-      ],
-      current: () => mode,
-      choose: next => { mode = next; return true },
-      hostAddress: () => null,
-    }
-    const modal = createNearbyRaceModal(nearby, {
-      close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
-      saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
-    }, connections)
-    root.replaceChildren(modal)
-    attachMenuGlass(root, modal)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await play.click()
+    await start.click()
+    await expect(page.locator('[data-race-countdown]')).toBeVisible()
   })
-  const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
-  for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
-    const control = dialog.locator(`[data-action="${action}"]`)
-    await expect(control).toHaveAttribute('data-liquid-glass', '')
-    await expect(control).toHaveCSS('border-top-left-radius', '18px')
-    await expect(control).toHaveCSS('clip-path', 'none')
-    await expect(control.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
-    expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44)
-  }
-  await expect(dialog).toHaveCSS('border-top-left-radius', '24px')
-  const android = dialog.locator('[data-action="nearby-mode-android"]')
-  const lan = dialog.locator('[data-action="nearby-mode-lan"]')
-  await expect(android).toHaveAttribute('aria-pressed', 'true')
-  await expect(android.locator('lg-panel')).toHaveCount(0)
-  await lan.click()
-  await expect(lan).toHaveAttribute('aria-pressed', 'true')
-  await expect(android).toHaveAttribute('aria-pressed', 'false')
-  await expect(dialog.locator('[data-action="nearby-download-diagnostics"]')).toHaveCount(0)
-  await testInfo.attach('nearby-entry-glass', { body: await dialog.screenshot(), contentType: 'image/png' })
 })
 
-test('nearby lobby fits all four full car images inside their own cards on mobile', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?qa')
-  await enterTrackForge(page)
-  // Render the real lobby component with a local roster; no radio or native
-  // transport is needed to exercise the shared picker CSS in a browser.
-  await page.evaluate(async () => {
-    const { createNearbyRaceModal } = await import('/src/ui/modals/nearbyRaceModal.ts')
-    const snapshot = {
-      phase: 'lobby', purpose: 'race', role: 'guest', room: 'Room 7803',
-      track: 'City harbor', lighting: 'day', laps: 2, localCar: 'blue',
-      localReady: false, unlockPending: false, readyPending: false,
-      lobbyPlayers: [
-        { slot: 0, car: 'red', name: 'Host', accepted: true },
-        { slot: 1, car: 'blue', name: 'Guest', accepted: false },
-      ],
-    }
-    const noop = () => undefined
-    const nearby = { snapshot: () => snapshot, localSlot: () => 1, selectLobbyCar: noop, setLobbyReady: noop }
-    const lobby = createNearbyRaceModal(nearby, {
-      close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
-      saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
-    })
-    document.querySelector('#ui-root').replaceChildren(lobby)
-  })
-  const lobby = page.getByRole('dialog', { name: 'Race Lobby' })
-  const images = lobby.locator('.car-choice img.car-silhouette')
-  await expect(images).toHaveCount(4)
-  await expect.poll(() => images.evaluateAll(nodes => nodes.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
-  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
-    await page.setViewportSize(size)
-    const cards = await images.evaluateAll(nodes => nodes.map(image => {
-      const card = image.closest('.car-choice').getBoundingClientRect()
-      const bounds = image.getBoundingClientRect()
-      return {
-        contained: bounds.left >= card.left && bounds.right <= card.right &&
-          bounds.top >= card.top && bounds.bottom <= card.bottom,
-        imageHeight: bounds.height,
-        cardHeight: card.height,
-        objectFit: getComputedStyle(image).objectFit,
+test('nearby entry optics and lobby car cards fit mobile', async ({ page }, testInfo) => {
+  await test.step("Entry material", async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?qa')
+    await enterTrackForge(page)
+    const disposeGlass = await page.evaluateHandle(async () => {
+      const { createNearbyRaceModal } = await import('/src/ui/modals/nearbyRaceModal.ts')
+      const { attachMenuGlass } = await import('/src/ui/menu/menuGlass.ts')
+      const noop = () => undefined
+      const root = document.querySelector('#ui-root')
+      const nearby = { snapshot: () => ({ phase: 'idle' }) }
+      let mode = 'android'
+      const connections = {
+        choices: [
+          { mode: 'android', label: 'ANDROID NEARBY', description: 'Bluetooth / Wi-Fi Direct' },
+          { mode: 'lan', label: 'LOCAL WI-FI', description: 'Same Wi-Fi' },
+        ],
+        current: () => mode,
+        choose: next => { mode = next; return true },
+        hostAddress: () => null,
       }
-    }))
-    for (const card of cards) {
-      expect(card.contained).toBe(true)
-      expect(card.imageHeight).toBeGreaterThan(0)
-      expect(card.cardHeight).toBeGreaterThanOrEqual(44)
-      expect(card.cardHeight).toBeLessThan(100)
-      expect(card.objectFit).toBe('contain')
+      const modal = createNearbyRaceModal(nearby, {
+        close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
+        saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
+      }, connections)
+      root.replaceChildren(modal)
+      return attachMenuGlass(root, modal)
+    })
+    try {
+    const dialog = page.getByRole('dialog', { name: 'Multiplayer' })
+    for (const action of ['nearby-choose-track', 'nearby-host-cup', 'nearby-scan', 'nearby-receive-track', 'nearby-back']) {
+      const control = dialog.locator(`[data-action="${action}"]`)
+      await expect(control).toHaveAttribute('data-liquid-glass', '')
+      await expect(control).toHaveCSS('border-top-left-radius', '18px')
+      await expect(control).toHaveCSS('clip-path', 'none')
+      await expect(control.locator('lg-panel .lg-surface__glass')).toHaveCSS('filter', /url\(/)
+      expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44)
     }
-    await expect(lobby.getByRole('button', { name: 'I’M READY' })).toBeVisible()
-  }
+    await expect(dialog).toHaveCSS('border-top-left-radius', '24px')
+    const android = dialog.locator('[data-action="nearby-mode-android"]')
+    const lan = dialog.locator('[data-action="nearby-mode-lan"]')
+    await expect(android).toHaveAttribute('aria-pressed', 'true')
+    await expect(android.locator('lg-panel')).toHaveCount(0)
+    await lan.click()
+    await expect(lan).toHaveAttribute('aria-pressed', 'true')
+    await expect(android).toHaveAttribute('aria-pressed', 'false')
+    await expect(dialog.locator('[data-action="nearby-download-diagnostics"]')).toHaveCount(0)
+    await testInfo.attach('nearby-entry-glass', { body: await dialog.screenshot(), contentType: 'image/png' })
+    } finally {
+      await disposeGlass.evaluate(dispose => dispose())
+      await disposeGlass.dispose()
+    }
+  })
+  await test.step("Lobby car images", async () => {
+    // Render the real lobby component with a local roster; no radio or native
+    // transport is needed to exercise the shared picker CSS in a browser.
+    await page.evaluate(async () => {
+      const { createNearbyRaceModal } = await import('/src/ui/modals/nearbyRaceModal.ts')
+      const snapshot = {
+        phase: 'lobby', purpose: 'race', role: 'guest', room: 'Room 7803',
+        track: 'City harbor', lighting: 'day', laps: 2, localCar: 'blue',
+        localReady: false, unlockPending: false, readyPending: false,
+        lobbyPlayers: [
+          { slot: 0, car: 'red', name: 'Host', accepted: true },
+          { slot: 1, car: 'blue', name: 'Guest', accepted: false },
+        ],
+      }
+      const noop = () => undefined
+      const nearby = { snapshot: () => snapshot, localSlot: () => 1, selectLobbyCar: noop, setLobbyReady: noop }
+      const lobby = createNearbyRaceModal(nearby, {
+        close: noop, chooseTrack: noop, configureCup: noop, scan: noop, scanTracks: noop,
+        saveTrack: noop, declineTrack: noop, connectByIp: noop, downloadDiagnostics: async () => true,
+      })
+      document.querySelector('#ui-root').replaceChildren(lobby)
+    })
+    const lobby = page.getByRole('dialog', { name: 'Race Lobby' })
+    const images = lobby.locator('.car-choice img.car-silhouette')
+    await expect(images).toHaveCount(4)
+    await expect.poll(() => images.evaluateAll(nodes => nodes.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
+    for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(size)
+      const cards = await images.evaluateAll(nodes => nodes.map(image => {
+        const card = image.closest('.car-choice').getBoundingClientRect()
+        const bounds = image.getBoundingClientRect()
+        return {
+          contained: bounds.left >= card.left && bounds.right <= card.right &&
+            bounds.top >= card.top && bounds.bottom <= card.bottom,
+          imageHeight: bounds.height,
+          cardHeight: card.height,
+          objectFit: getComputedStyle(image).objectFit,
+        }
+      }))
+      for (const card of cards) {
+        expect(card.contained).toBe(true)
+        expect(card.imageHeight).toBeGreaterThan(0)
+        expect(card.cardHeight).toBeGreaterThanOrEqual(44)
+        expect(card.cardHeight).toBeLessThan(100)
+        expect(card.objectFit).toBe('contain')
+      }
+      await expect(lobby.getByRole('button', { name: 'I’M READY' })).toBeVisible()
+    }
+  })
 })
+
