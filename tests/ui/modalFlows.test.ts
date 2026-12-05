@@ -93,6 +93,33 @@ function setup(initial = state()) {
 }
 
 describe('modal application flows', () => {
+  it('mounts Feature Lab only for an authorized account and revokes it in an open Race Setup', () => {
+    const ordinary = state({ type: 'race-setup' })
+    const { root, port, update, host } = setup(ordinary)
+    try {
+      expect(root.textContent).not.toContain('Admin Feature Lab')
+      expect(root.querySelector('[data-action^="setup-lab-"]')).toBeNull()
+      update({ ...ordinary, featureLab: true })
+      expect(root.textContent).toContain('Admin Feature Lab')
+      const ownerAction = root.querySelector<HTMLButtonElement>('[data-action="setup-lab-yellow:vintage"]')
+      if (!ownerAction) throw new Error('Missing owner preview control')
+      ownerAction.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'start-feature-lab-race', skinId: 'yellow:vintage' })
+      vi.mocked(port.dispatch).mockClear()
+      update({ ...ordinary, featureLab: false })
+      expect(root.textContent).not.toContain('Admin Feature Lab')
+      expect(root.querySelector('[data-action^="setup-lab-"]')).toBeNull()
+      ownerAction.click()
+      expect(port.dispatch).not.toHaveBeenCalled()
+      update({ ...ordinary, featureLab: true })
+      expect(root.querySelector('[data-action="setup-lab-yellow:vintage"]')).not.toBeNull()
+      ownerAction.click()
+      expect(port.dispatch).not.toHaveBeenCalled()
+      update(ordinary)
+      expect(root.querySelector('[data-action^="setup-lab-"]')).toBeNull()
+    } finally { host.destroy() }
+  })
+
   it('offers hosting track selection without solo start or unrelated sharing actions', () => {
     const { root, port, update } = setup(state({ type: 'track-library', purpose: 'nearby-host' }))
     expect(root.textContent).toContain('Choose a track to host')
