@@ -46,9 +46,14 @@ navigation, audio, downloads, and responsive layout.
 
 Performance captures remain opt-in, including the editor drag benchmark
 (`TRACKFORGE_EDITOR_PERF_TRACK` or `TRACKFORGE_PERFORMANCE_QA=1` as applicable).
-The revised timing map combines prior measurements with provisional estimates
-for consolidated journeys. Estimated test loads are 85s, 85s, 90s, 89s before startup and reporting overhead; refresh them from a
-successful four-shard run before treating them as measured improvements.
+[Frontend run 47482714796](https://github.com/Unschoolers/track-forge/actions/runs/47482714796)
+discovered exactly 20 tests; 19 passed, and the consolidated audio journey failed
+because it tried to open an already-visible pause dialog after foregrounding.
+Manual pause and native background/foreground now have distinct test steps:
+foreground restores music but the race remains paused until the player resumes.
+The timing map uses the 19 passing durations and a provisional audio estimate.
+Estimated shard test loads are 82s, 86s, 86s, 83s before startup and reporting overhead;
+refresh the audio duration after a successful run.
 Production smoke is separate from these 20 development scenarios.
 
 ## First pass: what is actually tested

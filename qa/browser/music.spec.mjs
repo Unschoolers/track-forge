@@ -79,18 +79,29 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false })
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
 
-  await page.evaluate(() => window.dispatchEvent(new Event('trackforge:pause')))
-  await expect.poll(music).toMatchObject({ paused: true })
-  const pausedAt = (await music()).time
-  await page.evaluate(() => window.dispatchEvent(new Event('trackforge:resume')))
-  await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedAt)
-  const { plays } = await music()
-  await page.locator('[data-action="pause"]').tap()
   const pause = page.getByRole('dialog', { name: 'Race paused' })
-  await expect(pause).toBeVisible()
-  const pausedMusic = await music()
-  await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedMusic.time)
-  await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false, plays })
+  await test.step('Manual race pause keeps the same music playing', async () => {
+    const { plays } = await music()
+    await page.locator('[data-action="pause"]').tap()
+    await expect(pause).toBeVisible()
+    const pausedMusic = await music()
+    await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedMusic.time)
+    await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false, plays })
+    await pause.getByRole('button', { name: 'RESUME', exact: true }).tap()
+    await expect(pause).toHaveCount(0)
+  })
+
+  await test.step('Background pauses the race; foreground restores audio only', async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('trackforge:pause')))
+    await expect(pause).toBeVisible()
+    await expect.poll(music).toMatchObject({ paused: true })
+    const pausedAt = (await music()).time
+    await page.evaluate(() => window.dispatchEvent(new Event('trackforge:resume')))
+    await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false })
+    await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedAt)
+    // Returning to the foreground deliberately leaves the race paused.
+    await expect(pause).toBeVisible()
+  })
   await pause.getByRole('button', { name: 'QUIT TO HOME', exact: true }).tap()
   await expect.poll(async () => (await music())?.playing).toEqual([expect.stringMatching(menuTrack)])
 })
