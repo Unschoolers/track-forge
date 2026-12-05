@@ -15,7 +15,6 @@
     "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › fits the actual course in landscape without zooming out below the budget floor": 16400,
     "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › keeps a pinch active over the editor controls and holds the zoom on release": 30400,
     "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › restores the chosen zoom and center when the same course is reopened": 9800,
-    "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › uses Fit track after panning when the already-fitted course exceeds the manual zoom range": 15700,
     "qa/browser/mobile.spec.mjs › steering survives braking, releases and regrabs (left, brake-first)": 19200,
     "qa/browser/mobile.spec.mjs › two-finger editing pinch pans and zooms without leaving road edits": 11300,
     "qa/browser/music.spec.mjs › plays the bundled soundtrack and resumes after the app returns to the foreground": 14400,
@@ -27,17 +26,14 @@
     "qa/browser/race-picker.spec.mjs › nearby entry uses the shared glass actions in its body and footer": 4700,
     "qa/browser/race-picker.spec.mjs › nearby lobby fits all four full car images inside their own cards on mobile": 3500,
     "qa/browser/race-picker.spec.mjs › Options keeps its full available height and fixed chrome across categories": 6500,
-    "qa/browser/race-picker.spec.mjs › previews every track and shares a saved track without selecting it": 4500,
     "qa/browser/race-picker.spec.mjs › race setup actions stay visible and reachable at narrow portrait and landscape sizes": 11700,
     "qa/browser/race-picker.spec.mjs › short landscape keeps the flyover legible and race actions reachable": 7500,
     "qa/browser/race-picker.spec.mjs › the race flyover follows the selected track, car, lighting and motion preference": 13800,
     "qa/browser/race-picker.spec.mjs › track cards stay in two columns with reachable controls on narrow and landscape phones": 6400,
     "qa/browser/race-picker.spec.mjs › track library restores real scroll after sorted rerender and resets on a fresh visit": 4900,
     "qa/browser/race-picker.spec.mjs › track library stays fullscreen with empty, filtered and populated results": 11200,
-    "qa/browser/ramp-visibility.spec.mjs › player stays grounded and visible when driving onto a ramp (reverse=false)": 42800,
     "qa/browser/ramp-visibility.spec.mjs › player stays grounded and visible when driving onto a ramp (reverse=true)": 39600,
     "qa/browser/recovery-checkpoint.spec.mjs › places a checkpoint while arcade ignores physical scenery collisions": 9900,
-    "qa/browser/terrain-levels.spec.mjs › mobile touch paints and saves both terrain levels": 13600,
     "qa/browser/track-export.spec.mjs › downloads the shared track when file sharing is unavailable": 9300
   }
 }

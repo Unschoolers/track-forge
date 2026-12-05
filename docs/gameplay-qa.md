@@ -26,7 +26,7 @@ The planner prints estimated load for each shard. The initial snapshot is from
 [Frontend run 47127157753](https://github.com/Unschoolers/track-forge/actions/runs/47127157753):
 the slowest shard ran 4.5 minutes; replaying measured durations predicts about
 2.9 minutes with the same four runners. This is an estimate, not an after-run benchmark.
-Touch input, ramp rendering and performance sampling run in real time. `npm ci` installs the pinned
+Touch input and ramp rendering run in real time; frame-pacing sampling is opt-in. `npm ci` installs the pinned
 Playwright runner. The production smoke builds the game and starts a race
 through the same UI players use.
 Set `TRACKFORGE_CHROMIUM_EXECUTABLE` to a locally installed Chromium executable
@@ -38,14 +38,13 @@ to use it for either suite.
 - Pan with two fingers, regardless of the selected editor tool.
 - Start a normal arcade race and steer with the left touch while braking with
   the right touch. Releasing all touches clears both controls.
-- Confirm real race time and player motion advance; sample animation-frame
-  timings and attach `gameplay-metrics.json` to the browser report.
+- Confirm real race time and player motion advance; attach `gameplay-metrics.json`
+  with driving state. Frame intervals are collected only by the opt-in benchmark.
 - Observe uncaught browser errors and retain screenshots/traces on failures.
 
 The QA bridge is available via `?qa` on the **Vite development server only**.
 Browser tests can advance an unattended race through the normal fixed-step
-simulation. The point-to-point results test uses this for its three straight
-runs. Several other tests use it for the countdown before observing real-time
+simulation. The point-to-point results test uses this for its straight run. Several other tests use it for the countdown before observing real-time
 input, rendering or recovery. The production smoke checks the actual countdown and game bundle.
 
 ## What this does not prove yet

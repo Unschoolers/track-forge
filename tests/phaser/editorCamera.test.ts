@@ -103,6 +103,11 @@ describe('editor camera', () => {
     expect(fitted.zoom).toBeLessThan(minimumEditorManualZoom(viewport))
     expect(applyEditorCameraAction(fitted, 'zoom-out', points, viewport).zoom).toBe(fitted.zoom)
     expect(applyEditorCameraAction(fitted, 'zoom-in', points, viewport).zoom).toBeGreaterThan(fitted.zoom)
+    const panned = { ...fitted, x: 4000, y: -5000 }
+    let camera = panned
+    for (let i = 0; i < 5; i++) camera = applyEditorCameraAction(camera, 'zoom-out', points, viewport)
+    expect(camera).toEqual(panned)
+    expect(applyEditorCameraAction(camera, 'fit', points, viewport)).toEqual(fitted)
   })
 
   it('fits a long road in the clear space on a short viewport', () => {

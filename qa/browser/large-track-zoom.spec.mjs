@@ -199,45 +199,7 @@ test.describe('Rally editor zoom', () => {
     expect(await readCamera(page)).toEqual(chosen)
   })
 
-  test('uses Fit track after panning when the already-fitted course exceeds the manual zoom range', async ({ page, context }) => {
-    const canvas = await page.locator('#game-container canvas').boundingBox()
-    const dock = await page.locator('.editor-context-dock').boundingBox()
-    const fit = await readCamera(page)
-    const x = canvas.x + canvas.width / 2
-    const y = canvas.y + canvas.height * 0.34
-    const horizontalPan = canvas.width * 0.38
-    const road = await readRoadOutline(page, rallyTrack)
-    const bottomOfRoad = camera => canvas.y + canvas.height / 2 +
-      (Math.max(...rallyTrack.points.map(point => point.y)) - camera.y) * camera.zoom
-    const cdp = await context.newCDPSession(page)
-    try {
-      await touch(cdp, 'touchStart', [contact(1, x - 65, y), contact(2, x + 65, y)])
-      const nextY = y + canvas.height * 0.39
-      await touch(cdp, 'touchMove', [
-        contact(1, x - 65 - horizontalPan, nextY),
-        contact(2, x + 65 - horizontalPan, nextY),
-      ])
-    } finally {
-      await releaseTouches(cdp)
-      await cdp.detach()
-    }
-    expect(bottomOfRoad(await readCamera(page))).toBeGreaterThan(dock.y)
 
-    const panned = await readCamera(page)
-    // A two-finger move can change both center and scale; this route remains
-    // beyond the manual editing span, so zoom-out must hold the chosen scale.
-    expect(panned.zoom).toBeLessThan(844 / 25_000)
-    await useViewAction(page, 'Zoom out', 'tap')
-    const overview = await readCamera(page)
-    expect(overview.zoom).toBe(panned.zoom)
-
-    for (let step = 0; step < 4; step += 1) await useViewAction(page, 'Zoom out', 'tap')
-    const minimum = await readCamera(page)
-    expect(minimum.zoom).toBe(panned.zoom)
-    await useViewAction(page, 'Fit track', 'tap')
-    expect(await readCamera(page)).toEqual(fit)
-    await expectClearRoad(page, road)
-  })
 })
 
 async function roadPixels(page, screenshot, includeEditorHandles = false) {

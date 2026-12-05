@@ -15,6 +15,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
     const cells = Array.from({ length: 20_000 }, (_, index) => ({
       column: index % 200, row: Math.floor(index / 200), kind: 'hill',
+      ...(index === 1 ? { level: 2 } : {}),
     }))
     const source = {
       ...createStarterTrack('legacy-large', 42),
@@ -70,6 +71,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     db.close()
     return {
       revision: before?.raceRevision, creator: before?.creator, terrainCells: before?.terrain.cells.length,
+      levels: [before?.terrain.cells[0]?.level ?? 1, before?.terrain.cells[1]?.level],
       committed, bytes, aborted, reason, absent, removed,
       overwrite, overwriteReason, preservedOriginal, preservedLocal,
       backupMatches: backup === raw, legacyRemoved: localStorage.getItem('trackforge-library-v2') === null,
@@ -77,7 +79,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     }
   })
   expect(result).toMatchObject({
-    revision: 77, creator: { id: 'qa-owner', name: 'QA Owner' }, terrainCells: 20_000,
+    revision: 77, creator: { id: 'qa-owner', name: 'QA Owner' }, terrainCells: 20_000, levels: [1, 2],
     committed: true, aborted: false, reason: 'AbortError', absent: true, removed: true,
     overwrite: false, overwriteReason: 'read_only_track', preservedOriginal: true, preservedLocal: true,
     backupMatches: true, legacyRemoved: true, scoresPreserved: true,
@@ -87,10 +89,11 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
   const persisted = await page.evaluate(async () => {
     const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
     const repo = await IndexedDbTrackRepository.open()
-    return repo.list().map(track => ({ id: track.id, revision: track.raceRevision }))
+    return repo.list().map(track => ({ id: track.id, revision: track.raceRevision,
+      levels: [track.terrain.cells[0]?.level ?? 1, track.terrain.cells[1]?.level] }))
   })
   expect(persisted).toHaveLength(8)
-  expect(persisted).toContainEqual({ id: 'legacy-large', revision: 77 })
+  expect(persisted).toContainEqual({ id: 'legacy-large', revision: 77, levels: [1, 2] })
   expect(persisted.map(track => track.id)).not.toContain('aborted')
   expect(persisted.map(track => track.id)).not.toContain('copy-0')
 })
