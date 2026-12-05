@@ -1,12 +1,8 @@
 import type Phaser from 'phaser'
-import {
-  drawMetallicReflection, METALLIC_ANGLE_STEP, METALLIC_DIRECTIONS, metallicReflectionFrame,
-} from '@/presentation/metallicVehicleFinish'
 import { createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
+import { vehicleMetallicFragment } from './vehicleMetallicShader'
 
-const FRAME_WIDTH = 192
-const COLUMNS = 6
-const PADDING = 1
+const MASK_WIDTH = 192
 
 export interface MetallicReflectionLight {
   readonly angle: number
@@ -15,67 +11,65 @@ export interface MetallicReflectionLight {
   readonly dynamic: boolean
 }
 
-/** One small atlas per staged metallic body and one pooled sprite per visible
- * metallic car. Switching direction updates UVs on the existing image. */
+interface Reflection {
+  readonly shader: Phaser.GameObjects.Shader
+  readonly direction: [number, number]
+  key: string
+}
+
+/** A shared mask per paint and a pooled, body-sized shader for each visible car. */
 export class VehicleMetallicReflections {
   private readonly textures = new Map<string, string>()
-  private readonly images: Phaser.GameObjects.Image[] = []
+  private readonly reflections: Reflection[] = []
   private used = 0
 
   constructor(private readonly scene: Phaser.Scene, private readonly light: MetallicReflectionLight) {}
 
   stage(paintKey: string, mask: HTMLCanvasElement): void {
     const key = paintKey + '-reflection'
-    const height = Math.max(1, Math.round(mask.height * FRAME_WIDTH / mask.width))
-    const strideX = FRAME_WIDTH + PADDING * 2
-    const strideY = height + PADDING * 2
-    const atlas = createVehiclePaintContext(COLUMNS * strideX, METALLIC_DIRECTIONS / COLUMNS * strideY)
-    const reducedMask = createVehiclePaintContext(FRAME_WIDTH, height)
-    reducedMask.drawImage(mask, 0, 0, FRAME_WIDTH, height)
-    const frame = createVehiclePaintContext(FRAME_WIDTH, height)
-    for (let i = 0; i < METALLIC_DIRECTIONS; i++) {
-      drawMetallicReflection(frame, reducedMask.canvas, i * METALLIC_ANGLE_STEP, this.light.night)
-      atlas.drawImage(frame.canvas, (i % COLUMNS) * strideX + PADDING, Math.floor(i / COLUMNS) * strideY + PADDING)
-    }
-    const texture = this.scene.textures.addCanvas(key, atlas.canvas)
-    if (!texture) throw new Error('Could not register metallic paint atlas: ' + paintKey)
+    const height = Math.max(1, Math.round(mask.height * MASK_WIDTH / mask.width))
+    const reducedMask = createVehiclePaintContext(MASK_WIDTH, height)
+    reducedMask.drawImage(mask, 0, 0, MASK_WIDTH, height)
+    if (!this.scene.textures.addCanvas(key, reducedMask.canvas)) throw new Error('Could not register metallic paint mask: ' + paintKey)
     this.textures.set(paintKey, key)
-    for (let i = 0; i < METALLIC_DIRECTIONS; i++) {
-      const x = (i % COLUMNS) * strideX + PADDING
-      const y = Math.floor(i / COLUMNS) * strideY + PADDING
-      if (!texture.add(String(i), 0, x, y, FRAME_WIDTH, height)) {
-        throw new Error('Could not register metallic paint frame: ' + key + '/' + i)
-      }
-    }
   }
 
-  beginFrame(): void {
-    this.used = 0
-  }
+  beginFrame(): void { this.used = 0 }
 
   draw(paintKey: string, body: Phaser.GameObjects.Image, depth: number): void {
     const key = this.textures.get(paintKey)
     if (!key) return
-    const frame = String(metallicReflectionFrame(body.rotation, this.light.angle))
-    let image = this.images[this.used++]
-    if (!image) {
-      image = this.scene.add.image(body.x, body.y, key, frame).setAlpha(this.light.strength)
-      this.images.push(image)
+    let item = this.reflections[this.used++]
+    if (!item) {
+      const direction: [number, number] = [1, 0]
+      const shader = this.scene.add.shader({
+        name: 'trackforge-metallic-paint', fragmentSource: vehicleMetallicFragment,
+        setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
+          setUniform('paintMask', 0)
+          setUniform('lightDirection', direction)
+          setUniform('aspect', shader.width / shader.height)
+          setUniform('strength', this.light.strength)
+          setUniform('night', Number(this.light.night))
+        },
+      }, body.x, body.y, body.displayWidth, body.displayHeight, [key])
+      item = { shader, direction, key }
+      this.reflections.push(item)
     }
-    if (image.texture.key !== key) image.setTexture(key, frame)
-    else if (image.frame.name !== frame) image.setFrame(frame)
-    if (image.depth !== depth) image.setDepth(depth)
-    image.setOrigin(body.originX, body.originY)
-      .setPosition(body.x, body.y).setRotation(body.rotation)
-      .setDisplaySize(body.displayWidth, body.displayHeight).setVisible(true)
+    if (item.key !== key) { item.shader.setTextures([key]); item.key = key }
+    const angle = this.light.angle - body.rotation
+    item.direction[0] = Math.cos(angle)
+    item.direction[1] = Math.sin(angle)
+    item.shader.setDepth(depth).setSize(body.displayWidth, body.displayHeight)
+      .setOrigin(body.originX, body.originY).setPosition(body.x, body.y)
+      .setRotation(body.rotation).setVisible(true)
   }
 
   endFrame(): void {
-    for (let i = this.used; i < this.images.length; i++) this.images[i]?.setVisible(false)
+    for (let i = this.used; i < this.reflections.length; i++) this.reflections[i]?.shader.setVisible(false)
   }
 
   destroy(): void {
-    for (const image of this.images.splice(0)) image.destroy()
+    for (const item of this.reflections.splice(0)) item.shader.destroy()
     for (const key of this.textures.values()) this.scene.textures.remove(key)
     this.textures.clear()
   }
