@@ -252,6 +252,7 @@ export type AppCommand =
   | { readonly type: 'delete-track'; readonly id: TrackId }
   | { readonly type: 'confirm-track-delete'; readonly id: TrackId }
   | { readonly type: 'toggle-track-favorite'; readonly id: TrackId }
+  | { readonly type: 'set-track-tags'; readonly id: TrackId; readonly tags: readonly import('@/domain/track/trackDiscovery').TrackTagId[] }
   | { readonly type: 'import-track'; readonly content: string; readonly preserveUi?: boolean }
   | { readonly type: 'select-track-for-edit'; readonly id: TrackId }
   | { readonly type: 'select-track-for-race'; readonly id: TrackId }

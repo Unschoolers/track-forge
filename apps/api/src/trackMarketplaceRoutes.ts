@@ -90,7 +90,13 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
   const search = request.query.get('q')?.trim() ?? ''
   if (search.length > 128) throw new HttpError(400, 'Search is too long.')
-  return response(200, await marketplace.list(userId, cursor, sort, search), origin)
+  const tags = request.query.getAll('tag')
+  if (tags.length > 3 || tags.some(tag => !/^[a-z][a-z-]*$/.test(tag))) throw new HttpError(400, 'Invalid track tag filter.')
+  const duration = request.query.get('duration') ?? undefined
+  if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
+  const environment = request.query.get('environment') ?? undefined
+  return response(200, await marketplace.list(userId, cursor, sort, search,
+    { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(tags.length ? { tags } : {}) }), origin)
 }
 
 async function castTrackVote(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {

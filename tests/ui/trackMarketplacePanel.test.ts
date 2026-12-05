@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import type { CloudProgressPort, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
+import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Preferences } from '@/application/ports/storage'
@@ -15,8 +15,9 @@ import { createUiRuntime } from './uiRuntime'
 vi.mock('@/infrastructure/export/trackExport', () => ({ serializeSharedTrack: vi.fn(async () => 'signed track') }))
 afterEach(() => { document.body.replaceChildren(); vi.clearAllMocks() })
 
-const mine: PublicTrackListing = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', publishedAt: 1, isOwner: true, score: 0, myVote: 0 }
+const mine: PublicTrackListing = { trackId: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'My circuit', author: 'Julien', publishedAt: 1, isOwner: true, score: 0, myVote: 0, shortCode: 'A0Z19' }
 const other: PublicTrackListing = { ...mine, trackId: 'c'.repeat(64), name: 'Beach', author: 'Alex', isOwner: false,
+  shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'jumps'],
   preview: { environmentId: 'desert', closed: true, points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 500, y: 500 }] } }
 const ghost = { car: 'blue', laps: 2, time: 30, frames: [] } as unknown as CreatorGhostChallenge
 const track = { id: 'mine', name: 'My circuit', origin: 'local' } as Track
@@ -25,7 +26,7 @@ function fixture() {
   let listing: PublicTrackListing = other
   const cloud = {
     snapshot: () => ({ userId: '123', trackBackupsAllowed: true }),
-    listPublicTracks: vi.fn(async (_cursor?: string, _sort?: PublicTrackSort, search = '') => ({ items: [mine, listing].filter(item => (item.name + ' ' + item.author).toLowerCase().includes(search.toLowerCase())) })),
+    listPublicTracks: vi.fn(async (_cursor?: string, _sort?: PublicTrackSort, search = '', _filters?: PublicTrackFilters) => ({ items: [mine, listing].filter(item => (item.name + ' ' + item.author).toLowerCase().includes(search.toLowerCase())) })),
     findPublicTrack: vi.fn<() => Promise<PublicTrackListing | null>>(async () => null),
     publishPublicTrack: vi.fn(async () => mine),
     unpublishPublicTrack: vi.fn(async () => {}),
@@ -53,12 +54,12 @@ function browse() {
   document.body.append(root)
   return { root, cloud, importCopy }
 }
-function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true, existing = false) {
+function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true, existing = false, onPublishedCode?: (code: string) => void) {
   const { cloud, client } = fixture()
   if (existing) cloud.findPublicTrack.mockResolvedValue(mine)
   const close = () => root.remove()
   const root = createTrackPublicationModal(client, track, close, savedGhost,
-    { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' })
+    { ready, code: ready ? 'ready' : 'open-loop', message: ready ? 'Ready' : 'Close the circuit' }, onPublishedCode)
   document.body.append(root)
   return { root, cloud }
 }
@@ -66,22 +67,25 @@ function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true
 it('automatically browses public tracks and shows author and votes instead of publishing controls', async () => {
   const { root, cloud } = browse()
   await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
-  expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top', '')
+  expect(cloud.listPublicTracks).toHaveBeenCalledWith(undefined, 'top', '', {})
   expect(root.textContent).toContain('Alex')
+  expect(root.textContent).toContain('#A0Z19')
+  expect(root.textContent).toContain('01:13.500 · medium')
+  expect(root.textContent).toContain('Technical · Jumps')
   expect(root.querySelectorAll('.track-list > .track-card')).toHaveLength(2)
   expect(root.querySelector('.track-card .track-preview-route')?.getAttribute('d')).toBe('M 0 0L 1000 0L 500 500 Z'.replaceAll('L', ' L'))
   expect(root.querySelector('.track-card .track-environment-dot[data-environment="desert"]')).not.toBeNull()
   expect(root.querySelector('.track-card .track-card-name')?.textContent).toBe('My circuit')
   expect(root.querySelector('.market-preview-unavailable')).not.toBeNull()
   expect(cloud.downloadPublicTrack).not.toHaveBeenCalled()
-  expect(root.querySelector('select')).toBeNull()
+  expect(root.querySelectorAll('.market-filter')).toHaveLength(2)
   expect(root.querySelector('[data-action="publication-publish"]')).toBeNull()
   expect(control(root, 'market-vote-up-' + mine.trackId).disabled).toBe(true)
   expect(root.querySelector('[data-action="market-download-' + mine.trackId + '"]')).toBeNull()
   expect(root.textContent).toContain('Published by you')
   await vi.waitFor(() => expect(control(root, 'market-sort-new').disabled).toBe(false))
   control(root, 'market-sort-new').click()
-  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'new', ''))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'new', '', {}))
 })
 
 it('sets, reverses and withdraws one vote, updating the score after server acknowledgement', async () => {
@@ -102,12 +106,58 @@ it('sets, reverses and withdraws one vote, updating the score after server ackno
   expect(cloud.votePublicTrack).toHaveBeenLastCalledWith(other.trackId, other.revision, 0)
 })
 
+it('applies discovery filters to the server request and resets cursor history', async () => {
+  const { root, cloud } = browse()
+  cloud.listPublicTracks.mockImplementation(async (cursor, _sort, _search, _filters) => ({ items: [other], ...(!cursor ? { cursor: 'page-2' } : {}) }))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenCalled())
+  await vi.waitFor(() => expect(control(root, 'market-filter-environment').disabled).toBe(false))
+  control(root, 'market-more').click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Page 2'))
+  const environment = root.querySelector<HTMLSelectElement>('[data-action="market-filter-environment"]')
+  const duration = root.querySelector<HTMLSelectElement>('[data-action="market-filter-duration"]')
+  const tag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-technical"]')
+  const secondTag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-jumps"]')
+  const thirdTag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-bridges"]')
+  const fourthTag = root.querySelector<HTMLInputElement>('[data-action="market-filter-tag-off-road"]')
+  if (!environment || !duration || !tag || !secondTag || !thirdTag || !fourthTag) throw new Error('Missing discovery filters')
+  environment.value = 'desert'
+  environment.dispatchEvent(new Event('change', { bubbles: true }))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert' }))
+  expect(root.textContent).toContain('Page 1')
+  await vi.waitFor(() => expect(environment.disabled).toBe(false))
+  duration.value = 'medium'
+  duration.dispatchEvent(new Event('change', { bubbles: true }))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert', duration: 'medium' }))
+  await vi.waitFor(() => expect(duration.disabled).toBe(false))
+  tag.checked = true
+  tag.dispatchEvent(new Event('change', { bubbles: true }))
+  secondTag.checked = true
+  secondTag.dispatchEvent(new Event('change', { bubbles: true }))
+  await vi.waitFor(() => expect(secondTag.disabled).toBe(false))
+  thirdTag.checked = true
+  thirdTag.dispatchEvent(new Event('change', { bubbles: true }))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { environment: 'desert', duration: 'medium', tag: ['technical', 'jumps', 'bridges'] }))
+  expect(fourthTag.disabled).toBe(true)
+})
+
+it('normalizes a displayed code search with a leading hash and lowercase letters', async () => {
+  const { root, cloud } = browse()
+  await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
+  await vi.waitFor(() => expect(control(root, 'market-search-toggle').disabled).toBe(false))
+  control(root, 'market-search-toggle').click()
+  const search = root.querySelector<HTMLInputElement>('[data-action="market-search-input"]')
+  if (!search) throw new Error('Missing search input')
+  search.value = '#a0z19'
+  control(root, 'market-search-submit').click()
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'A0Z19', {}))
+})
+
 it('downloads through the existing import path and ignores a late response after close', async () => {
   const { root, cloud, importCopy } = browse()
   const download = 'market-download-' + other.trackId
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   control(root, download).click()
-  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function)))
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function), 'A0Z19'))
   await vi.waitFor(() => expect(control(root, download).disabled).toBe(false))
   let finish!: (item: PublicTrackListing & { content: string }) => void
   cloud.downloadPublicTrack.mockImplementation(() => new Promise(resolve => { finish = resolve }))
@@ -131,7 +181,7 @@ it('keeps the filtered second page, focus and scroll through a deferred failed i
   if (!search) throw new Error('Missing search input')
   search.value = 'alex'
   search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex'))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', {}))
   await vi.waitFor(() => expect(control(root, 'market-more').disabled).toBe(false))
   control(root, 'market-more').click()
   await vi.waitFor(() => expect(root.textContent).toContain('Page 2'))
@@ -214,7 +264,8 @@ it.each([
   { label: 'Publish track', existing: false },
   { label: 'Update publication', existing: true },
 ])('closes after the server acknowledges "$label"', async ({ label, existing }) => {
-  const { root, cloud } = publication(ghost, true, existing)
+  const publishedCode = vi.fn()
+  const { root, cloud } = publication(ghost, true, existing, publishedCode)
   let acknowledge!: (listing: PublicTrackListing) => void
   cloud.publishPublicTrack.mockReturnValueOnce(new Promise(resolve => { acknowledge = resolve }))
   await vi.waitFor(() => expect(control(root, 'publication-accept-rules').disabled).toBe(false))
@@ -230,6 +281,19 @@ it.each([
   expect(publish.disabled).toBe(true)
   acknowledge(mine)
   await vi.waitFor(() => expect(root.isConnected).toBe(false))
+  expect(publishedCode).toHaveBeenCalledWith('A0Z19')
+})
+
+it('forwards a server-issued code from existing status and successful publication', async () => {
+  const publishedCode = vi.fn()
+  const { root, cloud } = publication(ghost, true, true, publishedCode)
+  await vi.waitFor(() => expect(publishedCode).toHaveBeenCalledWith('A0Z19'))
+  cloud.publishPublicTrack.mockResolvedValueOnce({ ...mine, shortCode: 'Z9X81' })
+  const publish = control(root, 'publication-publish')
+  control(root, 'publication-accept-rules').click()
+  publish.click()
+  await vi.waitFor(() => expect(root.isConnected).toBe(false))
+  expect(publishedCode).toHaveBeenLastCalledWith('Z9X81')
 })
 
 it('keeps the publication dialog open with an error so the player can retry', async () => {
@@ -278,12 +342,12 @@ it('searches across the public catalog by creator and clears the search on close
   expect(input.hidden).toBe(false)
   input.value = 'alex'
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex'))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'alex', {}))
   await vi.waitFor(() => expect(root.querySelectorAll('.track-card')).toHaveLength(1))
   expect(root.textContent).toContain('Beach')
   await vi.waitFor(() => expect(control(root, 'market-search-toggle').disabled).toBe(false))
   control(root, 'market-search-toggle').click()
-  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', ''))
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', {}))
   await vi.waitFor(() => expect(root.querySelectorAll('.track-card')).toHaveLength(2))
 })
 
@@ -303,7 +367,7 @@ it('replaces page tiles rather than accumulating thousands of cards', async () =
   await vi.waitFor(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 2'))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)
   expect(root.querySelector('.track-card-name')?.textContent).toBe('Circuit 25')
-  expect(listPublicTracks).toHaveBeenLastCalledWith('25', 'top', '')
+  expect(listPublicTracks).toHaveBeenLastCalledWith('25', 'top', '', {})
   control(root, 'market-previous').click()
   await vi.waitFor(() => expect(root.querySelector('.market-page-label')?.textContent).toBe('Page 1'))
   expect(root.querySelectorAll('.track-card')).toHaveLength(25)

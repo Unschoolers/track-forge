@@ -14,6 +14,7 @@ import { isSeededTrack, type TrackCreator } from '@/domain/track/trackCreator'
 import { allocateUniqueTrackName } from '@/application/library/uniqueTrackName'
 import { DEFAULT_TRACK_ENVIRONMENT_ID } from '@/domain/track/trackEnvironment'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
+import { normalizeTrackTags, MAX_TRACK_TAGS } from '@/domain/track/trackDiscovery'
 
 export type TrackMutationResult =
   | { readonly ok: true; readonly track: Track }
@@ -63,7 +64,7 @@ export class TrackLibraryService {
     return this.persist(track, 'Track could not be saved.')
   }
 
-  importShared(source: Track): Persistence<TrackMutationResult> {
+  importShared(source: Track, trustedShortCode?: string): Persistence<TrackMutationResult> {
     // The read-only original gets a separate library entry and race records.
     const now = this.dependencies.now()
     const name = allocateUniqueTrackName(
@@ -72,8 +73,10 @@ export class TrackLibraryService {
     )
     const id = this.dependencies.createId()
     if (this.dependencies.trackStore.find(id)) return { ok: false, message: 'Shared track could not be saved.' }
+    const { shortCode: untrustedShortCode, ...course } = source
+    void untrustedShortCode
     const track: Track = {
-      ...source, id, name, origin: 'imported',
+      ...course, ...(trustedShortCode ? { shortCode: trustedShortCode } : {}), id, name, origin: 'imported',
       createdAt: now, updatedAt: now, raceRevision: now,
     }
     return this.persist(track, 'Shared track could not be saved.')
@@ -87,10 +90,11 @@ export class TrackLibraryService {
     if (id === source.id || this.dependencies.trackStore.find(id)) {
       return { ok: false, message: 'Track copy could not be saved.' }
     }
-    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, ...course } = source
+    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, shortCode, ...course } = source
     void signedSource
     void signedChallengeSource
     void creatorChallenge
+    void shortCode
     const copyCreator = creator ?? (isSharedTrack(source) ? undefined : sourceCreator)
     const now = this.dependencies.now()
     const copy: Track = {
@@ -131,8 +135,9 @@ export class TrackLibraryService {
       this.dependencies.trackStore.list().map(track => track.name),
     )
     // Omit the seeded creator instead of accidentally inheriting system credit.
-    const { creator: systemCreator, ...sourceWithoutCreator } = source
+    const { creator: systemCreator, shortCode: untrustedShortCode, ...sourceWithoutCreator } = source
     void systemCreator
+    void untrustedShortCode
     const copy: Track = {
       ...sourceWithoutCreator,
       id: this.dependencies.createId(),
@@ -173,6 +178,18 @@ export class TrackLibraryService {
       updatedAt: this.dependencies.now(),
     }
     return this.persist(track, 'Track could not be saved.')
+  }
+
+  setTags(id: TrackId, values: unknown): Persistence<TrackMutationResult> {
+    const existing = this.dependencies.trackStore.find(id)
+    if (!existing) return { ok: false, message: 'Track unavailable.' }
+    if (isSharedTrack(existing) || isSeededTrack(existing)) return { ok: false, message: 'This track’s tags are read-only.' }
+    const tags = normalizeTrackTags(values)
+    if (!Array.isArray(values) || tags.length !== values.length || tags.length > MAX_TRACK_TAGS) {
+      return { ok: false, message: `Choose up to ${MAX_TRACK_TAGS} supported tags.` }
+    }
+    const track: Track = { ...existing, tags, updatedAt: this.dependencies.now() }
+    return this.persist(track, 'Track tags could not be saved.')
   }
 
   delete(id: TrackId): Persistence<boolean> {

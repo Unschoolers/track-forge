@@ -11,6 +11,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { iconAction } from '@/ui/components/trackActionButton'
 import { createTrackCardCopy, createTrackPreview } from '@/ui/modals/trackPreview'
+import { TRACK_TAGS, classifyGhostDuration, type TrackTagId } from '@/domain/track/trackDiscovery'
 
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
@@ -21,6 +22,8 @@ export interface TrackLibraryActions {
   readonly selectForEdit: (id: TrackId) => void
   readonly selectForRace: (id: TrackId) => void
   readonly toggleFavorite: (id: TrackId) => void
+  readonly setTags?: (id: TrackId, tags: readonly TrackTagId[]) => void
+  readonly ghostTime?: (track: Track) => number | undefined
   readonly delete: (track: Track) => void
 }
 
@@ -30,6 +33,10 @@ export interface TrackLibraryViewState {
   readonly filter: 'all' | 'favorites'
   readonly scope?: 'all' | 'mine' | 'downloaded'
   readonly scrollTop?: number
+  readonly environment?: string
+  readonly ghostDuration?: 'all' | 'short' | 'medium' | 'long'
+  readonly tags?: readonly TrackTagId[]
+  readonly page?: number
 }
 
 /** Capture the library's user-facing view without making its markup host policy. */
@@ -47,6 +54,10 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
         ? 'mine'
         : 'all',
     scrollTop: modal.querySelector<HTMLElement>('.modal-body')?.scrollTop ?? 0,
+    environment: modal.querySelector<HTMLSelectElement>('.track-library-environment')?.value ?? 'all',
+    ghostDuration: (modal.querySelector<HTMLSelectElement>('.track-library-ghost-duration')?.value as TrackLibraryViewState['ghostDuration']) ?? 'all',
+    tags: [...modal.querySelectorAll<HTMLButtonElement>('.track-library-tag-filter[aria-pressed="true"]')].map(tag => tag.dataset.tag as TrackTagId),
+    page: Number(modal.querySelector<HTMLElement>('.track-list')?.dataset.page ?? 0),
   }
 }
 
@@ -68,6 +79,12 @@ export function orderLibraryTracks(tracks: readonly Track[], favoriteIds: readon
     b.updatedAt - a.updatedAt ||
     a.name.localeCompare(b.name),
   )
+}
+
+function formatGhostTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const remainder = (seconds % 60).toFixed(1).padStart(4, '0')
+  return `${minutes}:${remainder}`
 }
 
 export function createTrackLibraryModal(
@@ -148,6 +165,53 @@ export function createTrackLibraryModal(
   libraryContent.append(toolbar, list)
   let activeFilter: 'all' | 'favorites' = initialFilter
   let activeScope: 'all' | 'mine' | 'downloaded' = initialScope
+  let activeEnvironment = initialViewState?.environment ?? 'all'
+  let activeDuration = initialViewState?.ghostDuration ?? 'all'
+  let activeTags = new Set<TrackTagId>(initialViewState?.tags ?? [])
+  let activePage = initialViewState?.page ?? 0
+  const environmentFilter = document.createElement('select')
+  environmentFilter.className = 'track-library-environment'
+  environmentFilter.setAttribute('aria-label', 'Filter by environment')
+  const environments = [...new Set([...state.tracks, ...OFFICIAL_TRACKS].map(track => normalizeTrackEnvironmentId(track.environmentId)))]
+  environmentFilter.append(new Option('All environments', 'all'), ...environments.map(id => new Option(id.replaceAll('-', ' '), id)))
+  environmentFilter.value = environments.includes(activeEnvironment as typeof environments[number]) ? activeEnvironment : 'all'
+  activeEnvironment = environmentFilter.value
+  const durationFilter = document.createElement('select')
+  durationFilter.className = 'track-library-ghost-duration'
+  durationFilter.setAttribute('aria-label', 'Filter by ghost duration')
+  for (const [value, label] of [['all', 'Any ghost'], ['short', 'Short · under 60s'], ['medium', 'Medium · 60–180s'], ['long', 'Long · over 180s']] as const) durationFilter.add(new Option(label, value))
+  durationFilter.value = activeDuration
+  const tagFilters = element('div', 'track-library-tags')
+  tagFilters.setAttribute('role', 'group')
+  tagFilters.setAttribute('aria-label', 'Filter by tags')
+  const tagButtons = TRACK_TAGS.map(tag => {
+    const control = button(tag.label, `library-tag-${tag.id}`, () => {
+      if (activeTags.has(tag.id)) activeTags.delete(tag.id)
+      else activeTags.add(tag.id)
+      activePage = 0
+      updateTagFilters()
+      renderTracks()
+    }, 'track-library-filter-button track-library-tag-filter')
+    control.dataset.tag = tag.id
+    control.setAttribute('aria-pressed', String(activeTags.has(tag.id)))
+    return control
+  })
+  const updateTagFilters = () => tagButtons.forEach(control => {
+    const selected = activeTags.has(control.dataset.tag as TrackTagId)
+    control.classList.toggle('active', selected)
+    control.setAttribute('aria-pressed', String(selected))
+  })
+  tagFilters.append(...tagButtons)
+  environmentFilter.addEventListener('change', () => { activeEnvironment = environmentFilter.value; activePage = 0; renderTracks() })
+  durationFilter.addEventListener('change', () => { activeDuration = durationFilter.value as NonNullable<TrackLibraryViewState['ghostDuration']>; activePage = 0; renderTracks() })
+  const pager = element('nav', 'track-library-pager')
+  pager.setAttribute('aria-label', 'Track pages')
+  const previousPage = button('Previous', 'library-page-previous', () => { activePage = Math.max(0, activePage - 1); renderTracks() })
+  const pageLabel = element('span', 'track-library-page-label')
+  const nextPage = button('Next', 'library-page-next', () => { activePage += 1; renderTracks() })
+  pager.append(previousPage, pageLabel, nextPage)
+  list.dataset.page = String(activePage)
+  toolbar.append(environmentFilter, durationFilter, tagFilters)
   const updateScope = () => {
     for (const [control, scope] of [[allFilter, 'all'], [mineFilter, 'mine'], [downloadedFilter, 'downloaded']] as const) {
       const selected = activeScope === scope
@@ -157,6 +221,7 @@ export function createTrackLibraryModal(
   }
   const setScope = (next: 'all' | 'mine' | 'downloaded') => {
     activeScope = next
+    activePage = 0
     if (next === 'all') {
       activeFilter = 'all'
       favoritesFilter.classList.remove('active')
@@ -167,6 +232,7 @@ export function createTrackLibraryModal(
   }
   const setFilter = (next: 'all' | 'favorites') => {
     activeFilter = next
+    activePage = 0
     favoritesFilter.classList.toggle('active', next === 'favorites')
     favoritesFilter.setAttribute('aria-pressed', String(next === 'favorites'))
     renderTracks()
@@ -185,6 +251,10 @@ export function createTrackLibraryModal(
 
     const preview = createTrackPreview(path, track.points[0], track.environmentId)
     const copy = createTrackCardCopy(track.name, track.creator?.name ?? (official ? 'Track Forge' : 'Unknown creator'), normalizeTrackEnvironmentId(track.environmentId))
+    if (track.shortCode) copy.append(element('span', 'track-card-code', `#${track.shortCode}`))
+    const ghostTime = track.creatorChallenge?.time ?? actions.ghostTime?.(track)
+    if (ghostTime !== undefined) copy.append(element('span', 'track-card-ghost-time', `GHOST · ${formatGhostTime(ghostTime)}`))
+    if (track.tags?.length) copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
     if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
     if (!validation.ready) {
       const status = element('span', 'track-card-unavailable',
@@ -232,6 +302,24 @@ export function createTrackLibraryModal(
         remove.setAttribute('aria-label', `Delete ${track.name}`)
         menu.append(remove)
       }
+      if (!race && !readOnly && !official && actions.setTags) {
+        const tagEditor = element('div', 'track-tag-editor')
+        tagEditor.setAttribute('role', 'group')
+        tagEditor.setAttribute('aria-label', `Tags for ${track.name}`)
+        for (const tag of TRACK_TAGS) {
+          const chosen = track.tags?.includes(tag.id) ?? false
+          const toggle = button(tag.label, `tag-${track.id}-${tag.id}`, () => {
+            const tags = new Set(track.tags ?? [])
+            if (tags.has(tag.id)) tags.delete(tag.id)
+            else if (tags.size < 3) tags.add(tag.id)
+            else return
+            actions.setTags?.(track.id, [...tags])
+          }, 'track-library-filter-button track-card-tag-option')
+          toggle.setAttribute('aria-pressed', String(chosen))
+          tagEditor.append(toggle)
+        }
+        menu.append(tagEditor)
+      }
       if (menu.childElementCount) {
         trigger.addEventListener('click', () => {
           for (const openMenu of list.querySelectorAll<HTMLDetailsElement>('.track-card-overflow[open]')) {
@@ -251,15 +339,30 @@ export function createTrackLibraryModal(
   const libraryTracks = race ? [...state.tracks, ...OFFICIAL_TRACKS] : state.tracks
   const renderTracks = () => {
     const query = search.value.trim().toLocaleLowerCase()
-    const tracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds).filter(track => {
+    const filteredTracks = orderLibraryTracks(libraryTracks, state.preferences.favoriteTrackIds).filter(track => {
       if (activeScope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
       if (activeScope === 'downloaded' && !isSharedTrack(track)) return false
       if (activeFilter === 'favorites' && !favorites.has(track.id)) return false
+      if (activeEnvironment !== 'all' && normalizeTrackEnvironmentId(track.environmentId) !== activeEnvironment) return false
+      if (activeTags.size && ![...activeTags].every(tag => track.tags?.includes(tag))) return false
+      if (activeDuration !== 'all') {
+        const creatorGhost = track.creatorChallenge?.time
+        const localGhost = (state.scoresByTrack[track.id] ?? []).reduce<number | undefined>((best, record) => best === undefined || record.time < best ? record.time : best, undefined)
+        if (classifyGhostDuration(creatorGhost ?? localGhost) !== activeDuration) return false
+      }
       if (!query) return true
-      return `${track.name} ${track.creator?.name ?? ''}`.toLocaleLowerCase().includes(query)
+      return `${track.shortCode ?? ''} ${track.name} ${track.creator?.name ?? ''}`.toLocaleLowerCase().includes(query)
     })
+    const pageSize = 32
+    const pageCount = Math.max(1, Math.ceil(filteredTracks.length / pageSize))
+    activePage = Math.min(activePage, pageCount - 1)
+    const tracks = filteredTracks.slice(activePage * pageSize, (activePage + 1) * pageSize)
     list.replaceChildren()
     count.textContent = `${tracks.length} ${tracks.length === 1 ? 'circuit' : 'circuits'}`
+    list.dataset.page = String(activePage)
+    previousPage.disabled = activePage === 0
+    nextPage.disabled = activePage >= pageCount - 1
+    pageLabel.textContent = `${activePage + 1} / ${pageCount}`
     if (tracks.length === 0) {
       list.append(element('p', 'empty-state', libraryTracks.length === 0 ? 'No tracks saved yet.' : 'No circuits match this view.'))
       return
@@ -287,7 +390,7 @@ export function createTrackLibraryModal(
     void file.text().then(actions.importFile).catch(() => actions.importFile(''))
     fileInput.value = ''
   })
-  frame.body.append(libraryContent, fileInput)
+  frame.body.append(libraryContent, pager, fileInput)
   if (!race) {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),

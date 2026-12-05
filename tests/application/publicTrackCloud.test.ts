@@ -20,15 +20,15 @@ it('publishes authenticated content and rejects an acknowledgement with the wron
   await expect(client.publishPublicTrack('local-1', content, '2026-12-03')).rejects.toThrow('checksum')
 })
 
-it('lists validated listings and downloads only content matching the advertised digest', async () => {
+it('lists discovery metadata and downloads only content matching the advertised digest', async () => {
   const fetcher = vi.fn<typeof fetch>(async () => account())
   const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
   await client.signIn()
-  fetcher.mockResolvedValueOnce(Response.json({ items: [await listing()], cursor: 'next' }))
-  await expect(client.listPublicTracks('previous')).resolves.toMatchObject({ items: [{ trackId: digestId }], cursor: 'next' })
+  fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'jumps'] }], cursor: 'next' }))
+  await expect(client.listPublicTracks('previous')).resolves.toMatchObject({ items: [{ trackId: digestId, shortCode: 'A0Z19', ghostTime: 73.5, tags: ['technical', 'jumps'] }], cursor: 'next' })
   expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?cursor=previous', expect.anything())
-  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), isOwner: false, content }))
-  await expect(client.downloadPublicTrack(digestId)).resolves.toMatchObject({ content })
+  fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), isOwner: false, shortCode: 'A0Z19', content }))
+  await expect(client.downloadPublicTrack(digestId)).resolves.toMatchObject({ content, shortCode: 'A0Z19' })
   fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), isOwner: false, content: 'tampered' }))
   await expect(client.downloadPublicTrack(digestId)).rejects.toThrow('checksum')
 })
@@ -76,13 +76,23 @@ it('validates bounded catalog previews without downloading track content', async
   await expect(client.listPublicTracks()).rejects.toThrow('Invalid catalog preview point')
 })
 
-it('passes search and sort to the API and rejects owned download responses', async () => {
+it('encodes search, sort and discovery filters in the API query and rejects owned downloads', async () => {
   const fetcher = vi.fn<typeof fetch>(async () => account())
   const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
   await client.signIn()
   fetcher.mockResolvedValueOnce(Response.json({ items: [] }))
-  await client.listPublicTracks(undefined, 'top', 'Harbor & Alex')
-  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?sort=top&q=Harbor+%26+Alex', expect.anything())
+  await client.listPublicTracks(undefined, 'top', 'A0Z19', { environment: 'desert', duration: 'medium', tag: ['high-speed', 'jumps'] })
+  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/tracks/public?sort=top&q=A0Z19&environment=desert&duration=medium&tag=high-speed&tag=jumps', expect.anything())
   fetcher.mockResolvedValueOnce(Response.json({ ...(await listing()), content }))
   await expect(client.downloadPublicTrack(digestId)).rejects.toThrow('own publication')
+})
+
+it('rejects malformed server-issued discovery metadata', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => account())
+  const client = new CloudProgressClient('https://game.example/api', identity(), fetcher)
+  await client.signIn()
+  for (const metadata of [{ shortCode: 'lower' }, { ghostTime: 0 }, { tags: ['technical', 'technical'] }, { tags: ['made-up'] }]) {
+    fetcher.mockResolvedValueOnce(Response.json({ items: [{ ...(await listing()), ...metadata }] }))
+    await expect(client.listPublicTracks()).rejects.toThrow('discovery metadata')
+  }
 })

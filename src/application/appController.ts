@@ -49,6 +49,7 @@ import { parseSharedTrackImport } from '@/application/library/trackImport'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
+import { isTrackShortCode, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type {
   AppCommand,
@@ -357,15 +358,29 @@ export class AppController {
   }
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void> {
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
       const account = cloud?.snapshot()
       return Boolean(account?.userId === owner && account.trackBackupsAllowed && cloud?.accountEpoch?.() === epoch)
     }
-    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent())
+    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent(), undefined, shortCode)
     if (!result.ok) throw new Error(result.message)
     if (!this.destroyed && sameAccount() && isCurrent()) this.update({ ...this.state, ...this.librarySnapshot() })
+  }
+
+  persistPublishedShortCode(id: TrackId, shortCode: string): void {
+    if (!isTrackShortCode(shortCode) || isSeededTrack(this.library.select(id)) || isSharedTrack(this.library.select(id))) return
+    const track = this.library.select(id)
+    if (!track || track.shortCode === shortCode) return
+    this.completePersistence(this.dependencies.trackStore.save({ ...track, shortCode }), saved => {
+      if (!saved) {
+        this.update({ ...this.state, notice: 'Published track code could not be saved on this device.' })
+        return
+      }
+      const tracks = this.library.list()
+      this.update({ ...this.state, tracks, ...(this.state.currentTrack?.id === id ? { currentTrack: { ...this.state.currentTrack, shortCode } } : {}) })
+    })
   }
 
   async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
@@ -402,11 +417,11 @@ export class AppController {
   }
 
   private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
-    onStart?: () => void): Promise<TrackMutationResult> {
+    onStart?: () => void, trustedShortCode?: string): Promise<TrackMutationResult> {
     await this.waitForImportAvailability()
     if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -421,7 +436,7 @@ export class AppController {
       }
       if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
-      return await this.library.importShared(track)
+      return await this.library.importShared(track, trustedShortCode)
     } finally {
       finishPersistence()
     }

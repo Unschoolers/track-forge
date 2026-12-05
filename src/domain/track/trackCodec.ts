@@ -167,6 +167,49 @@ function decodeLighting(item: Record<string, unknown>): Track['lighting'] {
   return isLightingMode(item.timeOfDay) ? item.timeOfDay : 'day'
 }
 
+function buildTrack(
+  item: Record<string, unknown>,
+  id: string,
+  now: number,
+  name: string,
+  points: readonly TrackPoint[],
+  trees: readonly Tree[],
+  tags: Track['tags'],
+  shortCode: Track['shortCode'],
+  creator: Track['creator'],
+  creatorChallenge: Track['creatorChallenge'],
+): Track {
+  return {
+    id: asTrackId(id),
+    name,
+    ...(tags ? { tags } : {}),
+    ...(shortCode ? { shortCode } : {}),
+    ...(creator ? { creator } : {}),
+    ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
+    ...(item.origin === 'imported' && typeof item.signedSource === 'string' &&
+      item.signedSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedSource: item.signedSource } : {}),
+    ...(item.origin === 'imported' && typeof item.signedChallengeSource === 'string' &&
+      item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedChallengeSource: item.signedChallengeSource } : {}),
+    version: 8,
+    points,
+    routeKind: normalizeRouteKind(item.routeKind),
+    ...(Array.isArray(item.recoveryCheckpoints) ? {
+      recoveryCheckpoints: normalizeRecoveryCheckpoints(item.recoveryCheckpoints),
+    } : {}),
+    ...(typeof item.autoCheckpoints === 'boolean' ? { autoCheckpoints: item.autoCheckpoints } : {}),
+    trees,
+    terrain: normalizeTerrain(item.terrain),
+    start: decodeStart(item.start),
+    environmentId: normalizeTrackEnvironmentId(item.environmentId),
+    scenery: normalizeSceneryProps(item.scenery),
+    ...(creatorChallenge ? { creatorChallenge } : {}),
+    ...(finite(item.raceRevision) && item.raceRevision >= 0 ? { raceRevision: item.raceRevision } : {}),
+    lighting: decodeLighting(item),
+    createdAt: finite(item.createdAt) ? item.createdAt : now,
+    updatedAt: finite(item.updatedAt) ? item.updatedAt : now,
+  }
+}
+
 export function decodeTrack(value: unknown, now: number): Track | undefined {
   const item = object(value)
   if (!item || typeof item.id !== 'string' || !item.id.trim() || !Array.isArray(item.points)) {
@@ -213,33 +256,16 @@ export function decodeTrack(value: unknown, now: number): Track | undefined {
   const creatorChallenge = item.creatorChallenge === undefined
     ? undefined : decodeCreatorGhostChallenge(item.creatorChallenge)
   if (item.creatorChallenge !== undefined && !creatorChallenge) return undefined
-  return {
-    id: asTrackId(item.id),
+  return buildTrack(
+    item,
+    item.id,
+    now,
     name,
-    ...(tags ? { tags } : {}),
-    ...(shortCode ? { shortCode } : {}),
-    ...(creator ? { creator } : {}),
-    ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
-    ...(item.origin === 'imported' && typeof item.signedSource === 'string' &&
-      item.signedSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedSource: item.signedSource } : {}),
-    ...(item.origin === 'imported' && typeof item.signedChallengeSource === 'string' &&
-      item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedChallengeSource: item.signedChallengeSource } : {}),
-    version: 8,
-    points: migratedPoints,
-    routeKind: normalizeRouteKind(item.routeKind),
-    ...(Array.isArray(item.recoveryCheckpoints) ? {
-      recoveryCheckpoints: normalizeRecoveryCheckpoints(item.recoveryCheckpoints),
-    } : {}),
-    ...(typeof item.autoCheckpoints === 'boolean' ? { autoCheckpoints: item.autoCheckpoints } : {}),
-    trees: trees.filter((tree) => tree !== undefined),
-    terrain: normalizeTerrain(item.terrain),
-    start: decodeStart(item.start),
-    environmentId: normalizeTrackEnvironmentId(item.environmentId),
-    scenery: normalizeSceneryProps(item.scenery),
-    ...(creatorChallenge ? { creatorChallenge } : {}),
-    ...(finite(item.raceRevision) && item.raceRevision >= 0 ? { raceRevision: item.raceRevision } : {}),
-    lighting: decodeLighting(item),
-    createdAt: finite(item.createdAt) ? item.createdAt : now,
-    updatedAt: finite(item.updatedAt) ? item.updatedAt : now,
-  }
+    migratedPoints,
+    trees.filter((tree): tree is Tree => tree !== undefined),
+    tags,
+    shortCode,
+    creator,
+    creatorChallenge,
+  )
 }
