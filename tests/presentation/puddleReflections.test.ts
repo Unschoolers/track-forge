@@ -4,6 +4,7 @@ import { planPuddleReflections, type ReflectionSource } from '@/presentation/pud
 
 const road = buildTrackGeometry({
   routeKind: 'point-to-point',
+  terrain: { cellSize: 32, cells: [] },
   points: [{ x: 0, y: 0, surface: 'street' }, { x: 600, y: 0, surface: 'street' }],
 })
 const source: ReflectionSource = { x: 300, y: 80, kind: 'tree-autumn', size: 124, rotation: .4 }
