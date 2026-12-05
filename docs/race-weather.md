@@ -63,3 +63,8 @@ Snow-only rotation, local offset (up to 13% of the sprite cell per axis), and op
 Snowstorm preloads a shared four-shape snow atlas and stamps it into the existing clipped road mask and scenery atlas variants. Placement remains seeded and baked once; no per-frame texture uploads or gameplay changes are introduced. The original artwork includes bright blue edge artifacts, so its appearance needs visual review on device.
 
 Ground snow uses the existing bounded visible-ground tile pool, with one cached transparent 256px tile per ground variant and lighting condition. Road deposits are larger and denser. Ground deposits render below terrain, road and scenery; this is static visual coverage and does not change grip. The ground layer adds one sprite per visible ground tile and cached textures; Android frame pacing and tile-edge appearance require device validation.
+
+
+### Restore accumulation coverage
+
+Authored image stamps are detail, not the sole snow coverage. Restore the pre-atlas feathered procedural base on the same clipped road and prop materials, with broader prop coverage. Ground tiles additionally bake four seeded, broad snow banks whose feathered support stays within each tile. All base deposits are drawn before the authored detail, into existing cached canvases; no new textures, sprites, render passes or per-frame drawing. Prop silhouettes remain source-atop clipped and road coverage still drives visual wheel powder. Clear, rain, physics and AI are unchanged. The existing native canvas fixture must check visible snow even with transparent detail artwork, plus broad ground coverage. Device appearance and performance remain to be measured.

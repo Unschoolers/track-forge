@@ -100,6 +100,39 @@ function verifySurfaceMaterials(snowImage) {
     wetOutside: Array.from(context.getImageData(0, 0, 1, 1).data) }
 }
 
+// Use a completely transparent atlas to isolate the procedural base. A
+// stamp-only implementation cannot pass these pixel-coverage assertions.
+function verifySnowBase(snowImage) {
+  const empty = document.createElement('canvas')
+  empty.width = snowImage.naturalWidth
+  empty.height = snowImage.naturalHeight
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const context = canvas.getContext('2d')
+  const area = { x: 0, y: 0, width: 256, height: 256 }
+  context.fillStyle = '#284830'
+  context.fillRect(64, 64, 128, 128)
+  context.globalCompositeOperation = 'source-atop'
+  applyMaterial(context, 'snow', area, { night: false, surface: 'prop', snowImage: empty })
+  const prop = context.getImageData(0, 0, 256, 256).data
+  let propSnow = 0
+  let propTransparent = 0
+  for (let i = 0; i < prop.length; i += 4) {
+    if (prop[i] > 150 && prop[i + 3] === 255) propSnow++
+    if (prop[i + 3] === 0) propTransparent++
+  }
+  context.globalCompositeOperation = 'source-over'
+  context.clearRect(0, 0, 256, 256)
+  applyMaterial(context, 'snow', area, { night: false, surface: 'ground', snowImage: empty })
+  const ground = context.getImageData(0, 0, 256, 256).data
+  let groundSnow = 0
+  for (let i = 3; i < ground.length; i += 4) {
+    if (ground[i] > 128) groundSnow++
+  }
+  return { propSnow, propTransparent, groundSnow }
+}
+
 export async function verifyStormRendering() {
   const snowImage = new Image()
   snowImage.src = '/src/assets/weather/snow-deposits.png'
@@ -139,6 +172,7 @@ export async function verifyStormRendering() {
                     maskRoad: sample(gl, 180, 160),
                     ...verifyNativeRain(this),
                     ...verifySurfaceMaterials(snowImage),
+                    ...verifySnowBase(snowImage),
                   }
                   resolve(result)
                 } catch (error) { reject(error) }
