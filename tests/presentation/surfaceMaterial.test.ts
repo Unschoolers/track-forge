@@ -8,7 +8,7 @@ describe('shared surface weathering', () => {
     const image = {} as CanvasImageSource
     applyMaterial(context, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'road', snowImage: image })
     expect(drawImage).toHaveBeenCalled()
-    expect(context.fillRect).toHaveBeenCalledBefore(drawImage)
+    expect(vi.mocked(context.fillRect).mock.invocationCallOrder[0]).toBeLessThan(drawImage.mock.invocationCallOrder[0]!)
     expect(drawImage.mock.calls.every(call => call[0] === image)).toBe(true)
     expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(4)
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
