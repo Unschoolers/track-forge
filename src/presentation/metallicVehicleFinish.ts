@@ -1,12 +1,4 @@
-export const METALLIC_DIRECTIONS = 24
-export const METALLIC_ANGLE_STEP = 2 * Math.PI / METALLIC_DIRECTIONS
 export const METALLIC_STUDIO_ANGLE = -1.15
-
-/** World-space illumination expressed as an azimuth on the rotating body. */
-export function metallicReflectionFrame(heading: number, lightAngle: number): number {
-  const index = Math.round((lightAngle - heading) / METALLIC_ANGLE_STEP)
-  return (index % METALLIC_DIRECTIONS + METALLIC_DIRECTIONS) % METALLIC_DIRECTIONS
-}
 
 /** Two banks of reflected sky and shadow. The mask is the same painted
  * footprint as the diffuse bitmap, including transparent edge coverage. */

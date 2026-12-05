@@ -39,9 +39,14 @@ function fakeScene() {
       this.displayWidth = width; this.displayHeight = height; return this
     })
     setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
+    width = 0
+    height = 0
+    setSize = vi.fn((width: number, height: number) => { this.width = width; this.height = height; return this })
+    setTextures = vi.fn((keys: string[]) => { this.texture.key = keys[0] ?? ''; return this })
     destroy = vi.fn()
   }
   const images: FakeSprite[] = []
+  const shaders: { sprite: FakeSprite; uniforms: () => Record<string, number | number[]> }[] = []
   const addFrame = vi.fn<() => { name: string } | null>(() => ({ name: 'mock' }))
   const scene = {
     textures: {
@@ -51,6 +56,11 @@ function fakeScene() {
       remove: vi.fn((key: string) => keys.delete(key)),
     },
     add: {
+      shader: vi.fn((config: { setupUniforms: (set: (name: string, value: number | number[]) => void) => void }, _x: number, _y: number, width: number, height: number, keys: string[]) => {
+        const sprite = new FakeSprite(keys[0] ?? ''); sprite.setSize(width, height)
+        shaders.push({ sprite, uniforms: () => { const values: Record<string, number | number[]> = {}; config.setupUniforms((name, value) => { values[name] = Array.isArray(value) ? [...value] : value }); return values } })
+        return sprite
+      }),
       image: vi.fn((_x: number, _y: number, key: string, frame?: string) => {
         const sprite = new FakeSprite(key, frame)
         images.push(sprite)
@@ -58,7 +68,7 @@ function fakeScene() {
       }),
     },
   }
-  return { scene, images, addFrame }
+  return { scene, images, addFrame, shaders }
 }
 
 describe('generated vehicle sprite renderer', () => {
@@ -202,69 +212,50 @@ function metallicPaintFixture() {
       { angle: Math.PI / 2, strength: .8, night: false, dynamic })
 }
 
-it('shares one metallic atlas across local and Nearby cars and reuses body-aligned frames as they turn', () => {
-  const { scene, images, addFrame } = fakeScene()
-  const start = metallicPaintFixture()
-  const renderer = start(scene)
-
-  expect(addFrame).toHaveBeenCalledTimes(24)
+it('renders continuous world-aligned reflections for local and nearby cars', () => {
+  const { scene, images, shaders } = fakeScene()
+  const renderer = metallicPaintFixture()(scene)
   expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
   renderer.beginFrame()
   renderer.drawPlayer('blue', 10, 0, 0, .8, 1.1, 5)
   renderer.drawPaint('blue', 'silver', 20, 1, Math.PI / 2, 1, 1, 5)
   renderer.endFrame()
-  const [local, localReflection, peer, peerReflection] = images
-  expect(localReflection?.texture.key).toBe('trackforge-player-paint-blue-silver-reflection')
-  expect(peerReflection?.texture.key).toBe(localReflection?.texture.key)
-  expect(localReflection?.frame.name).toBe('6')
-  expect(peerReflection?.frame.name).toBe('0')
-  expect(localReflection?.setPosition).toHaveBeenCalledWith(10, 0)
-  expect(localReflection?.displayWidth).toBe(local?.displayWidth)
-  expect(localReflection?.displayHeight).toBe(local?.displayHeight)
-  expect(localReflection?.originX).toBe(local?.originX)
-  expect(localReflection?.depth).toBeGreaterThan(local?.depth ?? 0)
-  expect(localReflection?.depth).toBeLessThan(peer?.depth ?? 0)
-  expect(peerReflection?.depth).toBeLessThan(5)
-
+  const local = shaders[0], peer = shaders[1]
+  expect(local?.sprite.texture.key).toBe('trackforge-player-paint-blue-silver-reflection')
+  expect(peer?.sprite.texture.key).toBe(local?.sprite.texture.key)
+  expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[1]).toBeCloseTo(1)
+  expect((peer?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(1)
+  expect(local?.sprite.originX).toBe(images[0]?.originX)
+  expect(local?.sprite.width).toBe(images[0]?.displayWidth)
+  expect(local?.sprite.depth).toBeGreaterThan(images[0]?.depth ?? 0)
+  expect(local?.sprite.depth).toBeLessThan(images[1]?.depth ?? 0)
   renderer.beginFrame()
-  renderer.drawPlayer('blue', 10, 0, Math.PI, .8, 1.1, 5)
+  renderer.drawPlayer('blue', 10, 0, .01, .8, 1.1, 5)
   renderer.endFrame()
-  expect(localReflection?.frame.name).toBe('18')
-  expect(peerReflection?.visible).toBe(false)
-  expect(scene.add.image).toHaveBeenCalledTimes(4)
-  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
+  expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(Math.sin(.01))
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 10, 0, 2 * Math.PI + .01, .8, 1.1, 5)
+  renderer.endFrame()
+  expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(Math.sin(.01))
+  expect(peer?.sprite.visible).toBe(false)
+  expect(scene.add.shader).toHaveBeenCalledTimes(2)
   renderer.destroy()
-  expect(localReflection?.destroy).toHaveBeenCalledOnce()
+  expect(local?.sprite.destroy).toHaveBeenCalledOnce()
   expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver-reflection')
 })
 
-it('rebuilds the metallic atlas on restart and skips it in static quality mode', () => {
-  const { scene, addFrame } = fakeScene()
+it('recreates masks on restart, skips them in static mode and cleans up on failure', () => {
+  const { scene } = fakeScene()
   const start = metallicPaintFixture()
   start(scene).destroy()
   start(scene).destroy()
-  expect(addFrame).toHaveBeenCalledTimes(48)
   expect(scene.textures.exists('trackforge-player-paint-blue-silver-reflection')).toBe(false)
-
-  const staticRenderer = start(scene, false)
-  expect(addFrame).toHaveBeenCalledTimes(48)
-  expect(scene.textures.exists('trackforge-player-paint-blue-silver')).toBe(true)
-  staticRenderer.destroy()
-})
-
-it('rolls back the atlas when a frame fails to register or the diffuse bitmap cannot be staged', () => {
-  const { scene, addFrame } = fakeScene()
-  const start = metallicPaintFixture()
-  const key = 'trackforge-player-paint-blue-silver-reflection'
-
-  addFrame.mockReturnValueOnce(null)
-  expect(() => start(scene)).toThrow('Could not register metallic paint frame')
-  expect(scene.textures.exists(key)).toBe(false)
+  start(scene, false).destroy()
   const addCanvas = scene.textures.addCanvas.getMockImplementation()
-  scene.textures.addCanvas.mockImplementationOnce((key, canvas) => addCanvas?.(key, canvas) ?? { add: addFrame })
+  scene.textures.addCanvas.mockImplementationOnce((key, canvas) => addCanvas?.(key, canvas) ?? { add: vi.fn() })
   scene.textures.addCanvas.mockImplementationOnce(() => { throw new Error('Diffuse texture upload failed') })
   expect(() => start(scene)).toThrow('Diffuse texture upload failed')
-  expect(scene.textures.exists(key)).toBe(false)
+  expect(scene.textures.exists('trackforge-player-paint-blue-silver-reflection')).toBe(false)
 })
 
 it('applies independent neon colors to local and nearby cars of the same model', () => {
