@@ -52,11 +52,13 @@ export async function hideCupContent(container: Container, boardId: string, entr
   const row = await readCupContent(container, boardId, entryId)
   if (!row) throw new HttpError(409, 'The reported Cup entry is no longer available.')
   if (row.moderated) return
+  const etag = row._etag
+  if (!etag) throw new Error('Cup record missing ETag.')
   if (cupRevision(row) !== revision) throw new HttpError(409, 'The reported Cup entry has changed.')
   try {
     // Preserve scores, standings and reward settlement; withhold only the submitted identity and replay.
     await withCosmosRetry(() => container.item(entryId, boardId).replace({ ...row, moderated: true },
-      { accessCondition: { type: 'IfMatch', condition: row._etag! } }))
+      { accessCondition: { type: 'IfMatch', condition: etag } }))
   } catch (error) {
     if (isPreconditionFailedError(error) || isNotFoundError(error)) throw new HttpError(409, 'The reported Cup entry has changed.')
     throw error
