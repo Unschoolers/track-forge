@@ -18,4 +18,13 @@ describe('wet road shader variants', () => {
     expect(high.match(/uniform vec4 light\d+;/g)).toHaveLength(16)
     expect(medium.match(/uniform vec4 light\d+;/g)).toHaveLength(6)
   })
+  it('samples actual scenery only when a reflection texture is available, without replacing existing lights', () => {
+    const withScenery = wetRoadFragment(true, 16, true)
+    const withoutScenery = wetRoadFragment(true, 16)
+    expect(withScenery).toContain('texture2D(sceneryReflection, reflectionUV)')
+    expect(withScenery).toContain('puddle * objectReflection.a')
+    expect(withScenery).toContain('reflectedBase + reflections * 1.28')
+    expect(withScenery.indexOf('mask.a < .01')).toBeLessThan(withScenery.indexOf('texture2D(sceneryReflection'))
+    expect(withoutScenery).not.toContain('sceneryReflection')
+  })
 })

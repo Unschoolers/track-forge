@@ -16,6 +16,11 @@ function makeTextures(scene) {
   normals.context.fillStyle = 'rgb(128,128,255)'
   normals.context.fillRect(0, 0, 768, 256)
   normals.refresh()
+  const reflection = scene.textures.createCanvas('test-scenery-reflection', 200, 200)
+  reflection.context.fillStyle = 'rgb(0,255,0)'
+  reflection.context.fillRect(20, 20, 40, 40)
+  reflection.context.fillRect(160, 0, 40, 100)
+  reflection.refresh()
 }
 
 function sample(gl, x, y) {
@@ -62,20 +67,22 @@ export async function verifyStormRendering() {
               makeTextures(this)
               this.add.shader({
                 name: 'test-wet-road-orientation',
-                fragmentSource: wetRoadFragment(false, 1),
+                fragmentSource: wetRoadFragment(false, 1, true),
                 setupUniforms: set => {
-                  set('roadMask', 0); set('roadNormals', 1)
+                  set('roadMask', 0); set('roadNormals', 1); set('sceneryReflection', 2)
                   set('worldOrigin', [0, 0]); set('worldExtent', [200, 200])
                   set('viewAxis', [0, 1]); set('time', 0)
-                  set('wetness', 1); set('night', 1); set('flash', 0)
+                  set('wetness', 1); set('night', 0); set('flash', 0)
                   set('light0', [100, 40, 39, -.95])
                 },
-              }, 100, 100, 200, 200, ['test-road-mask', 'test-road-normals'])
+              }, 100, 100, 200, 200, ['test-road-mask', 'test-road-normals', 'test-scenery-reflection'])
               this.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
                 try {
                   const gl = this.game.renderer.gl
                   const result = {
                     near: sample(gl, 100, 40),
+                    scenery: sample(gl, 40, 40),
+                    sceneryMirror: sample(gl, 40, 160),
                     mirrored: sample(gl, 100, 160),
                     maskGap: sample(gl, 180, 40),
                     maskRoad: sample(gl, 180, 160),

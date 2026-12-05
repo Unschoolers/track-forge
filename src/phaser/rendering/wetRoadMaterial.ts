@@ -3,13 +3,14 @@ import type { GraphicsQuality } from '@/application/ports/storage'
 import { weatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import type { Vector2 } from '@/domain/model'
+import type { Track, Vector2 } from '@/domain/model'
 import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { wetRoadFragment } from './wetRoadShader'
+import { createPuddleReflectionTexture } from './puddleReflectionTexture'
 import meadow from '@/assets/normal-maps/environments/meadow/roads.png?url&no-inline'
 import desert from '@/assets/normal-maps/environments/desert/roads.png?url&no-inline'
 import cityscape from '@/assets/normal-maps/environments/cityscape/roads.png?url&no-inline'
@@ -18,9 +19,9 @@ import kidsRoom from '@/assets/normal-maps/environments/kids-room/roads.png?url&
 const NORMALS = { grass: meadow, desert, cityscape, 'kids-room': kidsRoom } satisfies Record<TrackEnvironmentId, string>
 const normalKey = (environment: TrackEnvironmentId) => 'weather-road-normal-' + environment
 const QUALITY = {
-  high: { maskSize: 2048, lamps: 8, vehicles: 8 },
-  medium: { maskSize: 1024, lamps: 2, vehicles: 4 },
-  low: { maskSize: 512, lamps: 0, vehicles: 0 },
+  high: { maskSize: 2048, reflectionSize: 1024, lamps: 8, vehicles: 8 },
+  medium: { maskSize: 1024, reflectionSize: 512, lamps: 2, vehicles: 4 },
+  low: { maskSize: 512, reflectionSize: 0, lamps: 0, vehicles: 0 },
 } as const
 
 type Light = [number, number, number, number]
@@ -76,6 +77,7 @@ function nearbyLamps(lamps: readonly LampPost[], x: number, y: number, limit: nu
  * tile. Existing road atlases, material caches and gameplay stay untouched. */
 export class WetRoadMaterial {
   private readonly maskKey: string | undefined
+  private readonly reflectionKey: string | undefined
   private readonly shader: Phaser.GameObjects.Shader | undefined
   private readonly fallback: Phaser.GameObjects.Image | undefined
   private readonly lamps: readonly LampPost[]
@@ -87,7 +89,8 @@ export class WetRoadMaterial {
   private flash = 0
 
   constructor(private readonly scene: Phaser.Scene, geometry: TrackGeometry, environment: TrackEnvironmentId,
-    quality: GraphicsQuality, private readonly night: boolean, private readonly wetness: number) {
+    quality: GraphicsQuality, private readonly night: boolean, private readonly wetness: number,
+    track?: Pick<Track, 'trees' | 'scenery'>) {
     const useShader = quality !== 'low' && scene.game.renderer.type === Phaser.WEBGL
     this.config = QUALITY[useShader ? quality : 'low']
     this.lights = Array.from({ length: this.config.lamps + this.config.vehicles }, noLight)
@@ -110,20 +113,23 @@ export class WetRoadMaterial {
     }
     const normal = normalKey(environment)
     if (!scene.textures.exists(normal)) throw new Error('Missing bundled wet road normal map: ' + environment)
+    this.reflectionKey = track ? createPuddleReflectionTexture(scene, key + '-reflection', plan, geometry, track, environment, night, this.config.reflectionSize) : undefined
+    const textures = this.reflectionKey ? [key, normal, this.reflectionKey] : [key, normal]
     const size = [plan.extent.x, plan.extent.y]
     const origin = [plan.origin.x, plan.origin.y]
     this.shader = scene.add.shader({
       name: 'trackforge-wet-road-' + quality,
-      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length),
+      fragmentSource: wetRoadFragment(quality === 'high', this.lights.length, !!this.reflectionKey),
       setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
         setUniform('roadMask', 0); setUniform('roadNormals', 1)
+        if (this.reflectionKey) setUniform('sceneryReflection', 2)
         setUniform('worldOrigin', origin); setUniform('worldExtent', size)
         setUniform('viewAxis', this.viewAxis); setUniform('time', this.elapsed)
         setUniform('wetness', this.wetness); setUniform('night', Number(this.night))
         setUniform('flash', this.flash)
         for (const [i, light] of this.lights.entries()) setUniform('light' + i, light)
       },
-    }, x, y, plan.extent.x, plan.extent.y, [key, normal]).setDepth(depth)
+    }, x, y, plan.extent.x, plan.extent.y, textures).setDepth(depth)
   }
 
   render(x: number, y: number, rotation: number, elapsed: number, flash: number, vehicles: readonly VehicleLightTransform[]): void {
@@ -145,5 +151,6 @@ export class WetRoadMaterial {
     this.shader?.destroy()
     this.fallback?.destroy()
     if (this.maskKey) this.scene.textures.remove(this.maskKey)
+    if (this.reflectionKey) this.scene.textures.remove(this.reflectionKey)
   }
 }

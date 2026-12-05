@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
+import type { Track } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { lightningIntensity } from '@/presentation/raceWeather'
 import { WetRoadMaterial } from './wetRoadMaterial'
@@ -19,6 +20,7 @@ interface WeatherRenderOptions {
   readonly quality: GraphicsQuality
   readonly environment: TrackEnvironmentId
   readonly reducedMotion: boolean
+  readonly track?: Pick<Track, 'trees' | 'scenery'> | undefined
 }
 
 export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | undefined, geometry: TrackGeometry, options: WeatherRenderOptions): RaceWeatherRenderer | undefined {
@@ -41,7 +43,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
     this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
-    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness) : undefined
+    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness, options.track) : undefined
   }
 
   render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
