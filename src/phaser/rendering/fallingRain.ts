@@ -1,6 +1,6 @@
 import type Phaser from 'phaser'
 import type { GraphicsQuality } from '@/application/ports/storage'
-import { rainDrop } from '@/presentation/raceWeather'
+import { createRainRandom } from '@/presentation/raceWeather'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 
 const RAIN_TEXTURE = 'trackforge-weather-rain-v2'
@@ -40,7 +40,7 @@ interface RainLayer {
   readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter
   readonly profile: RainLayerProfile
   carry: number
-  index: number
+  readonly random: () => number
   seeded: boolean
 }
 
@@ -52,15 +52,22 @@ export class FallingRain {
 
   constructor(scene: Phaser.Scene, private readonly intensity: number, quality: GraphicsQuality, night: boolean) {
     const key = rainTexture(scene)
-    this.layers = RAIN_LAYERS[quality].map(profile => ({
-      profile, carry: 0, index: 0, seeded: false,
-      emitter: scene.add.particles(0, 0, key, {
-        emitting: false, maxAliveParticles: profile.maxAlive, reserve: profile.maxAlive,
-        radial: false, speedX: profile.speed * .19, speedY: { min: profile.speed * .9, max: profile.speed * 1.1 },
-        scale: { min: profile.scale * .8, max: profile.scale * 1.2 },
-        rotate: -11, alpha: profile.opacity * (night ? .84 : 1), lifespan: 1200,
-      }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),
-    }))
+    this.layers = RAIN_LAYERS[quality].map((profile, index) => {
+      // Each visual layer owns its sequence. Phaser's min/max emitter ops
+      // otherwise consume Math.random(), which is also the production race RNG.
+      const random = createRainRandom(0x9e3779b9 + index * 0x85ebca6b)
+      return {
+        profile, carry: 0, random, seeded: false,
+        emitter: scene.add.particles(0, 0, key, {
+          emitting: false, maxAliveParticles: profile.maxAlive, reserve: profile.maxAlive,
+          radial: false, speedX: profile.speed * .19,
+          speedY: () => profile.speed * (.85 + random() * .30),
+          scale: () => profile.scale * (.70 + random() * .60),
+          rotate: -11, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
+          lifespan: 1200,
+        }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),
+      }
+    })
   }
 
   render(camera: Phaser.Cameras.Scene2D.Camera, ratio: number, rotation: number, deltaSeconds: number): void {
@@ -72,12 +79,11 @@ export class FallingRain {
       const { emitter, profile } = layer
       emitter.setPosition(camera.scrollX + camera.width / 2, camera.scrollY + camera.height / 2)
         .setRotation(-rotation).setScale(ratio / Math.max(.001, camera.zoom))
-      emitter.setParticleLifespan((height + 100) / (profile.speed * .9) * 1000)
+      emitter.setParticleLifespan((height + 100) / (profile.speed * .85) * 1000)
       if (!layer.seeded) {
         const count = Math.min(profile.maxAlive, Math.round(profile.rate * height / profile.speed * this.intensity))
         for (let i = 0; i < count; i++) {
-          const point = rainDrop(layer.index++, 0)
-          emitter.emitParticleAt((point.x - .5) * width, (point.y - .5) * height, 1)
+          emitter.emitParticleAt((layer.random() - .5) * width, (layer.random() - .5) * height, 1)
         }
         layer.seeded = true
       }
@@ -87,8 +93,7 @@ export class FallingRain {
       const births = Math.floor(layer.carry)
       layer.carry -= births
       for (let i = 0; i < births; i++) {
-        const point = rainDrop(layer.index++, 0)
-        emitter.emitParticleAt(-width / 2 - height * .22 + point.x * (width + height * .22), -height / 2 - 35, 1)
+        emitter.emitParticleAt(-width / 2 - height * .22 + layer.random() * (width + height * .22), -height / 2 - 35, 1)
       }
     }
   }

@@ -1,5 +1,4 @@
 import type { WeatherDefinition } from '@/domain/race/weather'
-import type { Vector2 } from '@/domain/model'
 
 /** Presentation clock only: no random numbers or effects enter the simulation. */
 export function lightningIntensity(elapsed: number, weather: WeatherDefinition, reducedMotion: boolean): number {
@@ -9,8 +8,11 @@ export function lightningIntensity(elapsed: number, weather: WeatherDefinition, 
   return phase < .36 ? Math.sin(Math.PI * phase / .36) : 0
 }
 
-export function rainDrop(index: number, elapsed: number): Vector2 {
-  const wrap = (value: number) => value - Math.floor(value)
-  const y = wrap(index * .754877666 + elapsed * (.8 + (index % 5) * .12))
-  return { x: wrap(index * .618033989 + elapsed * .19), y }
+/** Local, seeded presentation-only stream; never calls the simulation RNG. */
+export function createRainRandom(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 4294967296
+  }
 }

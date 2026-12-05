@@ -24,7 +24,7 @@ float hash(vec2 p) {
 vec3 reflection(vec4 source, vec2 world, vec3 n) {
   vec2 delta = source.xy - world;
   float radius = source.z;
-  if (radius < 1.0) return vec3(0.0);
+  if (radius < 1.0 || dot(delta, delta) > radius * radius * 2.25) return vec3(0.0);
   vec2 across = vec2(viewAxis.y, -viewAxis.x);
   vec2 distorted = delta + n.xy * 12.0;
   float along = dot(distorted, viewAxis);
@@ -39,7 +39,10 @@ vec3 reflection(vec4 source, vec2 world, vec3 n) {
 void main() {
   vec4 mask = texture2D(roadMask, outTexCoord);
   if (mask.a < .01) { gl_FragColor = vec4(0.0); return; }
-  vec2 world = worldOrigin + outTexCoord * worldExtent;
+  // Phaser's shader UV origin is bottom-left; track and light positions are top-left.
+  // Keep the sampler UV unchanged: Phaser already orients uploaded CanvasTextures.
+  vec2 worldUV = vec2(outTexCoord.x, 1.0 - outTexCoord.y);
+  vec2 world = worldOrigin + worldUV * worldExtent;
   vec2 tile = fract(world / vec2(52.0, 96.0));
   // The bundled road atlas is street/dirt/ice, each 256x256.
   vec2 uv = vec2((tile.x * 255.0 + .5) / 768.0, (tile.y * 255.0 + .5) / 256.0);

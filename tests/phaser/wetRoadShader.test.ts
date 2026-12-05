@@ -10,6 +10,8 @@ describe('wet road shader variants', () => {
       expect(source).toContain('texture2D(roadNormals')
       expect(source).toContain('mask.a < .01')
       expect(source).toContain('source.xy - world')
+      expect(source).toContain('vec2(outTexCoord.x, 1.0 - outTexCoord.y)')
+      expect(source).toContain('worldOrigin + worldUV * worldExtent')
     }
     expect(high).toContain('distanceToDrop')
     expect(medium).not.toContain('distanceToDrop')
