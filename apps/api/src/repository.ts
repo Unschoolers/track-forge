@@ -21,7 +21,7 @@ function container(config: ApiConfig) { return cosmosContainer(config, "players"
 /** Read only container metadata. No player item reads, writes, or test records. */
 export async function checkPlayersConnectivity(config: ApiConfig): Promise<void> {
   const { resource } = await container(config).read();
-  if (!resource || resource.id !== "players" || resource.partitionKey?.paths?.length !== 1 ||
+  if (resource?.id !== "players" || resource.partitionKey?.paths?.length !== 1 ||
       resource.partitionKey.paths[0] !== "/userId") {
     throw new Error("Unexpected Track Forge players container configuration.");
   }
@@ -301,9 +301,14 @@ function validateReward(row: RewardEntitlement, userId: string, id: string): Rew
       (row.attempts !== undefined && (!Number.isSafeInteger(row.attempts) || row.attempts < 0)) ||
       (row.lastAttemptAt !== undefined && (!Number.isSafeInteger(row.lastAttemptAt) || row.lastAttemptAt < 0)) ||
       (row.lastFailure !== undefined && row.lastFailure !== 'conflict' && row.lastFailure !== 'unavailable') ||
-      (row.status === 'granted' && (!Number.isSafeInteger(row.grantedAt) || row.grantedAt! < row.recordedAt)) ||
+      (row.status === 'granted' && (row.grantedAt === undefined || !Number.isSafeInteger(row.grantedAt) || row.grantedAt < row.recordedAt)) ||
       !validRewardSpec(row.spec, id)) throw new Error('Invalid reward entitlement.');
   return row;
+}
+
+function requireRewardEtag(etag: string | undefined): string {
+  if (!etag) throw new Error('Invalid reward entitlement.');
+  return etag;
 }
 
 function validRewardSpec(spec: RewardSpec | undefined, id: string): boolean {
@@ -410,7 +415,7 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
     try {
       await container(config).item(row.id, row.userId).replace({ ...document, status: 'granted', grantedAt: Math.max(grantedAt, latest.recordedAt),
         attempts: (latest.attempts ?? 0) + 1, lastAttemptAt: now },
-        { accessCondition: { type: 'IfMatch', condition: _etag! } });
+        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
       return;
     } catch (error) { if (!isPreconditionFailedError(error)) throw error; }
   }
@@ -425,7 +430,7 @@ async function recordRewardFailure(config: ApiConfig, row: RewardEntitlement, no
     try {
       await container(config).item(row.id, row.userId).replace({ ...document, attempts: (latest.attempts ?? 0) + 1,
         lastAttemptAt: now, lastFailure: error instanceof HttpError && error.status === 409 ? 'conflict' : 'unavailable' },
-        { accessCondition: { type: 'IfMatch', condition: _etag! } });
+        { accessCondition: { type: 'IfMatch', condition: requireRewardEtag(_etag) } });
       return;
     } catch (cause) { if (!isPreconditionFailedError(cause)) throw cause; }
   }
