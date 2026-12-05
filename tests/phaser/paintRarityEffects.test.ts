@@ -1,0 +1,124 @@
+import type Phaser from 'phaser'
+import { describe, expect, it, vi } from 'vitest'
+import { CAR_IDS } from '@/domain/model'
+import { CAR_PALETTE } from '@/domain/progression/carPaint'
+import { PaintRarityEffects, paintEffectTier } from '@/phaser/rendering/paintRarityEffects'
+
+const pose = { x: 100, y: 50, angle: 0, width: 40, height: 20, rear: -20, depth: 5 }
+
+function fixture() {
+  const keys = new Set<string>()
+  const ctx = {
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
+    fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    closePath: vi.fn(), fill: vi.fn(), stroke: vi.fn(),
+  }
+  const pools: { depth: number; births: { x: number; y: number }[]; preUpdate: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
+  const images: { depth: number; visible: boolean; destroy: ReturnType<typeof vi.fn> }[] = []
+  const scene = {
+    textures: {
+      exists: (key: string) => keys.has(key),
+      createCanvas: vi.fn((key: string) => { keys.add(key); return { context: ctx, refresh: vi.fn() } }),
+    },
+    add: {
+      image: vi.fn((_x: number, _y: number, key: string) => {
+        const sprite = {
+          texture: { key }, depth: 0, visible: true,
+          setTexture(next: string) { this.texture.key = next; return this },
+          setDepth(depth: number) { this.depth = depth; return this },
+          setPosition: () => sprite, setRotation: () => sprite, setDisplaySize: () => sprite, setAlpha: () => sprite,
+          setVisible(visible: boolean) { this.visible = visible; return this },
+          destroy: vi.fn(),
+        }
+        images.push(sprite)
+        return sprite
+      }),
+      particles: vi.fn(() => {
+        const births: { x: number; y: number }[] = []
+        const emitter = {
+          depth: 0, births,
+          setDepth(depth: number) { this.depth = depth; return this },
+          setActive: () => emitter,
+          getAliveParticleCount: () => births.length,
+          emitParticleAt: (x: number, y: number) => { births.push({ x, y }); return { velocityX: 0, velocityY: 0 } },
+          preUpdate: vi.fn(), destroy: vi.fn(),
+        }
+        pools.push(emitter)
+        return emitter
+      }),
+    },
+  }
+  return { scene, images, pools, phaser: scene as unknown as Phaser.Scene }
+}
+
+describe('equipped paint effects', () => {
+  it('uses the authoritative per-car paint tiers and preserves legacy/factory colors', () => {
+    for (const car of CAR_IDS) {
+      const [common, uncommon, rare, legendary] = CAR_PALETTE[car]
+      expect(paintEffectTier(car, 'factory')).toBeUndefined()
+      expect(paintEffectTier(car, common)).toBeUndefined()
+      expect(paintEffectTier(car, uncommon)).toBeUndefined()
+      expect(paintEffectTier(car, rare)).toBe('neon')
+      expect(paintEffectTier(car, legendary)).toBe('glitter')
+    }
+    expect(paintEffectTier('blue', 'gold')).toBeUndefined()
+  })
+
+  it('keeps the neon below both car layers, reuses its texture and hides unused sprites', () => {
+    const { scene, phaser, images, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'high', true, false, true)
+    for (let i = 0; i < 3; i++) {
+      fx.beginFrame(.1, true)
+      fx.draw('blue', 'violet', pose, true)
+      fx.draw('blue', 'violet', { ...pose, depth: 15 }, true)
+      fx.endFrame()
+    }
+    expect(scene.textures.createCanvas).toHaveBeenCalledTimes(1)
+    expect(images.map(image => image.depth)).toEqual([4.85, 14.85])
+    expect(pools).toHaveLength(0)
+    fx.beginFrame(.1, true)
+    fx.draw('blue', 'factory', pose, true)
+    fx.endFrame()
+    expect(images.every(image => !image.visible)).toBe(true)
+    fx.destroy()
+    for (const image of images) expect(image.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('emits tiny gold stars behind moving legendary cars, freezes on pause and shares the live cap across layers', () => {
+    const { phaser, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'low', false, false, true)
+    fx.beginFrame(.1, true)
+    fx.draw('red', 'gold', pose, false)
+    fx.beginFrame(.1, true)
+    fx.draw('red', 'gold', pose, false)
+    expect(pools).toHaveLength(0)
+    for (let i = 0; i < 40; i++) {
+      fx.beginFrame(.1, true)
+      fx.draw('red', 'gold', pose, true)
+      fx.draw('blue', 'silver', { ...pose, depth: 15 }, true)
+      fx.endFrame()
+    }
+    expect(pools.map(pool => pool.depth)).toEqual([6.03, 16.03])
+    const births = pools.flatMap(pool => pool.births)
+    expect(births).toHaveLength(8)
+    expect(births.every(birth => birth.x < pose.x - 20)).toBe(true)
+    for (const pool of pools) pool.preUpdate.mockClear()
+    fx.beginFrame(0, false)
+    fx.draw('red', 'gold', pose, true)
+    expect(pools.flatMap(pool => pool.births)).toHaveLength(8)
+    for (const pool of pools) expect(pool.preUpdate).not.toHaveBeenCalled()
+    fx.destroy()
+    for (const pool of pools) expect(pool.destroy).toHaveBeenCalledOnce()
+  })
+
+  it.each([[true, true], [false, false]])('retains neon but omits animation for reduced motion or unavailable native particles', (reducedMotion, nativeParticles) => {
+    const { phaser, images, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
+    fx.beginFrame(.1, true)
+    fx.draw('red', 'gold', pose, true)
+    fx.endFrame()
+    expect(images).toHaveLength(1)
+    expect(pools).toHaveLength(0)
+    fx.destroy()
+  })
+})
