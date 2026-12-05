@@ -77,6 +77,7 @@ export interface Preferences {
   readonly dynamicZoomEnabled: boolean
   readonly comfortCameraEnabled?: boolean
   readonly graphicsQuality?: GraphicsQuality
+  readonly showFps?: boolean
   readonly steeringLayout?: 'drag' | 'buttons'
   readonly steeringHand?: 'left' | 'right'
   readonly controlSize?: 'standard' | 'large'

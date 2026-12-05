@@ -23,6 +23,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   dynamicZoomEnabled: true,
   comfortCameraEnabled: false,
   graphicsQuality: 'medium',
+  showFps: false,
   steeringLayout: 'drag',
   steeringHand: 'left',
   controlSize: 'standard',
@@ -66,6 +67,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
   STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
+  STORAGE_KEYS.showFps,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -82,7 +84,7 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
     const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera]
+    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps]
     const presentKeys = SNAPSHOT_KEYS.filter(key =>
       !optionalKeys.includes(key) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
@@ -175,6 +177,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         DEFAULT_PREFERENCES.hapticsEnabled,
       ),
       graphicsQuality: graphicsQuality === 'low' || graphicsQuality === 'high' ? graphicsQuality : 'medium',
+      showFps: boolean(read(STORAGE_KEYS.showFps), DEFAULT_PREFERENCES.showFps ?? false),
       comfortCameraEnabled: read(STORAGE_KEYS.comfortCamera) === '1',
       dynamicZoomEnabled: boolean(
         read(STORAGE_KEYS.dynamicZoom),
@@ -206,6 +209,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.dynamicZoom]: preferences.dynamicZoomEnabled ? '1' : '0',
       [STORAGE_KEYS.comfortCamera]: preferences.comfortCameraEnabled ? '1' : '0',
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
+      [STORAGE_KEYS.showFps]: preferences.showFps ? '1' : '0',
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? createPlayerBuilds(preferences.playerBuilds) : null),
     }
     // A failed authoritative commit leaves every visible preference unchanged.

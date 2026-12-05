@@ -72,6 +72,27 @@ describe('comfort camera preference', () => {
   })
 })
 
+describe('show FPS preference', () => {
+  it('exposes an off-by-default Display toggle and sends the updated preference', () => {
+    const preferences = {
+      difficulty: 'normal', audioEnabled: true, hapticsEnabled: true,
+      dynamicZoomEnabled: true, showFps: false,
+    }
+    const actions = {
+      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
+      previewVolume: vi.fn(), setVolume: vi.fn(),
+    }
+    const modal = createOptionsModal({
+      overlay: { type: 'options', returnTo: 'home' }, preferences,
+    } as AppSnapshot, actions)
+    modal.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
+    const toggle = modal.querySelector<HTMLButtonElement>('[data-action="toggle-show-fps"]')
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false')
+    toggle?.click()
+    expect(actions.preferences).toHaveBeenCalledWith({ ...preferences, showFps: true })
+  })
+})
+
 describe('Play Store distribution', () => {
   it('never exposes a GitHub APK update or restores an APK download', () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })
