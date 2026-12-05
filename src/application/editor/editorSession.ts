@@ -1,6 +1,6 @@
 import { mapPersistence, type Persistence, type TrackStore } from '@/application/ports/storage'
 import { applyEditorCommand, type EditorCommand, type EditorState } from '@/domain/editor/editorState'
-import { type Track, type TrackId } from '@/domain/model'
+import type { Track, TrackId } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 

@@ -312,7 +312,7 @@ case 'cup-discard-publication': {
       const leader = await cloud.weeklyLeaderGhost(week, controller.signal)
       if (controller.signal.aborted || this.state.overlay !== overlay) return
       if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) throw new Error('Account or week changed. Retry the Weekly Cup.')
-      if (leader && leader.rounds.some(round => {
+      if (leader?.rounds.some(round => {
         const track = this.cupTrack(round.trackId)
         return !track || (track.raceRevision ?? track.updatedAt) !== round.revision
       })) throw new Error('The leader uses a different track revision. Update the game.')
@@ -358,7 +358,7 @@ case 'cup-discard-publication': {
       this.rejectPublication(finish, 'Cup saved locally. Connect the original account to publish.')
       return undefined
     }
-    if (!run || !cloud || !cloud.publishCupResult || !owner || cloud.requiresReconnect?.() || !this.dependencies.isOnline()) {
+    if (!run || !cloud?.publishCupResult || !owner || cloud.requiresReconnect?.() || !this.dependencies.isOnline()) {
       this.rejectPublication(finish, 'Cup saved locally. Connect your account to publish.')
       return undefined
     }

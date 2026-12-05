@@ -704,7 +704,7 @@ export class EditorInputController {
         Math.hypot(pointer.x - gesture.start.x, pointer.y - gesture.start.y) < SELECTION_DRAG_SCREEN_PIXELS) return
     gesture.dragging = true
     const path = this.dependencies.path?.()
-    if (!path || !path.totalLength) return
+    if (!path?.totalLength) return
     const samples = path.closed ? path.points.length : path.points.length - 1
     const previousIndex = Math.round(gesture.mark * samples)
     const world = this.worldPosition(pointer)
@@ -731,7 +731,7 @@ export class EditorInputController {
     }
     if (Math.hypot(pointer.x - gesture.start.x, pointer.y - gesture.start.y) >= SELECTION_DRAG_SCREEN_PIXELS) return
     const path = this.dependencies.path?.()
-    if (!path || !path.totalLength) return
+    if (!path?.totalLength) return
     const nearest = nearestPathPoint(path, this.worldPosition(pointer))
     if (!nearest || nearest.distance > ROAD_GEOMETRY.onRoadRadius + 10 / this.dependencies.camera.zoom ||
         !isSafeRoadRecoverySample(path, nearest.index)) return

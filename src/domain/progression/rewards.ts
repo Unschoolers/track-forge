@@ -8,7 +8,7 @@ export function decodeWeeklyRewardSubmission(value: unknown): WeeklyRewardSubmis
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const raw = value as Record<string, unknown>
   const run = decodeCupSubmission(raw.run)
-  if (!run || run.board !== 'weekly-v1' || !isWeeklyCupId(run.week) ||
+  if (run?.board !== 'weekly-v1' || !isWeeklyCupId(run.week) ||
       typeof raw.completedAt !== 'number' || !Number.isSafeInteger(raw.completedAt)) return undefined
   const week = weeklyCup(run.week)
   if (raw.completedAt < week.startsAt || raw.completedAt >= week.endsAt) return undefined

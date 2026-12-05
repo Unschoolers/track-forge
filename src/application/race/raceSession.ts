@@ -727,7 +727,7 @@ export class RaceSession implements RaceSessionPort {
 
   presentationState(): RaceState | null {
     const state = this.current.state
-    if (!state || state.phase !== 'running' || state.paused || !this.previousPresentationTick) return state
+    if (state?.phase !== 'running' || state.paused || !this.previousPresentationTick) return state
     return interpolateRaceState(
       this.previousPresentationTick,
       state,
