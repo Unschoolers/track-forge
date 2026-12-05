@@ -48,7 +48,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
     const contactEffects = options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
     this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, contactEffects && profile.vehicleBehavior.wheelContact === 'snow') : undefined
-    if (contactEffects && options.quality !== 'low') {
+    if (contactEffects) {
       if (profile.vehicleBehavior.wheelContact === 'snow' && this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
       else if (profile.vehicleBehavior.wheelContact === 'water') this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'water' })
     }
