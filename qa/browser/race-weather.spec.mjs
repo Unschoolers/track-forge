@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
 import { selectRaceLighting } from './race-lighting.mjs'
 
+// This is a functional GPU-path smoke test, not a device throughput benchmark.
+// Keep High effects but do not multiply software-rasterized pixels by mobile DPR².
+test.use({ deviceScaleFactor: 1 })
+
 test('High storm renders in a real night race and retains weather on replay', async ({ page }, testInfo) => {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -12,6 +16,7 @@ test('High storm renders in a real night race and retains weather on replay', as
   await page.setViewportSize({ width: 844, height: 390 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/?qa')
+  expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1)
   await enterTrackForge(page)
   await page.getByRole('button', { name: 'Race', exact: true }).click()
   await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
@@ -23,7 +28,10 @@ test('High storm renders in a real night race and retains weather on replay', as
   await setup.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0), { timeout: 20_000 }).toBeGreaterThan(1)
+  await expect.poll(async () => {
+    expect(errors, 'Renderer errors before the race can advance').toEqual([])
+    return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
+  }, { timeout: 20_000 }).toBeGreaterThan(1)
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()

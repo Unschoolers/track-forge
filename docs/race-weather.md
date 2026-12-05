@@ -31,3 +31,5 @@ npm run qa:mobile -- qa/browser/race-performance.spec.mjs
 ```
 
 This produces first/warm reports for each weather using the same track, lighting, car, quality and run mode. Repeat three times per configuration. Compare frame interval p50/p95/p99, render submission and race-update time; do not interpret Chromium's render-submission time as measured GPU execution. Repeat the same experiment on the physical S25 with the existing Android race diagnostics (same refresh-rate setting, temperature and resolution). The reported City Harbor High mask is 1780×2048, approximately 13.9 MiB per RGBA copy; CPU backing and GPU residency are separate. No device measurements have been obtained by this change.
+
+The browser storm smoke test deliberately uses device scale factor 1 while retaining High graphics quality, all High shader branches and the real race countdown/clock. It is a correctness check on software WebGL, not a simulated phone FPS target. The opt-in performance recorder retains the normal device emulation.
