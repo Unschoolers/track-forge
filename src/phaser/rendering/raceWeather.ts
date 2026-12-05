@@ -1,28 +1,24 @@
 import type Phaser from 'phaser'
 import { weatherDefinition, type WeatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import { lightningIntensity, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
-import { groundViewportBounds, type WorldBounds } from '@/presentation/environments/groundTexture'
-import { chunkSpatialItems, terrainChunkVisible } from '@/phaser/rendering/raceTerrainChunks'
-import { buildLampPosts } from '@/phaser/rendering/lampPostRenderer'
+import { lightningIntensity } from '@/presentation/raceWeather'
+import { WetRoadMaterial } from './wetRoadMaterial'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { VehicleLightTransform } from './vehicleRenderer'
 import { FallingRain } from '@/phaser/rendering/fallingRain'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
 export interface RaceWeatherRenderer {
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number): void
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void
   destroy(): void
 }
 
 interface WeatherRenderOptions {
   readonly night: boolean
   readonly quality: GraphicsQuality
+  readonly environment: TrackEnvironmentId
   readonly reducedMotion: boolean
-}
-
-interface WetBatch {
-  readonly graphics: Phaser.GameObjects.Graphics
-  readonly bounds: WorldBounds
 }
 
 export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | undefined, geometry: TrackGeometry, options: WeatherRenderOptions): RaceWeatherRenderer | undefined {
@@ -34,7 +30,9 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly rain: FallingRain | undefined
   private readonly flash: Phaser.GameObjects.Graphics
-  private readonly wet: readonly WetBatch[]
+  private readonly wet: WetRoadMaterial | undefined
+  private readonly atmosphere: Phaser.GameObjects.Graphics
+  private clock = 0
   private width = 0
   private height = 0
 
@@ -42,24 +40,11 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.rain = profile.precipitation === 'rain' && !options.reducedMotion
       ? new FallingRain(scene, profile.precipitationIntensity, options.quality, options.night) : undefined
     this.flash = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + 2)
-    const patches = [...wetRoadPatches(geometry.ribbon, options.quality === 'low' ? 256 : 512),
-      ...(options.night ? wetLampPatches(geometry.ribbon, buildLampPosts(geometry), options.quality === 'low' ? 64 : 128) : [])]
-    this.wet = chunkSpatialItems(patches, patch => [patch.start, patch.end], 32, 12).map(batch => {
-      const graphics = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.road + .3)
-      for (const patch of batch.items) {
-        const color = patch.tone === 'warm' && options.night ? 0xffb963 : 0xa6cde9
-        graphics.lineStyle(patch.width * 1.4, color, .055)
-        graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
-        graphics.lineStyle(patch.width, color, .18)
-        graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
-        graphics.lineStyle(Math.max(1, patch.width * .25), color, .26)
-        graphics.lineBetween(patch.start.x, patch.start.y, patch.end.x, patch.end.y)
-      }
-      return { graphics, bounds: batch.bounds }
-    })
+    this.atmosphere = scene.add.graphics().setDepth(WORLD_RENDER_DEPTH.nightLight + .5)
+    this.wet = profile.roadWetness > 0 ? new WetRoadMaterial(scene, geometry, options.environment, options.quality, options.night, profile.roadWetness) : undefined
   }
 
-  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number): void {
+  render(camera: Phaser.Cameras.Scene2D.Camera, elapsed: number, pixelRatio: number, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
     const ratio = Math.max(1, pixelRatio)
     const zoom = Math.max(.001, camera.zoom)
     const centerX = camera.scrollX + camera.width / 2
@@ -67,19 +52,18 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     const width = camera.width / ratio
     const height = camera.height / ratio
     this.flash.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
+    this.atmosphere.setPosition(centerX, centerY).setRotation(-rotation).setScale(ratio / zoom)
+    if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
     this.rain?.render(camera, ratio, rotation, deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
-    const view = groundViewportBounds({ centerX, centerY, width, height, zoom: zoom / ratio, rotation })
-    for (const batch of this.wet) {
-      const visible = terrainChunkVisible(batch.bounds, view)
-      if (batch.graphics.visible !== visible) batch.graphics.setVisible(visible)
-      if (visible) batch.graphics.setAlpha(this.profile.roadWetness * (.7 + .3 * intensity))
-    }
+    this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
     const resized = width !== this.width || height !== this.height
     if (resized) {
       this.width = width
       this.height = height
       this.paintFlash()
+      this.atmosphere.clear().fillStyle(0x152638, this.options.night ? .09 : .20)
+        .fillRect(-width / 2, -height / 2, width, height)
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
   }
@@ -109,6 +93,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
   destroy(): void {
     this.rain?.destroy()
     this.flash.destroy()
-    for (const batch of this.wet) batch.graphics.destroy()
+    this.atmosphere.destroy()
+    this.wet?.destroy()
   }
 }

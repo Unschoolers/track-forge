@@ -27,6 +27,7 @@ import {
   renderCoveredPlayerOutline,
   isVehicleAboveStructures,
   transformVehicleLights,
+  type VehicleLightTransform,
   vehicleScaleOnPath,
 } from '@/phaser/rendering/vehicleRenderer'
 import type { SceneControllerPort } from '@/phaser/scenes/EditorScene'
@@ -67,6 +68,7 @@ import {
   type BridgeDeckOcclusion,
 } from '@/phaser/rendering/bridgeRenderer'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
+import { preloadWetRoadNormal } from '@/phaser/rendering/wetRoadMaterial'
 import { createRaceWeather, type RaceWeatherRenderer } from '@/phaser/rendering/raceWeather'
 import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
@@ -137,6 +139,7 @@ export class RaceScene extends Phaser.Scene {
   preload(): void {
     const snapshot = this.controller.snapshot()
     const track = snapshot.currentTrack
+    if (track) preloadWetRoadNormal(this, normalizeTrackEnvironmentId(track.environmentId), this.raceSession.snapshot().setup?.weather, snapshot.preferences.graphicsQuality ?? 'medium')
     const config = raceSunConfig(window.location.search,
       this.raceSession.snapshot().setup?.lighting === 'night',
       snapshot.preferences.graphicsQuality === 'low')
@@ -234,6 +237,7 @@ export class RaceScene extends Phaser.Scene {
   private createWeather(geometry: TrackGeometry, night: boolean): void {
     this.raceWeather = createRaceWeather(this, this.raceSession.snapshot().setup?.weather, geometry, {
       night, quality: this.snapshot?.preferences.graphicsQuality ?? 'medium',
+      environment: normalizeTrackEnvironmentId(this.snapshot?.currentTrack?.environmentId),
       reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
     })
   }
@@ -394,8 +398,8 @@ export class RaceScene extends Phaser.Scene {
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
     this.renderRaceEffects(race, player, cameraRotation)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
-    this.renderNightVehicleLights(race, visibleVehicles)
-    this.updateWeather(race, cameraRotation, frameSeconds)
+    const lights = this.renderNightVehicleLights(race, visibleVehicles)
+    this.updateWeather(race, cameraRotation, frameSeconds, lights)
 
     benchmark?.endUpdate()
     this.frameDiagnostics?.endUpdate()
@@ -410,8 +414,8 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private updateWeather(race: RaceState, rotation: number, deltaSeconds: number): void {
-    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds)
+  private updateWeather(race: RaceState, rotation: number, deltaSeconds: number, lights: readonly VehicleLightTransform[]): void {
+    this.raceWeather?.render(this.cameras.main, race.elapsed, this.renderPixelRatio(), rotation, race.paused ? 0 : deltaSeconds, lights)
   }
 
   private renderCameraAndGround(
@@ -568,9 +572,9 @@ export class RaceScene extends Phaser.Scene {
     }
   }
 
-  private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): void {
+  private renderNightVehicleLights(race: RaceState, visibleVehicles: readonly RaceVehicle[]): readonly VehicleLightTransform[] {
     this.nightLightGraphics?.clear()
-    if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return
+    if (this.raceSession.snapshot().setup?.lighting !== 'night' || !this.nightLightGraphics) return []
     const lights = visibleVehicles.map(vehicle =>
       transformVehicleLights(vehicle.car, vehicle, vehicle.braking, vehicleScaleOnPath(vehicle, race.path)))
     const playerIndex = visibleVehicles.findIndex(vehicle => vehicle.player)
@@ -581,6 +585,7 @@ export class RaceScene extends Phaser.Scene {
     this.nightBeamRenderer?.render(lights, playerIndex, blockers)
     // Streetlamp halos are static and already present in the culled batches.
     renderNightLights(this.nightLightGraphics, lights, [])
+    return lights
   }
 
   private headlightBlockers(race: RaceState, player: RaceVehicle, vehicles: readonly RaceVehicle[]) {
