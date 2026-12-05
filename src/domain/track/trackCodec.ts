@@ -16,6 +16,7 @@ import {
 } from '@/domain/model'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
+import { isTrackShortCode, normalizeTrackTags } from '@/domain/track/trackDiscovery'
 
 export const TRACK_EXPORT_FORMAT = 'trackforge-track'
 export const TRACK_EXPORT_FORMAT_VERSION = 1
@@ -206,12 +207,17 @@ export function decodeTrack(value: unknown, now: number): Track | undefined {
     }),
   )
   const creator = normalizeTrackCreator(item.creator)
+  const tags = item.tags === undefined ? undefined : normalizeTrackTags(item.tags)
+  const shortCode = item.shortCode === undefined ? undefined : item.shortCode
+  if ((item.tags !== undefined && !tags) || (shortCode !== undefined && !isTrackShortCode(shortCode))) return undefined
   const creatorChallenge = item.creatorChallenge === undefined
     ? undefined : decodeCreatorGhostChallenge(item.creatorChallenge)
   if (item.creatorChallenge !== undefined && !creatorChallenge) return undefined
   return {
     id: asTrackId(item.id),
     name,
+    ...(tags ? { tags } : {}),
+    ...(shortCode ? { shortCode } : {}),
     ...(creator ? { creator } : {}),
     ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
     ...(item.origin === 'imported' && typeof item.signedSource === 'string' &&
