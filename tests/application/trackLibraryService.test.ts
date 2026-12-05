@@ -117,6 +117,16 @@ describe('TrackLibraryService', () => {
     })
     expect(trackStore.find(imported.id)?.tags).toBeUndefined()
   })
+  it('stores only trusted marketplace codes and drops them from ordinary imports and forks', async () => {
+    const source = { ...createStarterTrack(asTrackId('public-source'), 30), shortCode: 'A1B2C' }
+    const plain = await setup().service.importShared(source)
+    const marketplace = await setup().service.importShared(source, 'D3E4F')
+    const fork = await setup([source]).service.saveAs(source, 'Local Copy')
+
+    expect(plain.ok && plain.track).not.toHaveProperty('shortCode')
+    expect(marketplace).toMatchObject({ ok: true, track: { shortCode: 'D3E4F' } })
+    expect(fork.ok && fork.track).not.toHaveProperty('shortCode')
+  })
   it('attributes old local tracks, but preserves imported credits across renames and share copies', async () => {
     const legacy = createStarterTrack(asTrackId('legacy-local'), 42)
     const imported = { ...createStarterTrack(asTrackId('imported'), 30), origin: 'imported' as const }
