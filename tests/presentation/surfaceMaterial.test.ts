@@ -14,6 +14,28 @@ describe('shared surface weathering', () => {
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
   })
 
+  it('uses full-strength authored ground artwork instead of procedural circles', () => {
+    const alphas: number[] = []
+    const stack: number[] = []
+    const context = {
+      globalAlpha: 1,
+      save() { stack.push(this.globalAlpha) },
+      restore() { this.globalAlpha = stack.pop() ?? 1 },
+      beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      fillRect: vi.fn(),
+      drawImage: vi.fn(() => { alphas.push(context.globalAlpha) }),
+    }
+    const image = {} as CanvasImageSource
+    applyMaterial(context as unknown as CanvasRenderingContext2D, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'ground', snowImage: image })
+    expect(context.fillRect).toHaveBeenCalledTimes(1)
+    expect(context.createRadialGradient).not.toHaveBeenCalled()
+    expect(alphas.length).toBeGreaterThan(10)
+    expect(Math.min(...alphas)).toBeGreaterThanOrEqual(.5)
+    expect(Math.max(...alphas)).toBeGreaterThan(.8)
+    expect(context.globalAlpha).toBe(1)
+  })
+
   it('creates reproducible irregular deposits without unbounded work on a road mask', () => {
     const area = { x: 0, y: 0, width: 2048, height: 1024 }
     const options = { night: false, surface: 'road' as const }
