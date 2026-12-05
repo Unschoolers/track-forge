@@ -7,8 +7,8 @@ import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
 
 export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
-type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string }
-const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId FROM c WHERE '
+type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string }
+const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.leaderboardId,c.ghostId,c.code,c.ownerTrackId FROM c WHERE '
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
@@ -186,6 +186,21 @@ async function purgeTracks(context: PurgeContext): Promise<boolean> {
     if (row.kind === 'public-track-vote') {
       if (row.userId !== userId || !isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
       await erasePublicTrackVote(tracks, userId, row.trackId)
+      return
+    }
+    if (row.kind === 'public-track-code-index') {
+      if (row.id !== 'public-code-index' || typeof row.trackId !== 'string' || typeof row.code !== 'string' || !/^[A-Z0-9]{5}$/.test(row.code) ||
+          row.trackId !== 'public-code:' + row.code || !isDigest(row.ownerTrackId) || row.userId !== userId) throw new Error('Invalid account public track code index.')
+      const { userId: _userId, ownerTrackId: _ownerTrackId, ...permanentCode } = row
+      await withCosmosRetry(() => tracks.item(row.id, row.trackId).replace(permanentCode, {
+        accessCondition: { type: 'IfMatch', condition: row._etag },
+      }))
+      return
+    }
+    if (row.kind === 'public-track-code-claim') {
+      if (row.id !== 'public-code-claim' || typeof row.code !== 'string' || !/^[A-Z0-9]{5}$/.test(row.code) ||
+          !isDigest(row.trackId) || row.userId !== userId) throw new Error('Invalid account public track code claim.')
+      await deleteOwned(tracks, row, row.trackId)
       return
     }
     if (row.userId !== userId || !isDigest(row.trackId) ||

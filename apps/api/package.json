@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json && node scripts/build-track-validator.mjs",
     "test": "vitest run src",
     "verify": "npm run build && npm test",
+    "backfill:track-discovery": "npm run build && node scripts/backfill-track-discovery.mjs",
     "start": "npm run build && func start"
   },
   "dependencies": {

@@ -19,7 +19,6 @@ export interface PublicTrackFilters {
   readonly environment?: string
   readonly duration?: 'short' | 'medium' | 'long'
   readonly tags?: readonly TrackTagId[]
-  readonly discoveryVersion?: 1
 }
 
 export interface PublicTrackListing {
@@ -27,7 +26,6 @@ export interface PublicTrackListing {
   readonly shortCode?: string
   readonly ghostTime?: number
   readonly tags?: readonly TrackTagId[]
-  readonly discoveryVersion?: 1
   readonly revision: string
   readonly name: string
   readonly author: string
@@ -45,6 +43,7 @@ export interface PublicTrackRow {
   readonly shortCode?: string
   readonly ghostTime?: number
   readonly tags?: readonly TrackTagId[]
+  readonly discoveryVersion?: 1
   readonly userId: string
   readonly localTrackId: string
   readonly kind: 'public-track'
@@ -78,7 +77,7 @@ export function publicTrackId(userId: string, localTrackId: string): string {
   return digest(JSON.stringify(['public-track-v1', userId, localTrackId]))
 }
 function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVote = 0): PublicTrackListing {
-  const { trackId, revision, name, author, authorVerified, publishedAt, userId, shortCode, ghostTime, tags } = row
+  const { trackId, revision, name, author, authorVerified, publishedAt, userId, shortCode, ghostTime } = row
   if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(trackId) || !isDigest(revision) ||
       typeof name !== 'string' || !name || typeof author !== 'string' || !author || !Number.isSafeInteger(publishedAt)) {
     throw new Error('Invalid public track listing.')
@@ -96,6 +95,25 @@ function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVot
 }
 const isShortCode = isTrackShortCode
 function validGhostTime(value: unknown): value is number { return classifyGhostDuration(value) !== 'unknown' }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function exportedTrackId(content: string): string {
+  let root: unknown
+  try { root = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track export.') }
+  if (!isRecord(root)) throw new HttpError(400, 'Invalid track export.')
+  let envelope = root
+  if (envelope.format === 'trackforge-track-reply') {
+    if (typeof envelope.original !== 'string') throw new HttpError(400, 'Invalid signed track reply.')
+    try { root = JSON.parse(envelope.original) } catch { throw new HttpError(400, 'Invalid signed track reply.') }
+    if (!isRecord(root)) throw new HttpError(400, 'Invalid signed track reply.')
+    envelope = root
+  }
+  if (!isRecord(envelope.track)) throw new HttpError(400, 'Invalid track export.')
+  const id = envelope.track.id
+  if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new HttpError(400, 'Invalid track metadata.')
+  return id
+}
 
 /** Authenticated public catalog operations. Public content contains only rows explicitly published by their owner. */
 export class TrackMarketplace {
@@ -135,7 +153,7 @@ export class TrackMarketplace {
     if (!validation.valid) throw new HttpError(400, 'Track is not valid for public publishing.')
     if (!validation.signatureVerified || !validation.creatorGhostVerified) throw new HttpError(400, 'A valid signed creator ghost is required to publish this track.')
     const track = validation.track
-    if (track.id !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
+    if (exportedTrackId(content) !== localTrackId) throw new HttpError(400, 'Track ID does not match the exported track.')
     const trusted = accountName ? normalizeDisplayName(accountName) : undefined
     const creatorName = normalizeDisplayName(track.creator?.name.normalize('NFKC'))
     const author = creatorName ?? trusted ?? 'Unknown creator'
@@ -328,7 +346,8 @@ async function savePublicCodeClaim(container: Container, trackId: string, userId
 }
 /** Index creation is the uniqueness lock. The candidate sequence is deterministic so a retry
  * can recover an index write whose response was lost before its per-track claim was written. */
-async function reservePublicTrackCode(container: Container, trackId: string, userId: string, publishedCode?: string): Promise<string> {
+export async function reservePublicTrackCode(container: Container, trackId: string, userId: string, publishedCode?: string,
+  candidateForAttempt: (trackId: string, attempt: number) => string = codeCandidate): Promise<string> {
   const claim = await readPublicCodeClaim(container, trackId)
   if (claim) {
     if (claim.id !== PUBLIC_CODE_CLAIM_ID || claim.kind !== 'public-track-code-claim' || claim.trackId !== trackId ||
@@ -340,7 +359,8 @@ async function reservePublicTrackCode(container: Container, trackId: string, use
   }
   if (publishedCode && !isShortCode(publishedCode)) throw new Error('Invalid stored public track code.')
   for (let attempt = 0; attempt < 256; attempt++) {
-    const code = publishedCode ?? codeCandidate(trackId, attempt)
+    const code = publishedCode ?? candidateForAttempt(trackId, attempt)
+    if (!isShortCode(code)) throw new Error('Invalid generated public track code.')
     let index = await readPublicCodeIndex(container, code)
     if (!index) {
       const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
@@ -361,21 +381,25 @@ async function reservePublicTrackCode(container: Container, trackId: string, use
   throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
 }
 
-export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean,
-  validate: typeof validatePublication = validatePublication): Promise<{ readonly inspected: number; readonly updated: number; readonly skipped: number }> {
-  if (!Number.isSafeInteger(maxItems) || maxItems < 1 || maxItems > 5000) throw new Error('Invalid discovery backfill limit.')
-  const pageSize = Math.min(maxItems, 100)
+export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean, cursor?: string,
+  validate: typeof validatePublication = validatePublication): Promise<{ readonly inspected: number; readonly updated: number; readonly skipped: number; readonly conflicts: number; readonly cursor?: string }> {
+  if (!Number.isSafeInteger(maxItems) || maxItems < 1 || maxItems > 100) throw new Error('Discovery backfill page limit must be from 1 to 100.')
   const iterator = container.items.query<PublicTrackRow>({
     query: 'SELECT * FROM c WHERE c.kind = @kind AND NOT IS_DEFINED(c.discoveryVersion)',
     parameters: [{ name: '@kind', value: 'public-track' }],
-  }, { maxItemCount: pageSize })
+  }, { maxItemCount: maxItems, ...(cursor ? { continuationToken: cursor } : {}) })
   let inspected = 0
   let updated = 0
   let skipped = 0
-  while (inspected < maxItems && iterator.hasMoreResults()) {
-    const page = await iterator.fetchNext()
+  let conflicts = 0
+  const invalidTrackIds: string[] = []
+  if (iterator.hasMoreResults()) {
+    let page = await iterator.fetchNext()
+    for (let emptyPages = 0; !(page.resources?.length) && iterator.hasMoreResults(); emptyPages++) {
+      if (emptyPages >= 32) throw new Error('Discovery backfill iterator did not produce a resumable page.')
+      page = await iterator.fetchNext()
+    }
     for (const row of page.resources ?? []) {
-      if (inspected >= maxItems) break
       inspected++
       const etag = row._etag
       if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(row.trackId) || !row.userId ||
@@ -383,14 +407,18 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
       const content = decodeContent(row.payload, MAX_TRACK_BYTES)
       if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
       const validation = await validate(content)
-      if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified) { skipped++; continue }
+      if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified) {
+        skipped++
+        invalidTrackIds.push(row.trackId)
+        continue
+      }
       const track = validation.track
       if (!apply) { updated++; continue }
       const shortCode = await reservePublicTrackCode(container, row.trackId, row.userId, row.shortCode)
       const tags = normalizeTrackTags(track.tags)
       const replacement: PublicTrackRow = { ...row, shortCode, name: track.name.trim().slice(0, 128),
         ...(validGhostTime(track.creatorChallenge?.time) ? { ghostTime: track.creatorChallenge.time } : {}),
-        ...(tags ? { tags } : {}), discoveryVersion: 1 }
+        ...(tags ? { tags } : {}), ...(validation.preview ? { preview: validation.preview } : {}), discoveryVersion: 1 }
       ensureDocumentFits(replacement)
       try {
         await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
@@ -400,11 +428,14 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
       } catch (error) {
         if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
         skipped++
+        conflicts++
       }
     }
-    if (!page.continuationToken) break
+    if (page.continuationToken) cursor = page.continuationToken
+    else cursor = undefined
   }
-  return { inspected, updated, skipped }
+  if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
+  return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
 }
 
 interface PublicVoteRow {

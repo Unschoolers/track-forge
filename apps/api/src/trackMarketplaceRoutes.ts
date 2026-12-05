@@ -11,6 +11,7 @@ import { cosmosPublicContentSafety, reportSubmission, type Report } from './publ
 import { cosmosContainer } from './cloudCosmos.js'
 import { cupRevision, hideCupContent, readCupContent } from './cupContentSafety.js'
 import { decodeContent } from './compressedContent.js'
+import { normalizeTrackTags } from '../../../src/domain/track/trackDiscovery.js'
 
 export function assertCommunityPolicy(value: unknown): void {
   if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
@@ -91,12 +92,13 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const search = request.query.get('q')?.trim() ?? ''
   if (search.length > 128) throw new HttpError(400, 'Search is too long.')
   const tags = request.query.getAll('tag')
-  if (tags.length > 3 || tags.some(tag => !/^[a-z][a-z-]*$/.test(tag))) throw new HttpError(400, 'Invalid track tag filter.')
+  const normalizedTags = tags.length ? normalizeTrackTags(tags) : undefined
+  if (tags.length > 3 || (tags.length > 0 && (!normalizedTags || normalizedTags.length !== tags.length))) throw new HttpError(400, 'Invalid track tag filter.')
   const duration = request.query.get('duration') ?? undefined
   if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
   const environment = request.query.get('environment') ?? undefined
   return response(200, await marketplace.list(userId, cursor, sort, search,
-    { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(tags.length ? { tags } : {}) }), origin)
+    { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }), origin)
 }
 
 async function castTrackVote(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
