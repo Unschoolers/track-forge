@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { isWeatherId, nextWeather, weatherDefinition } from '@/domain/race/weather'
-import { lightningIntensity, rainDrop, wetLampPatches, wetRoadPatches } from '@/presentation/raceWeather'
+import { lightningIntensity, rainDrop } from '@/presentation/raceWeather'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { planWetRoadMask, wetRoadQuads } from '@/presentation/wetRoadMask'
 
 describe('race weather presentation', () => {
   it('defaults to clear and has an exhaustive cycling registry', () => {
@@ -32,23 +33,22 @@ describe('race weather presentation', () => {
     }
   })
 
-  it('anchors warm reflections to actual ground-road lamp distances', () => {
-    const geometry = new TrackGeometryService().get(createStarterTrack(asTrackId('lamp-wet'), 1))
-    const street = geometry.ribbon.map(sample => ({ ...sample, surface: 'street' as const, center: { ...sample.center, structure: 'surface' as const } }))
-    const lamp = { pathDistance: street[3]?.center.distance ?? 0, side: 1 as const, bridge: false }
-    const patches = wetLampPatches(street, [lamp])
-    expect(patches).toHaveLength(1)
-    expect(patches[0]?.tone).toBe('warm')
-    expect(wetLampPatches(street, [{ ...lamp, bridge: true }])).toEqual([])
-    expect(wetLampPatches(street.map(sample => ({ ...sample, surface: 'ice' as const })), [lamp])).toEqual([])
-  })
-
-  it('bounds road glint geometry and excludes dirt and bridge surfaces', () => {
+  it('clips wetness to grounded street quads and bounds the GPU mask resolution', () => {
     const geometry = new TrackGeometryService().get(createStarterTrack(asTrackId('wet'), 1))
     const street = geometry.ribbon.map(sample => ({ ...sample, surface: 'street' as const, center: { ...sample.center, structure: 'surface' as const } }))
-    expect(wetRoadPatches(street, 10).length).toBeGreaterThan(0)
-    expect(wetRoadPatches(street, 10).length).toBeLessThanOrEqual(10)
-    expect(wetRoadPatches(street.map(sample => ({ ...sample, surface: 'dirt' as const })))).toEqual([])
-    expect(wetRoadPatches(street.map(sample => ({ ...sample, center: { ...sample.center, structure: 'overpass' as const } })))).toEqual([])
+    const grounded = { ...geometry, ribbon: street }
+    const quads = wetRoadQuads(grounded)
+    expect(quads.length).toBeGreaterThan(0)
+    const plan = planWetRoadMask(quads, 1024)
+    expect(plan).toBeDefined()
+    expect(plan?.width).toBeLessThanOrEqual(1024)
+    expect(plan?.height).toBeLessThanOrEqual(1024)
+    expect(plan?.origin.x).toBeLessThan(quads[0]?.road[0].x ?? Infinity)
+    const huge = quads.map(quad => ({ ...quad, road: [quad.road[0], quad.road[1], quad.road[2], quad.road[3]].map(p => ({ x: p.x * 500, y: p.y * 500 })) as unknown as typeof quad.road }))
+    const high = planWetRoadMask(huge, 2048)
+    expect(Math.max(high?.width ?? 0, high?.height ?? 0)).toBe(2048)
+    expect(wetRoadQuads({ ...grounded, ribbon: street.map(sample => ({ ...sample, surface: 'dirt' as const })) })).toEqual([])
+    expect(wetRoadQuads({ ...grounded, ribbon: street.map(sample => ({ ...sample, center: { ...sample.center, structure: 'overpass' as const } })) })).toEqual([])
+    expect(planWetRoadMask([], 2048)).toBeUndefined()
   })
 })

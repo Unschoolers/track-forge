@@ -4,7 +4,8 @@ import { weatherDefinition, type WeatherId } from '@/domain/race/weather'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { Vector2 } from '@/domain/model'
-import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import { planWetRoadMask, wetRoadQuads, type MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
@@ -30,32 +31,6 @@ export function preloadWetRoadNormal(scene: Phaser.Scene, environment: TrackEnvi
   if (weatherDefinition(weather).roadWetness <= 0 || quality === 'low' || scene.game.renderer.type !== Phaser.WEBGL) return
   const key = normalKey(environment)
   if (!scene.textures.exists(key)) scene.load.image(key, NORMALS[environment])
-}
-
-export function wetRoadQuads(geometry: TrackGeometry): readonly RoadRibbonQuad[] {
-  return buildRoadRibbonQuads(geometry.path, geometry.ribbon).filter(quad =>
-    quad.surface === 'street' && quad.from.structure === 'surface' && quad.to.structure === 'surface')
-}
-
-interface MaskPlan {
-  readonly origin: Vector2
-  readonly extent: Vector2
-  readonly width: number
-  readonly height: number
-}
-
-export function planWetRoadMask(quads: readonly RoadRibbonQuad[], maxSize: number): MaskPlan | undefined {
-  if (!quads.length) return undefined
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
-  for (const quad of quads) for (const p of quad.road) {
-    left = Math.min(left, p.x); top = Math.min(top, p.y)
-    right = Math.max(right, p.x); bottom = Math.max(bottom, p.y)
-  }
-  const x = Math.max(1, right - left + 4)
-  const y = Math.max(1, bottom - top + 4)
-  const scale = Math.min(2, maxSize / Math.max(x, y))
-  return { origin: { x: left - 2, y: top - 2 }, extent: { x, y },
-    width: Math.max(1, Math.ceil(x * scale)), height: Math.max(1, Math.ceil(y * scale)) }
 }
 
 function paintMask(context: CanvasRenderingContext2D, quads: readonly RoadRibbonQuad[], plan: MaskPlan): void {
@@ -140,13 +115,13 @@ export class WetRoadMaterial {
     this.shader = scene.add.shader({
       name: 'trackforge-wet-road-' + quality,
       fragmentSource: wetRoadFragment(quality === 'high', this.lights.length),
-      setupUniforms: setUniform => {
+      setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
         setUniform('roadMask', 0); setUniform('roadNormals', 1)
         setUniform('worldOrigin', origin); setUniform('worldExtent', size)
         setUniform('viewAxis', this.viewAxis); setUniform('time', this.elapsed)
         setUniform('wetness', this.wetness); setUniform('night', Number(this.night))
         setUniform('flash', this.flash)
-        for (let i = 0; i < this.lights.length; i++) setUniform('light' + i, this.lights[i])
+        for (const [i, light] of this.lights.entries()) setUniform('light' + i, light)
       },
     }, x, y, plan.extent.x, plan.extent.y, [key, normal]).setDepth(depth)
   }
