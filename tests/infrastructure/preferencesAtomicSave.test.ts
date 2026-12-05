@@ -54,6 +54,21 @@ describe('durable preferences snapshot', () => {
     expect(new BrowserPreferencesRepository(store).load().graphicsQuality).toBe('low')
   })
 
+  it('defaults show FPS off in older snapshots and persists the selected value', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    expect(repo.save({ ...repo.load(), car: 'red', showFps: true })).toBe(true)
+    const raw = store.get(STORAGE_KEYS.preferencesSnapshot)
+    if (!raw) throw new Error('Missing committed preferences')
+    const snapshot = JSON.parse(raw) as { values: Record<string, string> }
+    delete snapshot.values[STORAGE_KEYS.showFps]
+    store.values.set(STORAGE_KEYS.preferencesSnapshot, JSON.stringify(snapshot))
+    store.values.set(STORAGE_KEYS.showFps, '1')
+    expect(repo.load()).toMatchObject({ car: 'red', showFps: false })
+    expect(repo.save({ ...repo.load(), showFps: true })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().showFps).toBe(true)
+  })
+
   it('loads old committed preferences and atomically persists independent garage builds', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)

@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   dynamicZoom: 'trackforge-dynamic-zoom',
   comfortCamera: 'trackforge-comfort-camera',
   graphicsQuality: 'trackforge-graphics-quality',
+  showFps: 'trackforge-show-fps',
   pedalMode: 'trackforge-pedal-mode',
   raceLaps: 'trackforge-race-laps',
   raceMode: 'trackforge-race-mode',

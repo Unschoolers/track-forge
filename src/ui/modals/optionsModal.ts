@@ -196,6 +196,16 @@ export function createOptionsModal(
         comfortCameraEnabled: !state.preferences.comfortCameraEnabled,
       }),
     ),
+    createToggleRow(
+      'Show FPS',
+      'Display the current frame rate during a race.',
+      state.preferences.showFps === true,
+      'toggle-show-fps',
+      () => actions.preferences({
+        ...state.preferences,
+        showFps: !state.preferences.showFps,
+      }),
+    ),
   )
   if (!state.preferences.comfortCameraEnabled) frame.body.append(
     createToggleRow(

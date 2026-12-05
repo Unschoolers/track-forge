@@ -405,3 +405,5 @@
 .race-overview-marker.start { fill: #61e7ae; }
 .race-preview-view-toggle { position: absolute; bottom: .5rem; left: .5rem; min-height: 44px; border-radius: 999px; padding: 0 .9rem; background: #0d151ce8; color: #fff; border: 1px solid #a9c8de88; font-weight: 700; }
 @media (max-height: 600px) { .race-flyover-overview { height: clamp(6.25rem, 32svh, 8rem); } }
+.race-fps { justify-self: end; color: #b8f5d1; font-size: .65rem; font-weight: 800; letter-spacing: .04em; text-shadow: 0 1px 3px #000; }
+.race-fps[hidden] { display: none; }
