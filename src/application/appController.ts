@@ -324,7 +324,7 @@ export class AppController {
   }
 
   private completedRaceCup(snapshot: RaceSessionSnapshot, result: NonNullable<RaceSessionSnapshot['result']>): CircuitCup | null {
-    let cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.now()) : null
+    const cup = this.state.cup ? recordCupResult(this.state.cup, result.standings, this.now()) : null
     if (!cup?.solo || cup.weeklyId === undefined || cup.rounds.length !== cup.index + 1 || !snapshot.track || !snapshot.setup) return cup
     const track = snapshot.track
     const replay = this.dependencies.raceSession.creatorGhostChallenge?.(track, snapshot.setup, true)
@@ -701,7 +701,7 @@ case 'leave-nearby':
     switch (command.type) {
       case 'send-nearby-track': {
   const nearby = this.dependencies.nearby
-  if (!nearby || nearby.snapshot().phase !== 'idle') {
+  if (nearby?.snapshot().phase !== 'idle') {
     this.update({ ...this.state, notice: 'Nearby sharing is unavailable right now.' })
     break
   }
