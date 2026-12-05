@@ -188,7 +188,7 @@ export function renderVehicles(
   for (const vehicle of vehicles) {
     const { x: scaleX, y: scaleY } = vehicleScaleOnPath(vehicle, path)
     const painted = vehicle.player && painter?.drawPlayer
-      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
+      ? painter.drawPlayer(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth, Math.abs(vehicle.speed) > 5)
       : painter?.draw(vehicle.car, vehicle.x, vehicle.y, vehicle.angle, scaleX, scaleY, graphics.depth)
     if (painted && !vehicle.braking) continue
     graphics.save()

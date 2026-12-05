@@ -449,7 +449,7 @@ it('scales player, AI, ghost and nearby body art at level two without shifting t
   const draw = vi.fn(() => true)
   const drawPlayer = vi.fn(() => true)
   renderVehicles(new Graphics() as never, [car, { ...car, player: false }], path, { draw, drawPlayer })
-  expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5)
+  expect(drawPlayer).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5, Math.abs(car.speed) > 5)
   expect(draw).toHaveBeenCalledWith(car.car, car.x, car.y, car.angle, scale, scale, 5)
   const ghost = { car: car.car, x: car.x, y: car.y, z: car.z, angle: car.angle, t: 0, structureRunId: null }
   const graphics = new Graphics()

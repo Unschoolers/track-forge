@@ -56,6 +56,7 @@ import { groundViewportBounds, type WorldBounds } from '@/presentation/environme
 import { terrainDetailForView } from '@/phaser/rendering/terrainDetail'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { PaintRarityEffects } from '@/phaser/rendering/paintRarityEffects'
 import { TOPPER_COLORS } from '@/application/multiplayer/playerIdentity'
 import {
   buildBridgePresentation,
@@ -194,7 +195,7 @@ export class RaceScene extends Phaser.Scene {
       this.add.graphics().setDepth(WORLD_RENDER_DEPTH.tallScenery),
       weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
-    this.createVehicleLayers(this.snapshot)
+    this.createVehicleLayers(this.snapshot, night)
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
@@ -226,7 +227,7 @@ export class RaceScene extends Phaser.Scene {
     this.bindRaceSceneLifecycle()
   }
 
-  private createVehicleLayers(snapshot: AppSnapshot): void {
+  private createVehicleLayers(snapshot: AppSnapshot, night: boolean): void {
     this.shadowGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.vehicleShadow)
@@ -237,7 +238,7 @@ export class RaceScene extends Phaser.Scene {
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.upperVehicle)
     this.upperShadowGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperVehicle - 0.2)
-    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun)
+    this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage, this.raceSession.nearbyPaints?.(), seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ?? (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined)), this.raceSun, new PaintRarityEffects(this, snapshot.preferences.graphicsQuality ?? 'medium', night, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true, this.game.renderer?.type === Phaser.WEBGL && typeof this.add.particles === 'function'))
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
@@ -404,7 +405,7 @@ export class RaceScene extends Phaser.Scene {
     if (!race) return
     const player = race.vehicles.find((vehicle) => vehicle.player)
     const cameraRotation = this.renderCameraAndGround(race, player, frameSeconds)
-    this.renderRaceEffects(race, player, cameraRotation)
+    this.renderRaceEffects(race, player, cameraRotation, frameSeconds)
     const visibleVehicles = this.renderVehicleLayers(race, player, boostPractice, _time)
     const lights = this.renderNightVehicleLights(race, visibleVehicles)
     this.updateWeather(race, cameraRotation, frameSeconds, lights)
@@ -462,14 +463,14 @@ export class RaceScene extends Phaser.Scene {
     return cameraRotation
   }
 
-  private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number): void {
+  private renderRaceEffects(race: RaceState, player: RaceVehicle | undefined, cameraRotation: number, frameSeconds: number): void {
     const { vehicleGraphics, shadowGraphics, upperVehicleGraphics, effectGraphics, lowerRaceEffects, upperRaceEffects } = this
     if (!vehicleGraphics || !shadowGraphics || !upperVehicleGraphics || !effectGraphics || !lowerRaceEffects || !upperRaceEffects) return
     vehicleGraphics.clear()
     shadowGraphics.clear()
     upperVehicleGraphics.clear()
     this.upperShadowGraphics?.clear()
-    this.vehicleSprites?.beginFrame()
+    this.vehicleSprites?.beginFrame(race.paused ? 0 : frameSeconds, race.phase === 'running' && !race.paused)
     effectGraphics.clear()
     this.nativeParticles?.render(race.effects, race.tick)
     lowerRaceEffects.clear()

@@ -51,3 +51,29 @@ The Vintage asset is currently a 256 × 116 WebP derivative of the supplied art
 with a validated content hash; the full-resolution original may replace it
 with matching asset-dimension tests. Verify garage, setup and actual race on
 mobile/desktop and confirm server settlement and repeated equip after reload.
+
+
+## Paint rarity race effects
+
+The existing paint palette order remains authoritative: Rare adds
+paint-matched neon under the car. Super rare adds the same neon plus tiny
+five-point gold stars trailing the rear. Factory, Common, Uncommon and legacy
+paints are unchanged. No drop rate, ownership,
+protocol, physics or replay changes. The Vintage skin overrides paint artwork
+and its effects. Solid Nearby players use the paint already in their lineup;
+AI and saved translucent ghosts do not gain these effects.
+
+The neon is a cached 64 × 64 color-specific soft-light texture and a pooled
+Phaser image, not a camera bloom/filter pass. The light follows the body
+transform and stays between contact shadows and the body on both world
+elevations. The day/night alpha is fixed. Two native star pools share a live
+limit of 8/16/32 (Low/Medium/High); stars emit at the rear using a visual-only
+random sequence and are advanced by the unpaused presentation clock. The
+local car must move before emitting. Reduced motion and Canvas retain the
+static glow but omit glitter. Scene teardown releases images and emitters;
+small reusable textures are retained. No extra full-screen render target.
+
+Verify all paint tiers on day/night races, ramp/bridge layering, Nearby and
+pause/restart. Run the focused paint-effects and vehicle-renderer tests, then
+the standard gates. Check Android frame pacing against the same race with
+factory paint before expanding the effect to a real-time bloom filter.
