@@ -72,7 +72,7 @@ function verifyNativeRain(scene) {
   }
 }
 
-function verifySurfaceMaterials() {
+function verifySurfaceMaterials(snowImage) {
   const canvas = document.createElement('canvas')
   canvas.width = 128
   canvas.height = 128
@@ -81,7 +81,7 @@ function verifySurfaceMaterials() {
   context.fillRect(32, 32, 64, 64)
   context.globalCompositeOperation = 'source-atop'
   const area = { x: 0, y: 0, width: 128, height: 128 }
-  const options = { night: false, surface: 'prop' }
+  const options = { night: false, surface: 'prop', snowImage }
   applyMaterial(context, 'snow', area, options)
   const pixels = context.getImageData(0, 0, 128, 128).data
   let snowyPixels = 0
@@ -101,6 +101,9 @@ function verifySurfaceMaterials() {
 }
 
 export async function verifyStormRendering() {
+  const snowImage = new Image()
+  snowImage.src = '/src/assets/weather/snow-deposits.png'
+  await snowImage.decode()
   const parent = document.createElement('div')
   document.body.append(parent)
   let game
@@ -135,7 +138,7 @@ export async function verifyStormRendering() {
                     maskGap: sample(gl, 180, 40),
                     maskRoad: sample(gl, 180, 160),
                     ...verifyNativeRain(this),
-                    ...verifySurfaceMaterials(),
+                    ...verifySurfaceMaterials(snowImage),
                   }
                   resolve(result)
                 } catch (error) { reject(error) }

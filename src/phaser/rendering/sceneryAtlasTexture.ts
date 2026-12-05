@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import { snowDepositImage } from './snowRoadMaterial'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { applyMaterial, type SnowDepositTransform } from '@/presentation/surfaceMaterial'
 import { createRainRandom } from '@/presentation/raceWeather'
@@ -40,7 +41,7 @@ export function snowSceneryTransform(slot: number, index: number): SnowDepositTr
 export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, night: boolean, material: SurfaceWeathering = 'none'): string {
   const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : '-' + material}`
   if (scene.textures.exists(key)) return key
-  const source = material === 'none' ? atlas.source : weatheredAtlas(atlas, material, night)
+  const source = material === 'none' ? atlas.source : weatheredAtlas(scene, atlas, material, night)
   const texture = 'naturalWidth' in source
     ? scene.textures.addImage(key, source)
     : scene.textures.addCanvas(key, source)
@@ -62,7 +63,7 @@ export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSou
   return key
 }
 
-function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, night: boolean): HTMLCanvasElement {
+function weatheredAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, material: SurfaceWeathering, night: boolean): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   const size = SCENERY_SPRITE_SIZE
   const height = Math.ceil(atlas.kinds.length / atlas.columns) * size
@@ -78,7 +79,7 @@ function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, 
     for (const [index] of atlas.kinds.entries()) {
       applyMaterial(context, material, {
         x: index % atlas.columns * size, y: slot * height + Math.floor(index / atlas.columns) * size, width: size, height: size,
-      }, { night, surface: 'prop', ...(material === 'snow' ? { snowTransform: snowSceneryTransform(slot, index) } : {}) })
+      }, { night, surface: 'prop', ...(material === 'snow' ? { snowTransform: snowSceneryTransform(slot, index), snowImage: snowDepositImage(scene) } : {}) })
     }
   }
   return canvas

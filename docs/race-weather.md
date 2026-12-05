@@ -57,3 +57,7 @@ Each weather profile declares `vehicleBehavior.wheelContact`: none, water or sno
 ### Scenery snow variation
 
 Snow-only rotation, local offset (up to 13% of the sprite cell per axis), and opacity (64–100%) are baked into four procedural slots of each existing weathered atlas. The same source artwork and clipped snow material are reused; no new authored assets, per-object textures or additional draw layers. A stable world-position/kind hash selects the frame for both tree GPU batches and cached prop windows, preserving object silhouettes, authored transforms and shadow alignment. Clear and wet atlases are unchanged. Snow atlas backing memory grows fourfold (up to 6 MiB per day/night environment atlas, 4 MiB for the shared trees, before CPU/GPU duplication); Android memory and actual visual appearance still require verification. No per-frame texture uploads or simulation RNG draws.
+
+### Authored snow deposits
+
+Snowstorm preloads a shared four-shape snow atlas and stamps it into the existing clipped road mask and scenery atlas variants. Placement remains seeded and baked once; no per-frame texture uploads or gameplay changes are introduced. The original artwork includes bright blue edge artifacts, so its appearance needs visual review on device.
