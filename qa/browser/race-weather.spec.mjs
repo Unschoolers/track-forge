@@ -21,13 +21,15 @@ test('High storm renders in a real night race and retains weather on replay', as
   await page.getByRole('button', { name: 'Race', exact: true }).click()
   await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Race setup' })
+  await setup.locator('[data-car="red"]').click()
   await selectRaceLighting(page, 'night')
   const weather = setup.locator('[data-action="weather-toggle"]')
   await weather.click()
   await expect(weather).toHaveAttribute('data-weather', 'thunderstorm')
   await setup.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ car: 'red', lighting: 'night', weather: 'thunderstorm' })
+  const original = await page.evaluate(() => window.__trackForgeQa.snapshot().race.setup)
   await expect.poll(async () => {
     expect(errors, 'Renderer errors before the race can advance').toEqual([])
     return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
@@ -35,8 +37,15 @@ test('High storm renders in a real night race and retains weather on replay', as
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()
+  await page.reload()
+  await enterTrackForge(page)
   await page.getByRole('button', { name: /RACE AGAIN.*Harbor Grid/i }).click()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ weather: 'thunderstorm' })
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({
+    car: original.car, lighting: original.lighting, weather: original.weather,
+    difficulty: original.difficulty, laps: original.laps, mode: original.mode,
+  })
+  const grid = await page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.gridPositions)
+  expect([...grid].sort()).toEqual([0, 1, 2, 3])
   expect(errors).toEqual([])
 })
 

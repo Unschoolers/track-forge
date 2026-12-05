@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { enterTrackForge } from '../enter-game.mjs'
 import { OWNED_TRACK_NAME, seedOwnedTrack } from './owned-track.mjs'
 
 const menuTrack = /\/main-menu(?:-[^/]+)?\.mp3$/
@@ -28,13 +27,26 @@ async function observeMusic(page) {
   })
 }
 
-test('plays the bundled soundtrack and resumes after the app returns to the foreground', async ({ page }) => {
+test('onboarding persists identity and bundled music survives race, pause and foreground', async ({ page }) => {
   const music = await observeMusic(page)
+  await seedOwnedTrack(page)
   await page.goto('/')
   const start = page.getByRole('button', { name: /^tap to start$/i })
   await expect(start).toBeVisible()
   expect(await music()).toBeUndefined()
-  await enterTrackForge(page)
+  await start.click()
+  const naming = page.getByRole('dialog', { name: 'Choose your player name' })
+  await expect(naming).toBeVisible()
+  await expect(naming.getByRole('button', { name: 'Close' })).toHaveCount(0)
+  await naming.getByRole('textbox', { name: 'PLAYER NAME' }).fill('CurveMaker')
+  await naming.getByRole('button', { name: "LET'S RACE", exact: true }).click()
+  await expect(naming).toHaveCount(0)
+  const identity = await page.evaluate(() => ({
+    name: localStorage.getItem('trackforge-player-name-v1'),
+    id: localStorage.getItem('trackforge-creator-id-v1'),
+  }))
+  expect(identity.name).toBe('CurveMaker')
+  expect(identity.id).toMatch(/^[a-zA-Z0-9_-]{8,64}$/)
   await expect.poll(music).toMatchObject({ src: expect.stringMatching(menuTrack), paused: false })
   await page.getByRole('button', { name: 'OPTIONS' }).tap()
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
@@ -51,14 +63,18 @@ test('plays the bundled soundtrack and resumes after the app returns to the fore
   await expect.poll(music).toMatchObject({ paused: false })
 
   await page.reload()
-  await enterTrackForge(page)
+  await page.getByRole('button', { name: /^tap to start$/i }).click()
+  await expect(naming).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Race', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('trackforge-creator-id-v1'))).toBe(identity.id)
   await page.getByRole('button', { name: 'OPTIONS' }).tap()
   await options.getByRole('tab', { name: 'AUDIO' }).tap()
   await expect(soundtrack).toHaveValue('100')
   await expect(effects).toHaveValue('0')
   await options.getByRole('button', { name: 'DONE' }).tap()
   await page.getByRole('button', { name: 'Race', exact: true }).tap()
-  await page.getByRole('button', { name: 'Race Harbor Grid' }).tap()
+  await page.getByRole('button', { name: `Race ${OWNED_TRACK_NAME}`, exact: true }).tap()
+  await expect.poll(music).toMatchObject({ src: expect.stringMatching(menuTrack), paused: false })
   await page.getByRole('button', { name: 'Start Race', exact: true }).tap()
   await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false })
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
@@ -68,32 +84,14 @@ test('plays the bundled soundtrack and resumes after the app returns to the fore
   const pausedAt = (await music()).time
   await page.evaluate(() => window.dispatchEvent(new Event('trackforge:resume')))
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedAt)
+  const { plays } = await music()
+  await page.locator('[data-action="pause"]').tap()
+  const pause = page.getByRole('dialog', { name: 'Race paused' })
+  await expect(pause).toBeVisible()
+  const pausedMusic = await music()
+  await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedMusic.time)
+  await expect.poll(music).toMatchObject({ src: expect.stringMatching(raceTrack), paused: false, plays })
+  await pause.getByRole('button', { name: 'QUIT TO HOME', exact: true }).tap()
+  await expect.poll(async () => (await music())?.playing).toEqual([expect.stringMatching(menuTrack)])
 })
 
-for (const [environmentId, soundtrack] of [
-  ['cityscape', /\/cityscape-race(?:-[^/]+)?\.mp3$/],
-]) {
-  test(`plays the ${environmentId} soundtrack during a race and its pause menu`, async ({ page }) => {
-    const music = await observeMusic(page)
-    await seedOwnedTrack(page, environmentId)
-    await page.goto('/')
-    await enterTrackForge(page)
-
-    await page.getByRole('button', { name: 'Race', exact: true }).tap()
-    await page.getByRole('button', { name: `Race ${OWNED_TRACK_NAME}`, exact: true }).tap()
-    await expect.poll(music).toMatchObject({ src: expect.stringMatching(menuTrack), paused: false })
-    await page.getByRole('button', { name: 'Start Race', exact: true }).tap()
-    const playing = { src: expect.stringMatching(soundtrack), paused: false }
-    await expect.poll(music).toMatchObject(playing)
-    const { plays } = await music()
-
-    await page.locator('[data-action="pause"]').tap()
-    const pause = page.getByRole('dialog', { name: 'Race paused' })
-    await expect(pause).toBeVisible()
-    const pausedMusic = await music()
-    await expect.poll(async () => (await music())?.time).toBeGreaterThan(pausedMusic.time)
-    await expect.poll(music).toMatchObject({ ...playing, plays })
-    await pause.getByRole('button', { name: 'QUIT TO HOME', exact: true }).tap()
-    await expect.poll(async () => (await music())?.playing).toEqual([expect.stringMatching(menuTrack)])
-  })
-}

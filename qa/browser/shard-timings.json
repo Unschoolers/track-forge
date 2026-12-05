@@ -17,11 +17,7 @@
     "qa/browser/large-track-zoom.spec.mjs › Rally editor zoom › restores the chosen zoom and center when the same course is reopened": 9800,
     "qa/browser/mobile.spec.mjs › steering survives braking, releases and regrabs (left, brake-first)": 19200,
     "qa/browser/mobile.spec.mjs › two-finger editing pinch pans and zooms without leaving road edits": 11300,
-    "qa/browser/music.spec.mjs › plays the bundled soundtrack and resumes after the app returns to the foreground": 14400,
-    "qa/browser/music.spec.mjs › plays the cityscape soundtrack during a race and its pause menu": 10800,
-    "qa/browser/player-name.spec.mjs › first launch requires and persists a player name across reload": 6100,
     "qa/browser/point-to-point.spec.mjs › persists an open route and displays its ordered finish splits": 14000,
-    "qa/browser/race-again.spec.mjs › Race Again restores the original night race setup after reload": 19900,
     "qa/browser/race-picker.spec.mjs › home uses the bundled LiquidGlass.dev optical component and keeps native actions": 6500,
     "qa/browser/race-picker.spec.mjs › nearby entry uses the shared glass actions in its body and footer": 4700,
     "qa/browser/race-picker.spec.mjs › nearby lobby fits all four full car images inside their own cards on mobile": 3500,
@@ -34,6 +30,8 @@
     "qa/browser/race-picker.spec.mjs › track library stays fullscreen with empty, filtered and populated results": 11200,
     "qa/browser/ramp-visibility.spec.mjs › player stays grounded and visible when driving onto a ramp (reverse=true)": 39600,
     "qa/browser/recovery-checkpoint.spec.mjs › places a checkpoint while arcade ignores physical scenery collisions": 9900,
-    "qa/browser/track-export.spec.mjs › downloads the shared track when file sharing is unavailable": 9300
+    "qa/browser/track-export.spec.mjs › downloads the shared track when file sharing is unavailable": 9300,
+    "qa/browser/music.spec.mjs › onboarding persists identity and bundled music survives race, pause and foreground": 23000,
+    "qa/browser/race-weather.spec.mjs › High storm renders in a real night race and retains weather on replay": 22000
   }
 }
