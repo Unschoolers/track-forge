@@ -26,7 +26,8 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
   const { width, height } = area
   if (!(width > 0 && height > 0) || !Number.isFinite(width + height)) return []
   const prop = options.surface === 'prop'
-  const spacing = Math.max(Math.max(width, height) / 46, prop ? Math.max(12, Math.min(width, height) / 6) : 22)
+  // Whole-pixel spacing prevents accumulated fractional steps from creating a phantom edge cell.
+  const spacing = Math.ceil(Math.max(Math.max(width, height) / 46, prop ? Math.max(12, Math.min(width, height) / 6) : 22))
   const random = createRainRandom(0x61c88647)
   const patches: MaterialPatch[] = []
   for (let y = 0; y < height; y += spacing) {
