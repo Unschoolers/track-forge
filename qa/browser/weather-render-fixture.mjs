@@ -2,7 +2,8 @@
 // production fragment source, not a reimplementation of the GPU equation.
 import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
-import { FallingRain } from '../../src/phaser/rendering/fallingRain.ts'
+import { FallingPrecipitation } from '../../src/phaser/rendering/fallingRain.ts'
+import { applyMaterial } from '../../src/presentation/surfaceMaterial.ts'
 import { PuddleSpray } from '../../src/phaser/rendering/puddleSpray.ts'
 import { buildTrackGeometry } from '../../src/domain/track/trackGeometry.ts'
 
@@ -32,7 +33,8 @@ function sample(gl, x, y) {
 }
 
 function verifyNativeRain(scene) {
-  const rain = new FallingRain(scene, 1, 'high', true)
+  const rain = new FallingPrecipitation(scene, 1, 'high', true, 'rain')
+  const snow = new FallingPrecipitation(scene, 1, 'high', true, 'snow')
   const geometry = buildTrackGeometry({ routeKind: 'point-to-point', terrain: { cellSize: 32, cells: [] },
     points: [{ x: -300, y: 0, surface: 'street' }, { x: 300, y: 0, surface: 'street' }] })
   const spray = new PuddleSpray(scene, geometry, 'high', false)
@@ -52,14 +54,46 @@ function verifyNativeRain(scene) {
     rain.render(scene.cameras.main, 1, 0, 0)
     rain.render(scene.cameras.main, 1, 0, .1)
     rain.render(scene.cameras.main, 1, 0, .1)
+    snow.render(scene.cameras.main, 1, 0, 0)
+    snow.render(scene.cameras.main, 1, 0, .1)
+    snow.render(scene.cameras.main, 1, 0, .1)
     spray.render([car], .1)
     spray.render([car], .1)
     return { randomCalls, randomStack }
   } finally {
     Math.random = previous
     rain.destroy()
+    snow.destroy()
     spray.destroy()
   }
+}
+
+function verifySurfaceMaterials() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 128
+  const context = canvas.getContext('2d')
+  context.fillStyle = '#284830'
+  context.fillRect(32, 32, 64, 64)
+  context.globalCompositeOperation = 'source-atop'
+  const area = { x: 0, y: 0, width: 128, height: 128 }
+  const options = { night: false, surface: 'prop' }
+  applyMaterial(context, 'snow', area, options)
+  const pixels = context.getImageData(0, 0, 128, 128).data
+  let snowyPixels = 0
+  let transparentPixels = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] === 0) transparentPixels++
+    if (pixels[i] > 170 && pixels[i + 3] === 255) snowyPixels++
+  }
+  context.globalCompositeOperation = 'source-over'
+  context.clearRect(0, 0, 128, 128)
+  context.fillStyle = '#284830'
+  context.fillRect(32, 32, 64, 64)
+  context.globalCompositeOperation = 'source-atop'
+  applyMaterial(context, 'wet', area, options)
+  return { snowyPixels, transparentPixels, wetPixel: Array.from(context.getImageData(64, 64, 1, 1).data),
+    wetOutside: Array.from(context.getImageData(0, 0, 1, 1).data) }
 }
 
 export async function verifyStormRendering() {
@@ -97,6 +131,7 @@ export async function verifyStormRendering() {
                     maskGap: sample(gl, 180, 40),
                     maskRoad: sample(gl, 180, 160),
                     ...verifyNativeRain(this),
+                    ...verifySurfaceMaterials(),
                   }
                   resolve(result)
                 } catch (error) { reject(error) }

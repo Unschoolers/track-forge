@@ -26,15 +26,15 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
   const { width, height } = area
   if (!(width > 0 && height > 0) || !Number.isFinite(width + height)) return []
   const prop = options.surface === 'prop'
-  const spacing = prop ? Math.max(12, Math.min(width, height) / 6) : Math.max(22, Math.max(width, height) / 46)
+  const spacing = Math.max(Math.max(width, height) / 46, prop ? Math.max(12, Math.min(width, height) / 6) : 22)
   const random = createRainRandom(0x61c88647)
   const patches: MaterialPatch[] = []
   for (let y = 0; y < height; y += spacing) {
     for (let x = 0; x < width; x += spacing) {
       if (random() < (prop ? .25 : .47)) continue
       patches.push({
-        x: area.x + x + random() * spacing,
-        y: area.y + y + random() * spacing,
+        x: area.x + x + random() * Math.min(spacing, width - x),
+        y: area.y + y + random() * Math.min(spacing, height - y),
         radiusX: spacing * (.40 + random() * .55),
         radiusY: spacing * (.22 + random() * .30),
         angle: (random() - .5) * 1.6,
@@ -86,9 +86,12 @@ const MATERIALS: Readonly<Record<SurfaceWeathering, MaterialPainter>> = {
 export function applyMaterial(context: CanvasRenderingContext2D, material: SurfaceWeathering, area: MaterialArea, options: MaterialOptions): void {
   if (material === 'none') return
   context.save()
-  context.beginPath()
-  context.rect(area.x, area.y, area.width, area.height)
-  context.clip()
-  MATERIALS[material](context, area, options)
-  context.restore()
+  try {
+    context.beginPath()
+    context.rect(area.x, area.y, area.width, area.height)
+    context.clip()
+    MATERIALS[material](context, area, options)
+  } finally {
+    context.restore()
+  }
 }

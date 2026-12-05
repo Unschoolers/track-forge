@@ -35,6 +35,9 @@ describe('race setup policies', () => {
     const setup = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'thunderstorm')
     expect(setup).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
     expect(withFreshStartGrid(setup, () => 0).weather).toBe('thunderstorm')
+    const snow = raceSetupFromPreferences(track, prefs, 'day', () => 0, 'snowstorm')
+    expect(snow).toMatchObject({ lighting: 'day', weather: 'snowstorm' })
+    expect(withFreshStartGrid(snow, () => 0).weather).toBe('snowstorm')
     expect(raceSetupFromPreferences(track, prefs, 'day', () => 0).weather).toBeUndefined()
   })
 
