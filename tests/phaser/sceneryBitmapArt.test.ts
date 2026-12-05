@@ -1,4 +1,4 @@
-import { registerSceneryAtlas } from '@/phaser/rendering/sceneryAtlasTexture'
+import { registerSceneryAtlas, snowSceneryFrame, snowSceneryTransform } from '@/phaser/rendering/sceneryAtlasTexture'
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { SCENERY_KINDS_BY_ENVIRONMENT, type SceneryProp } from '@/domain/track/trackEnvironment'
@@ -164,4 +164,32 @@ it('routes only building bodies above ground vehicles, keeping contact shadows a
   expect(sprites[1]?.setDepth).toHaveBeenCalledWith(8.01)
   expect(sprites[2]?.setDepth).toHaveBeenCalledWith(1.01)
   renderer.destroy()
+})
+
+describe('snow deposit variation', () => {
+  it('selects stable, bounded snow frames for trees and props independently of traversal order', () => {
+    const positions = Array.from({ length: 64 }, (_, i) => ({ x: i * 31, y: i * 19 }))
+    for (const kind of ['tree', 'grass-boulder', 'city-house'] as const) {
+      const frames = positions.map(position => snowSceneryFrame(kind, position))
+      expect(new Set(frames).size).toBe(4)
+      expect(frames.every(frame => frame === kind || /^.+:snow-[1-3]$/.test(frame))).toBe(true)
+      expect([...positions].reverse().map(position => snowSceneryFrame(kind, position))).toEqual([...frames].reverse())
+    }
+  })
+
+  it('varies rotation, local offset and opacity of the deposit without changing the object transform', () => {
+    const transforms = Array.from({ length: 4 }, (_, slot) => snowSceneryTransform(slot, 0))
+    expect(new Set(transforms.map(transform => transform.angle)).size).toBe(4)
+    expect(new Set(transforms.map(transform => transform.opacity)).size).toBe(4)
+    for (const transform of transforms) {
+      expect(Math.abs(transform.offsetX)).toBeLessThanOrEqual(.13)
+      expect(Math.abs(transform.offsetY)).toBeLessThanOrEqual(.13)
+      expect(transform.opacity).toBeGreaterThanOrEqual(.64)
+      expect(transform.opacity).toBeLessThanOrEqual(1)
+      expect(transform.angle).toBeGreaterThanOrEqual(0)
+      expect(transform.angle).toBeLessThan(Math.PI * 2)
+    }
+    expect(snowSceneryTransform(2, 0)).toEqual(transforms[2])
+    expect(snowSceneryTransform(2, 1)).not.toEqual(transforms[2])
+  })
 })
