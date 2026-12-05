@@ -567,23 +567,27 @@ describe('modal application flows', () => {
 
     root.querySelector<HTMLButtonElement>('[data-action="new-track"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'open-track-name',
-      purpose: 'create',
+      type: 'start-track-draft',
     })
 
     update(
-      state({
+      { ...state({
         type: 'track-name',
-        purpose: 'create',
-        returnTo: { type: 'track-library', purpose: 'edit' },
-      }),
+        purpose: 'first-save',
+        returnTo: { type: 'none' },
+      }), mode: 'editor' },
     )
     const input = root.querySelector<HTMLInputElement>('[name="track-name"]')
     if (input) input.value = 'Coastal Run'
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-technical"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-jumps"]')?.click()
+    root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-bridges"]')?.click()
+    expect(root.querySelector<HTMLButtonElement>('[data-action="first-save-tag-drifting"]')?.disabled).toBe(true)
     root.querySelector<HTMLButtonElement>('[data-action="save-name"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'create-track',
+      type: 'save-new-track',
       name: 'Coastal Run',
+      tags: ['technical', 'jumps', 'bridges'],
     })
 
     update(state({ type: 'track-library', purpose: 'edit' }))

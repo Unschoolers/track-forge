@@ -15,6 +15,7 @@ describe('editor exit command policy', () => {
       { type: 'select-track-for-race', id: asTrackId('next') },
       { type: 'open-track-library', purpose: 'race' },
       { type: 'create-track', name: 'Second' },
+      { type: 'start-track-draft' },
       { type: 'import-track', content: '{}' },
       { type: 'open-nearby' },
       { type: 'open-cup' },

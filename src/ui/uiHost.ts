@@ -967,11 +967,7 @@ export class DomUiHost implements UiHost {
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {
       close,
-      create: () =>
-        this.controller.dispatch({
-          type: 'open-track-name',
-          purpose: 'create',
-        }),
+      create: () => this.controller.dispatch({ type: 'start-track-draft' }),
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
       setTags: (id, tags) => this.controller.dispatch({ type: 'set-track-tags', id, tags }),
       ghostTime: track => {
@@ -1006,16 +1002,16 @@ export class DomUiHost implements UiHost {
   private renderTrackNameOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'track-name' }>, close: () => void): HTMLElement | undefined {
     return createNameModal(state, {
       close,
-      submit: (name) =>
+      submit: (name, tags) => {
+        if (overlay.purpose === 'first-save') {
+          this.controller.dispatch({ type: 'save-new-track', name, tags })
+          return
+        }
         this.controller.dispatch({
-          type:
-            overlay.type === 'track-name' && overlay.purpose === 'rename'
-              ? 'rename-track'
-              : overlay.type === 'track-name' && overlay.purpose === 'save-as'
-                ? 'save-as-track'
-                : 'create-track',
+          type: overlay.purpose === 'rename' ? 'rename-track' : overlay.purpose === 'save-as' ? 'save-as-track' : 'create-track',
           name,
-        }),
+        })
+      },
     })
   }
   private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {

@@ -43,10 +43,21 @@ export class TrackLibraryService {
   create(value: string, creator?: TrackCreator): Persistence<TrackMutationResult> {
     const validated = this.validateName(value)
     if (!validated.ok) return validated
+    return this.persist(this.emptyTrack(validated.name, creator), 'Track could not be saved.')
+  }
+
+  /** New editor drafts stay in memory until the first deliberate save. */
+  createDraft(creator?: TrackCreator): TrackMutationResult {
+    const track = this.emptyTrack('Untitled track', creator)
+    if (this.dependencies.trackStore.find(track.id)) return { ok: false, message: 'Track could not be created.' }
+    return { ok: true, track }
+  }
+
+  private emptyTrack(name: string, creator?: TrackCreator): Track {
     const now = this.dependencies.now()
-    const track: Track = {
+    return {
       id: this.dependencies.createId(),
-      name: validated.name,
+      name,
       ...(creator ? { creator } : {}),
       version: 8,
       points: [],
@@ -61,7 +72,6 @@ export class TrackLibraryService {
       createdAt: now,
       updatedAt: now,
     }
-    return this.persist(track, 'Track could not be saved.')
   }
 
   importShared(source: Track, trustedShortCode?: string): Persistence<TrackMutationResult> {

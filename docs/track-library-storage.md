@@ -41,3 +41,5 @@ invalidate saved ghosts. A copied track retains descriptive tags but receives
 no publication code. Missing fields in older tracks remain valid. Codes from
 untrusted imported files are not treated as marketplace assignments; the
 marketplace supplies the code separately after validating the download.
+
+New tracks start as unsaved editor drafts. The first deliberate Save (including Save during exit confirmation) requests a unique name and up to three optional tags, then commits both metadata and geometry in one library write. Cancel preserves the draft; Discard creates no library row. Later saves do not prompt for metadata. Rename and tag editing remain separate actions.

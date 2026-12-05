@@ -63,7 +63,7 @@ export type AppOverlay =
   | { readonly type: 'track-delete'; readonly track: Track; readonly returnTo: TrackLibraryOverlay }
   | {
       readonly type: 'track-name'
-      readonly purpose: 'create' | 'rename' | 'save-as'
+      readonly purpose: 'create' | 'rename' | 'save-as' | 'first-save'
       readonly returnTo: OverlayReturn
     }
   | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
@@ -248,6 +248,8 @@ export type AppCommand =
       readonly action: EditorCameraAction
     }
   | { readonly type: 'create-track'; readonly name: string }
+  | { readonly type: 'start-track-draft' }
+  | { readonly type: 'save-new-track'; readonly name: string; readonly tags: readonly import('@/domain/track/trackDiscovery').TrackTagId[] }
   | { readonly type: 'rename-track'; readonly name: string }
   | { readonly type: 'delete-track'; readonly id: TrackId }
   | { readonly type: 'confirm-track-delete'; readonly id: TrackId }

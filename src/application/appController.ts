@@ -924,6 +924,9 @@ case 'save-current-track':
 case 'save-as-track':
         this.editorExitFlow.saveAs(command.name)
         break
+      case 'save-new-track':
+        this.editorExitFlow.saveNew(command.name, command.tags)
+        break
 case 'resolve-editor-exit':
         this.editorExitFlow.resolve(command.choice)
         break
@@ -1045,6 +1048,9 @@ case 'confirm-track-delete': {
             this.update({ ...this.state, tracks: this.library.list(), notice: null })
           })
         }
+        break
+      case 'start-track-draft':
+        this.editorExitFlow.startDraft()
         break
       case 'create-track':
         this.completePersistence(this.library.create(command.name, this.creator()), result => this.applyTrackMutation(result, true))
@@ -2221,6 +2227,7 @@ case 'select-track-for-race':
       if (this.state.mode === 'editor') this.dispatch({ type: 'open-track-name', purpose: 'save-as' })
       return
     }
+    if (this.editorExitFlow.openFirstSave()) return
     this.completePersistence(this.editorSession.save(track), saved => {
       this.update({
         ...this.state,

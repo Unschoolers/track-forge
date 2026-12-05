@@ -110,6 +110,46 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('creates a draft without persisting and asks for name and tags only at the first save', () => {
+    const { controller, trackStore } = setup()
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    controller.dispatch({ type: 'start-track-draft' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'none' }, currentTrack: { id: 'created' } })
+    expect(trackStore.find(asTrackId('created'))).toBeUndefined()
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    controller.dispatch({ type: 'save-current-track' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'track-name', purpose: 'first-save' })
+    controller.dispatch({ type: 'save-new-track', name: 'Starter Circuit', tags: [] })
+    expect(controller.snapshot().notice).toBe('That track name is already in use.')
+    expect(trackStore.find(asTrackId('created'))).toBeUndefined()
+    controller.dispatch({ type: 'save-new-track', name: 'Coastal Run', tags: ['jumps', 'technical'] })
+    expect(trackStore.find(asTrackId('created'))).toMatchObject({ name: 'Coastal Run', tags: ['jumps', 'technical'], trees: [{ x: 4, y: 5 }] })
+    controller.dispatch({ type: 'save-current-track' })
+    expect(controller.snapshot().overlay.type).toBe('none')
+    expect(controller.snapshot().notice).toBe('Track saved.')
+    controller.destroy()
+  })
+
+  it('resumes pending navigation after naming a new draft and discards without leaving a library row', () => {
+    const { controller, trackStore } = setup()
+    controller.dispatch({ type: 'start-track-draft' })
+    controller.dispatch({ type: 'go-home' })
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'track-name', purpose: 'first-save' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay.type).toBe('editor-exit')
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
+    expect(controller.snapshot().mode).toBe('home')
+    expect(trackStore.find(asTrackId('created'))).toBeUndefined()
+    controller.dispatch({ type: 'start-track-draft' })
+    controller.dispatch({ type: 'go-home' })
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    controller.dispatch({ type: 'save-new-track', name: 'New Circuit', tags: [] })
+    expect(controller.snapshot().mode).toBe('home')
+    expect(trackStore.find(asTrackId('created'))?.name).toBe('New Circuit')
+    controller.destroy()
+  })
+
   it('rejects Weekly Cup entry without a connected Google account', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 10, 30))
