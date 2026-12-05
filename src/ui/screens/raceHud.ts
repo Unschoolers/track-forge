@@ -51,6 +51,9 @@ export function createRaceHud(
   const screen = element('section', 'screen race-screen')
   screen.dataset.screen = 'race'
   const hud = element('header', 'race-hud')
+  const fps = element('span', 'race-fps', '— FPS')
+  fps.setAttribute('aria-label', 'Frames per second')
+  fps.hidden = true
   const position = element('div', 'hud-card race-position')
   const positionValue = element('strong', 'hud-value', '1/4')
   positionValue.dataset.racePosition = ''
@@ -79,6 +82,7 @@ export function createRaceHud(
   pause.setAttribute('aria-label', raceSession.snapshot().setup?.mode === 'nearby' ? 'Race menu' : 'Pause race')
   position.append(gap)
   lap.append(lapValue, timeValue, lapTimes, splitTime)
+  lap.append(fps)
   hud.append(leftHud, pause, lap)
 
 
@@ -289,6 +293,7 @@ export function createRaceHud(
   }
   const onVisibility = (): void => {
     if (document.hidden) onBlur()
+    update(raceSession.snapshot())
   }
   window.addEventListener('blur', onBlur)
   document.addEventListener('visibilitychange', onVisibility)
@@ -297,6 +302,31 @@ export function createRaceHud(
   let lastRunId = raceSession.snapshot().runId
   let previousPaused: boolean | undefined
   let previousPhase: RaceSessionSnapshot['telemetry']['phase'] | undefined
+  let fpsAnimationFrame: number | undefined
+  let fpsWindowStartedAt: number | undefined
+  let fpsFrames = 0
+  let fpsActive = false
+  const stopFpsSampling = (): void => {
+    if (fpsAnimationFrame !== undefined) window.cancelAnimationFrame(fpsAnimationFrame)
+    fpsAnimationFrame = undefined
+    fpsWindowStartedAt = undefined
+    fpsFrames = 0
+  }
+  const sampleFps = (frameTime: number): void => {
+    fpsAnimationFrame = undefined
+    if (!fpsActive) return
+    if (fpsWindowStartedAt === undefined) fpsWindowStartedAt = frameTime
+    else {
+      fpsFrames += 1
+      const elapsed = frameTime - fpsWindowStartedAt
+      if (elapsed >= 1000) {
+        setTextIfChanged(fps, `${Math.round(fpsFrames * 1000 / elapsed)} FPS`)
+        fpsWindowStartedAt = frameTime
+        fpsFrames = 0
+      }
+    }
+    fpsAnimationFrame = window.requestAnimationFrame(sampleFps)
+  }
   let cuePath: RoadPath | undefined
   let cueIndex = -1
   let cueReversed = false
@@ -440,6 +470,17 @@ export function createRaceHud(
     }
     const paused = snapshot.state?.paused ?? false
     const phase = snapshot.telemetry.phase
+    const showFps = state.preferences.showFps === true
+    const shouldSampleFps = showFps && phase === 'running' && !paused && !document.hidden
+    setHiddenIfChanged(fps, !shouldSampleFps)
+    if (shouldSampleFps !== fpsActive) {
+      fpsActive = shouldSampleFps
+      stopFpsSampling()
+      if (fpsActive) {
+        setTextIfChanged(fps, '… FPS')
+        fpsAnimationFrame = window.requestAnimationFrame(sampleFps)
+      }
+    }
     if ((previousPaused !== undefined && paused !== previousPaused) ||
       (previousPhase !== undefined && phase !== previousPhase && (phase === 'finished' || previousPhase === 'finished'))) {
       controls.reset()
@@ -470,6 +511,8 @@ export function createRaceHud(
     destroy(): void {
       unsubscribe?.()
       unsubscribe = undefined
+      fpsActive = false
+      stopFpsSampling()
       steeringBinding.destroy()
       leftBinding.destroy()
       rightBinding.destroy()

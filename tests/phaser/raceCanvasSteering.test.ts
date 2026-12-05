@@ -103,6 +103,55 @@ function recoverySession() {
 }
 
 describe('race canvas steering', () => {
+  it('shows the FPS readout only when enabled and the race is running', () => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    const hud = createRaceHud({ preferences: { showFps: true } } as never, session, controls, { pause() {} })
+    document.body.append(hud.element)
+    try {
+      const fps = hud.element.querySelector<HTMLElement>('.race-fps')
+      expect(fps?.hidden).toBe(true)
+      let scheduledFrame: FrameRequestCallback | undefined
+      let requestId = 0
+      const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+        scheduledFrame = callback
+        requestId += 1
+        return requestId
+      })
+      const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
+      for (let frame = 0; frame < 240; frame += 1) session.advance(1 / 60, { steering: 0, throttle: 0, braking: false })
+      expect(fps?.hidden).toBe(false)
+      const fireFrame = (timestamp: number): void => {
+        const current = scheduledFrame
+        if (!current) throw new Error('FPS sampler did not schedule its next frame')
+        current(timestamp)
+      }
+      fireFrame(1000)
+      for (let frame = 0; frame < 120; frame += 1) session.advance(1 / 60, { steering: 0, throttle: 0, braking: false })
+      expect(fps?.textContent).toBe('… FPS')
+      for (let frame = 1; frame <= 60; frame += 1) fireFrame(1000 + frame * (1000 / 60))
+      expect(fps?.textContent).toBe('60 FPS')
+      session.setPaused(true)
+      expect(fps?.hidden).toBe(true)
+      expect(cancelFrame).toHaveBeenCalled()
+      requestFrame.mockRestore()
+      cancelFrame.mockRestore()
+    } finally {
+      hud.destroy()
+    }
+  })
+
+  it('keeps the FPS readout off by default', () => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
+    try {
+      expect(hud.element.querySelector<HTMLElement>('.race-fps')?.hidden).toBe(true)
+    } finally {
+      hud.destroy()
+    }
+  })
+
   it.each([1, 2, 3])('initializes camera density at %sx without changing CSS steering travel', (ratio) => {
     const controls = new RaceInputController()
     const { session } = recoverySession()
