@@ -7,9 +7,19 @@ export interface MaterialArea {
   readonly width: number
   readonly height: number
 }
+export interface SnowDepositTransform {
+  /** Rotation around the sprite cell center, in radians. */
+  readonly angle: number
+  /** Offsets as fractions of the sprite cell size. */
+  readonly offsetX: number
+  readonly offsetY: number
+  readonly opacity: number
+}
+
 export interface MaterialOptions {
   readonly night: boolean
   readonly surface: 'road' | 'prop'
+  readonly snowTransform?: SnowDepositTransform
 }
 
 export interface MaterialPatch {
@@ -50,6 +60,14 @@ type MaterialPainter = (context: CanvasRenderingContext2D, area: MaterialArea, o
 
 function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
   const color = options.night ? '155,183,211' : '225,239,248'
+  const transform = options.surface === 'prop' ? options.snowTransform : undefined
+  if (transform) {
+    const cx = area.x + area.width / 2, cy = area.y + area.height / 2
+    context.translate(cx + area.width * transform.offsetX, cy + area.height * transform.offsetY)
+    context.rotate(transform.angle)
+    context.translate(-cx, -cy)
+    context.globalAlpha *= transform.opacity
+  }
   for (const patch of materialPatches(area, options)) {
     context.save()
     context.translate(patch.x, patch.y)

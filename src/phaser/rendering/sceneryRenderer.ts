@@ -45,7 +45,7 @@ export class SceneryRenderer {
       const prop = plan.sprites[index]
       if (!prop) throw new Error('Missing scenery sprite presentation')
       const scene = this.graphics.scene
-      const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material) : undefined
+      const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material, prop) : undefined
       const texture = native?.key ?? `trackforge-scenery-${prop.kind}-${night ? 'night' : 'day'}`
       if (!native && !scene.textures.exists(texture)) {
         const created = 'naturalWidth' in prop.image
