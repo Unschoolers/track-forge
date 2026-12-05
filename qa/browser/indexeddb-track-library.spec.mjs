@@ -27,6 +27,19 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     localStorage.setItem('trackforge-library-v2', raw)
     localStorage.setItem('trackforge-library-v1-migrated', '1')
     localStorage.setItem('trackforge-highscores-v3', 'preserve-scores')
+    const migrationPut = IDBObjectStore.prototype.put
+    let migrationFailure
+    try {
+      IDBObjectStore.prototype.put = function () {
+        throw new DOMException('Injected migration failure', 'QuotaExceededError')
+      }
+      await IndexedDbTrackRepository.open()
+    } catch (error) {
+      migrationFailure = error.name
+    } finally {
+      IDBObjectStore.prototype.put = migrationPut
+    }
+    const sourceIntact = localStorage.getItem('trackforge-library-v2') === raw
     const repo = await IndexedDbTrackRepository.open()
     const staleRepo = await IndexedDbTrackRepository.open()
     const before = repo.find(source.id)
@@ -70,6 +83,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     })
     db.close()
     return {
+      migrationFailure, sourceIntact,
       revision: before?.raceRevision, creator: before?.creator, terrainCells: before?.terrain.cells.length,
       levels: [before?.terrain.cells[0]?.level ?? 1, before?.terrain.cells[1]?.level],
       committed, bytes, aborted, reason, absent, removed,
@@ -79,6 +93,7 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
     }
   })
   expect(result).toMatchObject({
+    migrationFailure: 'QuotaExceededError', sourceIntact: true,
     revision: 77, creator: { id: 'qa-owner', name: 'QA Owner' }, terrainCells: 20_000, levels: [1, 2],
     committed: true, aborted: false, reason: 'AbortError', absent: true, removed: true,
     overwrite: false, overwriteReason: 'read_only_track', preservedOriginal: true, preservedLocal: true,
@@ -96,32 +111,6 @@ test('migrates large legacy tracks, exceeds the old quota and preserves committe
   expect(persisted).toContainEqual({ id: 'legacy-large', revision: 77, levels: [1, 2] })
   expect(persisted.map(track => track.id)).not.toContain('aborted')
   expect(persisted.map(track => track.id)).not.toContain('copy-0')
-})
-
-test('keeps legacy data intact when the database migration aborts and retries safely', async ({ page }) => {
-  await storagePage(page)
-  const result = await page.evaluate(async () => {
-    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
-    const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
-    const raw = JSON.stringify([createStarterTrack('legacy-retry', 42)])
-    localStorage.setItem('trackforge-library-v2', raw)
-    const put = IDBObjectStore.prototype.put
-    let failure
-    try {
-      IDBObjectStore.prototype.put = function () {
-        throw new DOMException('Injected migration failure', 'QuotaExceededError')
-      }
-      await IndexedDbTrackRepository.open()
-    } catch (error) {
-      failure = error.name
-    } finally {
-      IDBObjectStore.prototype.put = put
-    }
-    const sourceIntact = localStorage.getItem('trackforge-library-v2') === raw
-    const repo = await IndexedDbTrackRepository.open()
-    return { failure, sourceIntact, ids: repo.list().map(track => track.id) }
-  })
-  expect(result).toEqual({ failure: 'QuotaExceededError', sourceIntact: true, ids: ['legacy-retry'] })
 })
 
 test('rejects stale writes and deletes across repository instances without losing committed edits', async ({ page }) => {

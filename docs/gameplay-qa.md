@@ -32,6 +32,30 @@ through the same UI players use.
 Set `TRACKFORGE_CHROMIUM_EXECUTABLE` to a locally installed Chromium executable
 to use it for either suite.
 
+## Required browser suite: 20 scenarios
+
+The default CI discovery targets 20 scenarios across four duration-balanced shards.
+Consolidate related journeys into named Playwright steps so that they share application
+startup, while keeping browser-only assertions on touch input, rendering, persistence,
+navigation, audio, downloads, and responsive layout.
+
+- Home/Options, library filters/cards/scroll, race setup, and nearby lobby checks share their respective UI journeys.
+- Editor controls and themed scenery placement/save/reopen/race share one editor journey; Rally fit, pinch, and camera restoration share another.
+- Onboarding and audio lifecycle, arcade driving/minimap/multitouch, Cup navigation/start, open-route checkpoint/results, weather rendering/replay, and IndexedDB migration/recovery retain browser coverage.
+- Scenery undo/redo, environment switching and palette selection are also covered by application/component tests. Signed export/import round trips and stable signing identity are covered by focused tests; real download/import remains in the creator-ghost browser scenario.
+
+Performance captures remain opt-in, including the editor drag benchmark
+(`TRACKFORGE_EDITOR_PERF_TRACK` or `TRACKFORGE_PERFORMANCE_QA=1` as applicable).
+[Frontend run 47482714796](https://github.com/Unschoolers/track-forge/actions/runs/47482714796)
+discovered exactly 20 tests; 19 passed, and the consolidated audio journey failed
+because it tried to open an already-visible pause dialog after foregrounding.
+Manual pause and native background/foreground now have distinct test steps:
+foreground restores music but the race remains paused until the player resumes.
+The timing map uses the 19 passing durations and a provisional audio estimate.
+Estimated shard test loads are 82s, 86s, 86s, 83s before startup and reporting overhead;
+refresh the audio duration after a successful run.
+Production smoke is separate from these 20 development scenarios.
+
 ## First pass: what is actually tested
 
 - Open a seeded track and pinch to zoom without adding or saving road points.

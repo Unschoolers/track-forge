@@ -1,12 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
-import { shareTrack } from '@/infrastructure/export/trackExport'
+import { shareTrack, serializeSharedTrack, serializeTrack } from '@/infrastructure/export/trackExport'
+import { TrackLibraryService } from '@/application/library/trackLibraryService'
+import type { Track, TrackId } from '@/domain/model'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 
 vi.mock('@/infrastructure/storage/trackSigningKeyStore', async () => {
   const { createTrackSigningKey } = await import('@/application/library/trackSignature')
-  return { getTrackSigningKeys: createTrackSigningKey }
+  let keys: ReturnType<typeof createTrackSigningKey> | undefined
+  return { getTrackSigningKeys: () => keys ??= createTrackSigningKey() }
 })
 
 const track = createStarterTrack(asTrackId('share'), 1)
@@ -51,4 +54,34 @@ it('keeps the creator ghost and author in the signed shared track', async () => 
   const content = await payload?.files?.[0]?.text()
   const imported = await parseSharedTrackImport(content ?? '')
   expect(imported).toMatchObject({ ok: true, track: { creator: authored.creator, creatorChallenge } })
+})
+
+it('preserves the signed payload across exports and re-exports a legacy themed import with a fresh library ID', async () => {
+  const source = { ...track, name: 'QA Shared Circuit' }
+  const first = JSON.parse(await serializeSharedTrack(source))
+  const second = JSON.parse(await serializeSharedTrack(source))
+  expect(first).toMatchObject({ format: 'trackforge-track', formatVersion: 2, signature: { algorithm: 'ECDSA-P256-SHA256' } })
+  expect(second.track).toEqual(first.track)
+  expect(second.signature.publicKey).toEqual(first.signature.publicKey)
+  const scenery = [{ kind: 'desert-cactus' as const, x: 82, y: -162 }]
+  const legacy = serializeTrack({ ...source, name: 'Dune Loop', environmentId: 'desert', scenery })
+  const decoded = await parseSharedTrackImport(legacy.content)
+  if (!decoded.ok) throw new Error(decoded.message)
+  const tracks = new Map<TrackId, Track>([[source.id, source]])
+  const library = new TrackLibraryService({
+    trackStore: {
+      list: () => [...tracks.values()], find: id => tracks.get(id),
+      save: value => { tracks.set(value.id, value); return true },
+      remove: id => tracks.delete(id),
+    },
+    scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
+    createId: () => asTrackId('legacy-import'), now: () => 42,
+  })
+  const imported = await library.importShared(decoded.track)
+  if (!imported.ok) throw new Error(imported.message)
+  expect(imported.track).toMatchObject({ id: 'legacy-import', origin: 'imported', name: 'Dune Loop', environmentId: 'desert', scenery })
+  expect(imported.track.id).not.toBe(source.id)
+  const roundTrip = JSON.parse(await serializeSharedTrack(imported.track))
+  expect(roundTrip.signature.publicKey).toEqual(first.signature.publicKey)
+  expect(roundTrip.track).toMatchObject({ name: 'Dune Loop', environmentId: 'desert', scenery })
 })

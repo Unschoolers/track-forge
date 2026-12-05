@@ -17,17 +17,39 @@ test('High storm renders in a real night race and retains weather on replay', as
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/?qa')
   expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1)
+  await test.step('Native material orientation, alpha and random stream', async () => {
+    const pixels = await page.evaluate(async () => {
+      const { verifyStormRendering } = await import('/qa/browser/weather-render-fixture.mjs')
+      return verifyStormRendering()
+    })
+    // A red brake light at world y=40 must not reflect at y=160.
+    expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
+    expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
+    // The day reflection must show authored green scenery at its actual world location.
+    expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
+    expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
+    expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
+    expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
+    expect(pixels.randomCalls, pixels.randomStack ?? 'Precipitation and wheel spray must not consume the global RNG').toBe(0)
+    expect(pixels.snowyPixels).toBeGreaterThan(0)
+    expect(pixels.transparentPixels).toBe(128 * 128 - 64 * 64)
+    expect(pixels.wetPixel).not.toEqual([40, 72, 48, 255])
+    expect(pixels.wetPixel[3]).toBe(255)
+    expect(pixels.wetOutside).toEqual([0, 0, 0, 0])
+  })
   await enterTrackForge(page)
   await page.getByRole('button', { name: 'Race', exact: true }).click()
   await page.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Race setup' })
+  await setup.locator('[data-car="red"]').click()
   await selectRaceLighting(page, 'night')
   const weather = setup.locator('[data-action="weather-toggle"]')
   await weather.click()
   await expect(weather).toHaveAttribute('data-weather', 'thunderstorm')
   await setup.getByRole('button', { name: 'Start Race', exact: true }).click()
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ car: 'red', lighting: 'night', weather: 'thunderstorm' })
+  const original = await page.evaluate(() => window.__trackForgeQa.snapshot().race.setup)
   await expect.poll(async () => {
     expect(errors, 'Renderer errors before the race can advance').toEqual([])
     return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
@@ -35,29 +57,14 @@ test('High storm renders in a real night race and retains weather on replay', as
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()
+  await page.reload()
+  await enterTrackForge(page)
   await page.getByRole('button', { name: /RACE AGAIN.*Harbor Grid/i }).click()
-  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ weather: 'thunderstorm' })
-  expect(errors).toEqual([])
-})
-
-test('wet-road reflection follows top-left world coordinates and native rain does not consume race RNG', async ({ page }) => {
-  await page.goto('/?qa')
-  const pixels = await page.evaluate(async () => {
-    const { verifyStormRendering } = await import('/qa/browser/weather-render-fixture.mjs')
-    return verifyStormRendering()
+  await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({
+    car: original.car, lighting: original.lighting, weather: original.weather,
+    difficulty: original.difficulty, laps: original.laps, mode: original.mode,
   })
-  // A red brake light at world y=40 must not reflect at y=160.
-  expect(pixels.near[0] - pixels.near[1]).toBeGreaterThan(45)
-  expect(pixels.near[0] - pixels.mirrored[0]).toBeGreaterThan(45)
-  // The day reflection must show authored green scenery at its actual world location.
-  expect(pixels.scenery[1] - pixels.scenery[0]).toBeGreaterThan(40)
-  expect(pixels.scenery[1] - pixels.sceneryMirror[1]).toBeGreaterThan(40)
-  expect(pixels.maskGap.slice(0, 3)).toEqual([0, 0, 0])
-  expect(Math.max(...pixels.maskRoad.slice(0, 3))).toBeGreaterThan(0)
-  expect(pixels.randomCalls, pixels.randomStack ?? 'Precipitation and wheel spray must not consume the global RNG').toBe(0)
-  expect(pixels.snowyPixels).toBeGreaterThan(0)
-  expect(pixels.transparentPixels).toBe(128 * 128 - 64 * 64)
-  expect(pixels.wetPixel).not.toEqual([40, 72, 48, 255])
-  expect(pixels.wetPixel[3]).toBe(255)
-  expect(pixels.wetOutside).toEqual([0, 0, 0, 0])
+  const grid = await page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup?.gridPositions)
+  expect([...grid].sort()).toEqual([0, 1, 2, 3])
+  expect(errors).toEqual([])
 })

@@ -11,6 +11,7 @@ describe('first-time player name', () => {
       overlay: { type: 'player-name' }, notice: null,
     } as AppSnapshot, submit)
     document.body.replaceChildren(modal)
+    expect(modal.querySelector('[data-action="close-dialog"]')).toBeNull()
     const input = modal.querySelector<HTMLInputElement>('#player-name-input')!
     input.value = '<script>'
     modal.querySelector<HTMLButtonElement>('[data-action="confirm-player-name"]')?.click()
