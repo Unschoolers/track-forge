@@ -36,7 +36,7 @@ import { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import { installRacePerformance } from '@/infrastructure/qa/racePerformance'
 import '@/styles/app.css'
 import { RaceSession } from '@/application/race/raceSession'
-import { cupTrackIds } from '@/application/race/circuitCup'
+import { selectSoundtrack } from '@/application/soundtrack'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { mathRandom } from '@/infrastructure/random/mathRandom'
 import { startupArtworkReady } from './startupArtworkGate'
@@ -50,7 +50,7 @@ import { HapticsAdapter } from '@/infrastructure/feedback/hapticsAdapter'
 import { BrowserMusicPlayer } from '@/infrastructure/feedback/musicPlayer'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import { normalizeTrackEnvironmentId, type TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import cityMusic from '@/assets/music/cityscape-race.mp3?url&no-inline'
 import desertMusic from '@/assets/music/desert-race.mp3?url&no-inline'
 import menuMusic from '@/assets/music/main-menu.mp3?url&no-inline'
@@ -206,16 +206,8 @@ function syncAudio(snapshot: ReturnType<typeof controller.snapshot>): void {
   const { musicVolume, soundEffectsVolume } = audioVolumes(snapshot.preferences)
   feedback.setChannels({ audio: soundEffectsVolume > 0, haptics: snapshot.preferences.hapticsEnabled })
   toneSink.setVolume(soundEffectsVolume / 100)
-  const cupFinal = snapshot.overlay.type === 'cup-final'
-  const cupTrackId = cupFinal && snapshot.cup ? cupTrackIds(snapshot.cup)[snapshot.cup.index] : undefined
-  const track = cupTrackId
-    ? snapshot.tracks.find(track => track.id === cupTrackId) ??
-      OFFICIAL_COURSES.find(({ track }) => track.id === cupTrackId)?.track
-    : raceSession.snapshot().track
-  const soundtrack = snapshot.mode === 'race' || cupFinal
-    ? normalizeTrackEnvironmentId(track?.environmentId)
-    : snapshot.mode === 'home' ? 'menu' : null
-  music.setTrack(soundtrack, snapshot.paused || cupFinal ? 0.65 : 1)
+  const soundtrack = selectSoundtrack(snapshot, raceSession.snapshot().track)
+  music.setTrack(soundtrack.track, soundtrack.gain)
   music.setVolume(musicGain(musicVolume))
 }
 

@@ -31,7 +31,9 @@ async function blueBodyPixels(page, image) {
   }, image.toString('base64'))
 }
 
-for (const reversed of [false, true]) {
+// Real GPU visibility smoke on the reverse entrance; physics and layer
+// selection are exercised in both directions by the focused ramp tests.
+for (const reversed of [true]) {
   test(`player stays grounded and visible when driving onto a ramp (reverse=${reversed})`, async ({ page }, testInfo) => {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))

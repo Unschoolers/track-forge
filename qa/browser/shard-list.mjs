@@ -18,6 +18,9 @@ const discovery = JSON.parse(execFileSync(process.execPath, [
   '--list', '--reporter=json',
 ], { encoding: 'utf8' }))
 const { durationsMs } = JSON.parse(readFileSync(new URL('./shard-timings.json', import.meta.url), 'utf8'))
-const { selected, total: testCount, estimatedMs } = planBrowserShard(discovery.suites, shard, total, durationsMs)
+const { selected, total: testCount, estimatedMs, measuredCount } = planBrowserShard(discovery.suites, shard, total, durationsMs)
+if (Object.keys(durationsMs).length && measuredCount === 0) {
+  throw new Error('No browser timing keys matched discovery; check reporter paths before running unbalanced shards')
+}
 writeFileSync(output, `${selected.join('\n')}\n`)
-console.log(`Selected ${selected.length} of ${testCount} tests for shard ${shard}/${total} (estimated ${Math.round(estimatedMs / 1000)}s)`)
+console.log(`Selected ${selected.length} of ${testCount} tests for shard ${shard}/${total} (estimated ${Math.round(estimatedMs / 1000)}s; ${measuredCount}/${testCount} measured)`)

@@ -119,3 +119,15 @@ If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, 
 ## PR proof for a test refactor
 
 Include: affected contracts; removed/consolidated tests and preserved edge cases; exact commands and results; suite runtime comparison (same machine/runner); and remaining verification gaps. The unit of success is **regressions caught per maintenance minute and CI minute**, not a smaller green number. A refactor that retains or grows the unit suite while reducing expensive browser/integration runs can be an improvement.
+
+### Touch regression placement
+
+Use one real Chromium CDP steering/brake scenario and one editor pinch/pan journey to verify native hit-testing, touch dispatch and capture. Do not multiply complete race boots by steering side or finger order: `raceCanvasSteering.test.ts` runs all four combinations through the real pointer bindings in jsdom, including off-target brake release, reversal, regrab and final release. Separate existing tests cover capture loss and coalesced moves. Additional browser cases must demonstrate a distinct browser-only failure. Required functional smoke tests must not wait for arbitrary frame counts to collect performance telemetry; use the opt-in race-performance recorder instead.
+
+### Redundant browser journeys (CI consolidation)
+
+Retain real native audio start/foreground playback and one race/pause audio journey. The four environment choices and restored final Cup soundtrack are tested at the pure `selectSoundtrack` boundary, with fade/playhead/foreground behavior in `musicPlayer.test.ts`. Remove repeated full-browser Cup resume/completion paths: `appController.test.ts` exercises the real BrowserCupRepository checkpoint across controller instances and finalization; keep curated grid introduction and short-viewport scrolling. Remove repeated Ghost availability/normal-vs-solo mode journeys: `ghostRaceSetup.test.ts` and `arcadeGhostRace.test.ts` own those contracts. Keep the creator ghost import/export journey because real browser file handling is distinct. No browser test may be removed solely because it is slow.
+
+### Editor and renderer smoke consolidation
+
+Keep the reverse ramp GPU pixel smoke (both directions remain covered by `rampDriving.test.ts` and `rampVehicleRendering.test.ts`), real Rally fit and pinch-over-controls checks, and actual terrain/road pixels at extreme zoom. The oversized panned-fit math is exercised directly in `editorCamera.test.ts`. Terrain brush event handling and undo are covered by `editorInput.test.ts` and `terrainEditorUi.test.ts`; persistence of both levels is verified in the real IndexedDB migration/reload test and the signed export and Nearby roundtrip tests. The mocked navigator share journey is redundant with `trackShare.test.ts`, `modalFlows.test.ts` and the actual browser download/import journeys. Retain actual viewport/layout regressions and real browser file handling.

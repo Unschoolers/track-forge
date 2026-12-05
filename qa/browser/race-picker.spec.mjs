@@ -252,37 +252,6 @@ test('track cards stay in two columns with reachable controls on narrow and land
   await expect(picker.getByRole('button', { name: 'Search circuits' })).toBeFocused()
 })
 
-test('previews every track and shares a saved track without selecting it', async ({ page }) => {
-  await seedOwnedTrack(page)
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'canShare', { value: () => true })
-    Object.defineProperty(navigator, 'share', { value: async ({ files, text }) => {
-      window.sharedTrack = { file: files[0].name, track: JSON.parse(await files[0].text()).track.name, text }
-    } })
-  })
-  const picker = await openPicker(page)
-  const saved = picker.getByRole('button', { name: `Race ${OWNED_TRACK_NAME}`, exact: true })
-  const official = picker.getByRole('button', { name: 'Race Harbor Grid', exact: true })
-  await expect(picker.getByRole('button', { name: 'SELECT', exact: true })).toHaveCount(0)
-  await expect(saved.locator('.track-preview .track-preview-route')).toBeVisible()
-  await expect(official.locator('.track-preview .track-preview-route')).toBeAttached()
-  expect(await picker.locator('.track-card').count()).toBe(await picker.locator('.track-preview').count())
-  await expect(picker.getByRole('button', { name: 'Share Harbor Grid', exact: true })).toHaveCount(0)
-  await saved.locator('..').locator('summary.track-menu-trigger').click()
-  const share = picker.getByRole('button', { name: `Share ${OWNED_TRACK_NAME}`, exact: true })
-  await expect(share).toHaveText('SHARE')
-  await expect(share.locator('svg path')).toHaveCount(1)
-  await share.tap()
-  await page.locator('[data-action="share-export"]').tap()
-  await expect.poll(() => page.evaluate(() => window.sharedTrack)).toMatchObject({
-    file: 'QA-Shared-Circuit.trackforge',
-    track: OWNED_TRACK_NAME,
-  })
-  await expect(picker).toBeVisible()
-  await saved.locator('.track-preview').tap()
-  await expect(page.getByRole('dialog', { name: 'Race setup' })).toContainText(OWNED_TRACK_NAME)
-})
-
 test('the race flyover follows the selected track, car, lighting and motion preference', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const picker = await openPicker(page)
