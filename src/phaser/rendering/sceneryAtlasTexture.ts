@@ -41,9 +41,11 @@ function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, 
   if (!context) throw new Error('Could not create scenery material atlas ' + atlas.id)
   context.drawImage(atlas.source, 0, 0)
   context.globalCompositeOperation = 'source-atop'
-  atlas.kinds.forEach((_kind, index) => applyMaterial(context, material, {
-    x: index % atlas.columns * size, y: Math.floor(index / atlas.columns) * size, width: size, height: size,
-  }, { night, surface: 'prop' }))
+  for (const [index] of atlas.kinds.entries()) {
+    applyMaterial(context, material, {
+      x: index % atlas.columns * size, y: Math.floor(index / atlas.columns) * size, width: size, height: size,
+    }, { night, surface: 'prop' })
+  }
   return canvas
 }
 
