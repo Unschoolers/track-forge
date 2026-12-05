@@ -5,10 +5,9 @@ import { sceneryRotation, sceneryScale, TREE_SIZE } from '@/domain/track/scenery
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind } from '@/presentation/environments/sceneryBitmapArt'
-import { planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
+import { lampMirrorSegment, planPuddleReflections, type PuddleReflection, type ReflectionSource } from '@/presentation/puddleReflections'
 import type { MaskPlan } from '@/presentation/wetRoadMask'
 import { buildLampPosts, type LampPost } from './lampPostRenderer'
-import { lampMirrorSegment } from '@/presentation/puddleReflections'
 
 type AuthoredScenery = Pick<Track, 'trees' | 'scenery'>
 
