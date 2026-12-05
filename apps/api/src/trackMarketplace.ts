@@ -213,6 +213,13 @@ export class TrackMarketplace {
   }
 }
 
+function publicTrackWriteEtag(existing: PublicTrackRow, userId: string, localTrackId: string): string {
+  if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !existing._etag) {
+    throw new Error('Public track ownership record is invalid.')
+  }
+  return existing._etag
+}
+
 export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore {
   const container: Container = cosmosContainer(config, 'tracks')
   async function read(trackId: string): Promise<PublicTrackRow | null> {
@@ -228,20 +235,18 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       const existing = await read(trackId)
       if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
       const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
+      const tags = discovery ? normalizeTrackTags(discovery.tags) : existing?.tags
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
         shortCode, name: discovery?.name ?? existing?.name ?? 'Unknown track', author, authorVerified, publishedAt: now,
         ...(validGhostTime(discovery?.ghostTime) ? { ghostTime: discovery.ghostTime } : {}),
-        ...(discovery?.tags ? { tags: normalizeTrackTags(discovery.tags) } : existing?.tags ? { tags: existing.tags } : {}),
+        ...(tags ? { tags } : {}),
         discoveryVersion: 1,
         score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
         voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), ...(preview ? { preview } : {}), payload: encodeContent(content, MAX_TRACK_BYTES) }
       ensureDocumentFits(row)
       try {
         if (existing) {
-          const etag = existing._etag
-          if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !etag) {
-            throw new Error('Public track ownership record is invalid.')
-          }
+          const etag = publicTrackWriteEtag(existing, userId, localTrackId)
           await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
         } else await withCosmosRetry(() => container.items.create(row))
       } catch (error) {
@@ -349,6 +354,12 @@ async function savePublicCodeClaim(container: Container, trackId: string, userId
     if (committed?.code !== code || committed.userId !== userId) throw new Error('Public track code claim changed unexpectedly.')
   }
 }
+function ownsPublicCode(index: PublicCodeIndex | null, code: string, trackId: string, userId: string): boolean {
+  return index?.id === PUBLIC_CODE_ID && index.kind === 'public-track-code-index' &&
+    index.trackId === 'public-code:' + code && index.code === code &&
+    index.ownerTrackId === trackId && index.userId === userId
+}
+
 /** Index creation is the uniqueness lock. The candidate sequence is deterministic so a retry
  * can recover an index write whose response was lost before its per-track claim was written. */
 export async function reservePublicTrackCode(container: Container, trackId: string, userId: string, publishedCode?: string,
@@ -358,8 +369,7 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
     if (claim.id !== PUBLIC_CODE_CLAIM_ID || claim.kind !== 'public-track-code-claim' || claim.trackId !== trackId ||
         claim.userId !== userId || !isShortCode(claim.code) || (publishedCode && publishedCode !== claim.code)) throw new Error('Invalid public track code claim.')
     const index = await readPublicCodeIndex(container, claim.code)
-    if (!index || index.id !== PUBLIC_CODE_ID || index.kind !== 'public-track-code-index' || index.trackId !== 'public-code:' + claim.code ||
-        index.code !== claim.code || index.ownerTrackId !== trackId || index.userId !== userId) throw new Error('Public track code index is inconsistent.')
+    if (!ownsPublicCode(index, claim.code, trackId, userId)) throw new Error('Public track code index is inconsistent.')
     return claim.code
   }
   if (publishedCode && !isShortCode(publishedCode)) throw new Error('Invalid stored public track code.')
@@ -376,14 +386,20 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
         index = await readPublicCodeIndex(container, code)
       }
     }
-    if (index?.id === PUBLIC_CODE_ID && index.kind === 'public-track-code-index' && index.trackId === 'public-code:' + code &&
-        index.code === code && index.ownerTrackId === trackId && index.userId === userId) {
+    if (ownsPublicCode(index, code, trackId, userId)) {
       await savePublicCodeClaim(container, trackId, userId, code)
       return code
     }
     if (publishedCode) throw new Error('Stored public track code is owned by another track.')
   }
   throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
+}
+
+function legacyPublicationEtag(row: PublicTrackRow): string {
+  if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(row.trackId) || !row.userId || !row._etag) {
+    throw new Error('Invalid legacy public track row.')
+  }
+  return row._etag
 }
 
 export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean, cursor?: string,
@@ -406,9 +422,7 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
     }
     for (const row of page.resources ?? []) {
       inspected++
-      const etag = row._etag
-      if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(row.trackId) || !row.userId ||
-          !etag) throw new Error('Invalid legacy public track row.')
+      const etag = legacyPublicationEtag(row)
       const content = decodeContent(row.payload, MAX_TRACK_BYTES)
       if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
       const validation = await validate(content)
