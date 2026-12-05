@@ -1,0 +1,48 @@
+name: Frontend coverage
+
+# Diagnostic only. Do not extend the required PR/build critical path.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install matching optional coverage provider
+        run: |
+          version=$(node -p "require('vitest/package.json').version")
+          npm install --no-save --package-lock=false "@vitest/coverage-v8@$version"
+      - name: Run fast suite once with V8 coverage
+        run: |
+          start=$SECONDS
+          npm run test:fast -- --maxWorkers=4 --coverage.enabled --coverage.provider=v8 '--coverage.include=src/**/*.ts' --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=html
+          echo "Coverage test wall time: $((SECONDS - start)) seconds" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish coverage metrics
+        run: |
+          node --input-type=module <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          import { readFileSync } from 'node:fs'
+          const { total } = JSON.parse(readFileSync('coverage/coverage-summary.json', 'utf8'))
+          console.log('## Frontend V8 coverage (fast suite)')
+          console.log('| Metric | Covered / total | Coverage |')
+          console.log('| --- | ---: | ---: |')
+          for (const metric of ['lines', 'branches', 'functions', 'statements']) {
+            const { covered, total: count, pct } = total[metric]
+            console.log(`| ${metric} | ${covered} / ${count} | ${pct}% |`)
+          }
+          console.log('Scope: src/**/*.ts; excludes the dedicated AI matrix, Playwright and native/backend code.')
+          JS
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: frontend-coverage
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: error
