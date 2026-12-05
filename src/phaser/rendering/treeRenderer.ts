@@ -5,7 +5,7 @@ import type { Tree } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { getMeadowBitmapArt, type MeadowBitmapArt } from '@/presentation/environments/meadowBitmapArt'
 import { getSceneryAtlas, SCENERY_SPRITE_SIZE, treeSpriteKind, type SceneryAtlasSource } from '@/presentation/environments/sceneryBitmapArt'
-import { registerSceneryAtlas } from './sceneryAtlasTexture'
+import { registerSceneryAtlas, snowSceneryFrame } from './sceneryAtlasTexture'
 import type { TreeSeason } from '@/domain/track/treeSeason'
 import type { TerrainSurface } from '@/domain/terrain/terrainSurface'
 import {
@@ -260,7 +260,11 @@ export function renderTrees(
       throw new Error('Could not register tree artwork')
     }
   }
-  const frameFor = (item: TreePrimitive) => atlas ? treeSpriteKind(item.season) : '__BASE'
+  const frameFor = (item: TreePrimitive) => {
+    if (!atlas) return '__BASE'
+    const kind = treeSpriteKind(item.season)
+    return material === 'snow' ? snowSceneryFrame(kind, item) : kind
+  }
   if (texture && staticGpuBatch) {
     renderStaticTreePresentation(graphics, canopyGraphics, texture, atlas, bitmap, primitives, frameFor)
     return
