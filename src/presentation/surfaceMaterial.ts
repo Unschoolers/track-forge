@@ -92,6 +92,18 @@ function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, 
   context.restore()
 }
 
+/** Keep the complete rotated support inside the tile. The uniform snow base
+ * is the only layer touching an edge, regardless of the selected variant. */
+export function groundSnowDetail(area: MaterialArea, options: MaterialOptions): readonly MaterialPatch[] {
+  return materialPatches(area, options).map(patch => ({
+    ...patch, radiusX: patch.radiusX * .5, radiusY: patch.radiusY * .5,
+  })).filter(patch => {
+    const radius = Math.hypot(patch.radiusX, patch.radiusY) + 1
+    return patch.x - radius > area.x && patch.y - radius > area.y &&
+      patch.x + radius < area.x + area.width && patch.y + radius < area.y + area.height
+  })
+}
+
 type MaterialPainter = (context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions) => void
 
 function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
@@ -110,21 +122,28 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     [0, 90, 620, 520], [620, 90, 634, 520],
     [0, 750, 630, 380], [700, 750, 500, 380],
   ] as const
-  const patches = materialPatches(area, options)
-  if (options.surface === 'ground') {
-    for (const bank of groundSnowBanks(area, options.seed)) paintSnowBase(context, bank, options.night, 1)
+  const ground = options.surface === 'ground'
+  const road = options.surface === 'road'
+  const patches = ground ? groundSnowDetail(area, options) : materialPatches(area, options)
+  if (ground) {
+    // A continuous blanket, not isolated translucent clouds on summer grass.
+    context.fillStyle = options.night ? 'rgba(139,163,184,.88)' : 'rgba(233,240,244,.88)'
+    context.fillRect(area.x, area.y, area.width, area.height)
+    for (const bank of groundSnowBanks(area, options.seed)) paintSnowBase(context, bank, options.night, .24)
   }
   for (const patch of patches) {
     if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
-    else paintSnowBase(context, patch, options.night, options.surface === 'ground' ? .35 : .65)
+    else paintSnowBase(context, patch, options.night, ground ? .16 : .38, road ? .65 : 1, road ? .65 : 1)
   }
   for (const [index, patch] of patches.entries()) {
     const [x, y, width, height] = cells[index % cells.length]!
     context.save()
     context.translate(patch.x, patch.y)
     context.rotate(patch.angle)
-    context.globalAlpha *= patch.opacity * (options.night ? .7 : 1)
-    context.drawImage(options.snowImage, x, y, width, height, -patch.radiusX, -patch.radiusY, patch.radiusX * 2, patch.radiusY * 2)
+    context.globalAlpha *= patch.opacity * (options.night ? .7 : 1) * (ground ? .14 : road ? .32 : 1)
+    const radiusX = patch.radiusX * (road ? .65 : 1)
+    const radiusY = patch.radiusY * (road ? .65 : 1)
+    context.drawImage(options.snowImage, x, y, width, height, -radiusX, -radiusY, radiusX * 2, radiusY * 2)
     context.restore()
   }
 }

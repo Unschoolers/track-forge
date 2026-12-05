@@ -22,10 +22,10 @@ export const RAIN_LAYERS: Readonly<Record<GraphicsQuality, readonly RainLayerPro
 }
 
 export const SNOW_LAYERS: Readonly<Record<GraphicsQuality, readonly RainLayerProfile[]>> = {
-  high: [{ rate: 150, maxAlive: 320, speed: 155, scale: .43, opacity: .64 },
-    { rate: 100, maxAlive: 240, speed: 235, scale: .85, opacity: .88 }],
-  medium: [{ rate: 95, maxAlive: 220, speed: 195, scale: .66, opacity: .75 }],
-  low: [{ rate: 40, maxAlive: 85, speed: 210, scale: .58, opacity: .67 }],
+  high: [{ rate: 105, maxAlive: 320, speed: 155, scale: .31, opacity: .48 },
+    { rate: 60, maxAlive: 240, speed: 235, scale: .56, opacity: .62 }],
+  medium: [{ rate: 75, maxAlive: 220, speed: 195, scale: .46, opacity: .55 }],
+  low: [{ rate: 35, maxAlive: 85, speed: 210, scale: .40, opacity: .52 }],
 }
 
 interface PrecipitationProfile {

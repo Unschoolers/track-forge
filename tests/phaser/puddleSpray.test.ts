@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
+import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { PuddleSpray, SPRAY_PROFILES, WheelMaterialSpray, SNOW_SPRAY_PROFILES } from '@/phaser/rendering/puddleSpray'
 import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createRace } from '@/domain/race/raceFactory'
@@ -17,9 +18,9 @@ const wet = { ...player, x: 0, y: 0, angle: 0, grounded: true, currentSurface: '
 function fixture(quality: 'high' | 'medium', snow = false) {
   const births: { x: number; y: number; velocityX: number; velocityY: number }[] = []
   const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = []
-  const step = vi.fn(), destroy = vi.fn(), lifespan = vi.fn()
+  const step = vi.fn(), destroy = vi.fn(), lifespan = vi.fn(), depth = vi.fn()
   const emitter = {
-    setDepth: () => emitter, setActive: () => emitter, preUpdate: step, destroy,
+    setDepth: (value: number) => { depth(value); return emitter }, setActive: () => emitter, preUpdate: step, destroy,
     setParticleLifespan: lifespan, getAliveParticleCount: () => births.length,
     emitParticleAt: (x: number, y: number) => {
       const particle = { x, y, velocityX: 0, velocityY: 0 }
@@ -35,7 +36,7 @@ function fixture(quality: 'high' | 'medium', snow = false) {
     } },
   } as unknown as Phaser.Scene
   const spray = snow ? new WheelMaterialSpray(scene, geometry, quality, false, { kind: 'snow', coverage: point => Math.abs(point.x) < 25 ? 1 : 0 }) : new PuddleSpray(scene, geometry, quality, false)
-  return { spray, births, configs, step, destroy, lifespan }
+  return { spray, births, configs, step, destroy, lifespan, depth }
 }
 
 describe('native puddle spray', () => {
@@ -81,7 +82,9 @@ describe('native puddle spray', () => {
 
 describe('snow powder contact', () => {
   it('bursts on snow entry, trails only on coverage, pauses, and respects the bounded pool', () => {
-    const { spray, births, configs, lifespan, step, destroy } = fixture('high', true)
+    const { spray, births, configs, lifespan, step, destroy, depth } = fixture('high', true)
+    expect(depth.mock.calls[0]?.[0]).toBeLessThan(WORLD_RENDER_DEPTH.lowerVehicle)
+    expect(depth.mock.calls[0]?.[0]).toBeGreaterThan(WORLD_RENDER_DEPTH.road)
     expect(configs[0]?.maxAliveParticles).toBe(SNOW_SPRAY_PROFILES.high.maxAlive)
     spray.render([{ ...wet, x: -75, pathIndex: 38 }], .1)
     spray.render([{ ...wet, grounded: false }], .1)
@@ -90,7 +93,7 @@ describe('snow powder contact', () => {
     spray.render([{ ...wet, slip: 0 }], .016)
     const first = births.length
     expect(first).toBeGreaterThanOrEqual(16)
-    expect(lifespan.mock.calls.every(call => call[0] >= 950 && call[0] <= 1900)).toBe(true)
+    expect(lifespan.mock.calls.every(call => call[0] >= 450 && call[0] <= 950)).toBe(true)
     const steps = step.mock.calls.length
     spray.render([wet], 0)
     expect(step.mock.calls).toHaveLength(steps)

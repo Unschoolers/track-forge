@@ -77,7 +77,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
       this.height = height
       this.paintFlash()
       const snow = this.profile.surfaceWeathering === 'snow'
-      this.atmosphere.clear().fillStyle(snow ? 0xc2d8e8 : 0x152638, snow ? (this.options.night ? .07 : .13) : (this.options.night ? .05 : .17))
+      this.atmosphere.clear().fillStyle(snow ? 0xc2d8e8 : 0x152638, snow ? (this.options.night ? .035 : .055) : (this.options.night ? .05 : .17))
         .fillRect(-width / 2, -height / 2, width, height)
     }
     this.flash.setVisible(intensity > 0).setAlpha(intensity)
