@@ -17,6 +17,16 @@ class FailingStore implements KeyValueStore {
 }
 
 describe('durable preferences snapshot', () => {
+  it('persists the selected neon color and accepts older snapshots', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    const original = repo.load()
+    expect(repo.save({ ...original, neonColor: 'violet' })).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().neonColor).toBe('violet')
+    expect(repo.save(original)).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().neonColor).toBeUndefined()
+  })
+
   it('keeps the last complete snapshot when the next save cannot commit', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)

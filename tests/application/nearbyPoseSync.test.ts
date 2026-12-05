@@ -66,6 +66,23 @@ describe('nearby pose synchronizer', () => {
     expect(host.counts.sent).toBe(0)
   })
 
+  it('keeps each remote racer’s vintage skin and custom neon independent', () => {
+    let now = 1000
+    const sync = new NearbyPoseSync(async () => undefined, () => now)
+    sync.setStartAt(0)
+    const appearanceRacers = new Map<number, PoseRacer>([
+      [0, { ghost: new RemoteGhost(player.car), identity: DEFAULT_PLAYER_IDENTITY }],
+      [1, { ghost: new RemoteGhost('yellow'), identity: DEFAULT_PLAYER_IDENTITY, skin: 'yellow:vintage', neonColor: 'magenta' }],
+      [2, { ghost: new RemoteGhost('blue'), identity: DEFAULT_PLAYER_IDENTITY, neonColor: 'cyan' }],
+    ])
+    sync.receive(encodePose(1, 1, 0, rival, 0, now), true, undefined, 0, appearanceRacers)
+    sync.receive(encodePose(2, 1, 0, player, 0, now), true, undefined, 0, appearanceRacers)
+    expect(sync.remotePoses(appearanceRacers, 0)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ car: 'yellow', skin: 'yellow:vintage', neonColor: 'magenta' }),
+      expect.objectContaining({ car: 'blue', neonColor: 'cyan' }),
+    ]))
+  })
+
   it('rejects guest slot spoofing, deduplicates relays and batches active host and rival positions', async () => {
     let now = 200
     const payloads: Uint8Array[] = []

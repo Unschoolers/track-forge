@@ -6,43 +6,59 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
-import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
+import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
 
-vi.mock('@/presentation/vehiclePaintArt', () => ({ createPaintedVehicleBitmap: vi.fn(() => document.createElement('canvas')) }))
+vi.mock('@/presentation/vehiclePaintArt', () => ({
+  createPaintedVehicleBitmap: vi.fn(() => document.createElement('canvas')),
+  createVehiclePaintContext: vi.fn(),
+}))
 
 function fakeScene() {
   const keys = new Set<string>()
   class FakeSprite {
     texture: { key: string }
     depth = 0
+    x = 0
+    y = 0
+    rotation = 0
+    originX = 0
+    originY = 0
+    displayWidth = 0
+    displayHeight = 0
     visible = true
-    constructor(key: string) { this.texture = { key } }
-    setTexture = vi.fn((next: string) => { this.texture.key = next; return this })
+    frame: { name: string }
+    constructor(key: string, frame = '__BASE') { this.texture = { key }; this.frame = { name: frame } }
+    setTexture = vi.fn((next: string, frame = '__BASE') => { this.texture.key = next; this.frame.name = frame; return this })
+    setFrame = vi.fn((frame: string) => { this.frame.name = frame; return this })
+    setAlpha = vi.fn(() => this)
     setDepth = vi.fn((depth: number) => { this.depth = depth; return this })
-    setOrigin = vi.fn(() => this)
-    setPosition = vi.fn(() => this)
-    setRotation = vi.fn(() => this)
-    setDisplaySize = vi.fn(() => this)
+    setOrigin = vi.fn((x: number, y: number) => { this.originX = x; this.originY = y; return this })
+    setPosition = vi.fn((x: number, y: number) => { this.x = x; this.y = y; return this })
+    setRotation = vi.fn((rotation: number) => { this.rotation = rotation; return this })
+    setDisplaySize = vi.fn((width: number, height: number) => {
+      this.displayWidth = width; this.displayHeight = height; return this
+    })
     setVisible = vi.fn((visible: boolean) => { this.visible = visible; return this })
     destroy = vi.fn()
   }
   const images: FakeSprite[] = []
+  const addFrame = vi.fn<() => { name: string } | null>(() => ({ name: 'mock' }))
   const scene = {
     textures: {
       exists: (key: string) => keys.has(key),
       addImage: vi.fn((key: string, _image: HTMLImageElement) => { keys.add(key); return {} }),
-      addCanvas: vi.fn((key: string, _canvas: HTMLCanvasElement) => { keys.add(key); return {} }),
+      addCanvas: vi.fn((key: string, _canvas: HTMLCanvasElement) => { keys.add(key); return { add: addFrame } }),
       remove: vi.fn((key: string) => keys.delete(key)),
     },
     add: {
-      image: vi.fn((_x: number, _y: number, key: string) => {
-        const sprite = new FakeSprite(key)
+      image: vi.fn((_x: number, _y: number, key: string, frame?: string) => {
+        const sprite = new FakeSprite(key, frame)
         images.push(sprite)
         return sprite
       }),
     },
   }
-  return { scene, images }
+  return { scene, images, addFrame }
 }
 
 describe('generated vehicle sprite renderer', () => {
@@ -152,4 +168,114 @@ it('uses one shared Vintage texture for the local Yellow player, preserving riva
   expect(images[0]?.setDisplaySize).toHaveBeenCalledWith(bounds.width, bounds.height)
   renderer.destroy()
   expect(scene.textures.remove).not.toHaveBeenCalledWith('trackforge-vehicle-yellow-vintage')
+})
+
+it('renders Legendary star trails for both local and nearby Vintage skins', () => {
+  const { scene } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const vintage = { id: 'yellow:vintage' as const, car: 'yellow' as const, bitmap: image, bounds: vehicleBitmapBounds('yellow', true) }
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined, [], vintage, undefined, effects as never)
+  renderer.beginFrame(.1, true)
+  renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5, true)
+  renderer.drawPaint('yellow', 'blue', 10, 0, 0, 1, 1, 5, 'yellow:vintage', 'cyan')
+  expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
+  expect(effects.draw).not.toHaveBeenCalled()
+  renderer.destroy()
+})
+
+function metallicPaintFixture() {
+  const mask = document.createElement('canvas')
+  mask.width = 768
+  mask.height = 384
+  vi.mocked(createPaintedVehicleBitmap).mockImplementation((_image, _car, paint, _night, onMask) => {
+    if (paint === 'silver') onMask?.(mask)
+    return document.createElement('canvas')
+  })
+  const context = { canvas: mask, drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn(),
+    createLinearGradient: () => ({ addColorStop: vi.fn() }) }
+  vi.mocked(createVehiclePaintContext).mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  return (scene: ReturnType<typeof fakeScene>['scene'], dynamic = true) =>
+    new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
+      { blue: { equipped: 'silver', owned: ['silver'] } }, [{ car: 'blue', paint: 'silver' }], undefined, undefined, undefined,
+      { angle: Math.PI / 2, strength: .8, night: false, dynamic })
+}
+
+it('shares one metallic atlas across local and Nearby cars and reuses body-aligned frames as they turn', () => {
+  const { scene, images, addFrame } = fakeScene()
+  const start = metallicPaintFixture()
+  const renderer = start(scene)
+
+  expect(addFrame).toHaveBeenCalledTimes(24)
+  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 10, 0, 0, .8, 1.1, 5)
+  renderer.drawPaint('blue', 'silver', 20, 1, Math.PI / 2, 1, 1, 5)
+  renderer.endFrame()
+  const [local, localReflection, peer, peerReflection] = images
+  expect(localReflection?.texture.key).toBe('trackforge-player-paint-blue-silver-reflection')
+  expect(peerReflection?.texture.key).toBe(localReflection?.texture.key)
+  expect(localReflection?.frame.name).toBe('6')
+  expect(peerReflection?.frame.name).toBe('0')
+  expect(localReflection?.setPosition).toHaveBeenCalledWith(10, 0)
+  expect(localReflection?.displayWidth).toBe(local?.displayWidth)
+  expect(localReflection?.displayHeight).toBe(local?.displayHeight)
+  expect(localReflection?.originX).toBe(local?.originX)
+  expect(localReflection?.depth).toBeGreaterThan(local?.depth ?? 0)
+  expect(localReflection?.depth).toBeLessThan(peer?.depth ?? 0)
+  expect(peerReflection?.depth).toBeLessThan(5)
+
+  renderer.beginFrame()
+  renderer.drawPlayer('blue', 10, 0, Math.PI, .8, 1.1, 5)
+  renderer.endFrame()
+  expect(localReflection?.frame.name).toBe('18')
+  expect(peerReflection?.visible).toBe(false)
+  expect(scene.add.image).toHaveBeenCalledTimes(4)
+  expect(scene.textures.addCanvas).toHaveBeenCalledTimes(2)
+  renderer.destroy()
+  expect(localReflection?.destroy).toHaveBeenCalledOnce()
+  expect(scene.textures.remove).toHaveBeenCalledWith('trackforge-player-paint-blue-silver-reflection')
+})
+
+it('rebuilds the metallic atlas on restart and skips it in static quality mode', () => {
+  const { scene, addFrame } = fakeScene()
+  const start = metallicPaintFixture()
+  start(scene).destroy()
+  start(scene).destroy()
+  expect(addFrame).toHaveBeenCalledTimes(48)
+  expect(scene.textures.exists('trackforge-player-paint-blue-silver-reflection')).toBe(false)
+
+  const staticRenderer = start(scene, false)
+  expect(addFrame).toHaveBeenCalledTimes(48)
+  expect(scene.textures.exists('trackforge-player-paint-blue-silver')).toBe(true)
+  staticRenderer.destroy()
+})
+
+it('rolls back the atlas when a frame fails to register or the diffuse bitmap cannot be staged', () => {
+  const { scene, addFrame } = fakeScene()
+  const start = metallicPaintFixture()
+  const key = 'trackforge-player-paint-blue-silver-reflection'
+
+  addFrame.mockReturnValueOnce(null)
+  expect(() => start(scene)).toThrow('Could not register metallic paint frame')
+  expect(scene.textures.exists(key)).toBe(false)
+  const addCanvas = scene.textures.addCanvas.getMockImplementation()
+  scene.textures.addCanvas.mockImplementationOnce((key, canvas) => addCanvas?.(key, canvas) ?? { add: addFrame })
+  scene.textures.addCanvas.mockImplementationOnce(() => { throw new Error('Diffuse texture upload failed') })
+  expect(() => start(scene)).toThrow('Diffuse texture upload failed')
+  expect(scene.textures.exists(key)).toBe(false)
+})
+
+it('applies independent neon colors to local and nearby cars of the same model', () => {
+  const { scene } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const effects = { beginFrame: vi.fn(), endFrame: vi.fn(), draw: vi.fn(), drawLegendarySkin: vi.fn(), destroy: vi.fn() }
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image,
+    { blue: { equipped: 'silver', owned: ['silver'] } }, [{ car: 'blue', paint: 'silver' }], undefined, undefined, effects as never, undefined, 'cyan')
+  renderer.beginFrame(.1, true)
+  renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5, true)
+  renderer.drawPaint('blue', 'silver', 10, 0, 0, 1, 1, 5, undefined, 'magenta')
+  expect(effects.draw.mock.calls.map(call => call[4])).toEqual(['cyan', 'magenta'])
+  renderer.destroy()
 })

@@ -64,6 +64,15 @@ describe('equipped paint effects', () => {
     expect(paintEffectTier('blue', 'gold')).toBeUndefined()
   })
 
+  it('uses the selected neon independently from the paint', () => {
+    const { scene, phaser } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'high', false, false, true)
+    fx.beginFrame(.1, true)
+    fx.draw('blue', 'silver', pose, true, 'violet')
+    expect(scene.textures.createCanvas).toHaveBeenCalledWith('trackforge-paint-neon-v1-violet', 64, 64)
+    fx.destroy()
+  })
+
   it('keeps the neon below both car layers, reuses its texture and hides unused sprites', () => {
     const { scene, phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', true, false, true)
@@ -109,6 +118,25 @@ describe('equipped paint effects', () => {
     for (const pool of pools) expect(pool.preUpdate).not.toHaveBeenCalled()
     fx.destroy()
     for (const pool of pools) expect(pool.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('emits the bounded gold-star trail for a moving Legendary skin without applying paint neon', () => {
+    const { phaser, images, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, 'medium', false, false, true)
+    fx.beginFrame(.12, true)
+    fx.drawLegendarySkin(pose, true)
+    expect(pools).toHaveLength(0)
+    fx.beginFrame(.12, true)
+    fx.drawLegendarySkin(pose, true)
+    expect(images).toHaveLength(0)
+    expect(pools).toHaveLength(1)
+    expect(pools[0]?.births[0]?.x).toBeLessThan(78)
+    expect(pools[0]?.births[0]?.y).toBeGreaterThan(42.5)
+    expect(pools[0]?.births[0]?.y).toBeLessThan(57.5)
+    fx.beginFrame(.12, false)
+    fx.drawLegendarySkin(pose, true)
+    expect(pools[0]?.births).toHaveLength(1)
+    fx.destroy()
   })
 
   it.each([[true, true], [false, false]])('retains neon but omits animation for reduced motion or unavailable native particles', (reducedMotion, nativeParticles) => {

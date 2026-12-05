@@ -10,6 +10,33 @@ import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 describe('garage modal', () => {
+  it('lets the player choose a neon color and saves it on Done', () => {
+    const neon = vi.fn(() => true)
+    const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, null, { ledger, error: null })
+    const control = (name: string) => {
+      const button = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+      if (!button) throw new Error('Missing control: ' + name)
+      return button
+    }
+    control('garage-paint-tab').click()
+    control('garage-neon-violet').click()
+    expect(control('garage-neon-violet').getAttribute('aria-pressed')).toBe('true')
+    expect(neon).not.toHaveBeenCalled()
+    control('garage-paint-done').click()
+    expect(neon).toHaveBeenCalledWith('violet')
+  })
+
+  it('keeps the garage open when saving a neon color fails', () => {
+    const close = vi.fn()
+    const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
+    const modal = createGarageModal(undefined, 'blue', { close, save: vi.fn(), paint: vi.fn(), neon: () => false }, null, { ledger, error: null })
+    const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
+    click('garage-paint-tab')
+    click('garage-neon-cyan')
+    click('garage-paint-done')
+    expect(close).not.toHaveBeenCalled()
+  })
   it('keeps independent drafts, prevents overspending and saves only complete builds', () => {
     const save = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save })

@@ -2,7 +2,7 @@ import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
 import { featureLabCatalog } from '@/domain/progression/featureLab'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
-import type { LightingMode } from '@/domain/model'
+import { CAR_IDS, type LightingMode } from '@/domain/model'
 import { CAR_SPECS, DIFFICULTY_SPECS } from '@/domain/config'
 import type { GhostAvailability, GhostSetup } from '@/application/race/ghostReplay'
 import type { AppSnapshot } from '@/application/appState'
@@ -14,6 +14,7 @@ import { appendGhostIndicator } from '@/ui/components/ghostIndicator'
 import { createLightingToggle, updateLightingToggle } from '@/ui/components/lightingToggle'
 import { formatRaceTime } from '@/ui/format'
 import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig'
+import { getCarPaint } from '@/domain/progression/carPaint'
 
 type Actions = {
   readonly close: () => void
@@ -126,6 +127,7 @@ export function createRaceSetupModal(
   const selectCar = (car: AppSnapshot['preferences']['car']) => actions.preferences({ ...state.preferences, car })
   populateRacePreparation(frame.body, {
     car: state.preferences.car, selectCar, preview: flyover, metadata: '', vintage: state.quests?.vintageSkin === 'equipped',
+    paints: Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped])),
     sections: [settings, lightingSection],
   })
   if (actions.garage) {
@@ -225,11 +227,12 @@ export function createRaceSetupModal(
 
     function updateCarPicker(): void {
     const vintage = state.quests?.vintageSkin === 'equipped'
-    const pickerKey = state.preferences.car + ':' + vintage + ':' + JSON.stringify(savedSetups)
+    const paints = Object.fromEntries(CAR_IDS.map(car => [car, getCarPaint(state.quests?.ledger.paintGarage, car).equipped]))
+    const pickerKey = state.preferences.car + ':' + vintage + ':' + JSON.stringify(savedSetups) + ':' + JSON.stringify(paints)
     if (pickerKey !== previousPickerKey) {
       previousPickerKey = pickerKey
       const picker = frame.body.querySelector('.race-preparation-picker')
-      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, vintage })
+      const fresh = createCarPicker(state.preferences.car, selectCar, { ghostSetups: savedSetups, vintage, paints })
       // Retain buttons, images and focus; update selection, replay badges and summary only.
       for (const choice of picker?.querySelectorAll<HTMLButtonElement>('.car-choice') ?? []) {
         const next = fresh.querySelector<HTMLButtonElement>('[data-car="' + choice.dataset.car + '"]')

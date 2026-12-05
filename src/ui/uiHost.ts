@@ -754,11 +754,18 @@ export class DomUiHost implements UiHost {
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+      neon: color => {
+        const preferences = { ...this.controller.snapshot().preferences }
+        if (color) preferences.neonColor = color
+        else delete preferences.neonColor
+        this.controller.dispatch({ type: 'set-preferences', preferences })
+        return this.controller.snapshot().preferences.neonColor === color
+      },
       outfit: (car, outfitId, revealWeek) => this.controller.dispatch({ type: 'select-cloud-outfit', car, outfitId, ...(revealWeek === undefined ? {} : { revealWeek }) }),
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards)
+    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor)
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay

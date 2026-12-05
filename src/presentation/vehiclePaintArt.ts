@@ -1,20 +1,24 @@
 import type { CarId } from '@/domain/model'
-import { PAINT_COLORS, type PaintColor } from '@/domain/progression/carPaint'
+import { PAINT_COLORS, paintRarity, type PaintColor } from '@/domain/progression/carPaint'
+import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicleFinish'
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
 
-/** Preserve alpha, highlights and value; only recolor pixels near the factory body hue. */
-export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor): void {
+/** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
+ * A supplied mask records the same body pixels before their hue changes. */
+export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray): void {
   const target = PAINT_COLORS[paint].hue
   const source = FACTORY_HUE[car]
   for (let i = 0; i + 3 < data.length; i += 4) {
-    if (!data[i + 3]) continue
+    const alpha = data[i + 3] ?? 0
+    if (!alpha) continue
     const r = data[i] ?? 0, g = data[i + 1] ?? 0, b = data[i + 2] ?? 0
     const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min
     if (max < 35 || delta < 20 || delta / max < 0.25) continue
     const hue = ((max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4) * 60 + 360) % 360
     const offset = ((hue - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
+    if (mask) mask[i + 3] = alpha
     if (paint === 'black' || paint === 'white' || paint === 'silver') {
       const luminance = .2126 * r + .7152 * g + .0722 * b
       const shade = paint === 'black' ? 12 + luminance * .24 : paint === 'white' ? 135 + luminance * .47 : 55 + luminance * .72
@@ -28,23 +32,47 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     const rgb = newHue < 1 ? [delta, x, 0] : newHue < 2 ? [x, delta, 0] :
       newHue < 3 ? [0, delta, x] : newHue < 4 ? [0, x, delta] :
         newHue < 5 ? [x, 0, delta] : [delta, 0, x]
-    const metallic = paint === 'gold' ? .82 : 1
-    data[i] = (rgb[0] ?? 0) * metallic + min
-    data[i + 1] = (rgb[1] ?? 0) * metallic + min
-    data[i + 2] = (rgb[2] ?? 0) * metallic + min
+    const saturation = paint === 'gold' ? .82 : 1
+    data[i] = (rgb[0] ?? 0) * saturation + min
+    data[i + 1] = (rgb[1] ?? 0) * saturation + min
+    data[i + 2] = (rgb[2] ?? 0) * saturation + min
   }
 }
 
-/** Called only on preview creation or scene boot, never by a race render tick. */
-export function createPaintedVehicleBitmap(image: HTMLImageElement, car: CarId, paint: PaintColor): HTMLCanvasElement {
+export function createVehiclePaintContext(width: number, height: number): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
+  canvas.width = width
+  canvas.height = height
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Vehicle paint canvas is unavailable')
+  return context
+}
+
+/** Paint canvases and reflection masks are prepared outside the race render tick. */
+export function createPaintedVehicleBitmap(
+  image: HTMLImageElement, car: CarId, paint: PaintColor, night = false,
+  onMetallicMask?: (mask: HTMLCanvasElement) => void,
+): HTMLCanvasElement {
+  const width = image.naturalWidth
+  const height = image.naturalHeight
+  const context = createVehiclePaintContext(width, height)
   context.drawImage(image, 0, 0)
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height)
-  recolorBodyPixels(pixels.data, car, paint)
+  const pixels = context.getImageData(0, 0, width, height)
+  const metallic = paintRarity(car, paint) === 'Super rare'
+  const mask = metallic ? context.createImageData(width, height) : undefined
+  recolorBodyPixels(pixels.data, car, paint, mask?.data)
   context.putImageData(pixels, 0, 0)
-  return canvas
+  if (mask) {
+    const body = createVehiclePaintContext(width, height)
+    body.putImageData(mask, 0, 0)
+    if (onMetallicMask) onMetallicMask(body.canvas)
+    else {
+      const reflection = createVehiclePaintContext(width, height)
+      drawMetallicReflection(reflection, body.canvas, METALLIC_STUDIO_ANGLE, night)
+      // Preserve the factory bitmap's alpha around its antialiased silhouette.
+      context.globalCompositeOperation = 'source-atop'
+      context.drawImage(reflection.canvas, 0, 0)
+    }
+  }
+  return context.canvas
 }

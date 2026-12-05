@@ -691,6 +691,8 @@ describe('Nearby Arcade', () => {
         () => time + clockOffset)
       device.setIdentity(identity)
       device.setPaintProvider(car => paints[car])
+      device.setSkinProvider(car => car === 'yellow' ? 'yellow:vintage' : undefined)
+      device.setNeonColorProvider(() => name === 'host' ? 'cyan' : name === 'guest-3' ? 'magenta' : undefined)
       device.setDisplayName(name === 'host' ? 'JulienQC' : `Racer ${name.slice(-1)}`)
       return { name, car, clockOffset, device }
     })
@@ -728,10 +730,14 @@ describe('Nearby Arcade', () => {
         expect(start.startsAt).toBeUndefined()
         expect(device.standings()).toHaveLength(4)
         expect(device.paintChoices()).toEqual(players.map(({ car }) => ({ car, paint: paints[car] })))
+        expect(device.skinChoices()).toEqual([{ car: 'yellow', skin: 'yellow:vintage' }])
         expect(device.standings().map(({ identity }) => identity)).toEqual(players.map(({ identity }) => identity))
         expect(device.standings().map(({ name }) => name)).toEqual(['JulienQC', 'Racer 1', 'Racer 2', 'Racer 3'])
         expect(device.snapshot().phase).toBe('staging')
       }
+
+      const lineup = network.packets.map(packet => decodeControl(packet.bytes)).find(message => message?.type === 'lineup')
+      expect(lineup).toMatchObject({ type: 'lineup', neonColors: ['cyan', null, null, 'magenta', null, null, null, null], skins: [null, null, null, 'yellow:vintage', null, null, null, null] })
 
       // The host assigns one physical starting pad to each phone. Every
       // device must create its *local* car at that pad, not all at pole.

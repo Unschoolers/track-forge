@@ -75,6 +75,10 @@ export class RaceSun {
   constructor(private readonly scene: Phaser.Scene, private readonly environment: TrackEnvironmentId,
     private readonly config: RaceSunConfig) {}
 
+  get reflectionLight(): { readonly angle: number; readonly strength: number } {
+    return { angle: this.config.angle, strength: Math.min(1, .15 + this.config.intensity * .65) }
+  }
+
   preload(): void {
     this.queue('ground', groundMaps[this.environment])
     for (const [car, url] of Object.entries(carMaps)) this.queue(car, url)

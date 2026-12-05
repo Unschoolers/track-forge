@@ -9,7 +9,7 @@ import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_ST
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
 import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
-import { getCarPaint, PAINT_COLORS, type PaintChoice } from '@/domain/progression/carPaint'
+import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import { availableOutfits, defaultOutfit, equippedOutfit, podiumOutfit } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
@@ -35,10 +35,11 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void },
-  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false): HTMLElement {
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
+  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor): HTMLElement {
   const frame = createModalFrame('Garage', 'Customize your car', actions.close, 'garage-modal')
   let paintSnapshot = initialPaint
+  let neonColor = initialNeon
   let activeTab: GarageTab = showCards ? 'outfits' : 'performance'
   let history: ReturnType<typeof createPaintHistory> | undefined
   function clearHistory(): void { history?.dispose(); history = undefined }
@@ -134,7 +135,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }, 'primary')
   const done = createMenuAction('Done', 'garage-paint-done', () => {
     if (CAR_IDS.some(changed)) setTab('performance')
-    else actions.close()
+    else {
+      if (neonColor !== initialNeon && actions.neon && !actions.neon(neonColor)) return
+      actions.close()
+    }
   }, 'primary')
   frame.footer.append(reset, save, done)
   function changed(car: CarId): boolean {
@@ -149,6 +153,23 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const focused = document.activeElement
     const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
     paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint))
+    if (actions.neon) {
+      const heading = element('strong', 'garage-neon-heading', 'Neon color')
+      const hint = element('p', 'modal-subtitle', 'For rare and super rare paints. Saved when you tap Done.')
+      const grid = element('div', 'garage-neon-grid')
+      grid.setAttribute('role', 'group')
+      grid.setAttribute('aria-label', 'Neon color')
+      const colors: readonly (PaintColor | undefined)[] = [undefined, 'cyan', 'blue', 'violet', 'magenta', 'red', 'orange', 'yellow', 'green', 'white']
+      for (const color of colors) {
+        const name = color ? PAINT_COLORS[color].label : 'Auto'
+        const choice = createMenuAction(name, `garage-neon-${color ?? 'auto'}`, () => { neonColor = color; updatePaintPanel() })
+        choice.classList.add('garage-neon-choice')
+        choice.setAttribute('aria-pressed', String(color === neonColor))
+        choice.style.setProperty('--neon-color', color ? PAINT_COLORS[color].swatch : '#d3e3f1')
+        grid.append(choice)
+      }
+      paintContent.append(heading, hint, grid)
+    }
     if (selected === 'yellow') {
       const skin = paintSnapshot?.vintageSkin
       const section = element('div', 'garage-paint-choices garage-skin-section')

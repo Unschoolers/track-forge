@@ -63,7 +63,7 @@ function starTexture(scene: Phaser.Scene): string {
   return STAR_KEY
 }
 
-interface PaintEffectPose {
+export interface PaintEffectPose {
   readonly x: number
   readonly y: number
   readonly angle: number
@@ -98,10 +98,10 @@ export class PaintRarityEffects {
     if (this.emit) this.carry %= interval
   }
 
-  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean): void {
+  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean, neonColor?: PaintColor): void {
     const tier = paintEffectTier(car, paint)
     if (!tier || paint === 'factory') return
-    const key = neonTexture(this.scene, paint)
+    const key = neonTexture(this.scene, neonColor ?? paint)
     let glow = this.glows[this.used++]
     if (!glow) {
       glow = this.scene.add.image(pose.x, pose.y, key)
@@ -115,6 +115,12 @@ export class PaintRarityEffects {
       .setDisplaySize(pose.width * 1.55, pose.height * 2.05)
       .setAlpha(this.night ? .93 : .68).setVisible(true)
     if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
+  }
+
+  /** Legendary vehicle skins retain their own paint treatment and use the same
+   * bounded gold-star trail as Super Rare paint. */
+  drawLegendarySkin(pose: PaintEffectPose, moving: boolean): void {
+    if (moving && this.emit) this.emitStar(pose)
   }
 
   private emitStar(pose: PaintEffectPose): void {

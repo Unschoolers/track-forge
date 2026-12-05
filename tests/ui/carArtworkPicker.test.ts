@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
 import { createCarPicker } from '@/ui/components/carPicker'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
+import * as bitmapArt from '@/presentation/vehicleBitmapArt'
+import * as paintArt from '@/presentation/vehiclePaintArt'
 
 describe('car picker artwork', () => {
   it('shows the shared generated bitmap for each car while retaining selection and accessible labels', () => {
@@ -22,5 +24,16 @@ describe('car picker artwork', () => {
     expect(urls.size).toBe(4)
     picker.querySelector<HTMLButtonElement>('[data-car="green"]')?.click()
     expect(onSelect).toHaveBeenCalledWith('green')
+  })
+
+  it('renders the equipped paint on each race setup tile and lets Vintage override yellow paint', () => {
+    vi.spyOn(bitmapArt, 'getVehicleBitmap').mockReturnValue({} as HTMLImageElement)
+    vi.spyOn(paintArt, 'createPaintedVehicleBitmap').mockReturnValue({ toDataURL: () => 'data:image/png;base64,painted' } as HTMLCanvasElement)
+    const picker = createCarPicker('yellow', vi.fn(), { paints: { blue: 'silver', yellow: 'red' }, vintage: true })
+
+    expect(picker.querySelector<HTMLImageElement>('[data-car="blue"] .car-silhouette')?.src).toBe('data:image/png;base64,painted')
+    expect(picker.querySelector<HTMLImageElement>('[data-car="blue"] .car-silhouette')?.dataset.paint).toBe('silver')
+    expect(picker.querySelector<HTMLImageElement>('[data-car="yellow"] .car-silhouette')?.getAttribute('src')).toBe(vehicleBitmapUrl('yellow', true))
+    expect(paintArt.createPaintedVehicleBitmap).toHaveBeenCalledTimes(1)
   })
 })

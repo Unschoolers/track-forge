@@ -54,11 +54,13 @@ describe('paint shop', () => {
   })
 
   it('recolors body-hue pixels while retaining neutral, unrelated and transparent pixels', () => {
-    const data = new Uint8ClampedArray([20, 110, 200, 255, 90, 90, 90, 255, 255, 30, 30, 255, 20, 110, 200, 0])
+    const data = new Uint8ClampedArray([20, 110, 200, 129, 90, 90, 90, 255, 255, 30, 30, 255, 20, 110, 200, 0])
     const original = [...data]
-    recolorBodyPixels(data, 'blue', 'violet')
+    const mask = new Uint8ClampedArray(data.length)
+    recolorBodyPixels(data, 'blue', 'violet', mask)
+    expect([...mask]).toEqual([0, 0, 0, 129, ...Array(12).fill(0)])
     expect([...data.slice(0, 3)]).not.toEqual(original.slice(0, 3))
-    expect(data[3]).toBe(255)
+    expect(data[3]).toBe(129)
     expect([...data.slice(4)]).toEqual(original.slice(4))
   })
 })
