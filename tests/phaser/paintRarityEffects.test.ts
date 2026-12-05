@@ -58,9 +58,8 @@ describe('equipped paint effects', () => {
       expect(paintEffectTier(car, 'factory')).toBeUndefined()
       expect(paintEffectTier(car, common)).toBeUndefined()
       expect(paintEffectTier(car, uncommon)).toBeUndefined()
-      expect(paintEffectTier(car, rare)).toBeUndefined()
-      expect(paintEffectTier(car, superRare)).toBe('neon')
-      expect(paintEffectTier(car, 'factory', true)).toBe('glitter')
+      expect(paintEffectTier(car, rare)).toBe('neon')
+      expect(paintEffectTier(car, superRare)).toBe('glitter')
     }
     expect(paintEffectTier('blue', 'gold')).toBeUndefined()
   })
@@ -70,8 +69,8 @@ describe('equipped paint effects', () => {
     const fx = new PaintRarityEffects(phaser, 'high', true, false, true)
     for (let i = 0; i < 3; i++) {
       fx.beginFrame(.1, true)
-      fx.draw('blue', 'silver', pose, true)
-      fx.draw('blue', 'silver', { ...pose, depth: 15 }, true)
+      fx.draw('blue', 'violet', pose, true)
+      fx.draw('blue', 'violet', { ...pose, depth: 15 }, true)
       fx.endFrame()
     }
     expect(scene.textures.createCanvas).toHaveBeenCalledTimes(1)
@@ -85,18 +84,18 @@ describe('equipped paint effects', () => {
     for (const image of images) expect(image.destroy).toHaveBeenCalledOnce()
   })
 
-  it('emits tiny gold stars behind moving legendary cars, freezes on pause and shares the live cap across layers', () => {
+  it('emits tiny gold stars behind moving Super rare cars, freezes on pause and shares the live cap across layers', () => {
     const { phaser, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'low', false, false, true)
     fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, false, true)
+    fx.draw('red', 'gold', pose, false)
     fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, false, true)
+    fx.draw('red', 'gold', pose, false)
     expect(pools).toHaveLength(0)
     for (let i = 0; i < 40; i++) {
       fx.beginFrame(.1, true)
-      fx.draw('red', 'gold', pose, true, true)
-      fx.draw('blue', 'silver', { ...pose, depth: 15 }, true, true)
+      fx.draw('red', 'gold', pose, true)
+      fx.draw('blue', 'silver', { ...pose, depth: 15 }, true)
       fx.endFrame()
     }
     expect(pools.map(pool => pool.depth)).toEqual([6.03, 16.03])
@@ -105,7 +104,7 @@ describe('equipped paint effects', () => {
     expect(births.every(birth => birth.x < pose.x - 20)).toBe(true)
     for (const pool of pools) pool.preUpdate.mockClear()
     fx.beginFrame(0, false)
-    fx.draw('red', 'gold', pose, true, true)
+    fx.draw('red', 'gold', pose, true)
     expect(pools.flatMap(pool => pool.births)).toHaveLength(8)
     for (const pool of pools) expect(pool.preUpdate).not.toHaveBeenCalled()
     fx.destroy()
@@ -116,7 +115,7 @@ describe('equipped paint effects', () => {
     const { phaser, images, pools } = fixture()
     const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
     fx.beginFrame(.1, true)
-    fx.draw('red', 'gold', pose, true, true)
+    fx.draw('red', 'gold', pose, true)
     fx.endFrame()
     expect(images).toHaveLength(1)
     expect(pools).toHaveLength(0)
