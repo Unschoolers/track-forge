@@ -1,3 +1,4 @@
+import { isWeatherId } from '@/domain/race/weather'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore, LastRace, LastRaceStore } from '@/application/ports/storage'
 import { asTrackId, isCarId, isDifficultyId, isLightingMode } from '@/domain/model'
@@ -40,6 +41,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       const mode = setup.mode
       if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || (setup.laps !== 1 && setup.laps !== 2 && setup.laps !== 3) ||
           !isSavedRaceMode(mode) || !isLightingMode(setup.lighting)) return null
+      if (setup.weather !== undefined && !isWeatherId(setup.weather)) return null
       if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
       if (setup.playerTuning !== undefined && mode === 'boost-practice') return null
       const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)
@@ -47,6 +49,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
         trackId: asTrackId(item.trackId), course: item.course,
         setup: {
           car: setup.car, difficulty: setup.difficulty, laps: setup.laps, mode, lighting: setup.lighting,
+          ...(isWeatherId(setup.weather) ? { weather: setup.weather } : {}),
           ...(playerTuning ? { playerTuning } : {}),
           ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),
         },

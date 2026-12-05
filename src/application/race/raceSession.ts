@@ -55,6 +55,8 @@ import { BOOST_PRACTICE_AVAILABLE } from '@/application/race/boostPracticeConfig
 
 export type RaceMode = 'normal' | 'ghost' | 'time-trial' | 'nearby' | 'boost-practice'
 
+import type { WeatherId } from '@/domain/race/weather'
+
 export interface RaceSetup {
   /** Ephemeral practice-only skin; never a saved entitlement or race preference. */
   readonly previewSkin?: import('@/domain/progression/vehicleSkins').VehicleSkinId
@@ -64,6 +66,8 @@ export interface RaceSetup {
   readonly weeklyGhostName?: string
   readonly playerTuning?: PlayerTuning
   readonly lighting?: LightingMode
+  /** Presentation-only; absent in legacy races means clear weather. */
+  readonly weather?: WeatherId
   readonly car: CarId
   readonly difficulty: DifficultyId
   readonly laps: number

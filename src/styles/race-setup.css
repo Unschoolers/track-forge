@@ -290,3 +290,9 @@
 .race-setup-modal .setup-settings-group .modal-subtitle { margin: 0; font-size: .73rem; }
 .race-setup-modal .setup-lighting-section { padding: 0; border: 0; }
 #app .race-setup-modal .setup-lighting-section .lighting-toggle { min-height: 54px; }
+
+/* Layout only: both native buttons retain the shared menu material. */
+.setup-lighting-weather-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(54px, 1fr); gap: .5rem; align-items: stretch; }
+.setup-lighting-weather-row:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+#app .race-setup-modal .weather-toggle { display: grid; place-items: center; min-width: 44px; min-height: 54px; padding: .25rem; }
+.weather-toggle-icon { width: 36px; height: 36px; pointer-events: none; }

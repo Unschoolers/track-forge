@@ -39,6 +39,7 @@ import {
 } from '@/domain/editor/editorState'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { gridPositionsForPlayer } from '@/domain/race/startGrid'
+import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { raceSetupFromPreferences, withFreshStartGrid } from '@/application/race/raceSetup'
 import {
   TrackLibraryService,
@@ -762,6 +763,9 @@ case 'start-feature-lab-race':
 case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup') this.update({ ...this.state, raceLighting: command.lighting })
         break
+case 'set-race-weather':
+        if (this.state.overlay.type === 'race-setup') this.update({ ...this.state, raceWeather: command.weather })
+        break
 case 'race-again': {
         const saved = this.resolveLastRace()
         if (!saved) {
@@ -1150,6 +1154,7 @@ case 'select-track-for-race':
           ? this.state.raceLighting ?? track.lighting
           : track.lighting,
         Math.random,
+        this.state.overlay.type === 'race-setup' ? this.state.raceWeather : DEFAULT_WEATHER,
       )
       this.dependencies.raceSession.start(track, previewSkin ? { ...setup, previewSkin, showBestGhost: false } : setup)
       if (!previewSkin) this.rememberRace()
@@ -1310,6 +1315,7 @@ case 'select-track-for-race':
       ...this.librarySnapshot(),
       editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
       raceLighting: track.lighting,
+      raceWeather: DEFAULT_WEATHER,
       notice: null,
     })
   }
