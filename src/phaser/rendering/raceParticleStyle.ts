@@ -16,7 +16,7 @@ export function raceParticleStyle(item: RaceParticle, desert = false) {
     case 'ice': return id % 4 === 3
       ? { shape: 'debris' as const, color: 0xf5fcff, opacity: .85, size: item.size * .65, angle, growth: -.35 }
       : { shape: 'puff' as const, color: 0xebfaff, opacity: .78, size: item.size, angle, growth: 1.1 }
-    case 'water': return { shape: 'droplet' as const, color: 0xc5eaf2, opacity: .92, size: item.size * 1.5, angle, growth: -.55 }
+    case 'water': return { shape: 'droplet' as const, color: 0xc5eaf2, opacity: .92, size: item.size * 2.2, angle, growth: -.55 }
     case 'water-ripple': return { shape: 'ripple' as const, color: 0xc5eaf2, opacity: .65, size: item.size, angle: 0, growth: 4 }
     case 'exhaust': return { shape: 'puff' as const, color: 0xd1d5df, opacity: .5, size: item.size, angle, growth: 1.5 }
     case 'spark': return { shape: 'spark' as const, color: id % 3 === 0 ? 0xffe6a0 : 0xff9c45, opacity: .96, size: item.size, angle, growth: -.55 }
