@@ -35,3 +35,21 @@ describe('persistent snow tracks', () => {
       .toEqual([{ x: -1, y: 0 }, { x: 0, y: 0 }])
   })
 })
+
+it('breaks the two tire paths at material boundaries instead of dragging the old color across them', () => {
+  const sampler = new SnowTrailSampler()
+  const material = (point: { x: number }) => point.x < 0 ? 'grass' as const : 'carpet' as const
+  sampler.sample(car, material, .05)
+  expect(sampler.sample({ ...car, x: 8 }, material, .05)).toEqual(expect.arrayContaining([expect.objectContaining({ material: 'grass' })]))
+  expect(sampler.sample({ ...car, x: 12 }, material, .05)).toEqual([])
+  const carpet = sampler.sample({ ...car, x: 20 }, material, .05)
+  expect(carpet).toHaveLength(2)
+  expect(carpet.every(segment => segment.material === 'carpet' && segment.from.x >= 0)).toBe(true)
+})
+
+it('does not bridge a narrow water gap between valid terrain contacts', () => {
+  const sampler = new SnowTrailSampler()
+  const material = (point: { x: number }) => point.x === -5 ? undefined : 'sand' as const
+  sampler.sample(car, material, .05)
+  expect(sampler.sample({ ...car, x: 10 }, material, .05)).toEqual([])
+})
