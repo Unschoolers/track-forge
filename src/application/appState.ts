@@ -46,14 +46,19 @@ export type OverlayReturn =
 
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
+type TrackMarketOverlay = { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' }
+export type RaceSetupReturn = { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay
+export type RaceSetupOverlay = { readonly type: 'race-setup'; readonly returnTo?: RaceSetupReturn }
+
 export type OptionsOverlay = {
   readonly type: 'options'
   readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
   readonly tab?: 'updates'
+  readonly raceSetupReturn?: RaceSetupReturn
 }
 
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results'; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
@@ -67,9 +72,9 @@ export type AppOverlay =
       readonly returnTo: OverlayReturn
     }
   | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
-  | { readonly type: 'race-setup' }
+  | RaceSetupOverlay
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
-  | { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' }
+  | TrackMarketOverlay
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
