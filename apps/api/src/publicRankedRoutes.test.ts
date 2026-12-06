@@ -1,0 +1,103 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { getConfig } from './config.js'
+import { gameUser } from './auth.js'
+import { HttpError } from './http.js'
+import { publicRankedRace } from './publicRankedRaceFactory.js'
+import { rankedSubmissionHandler } from './publicRankedRoutes.js'
+import { MAX_REPLAY_BYTES } from './replayContract.js'
+
+vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
+vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
+vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
+vi.mock('./publicRankedRaceFactory.js', () => ({ publicRankedRace: vi.fn() }))
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
+const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+const context = { error: vi.fn() } as unknown as InvocationContext
+const trackId = 'a'.repeat(64)
+const revision = 'b'.repeat(64)
+const sessionId = 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55'
+const input = { trackId, revision, car: 'blue' }
+const proof = JSON.stringify({ version: 1, sessionId, controls: [[120, 0, 1, 0, 0]] })
+function request(raw: string | Uint8Array, options: { method?: string; headers?: HeadersInit; id?: string } = {}): HttpRequest {
+  const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw
+  return {
+    method: options.method ?? 'POST', headers: new Headers(options.headers),
+    params: { sessionId: options.id ?? sessionId },
+    body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytes); controller.close() } }),
+  } as unknown as HttpRequest
+}
+function enabled() {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('111')
+  const issue = vi.fn(async () => ({ sessionId, trackId, revision, setup: { car: 'blue', laps: 1, seed: 7 } }))
+  const submit = vi.fn(async () => ({ leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 }))
+  vi.mocked(publicRankedRace).mockReturnValue({ issue, submit } as unknown as ReturnType<typeof publicRankedRace>)
+  return { issue, submit }
+}
+
+it.each([undefined, 'false', 'TRUE'])('is disabled before authentication and storage unless explicitly enabled: %s', async flag => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', flag)
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(503)
+  expect((await rankedSubmissionHandler('submit')(request(proof), context)).status).toBe(503)
+  expect(gameUser).not.toHaveBeenCalled()
+  expect(publicRankedRace).not.toHaveBeenCalled()
+})
+
+it('also respects the main cloud switch and validates origins before processing', async () => {
+  enabled()
+  vi.stubEnv('TRACKFORGE_ENABLED', 'false')
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(503)
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', 'https://game.example')
+  const denied = request('', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } })
+  expect((await rankedSubmissionHandler('issue')(denied, context)).status).toBe(403)
+  const allowed = request('', { method: 'OPTIONS', headers: { origin: 'https://game.example' } })
+  expect(await rankedSubmissionHandler('issue')(allowed, context)).toMatchObject({ status: 204, headers: { 'Access-Control-Allow-Origin': 'https://game.example' } })
+  expect(gameUser).not.toHaveBeenCalled()
+})
+
+it('requires authentication and refuses non-POST methods before invoking the coordinator', async () => {
+  const { issue, submit } = enabled()
+  vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(401, 'Sign-in required.'))
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(401)
+  expect((await rankedSubmissionHandler('submit')(request(proof, { method: 'GET' }), context)).status).toBe(405)
+  expect(issue).not.toHaveBeenCalled()
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('issues only the exact setup for the authenticated account and forwards the original proof', async () => {
+  const { issue, submit } = enabled()
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(201)
+  expect(issue).toHaveBeenCalledExactlyOnceWith('111', trackId, revision, 'blue')
+  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 200, jsonBody: { leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 } })
+  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof)
+})
+
+it('rejects client-supplied authority fields, invalid IDs and malformed or excessive bodies', async () => {
+  const { issue, submit } = enabled()
+  for (const value of [{ ...input, userId: '222' }, { ...input, laps: 2 }, { ...input, seed: 3 }, { ...input, car: 'purple' }, { ...input, revision: 'old' }]) {
+    expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(value)), context)).status).toBe(400)
+  }
+  expect((await rankedSubmissionHandler('issue')(request('{'), context)).status).toBe(400)
+  expect((await rankedSubmissionHandler('issue')(request(new Uint8Array([255])), context)).status).toBe(400)
+  expect((await rankedSubmissionHandler('issue')(request('x'.repeat(513)), context)).status).toBe(413)
+  expect((await rankedSubmissionHandler('submit')(request(proof, { id: 'not-a-session' }), context)).status).toBe(400)
+  expect((await rankedSubmissionHandler('submit')(request(proof, { headers: { 'content-length': String(MAX_REPLAY_BYTES + 1) } }), context)).status).toBe(413)
+  expect((await rankedSubmissionHandler('submit')(request('x'.repeat(MAX_REPLAY_BYTES + 1)), context)).status).toBe(413)
+  expect(issue).not.toHaveBeenCalled()
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('preserves explicit retry and rejection statuses without logging proof contents', async () => {
+  const { submit } = enabled()
+  submit.mockRejectedValueOnce(new HttpError(409, 'Verification already in progress.'))
+  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 409 })
+  submit.mockRejectedValueOnce(new HttpError(429, 'Quota reached.'))
+  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 429 })
+  submit.mockRejectedValueOnce(new Error(proof))
+  expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
+  expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', 'Error')
+})
