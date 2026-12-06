@@ -172,7 +172,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
     },
   }),
   geometry,
-  prepareRace: (track, trackGeometry, lighting) => sceneHost.prepareRace(track, trackGeometry, lighting),
+  prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
   previewAudioVolume: setAudioVolume,
   ...((import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()) || isPortableWindows() ? { updateProvider: new GitHubUpdateProvider(
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN),
