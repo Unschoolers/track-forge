@@ -12,7 +12,7 @@ const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.lead
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
-const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData] as const
+const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox] as const
 const CUP_STAGE = 1
 const RECORD_STAGE = 2
 
@@ -79,7 +79,7 @@ function drainOwner(container: Container, userId: string, partition: string | un
 }
 
 type PurgeContext = {
-  userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container
+  userId: string; players: Container; tracks: Container; records: Container; ghosts: Container; sessions: Container; inbox: Container
   registry: string; syncPartition: string; budget: Budget; cursor: string | undefined; recordBoard: string | undefined
 }
 
@@ -240,6 +240,14 @@ async function purgePlayerData(context: PurgeContext): Promise<boolean> {
   }, true)
 }
 
+async function purgeInbox(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  return drainOwner(inbox, userId, userId, budget, async row => {
+    if (row.userId !== userId || row.kind !== 'inbox-message') throw new Error('Invalid account inbox message.')
+    await deleteOwned(inbox, row, userId)
+  })
+}
+
 /** Trusted only for the authenticated job owner. Each page read and owner item consumes a work unit. */
 export async function purgeAccountData(config: ApiConfig, userId: string, checkpoint: DeletionCheckpoint = { stage: 0 }): Promise<DeletionCheckpoint | undefined> {
   if (!/^[0-9]{1,128}$/.test(userId) || !validDeletionCheckpoint(checkpoint)) throw new Error('Invalid account owner or deletion checkpoint.')
@@ -250,6 +258,7 @@ export async function purgeAccountData(config: ApiConfig, userId: string, checkp
     records: cosmosContainer(config, 'records'),
     ghosts: cosmosContainer(config, 'ghosts'),
     sessions: cosmosContainer(config, 'sessions'),
+    inbox: cosmosContainer(config, 'inbox'),
     registry: 'player-name-registry-v1',
     syncPartition: digest(JSON.stringify(['personal-sync', userId])),
     budget: { used: 0 },
