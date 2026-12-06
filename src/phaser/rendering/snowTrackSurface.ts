@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import type { Vector2 } from '@/domain/model'
 import type { SnowTrailSegment } from '@/presentation/snowTrails'
+import { TIRE_TRAIL_PROFILES, type TireTrailProfile } from '@/presentation/tireTrailMaterials'
 
 const BRUSH = 'trackforge-snow-trail-brush-v1'
 const POOL_LIMIT = 48
@@ -50,7 +51,7 @@ function ensureBrush(manager: Phaser.Textures.TextureManager): void {
  * Phaser 4.2.1 leaks a constructor texture on create/remove (upstream #7379).
  * The manager-owned bounded pool lives for the game lifetime; release only
  * relinquishes the slot. Pending strokes are local until flush. */
-function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, size: number, origin: Vector2, night: boolean): SnowTrackSurface {
+function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile): SnowTrackSurface {
   ensureBrush(manager)
   const { texture, pool } = acquire(manager, pixels)
   const pending: SnowTrailSegment[] = []
@@ -74,8 +75,8 @@ function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, siz
             rotation, tint, alpha, scaleX: (length + width) * scale / 62, scaleY: width * scale / 30,
           })
         }
-        stamp(segment.width + 2, night ? 0xafc5db : 0xfafdff, night ? .13 : .28)
-        stamp(segment.width, 0x577797, segment.strength * (night ? .7 : 1))
+        stamp(segment.width + 2, night ? profile.nightRim : profile.rim, night ? profile.nightRimAlpha : profile.rimAlpha)
+        stamp(segment.width, profile.center, Math.min(1, segment.strength * (night ? .7 : 1)))
       }
       if (fades > 0) {
         texture.stamp('__WHITE', '__BASE', pixels / 2, pixels / 2, {
@@ -91,7 +92,7 @@ function gpuSurface(manager: Phaser.Textures.TextureManager, pixels: number, siz
 }
 
 /** Retain the previous Canvas renderer on platforms without WebGL. */
-function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pixels: number, size: number, origin: Vector2, night: boolean): SnowTrackSurface {
+function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile): SnowTrackSurface {
   const texture = manager.createCanvas(key, pixels, pixels)
   if (!texture) throw new Error('Could not create snow tire track chunk')
   const { context } = texture
@@ -111,8 +112,9 @@ function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pix
         context.lineTo(segment.to.x, segment.to.y)
         context.stroke()
       }
-      stroke(segment.width + 2, night ? 'rgba(175,197,219,.13)' : 'rgba(250,253,255,.28)')
-      stroke(segment.width, 'rgba(87,119,151,' + segment.strength * (night ? .7 : 1) + ')')
+      const color = (tint: number, alpha: number) => 'rgba(' + (tint >> 16) + ',' + ((tint >> 8) & 255) + ',' + (tint & 255) + ',' + alpha + ')'
+      stroke(segment.width + 2, color(night ? profile.nightRim : profile.rim, night ? profile.nightRimAlpha : profile.rimAlpha))
+      stroke(segment.width, color(profile.center, Math.min(1, segment.strength * (night ? .7 : 1))))
       context.restore()
     },
     fade: () => {
@@ -127,8 +129,8 @@ function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pix
   }
 }
 
-export function createSnowTrackSurface(scene: Phaser.Scene, key: string, pixels: number, size: number, origin: Vector2, night: boolean): SnowTrackSurface {
+export function createSnowTrackSurface(scene: Phaser.Scene, key: string, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile = TIRE_TRAIL_PROFILES.snow): SnowTrackSurface {
   return scene.game.renderer.type === Phaser.WEBGL
-    ? gpuSurface(scene.textures, pixels, size, origin, night)
+    ? gpuSurface(scene.textures, pixels, size, origin, night, profile)
     : canvasSurface(scene.textures, key, pixels, size, origin, night)
 }
