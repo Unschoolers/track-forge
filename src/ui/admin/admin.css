@@ -18,3 +18,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 
 .admin-lab-grid { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .admin-lab-vehicle { display: block; width: min(100%, 18rem); height: auto; object-fit: contain; }
+
+.admin-announcement-field { display: grid; gap: .35rem; margin-block: .8rem; }
+.admin-announcement-input { width: 100%; box-sizing: border-box; min-height: 44px; padding: .6rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-text); font: inherit; }
+.admin-announcement-body { white-space: pre-wrap; overflow-wrap: anywhere; }
