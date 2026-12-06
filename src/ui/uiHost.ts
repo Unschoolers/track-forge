@@ -466,6 +466,7 @@ export class DomUiHost implements UiHost {
       return createHomeScreen(state, {
             edit: () => openLibrary('edit'),
             race: () => openLibrary('race'),
+            discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
             nearby: this.runtime.nearby || this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
