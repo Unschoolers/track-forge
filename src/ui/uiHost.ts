@@ -28,7 +28,10 @@ import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotati
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
-import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { createHomeScreen, updateInboxShortcut } from '@/ui/screens/homeScreen'
+import { createInboxModal } from '@/ui/modals/inboxModal'
+import { InboxIndicator } from '@/ui/components/inboxIndicator'
+import type { InboxAction } from '@/domain/progression/inbox'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
 import { DialogController } from '@/ui/dialogController'
@@ -93,6 +96,7 @@ export interface UiRuntime {
 }
 
 export class DomUiHost implements UiHost {
+  private readonly inboxIndicator: InboxIndicator
   private unsubscribe: Unsubscribe | undefined
   private screenCleanup: (() => void) | undefined
   private overlayCleanup: (() => void) | undefined
@@ -129,7 +133,12 @@ export class DomUiHost implements UiHost {
     private readonly root: HTMLElement,
     private readonly controller: UiControllerPort,
     private readonly runtime: UiRuntime,
-  ) {}
+  ) {
+    this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, count => {
+      const shortcut = this.root.querySelector<HTMLElement>('[data-inbox-shortcut]')
+      if (shortcut) updateInboxShortcut(shortcut, count)
+    })
+  }
 
   mount(): void {
     if (this.unsubscribe) return
@@ -137,6 +146,7 @@ export class DomUiHost implements UiHost {
     this.root.addEventListener('pointerdown', this.onIntent)
     this.root.addEventListener('click', this.onClickFeedback)
     this.mounted = true
+    this.inboxIndicator.mount()
     this.render(this.controller.snapshot())
     this.unsubscribe = this.controller.subscribe((snapshot) =>
       this.render(snapshot),
@@ -144,6 +154,7 @@ export class DomUiHost implements UiHost {
   }
 
   destroy(): void {
+    this.inboxIndicator.destroy()
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.screenCleanup?.()
@@ -373,6 +384,7 @@ export class DomUiHost implements UiHost {
     this.root.dataset.graphicsQuality = state.preferences.graphicsQuality ?? 'medium'
     const previous = this.previousSnapshot
     this.previousSnapshot = state
+    this.inboxIndicator.sync(state)
     this.updateQuestReceipt(state, previous)
     this.syncNotices(state, previous)
     if (isSceneryRotationPreviewOnly(previous, state) || deferEditorDragChrome(previous, state)) return
@@ -473,6 +485,8 @@ export class DomUiHost implements UiHost {
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
             resumeCup: () => this.controller.dispatch({ type: 'resume-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
+            inbox: this.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => this.controller.dispatch({ type: 'open-inbox' }) : undefined,
+            unreadInbox: this.inboxIndicator.unread,
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             options: () =>
               this.controller.dispatch({
@@ -732,6 +746,7 @@ export class DomUiHost implements UiHost {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
+      case 'inbox': return this.renderInboxOverlay(close)
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
@@ -752,6 +767,33 @@ export class DomUiHost implements UiHost {
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
+  }
+
+  private renderInboxOverlay(close: () => void): HTMLElement {
+    const cloud = this.runtime.cloudProgress
+    const owner = cloud?.snapshot()?.userId
+    const epoch = cloud?.accountEpoch?.()
+    if (!cloud?.inbox || !cloud.markInboxRead || !owner) {
+      const frame = createModalFrame('Inbox', 'Connect your account to see messages.', close)
+      return frame.overlay
+    }
+    const list = cloud.inbox.bind(cloud)
+    const read = cloud.markInboxRead.bind(cloud)
+    const current = () => this.mounted && this.controller.snapshot().mode === 'home' &&
+      this.controller.snapshot().overlay.type === 'inbox' &&
+      cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
+    const modal = createInboxModal({
+      list, read, current,
+      changed: count => this.inboxIndicator.setUnread(count),
+      navigate: action => this.navigateInbox(action),
+    }, close)
+    this.overlayCleanup = modal.dispose
+    return modal.element
+  }
+
+  private navigateInbox(action: InboxAction): void {
+    if (this.controller.snapshot().overlay.type !== 'inbox') return
+    this.controller.dispatch({ type: 'open-inbox-action', action })
   }
 
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
