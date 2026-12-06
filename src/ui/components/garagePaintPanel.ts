@@ -44,36 +44,44 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   }
   const grid = element('div', 'garage-paint-grid')
   for (const paint of new Set<PaintColor>([...CAR_PALETTE[car], ...current.owned])) {
-    const entry = PAINT_COLORS[paint]
-    const rarity = paintRarity(car, paint)
-    const rate = paintDropRate(car, paint, featured)
-    const cost = paintUnlockCost(car, paint)
-    const owned = current.owned.includes(paint)
-    const equipped = current.equipped === paint
-    const affordable = cost !== undefined && ledger.inventory[paint] >= cost
-    const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, equipped ? 'factory' : paint))
-    action.classList.add('garage-paint-choice')
-    action.dataset.paintRarity = rarity ?? 'Legacy'
-    action.style.setProperty('--paint-swatch', entry.swatch)
-    action.dataset.paintState = equipped ? 'equipped' : owned ? 'owned' : affordable ? 'available' : 'locked'
-    action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
-      element('span', 'garage-paint-rarity', rarity ? `${rarity} · ${rate}%` : 'Legacy'))
-    if (!owned) {
-      action.append(element('span', 'garage-paint-count', `${ledger.inventory[paint]}/${cost} cans`))
-      if (cost !== undefined) {
-        const meter = element('progress', 'garage-paint-progress')
-        meter.max = cost
-        meter.value = Math.min(ledger.inventory[paint], cost)
-        meter.setAttribute('aria-hidden', 'true')
-        action.append(meter)
-      }
-    }
-    action.append(element('span', 'garage-paint-state', equipped ? '✓ Equipped · Tap to remove' : owned ? 'Owned · Equip' : affordable ? 'Unlock & equip' : 'Locked'))
-    action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
-    action.setAttribute('aria-pressed', String(equipped))
-    action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
-    grid.append(action)
+    grid.append(paintChoice(car, paint, snapshot, select))
   }
   content.append(grid)
   return content
+}
+
+function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
+  select: (car: CarId, paint: PaintChoice) => void): HTMLButtonElement {
+  const { ledger } = snapshot
+  const current = getCarPaint(ledger.paintGarage, car)
+  const featured = featuredPaintCar(ledger.weekly.id)
+  const entry = PAINT_COLORS[paint]
+  const rarity = paintRarity(car, paint)
+  const rate = paintDropRate(car, paint, featured)
+  const cost = paintUnlockCost(car, paint)
+  const owned = current.owned.includes(paint)
+  const equipped = current.equipped === paint
+  const affordable = cost !== undefined && ledger.inventory[paint] >= cost
+  const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, equipped ? 'factory' : paint))
+  action.classList.add('garage-paint-choice')
+  action.dataset.paintRarity = rarity ?? 'Legacy'
+  action.style.setProperty('--paint-swatch', entry.swatch)
+  action.dataset.paintState = equipped ? 'equipped' : owned ? 'owned' : affordable ? 'available' : 'locked'
+  action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
+    element('span', 'garage-paint-rarity', rarity ? `${rarity} · ${rate}%` : 'Legacy'))
+  if (!owned) {
+    action.append(element('span', 'garage-paint-count', `${ledger.inventory[paint]}/${cost} cans`))
+    if (cost !== undefined) {
+      const meter = element('progress', 'garage-paint-progress')
+      meter.max = cost
+      meter.value = Math.min(ledger.inventory[paint], cost)
+      meter.setAttribute('aria-hidden', 'true')
+      action.append(meter)
+    }
+  }
+  action.append(element('span', 'garage-paint-state', equipped ? '✓ Equipped · Tap to remove' : owned ? 'Owned · Equip' : affordable ? 'Unlock & equip' : 'Locked'))
+  action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+  action.setAttribute('aria-pressed', String(equipped))
+  action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
+  return action
 }
