@@ -4,6 +4,9 @@ import { raceCategory } from '@/application/race/raceRecords'
 import { describe, expect, it, vi } from 'vitest'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
 import { RaceSession } from '@/application/race/raceSession'
+import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { simulateReplay } from '../../apps/api/validation/race-verifier'
+import { decodeControls } from '@/domain/race/replayContract'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { stepRace, type RaceStep } from '@/domain/race/raceEngine'
@@ -60,6 +63,54 @@ function createScoreStore() {
 }
 
 describe('RaceSession', () => {
+  it('captures a lossless stock run across frame boundaries, pause and accepted recovery for the server replay', async () => {
+    const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
+      track: { id: 'straight', name: 'Straight stage', routeKind: 'point-to-point', version: 8,
+        points: Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface: 'street' })),
+        trees: [], terrain: { cellSize: 32, cells: [] } } })
+    const parsed = await parseSharedTrackImport(content)
+    if (!parsed.ok) throw new Error(parsed.message)
+    const { store } = createScoreStore()
+    const random = { next: vi.fn(() => 0.5) }
+    const session = new RaceSession({ scoreStore: store, random, feedback: createFeedback() })
+    const replaySetup = { car: 'blue' as const, laps: 1, seed: 123 }
+    session.startProofCapture(parsed.track, replaySetup)
+    expect(session.snapshot().setup).toMatchObject({ car: 'blue', difficulty: 'normal', mode: 'time-trial', laps: 1 })
+    expect(session.snapshot().state?.vehicles).toHaveLength(1)
+    expect(session.proofCaptureResult()).toEqual({ status: 'recording' })
+    session.resetPlayer()
+    session.advance(3.7, noInput)
+    for (let i = 0; i < 45; i++) session.advance(1 / 60, noInput)
+    session.setPaused(true)
+    const tick = session.snapshot().state?.tick
+    session.advance(1, noInput)
+    session.resetPlayer()
+    expect(session.snapshot().state?.tick).toBe(tick)
+    session.setPaused(false)
+    session.resetPlayer()
+    session.resetPlayer() // ignored while recovery is already pending in physics
+    for (let i = 0; i < 3600 && !session.snapshot().result; i++) {
+      session.advance(i % 2 === 0 ? 1 / 30 : 1 / 120, noInput)
+    }
+    const captured = session.proofCaptureResult()
+    expect(session.snapshot().result?.outcome).toBe('finished')
+    if (captured?.status !== 'complete') throw new Error('Missing completed proof: ' + JSON.stringify(captured))
+    const decoded = decodeControls(captured.controls)
+    expect(decoded.ticks).toBe(session.snapshot().state?.tick)
+    expect(decoded.controls.filter(row => row[4] === 1)).toHaveLength(1)
+    const verified = await simulateReplay(content, replaySetup, captured.controls)
+    expect(verified.finished).toBe(true)
+    if (!verified.finished) throw new Error(verified.reason)
+    expect(verified.ticks).toBe(decoded.ticks)
+    expect(verified.timeMicros).toBe(Math.round((session.snapshot().result?.playerTime ?? 0) * 1_000_000))
+    expect(random.next).not.toHaveBeenCalled()
+    session.restart()
+    expect(session.proofCaptureResult()).toBeNull()
+    session.startProofCapture(parsed.track, replaySetup)
+    session.stop()
+    expect(session.proofCaptureResult()).toBeNull()
+  })
+
   it('exports before finishing, including during pause, without changing race state or writing scores', () => {
     const { store } = createScoreStore()
     const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
