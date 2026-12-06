@@ -340,7 +340,8 @@ describe('AppController', () => {
   })
 
   it('opens Discover directly from home and returns to its actual origin', () => {
-    const { controller } = setup()
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }) } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
     try {
       controller.dispatch({ type: 'open-track-market' })
       expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
