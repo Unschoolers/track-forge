@@ -46,11 +46,12 @@ export class RankedRaceFlow {
 
   snapshot(): RankedRunStatus { return this.status }
 
-  cancel(): void {
+  cancel(notify = true): void {
     this.operation?.abort(new Error('Ranked race cancelled.'))
     this.operation = undefined
     this.active = undefined
-    this.publish({ kind: 'idle' })
+    if (notify) this.publish({ kind: 'idle' })
+    else this.status = { kind: 'idle' }
   }
 
   async begin(track: Track, publication: RankedPublication, car: CarId, isCurrent: () => boolean): Promise<void> {
