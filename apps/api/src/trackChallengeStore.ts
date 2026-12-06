@@ -1,0 +1,166 @@
+import type { ItemDefinition } from '@azure/cosmos'
+import { INBOX_RETENTION_MS, inboxId } from '../../../src/domain/progression/inbox.js'
+import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
+import type { CommunityReportReason } from '../../../src/domain/community/publicContentPolicy.js'
+import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import { decodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
+import type { ApiConfig } from './config.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+import { HttpError } from './http.js'
+import { registeredPlayerName, resolveChallengeRecipient } from './playerNames.js'
+import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
+import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
+import { prepareTrackChallenge } from './trackChallengeContent.js'
+
+const DAY = 86_400_000
+const DAILY_LIMIT = 5
+const QUOTA_TTL = 2 * DAY / 1000
+type Owned = { id: string; userId: string; kind: string; createdAt: number; ttl: number }
+type Quota = { id: string; userId: string; kind: 'track-challenge-quota'; day: number; count: number; ttl: number; _etag?: string }
+type Receipt = Owned & { kind: 'track-challenge-sent' }
+type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: string; expiresAt: number;
+  event: TrackChallengeEvent; payload: CompressedContent }
+type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
+
+export function trackChallengesEnabled(): boolean {
+  return process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
+}
+
+function messageId(sourceId: string, createdAt: number): string {
+  return String(createdAt).padStart(13, '0') + ':' + digest(JSON.stringify(['track-challenge', sourceId]))
+}
+
+const storageId = (id: string) => 'challenge:' + id
+
+async function read<T extends ItemDefinition>(config: ApiConfig, userId: string, id: string): Promise<T | undefined> {
+  try { return (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).read<T>())).resource }
+  catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+}
+
+function retryable(error: unknown): boolean {
+  return isConflictError(error) || isPreconditionFailedError(error) || isNotFoundError(error)
+}
+
+/** The quota and idempotent document commit together in one account partition.
+ * A failed second (recipient) transaction may consume a sender slot, but never sends twice. */
+async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, direction: 'send' | 'receive', now: number): Promise<T> {
+  const day = Math.floor(now / DAY)
+  const quotaId = 'challenge-quota:' + direction
+  const container = cosmosContainer(config, 'inbox')
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const prior = await read<T>(config, document.userId, document.id)
+    if (prior) {
+      if (prior.id !== document.id || prior.kind !== document.kind || prior.userId !== document.userId)
+        throw new Error('Invalid challenge receipt.')
+      return prior
+    }
+    const quota = await read<Quota>(config, document.userId, quotaId)
+    if (quota && (quota.kind !== 'track-challenge-quota' || quota.userId !== document.userId ||
+      !quota._etag || !Number.isSafeInteger(quota.day) || quota.day > day ||
+      !Number.isInteger(quota.count) || quota.count < 0 || quota.count > DAILY_LIMIT))
+      throw new Error('Invalid challenge quota.')
+    const count = quota?.day === day ? quota.count : 0
+    if (count >= DAILY_LIMIT) throw new HttpError(429, direction === 'send'
+      ? 'Daily challenge limit reached. Try tomorrow.' : 'This player cannot receive more challenges today.')
+    const next: Quota = { id: quotaId, userId: document.userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
+    const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
+      : { operationType: 'Create' as const, resourceBody: next }
+    try {
+      const result = await withCosmosRetry(() => container.items.batch([
+        { operationType: 'Create' as const, resourceBody: document }, update,
+      ], document.userId))
+      const statuses = result.result?.map(operation => operation.statusCode) ?? []
+      if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return document
+      if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Challenge transaction failed.')
+    } catch (error) { if (!retryable(error)) throw error }
+  }
+  throw new HttpError(409, 'Challenge changed. Retry.')
+}
+
+async function checkDelivery(config: ApiConfig, sender: string, recipient: string): Promise<void> {
+  await Promise.all([requireAccountNotDeleting(config, sender), requireAccountNotDeleting(config, recipient)])
+  const safety = cosmosPublicContentSafety(config)
+  const senderKey = creatorSafetyKey(sender)
+  const [senderBlocks, recipientBlocks, suspended] = await Promise.all([
+    safety.blocked(sender), safety.blocked(recipient), safety.suspended(senderKey),
+  ])
+  if (suspended || senderBlocks.some(entry => entry.key === creatorSafetyKey(recipient)) ||
+      recipientBlocks.some(entry => entry.key === senderKey))
+    throw new HttpError(404, 'Player unavailable for challenges.')
+}
+
+export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
+  const [recipient, senderName] = await Promise.all([
+    resolveChallengeRecipient(config, recipientName), registeredPlayerName(config, sender),
+  ])
+  if (!senderName) throw new HttpError(409, 'Choose your registered player name first.')
+  if (!recipient || recipient === sender) throw new HttpError(404, 'Player unavailable for challenges.')
+  await checkDelivery(config, sender, recipient)
+  const prepared = await prepareTrackChallenge(sender, senderName, content)
+  const sourceId = digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
+  const receipt = await commitWithQuota<Receipt>(config, { id: 'challenge-sent:' + sourceId, userId: sender,
+    kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }, 'send', now)
+  const createdAt = receipt.createdAt
+  if (!Number.isSafeInteger(createdAt) || createdAt > now || Math.floor(createdAt / DAY) !== Math.floor(now / DAY))
+    throw new Error('Invalid challenge send receipt.')
+  const expiresAt = createdAt + INBOX_RETENTION_MS
+  const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
+    kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
+    ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared }
+  ensureDocumentFits(record)
+  await checkDelivery(config, sender, recipient)
+  await commitWithQuota(config, record, 'receive', now)
+}
+
+function validatedProjection(row: ChallengeProjection): TrackChallengeEvent {
+  const event = decodeTrackChallengeEvent(row.event)
+  if (!event || !isDigest(row.sourceId) || !Number.isSafeInteger(row.createdAt) ||
+      row.expiresAt !== row.createdAt + INBOX_RETENTION_MS ||
+      row.id !== storageId(messageId(row.sourceId, row.createdAt))) throw new Error('Invalid stored challenge.')
+  return event
+}
+
+/** Never fetch compressed track bytes on inbox reads. */
+export async function listTrackChallengeEvents(config: ApiConfig, recipient: string, now: number) {
+  // Five incoming messages/day, 90 days retention => at most 455 live rows.
+  const rows = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<ChallengeProjection>({
+    query: 'SELECT TOP 500 c.id,c.sourceId,c.createdAt,c.expiresAt,c.event FROM c WHERE c.kind = "track-challenge" AND c.expiresAt > @now',
+    parameters: [{ name: '@now', value: now }],
+  }, { partitionKey: recipient }).fetchAll())
+  if (rows.resources.length === 0) return []
+  const events = rows.resources.map(row => ({ event: validatedProjection(row), sourceId: row.sourceId, createdAt: row.createdAt }))
+  const safety = cosmosPublicContentSafety(config)
+  const [blocks, suspended] = await Promise.all([safety.blocked(recipient), safety.suspendedAmong([...new Set(events.map(row => row.event.senderKey))])])
+  const blocked = new Set(blocks.map(entry => entry.key))
+  return events.filter(row => !blocked.has(row.event.senderKey) && !suspended.has(row.event.senderKey))
+}
+
+async function ownedChallenge(config: ApiConfig, recipient: string, id: string, now: number): Promise<Challenge> {
+  if (!inboxId(id)) throw new HttpError(400, 'Invalid challenge.')
+  const row = await read<Challenge>(config, recipient, storageId(id))
+  if (!row || row.kind !== 'track-challenge' || row.userId !== recipient || row.expiresAt <= now)
+    throw new HttpError(404, 'Challenge unavailable.')
+  const event = validatedProjection(row)
+  if (event.senderKey !== creatorSafetyKey(row.owner)) throw new Error('Invalid challenge sender.')
+  return row
+}
+
+export async function downloadTrackChallenge(config: ApiConfig, recipient: string, id: string, now: number): Promise<string> {
+  const row = await ownedChallenge(config, recipient, id, now)
+  await checkDelivery(config, row.owner, recipient)
+  const content = decodeContent(row.payload, MAX_TRACK_BYTES)
+  if (digest(content) !== row.event.revision) throw new Error('Track challenge content is corrupted.')
+  return content
+}
+
+export async function blockChallengeSender(config: ApiConfig, recipient: string, id: string, now: number): Promise<void> {
+  const row = await ownedChallenge(config, recipient, id, now)
+  await cosmosPublicContentSafety(config).setBlock(recipient, { key: row.event.senderKey, name: row.event.sender })
+}
+
+export async function reportChallengeSender(config: ApiConfig, recipient: string, id: string, reason: CommunityReportReason, now: number): Promise<void> {
+  const row = await ownedChallenge(config, recipient, id, now)
+  await cosmosPublicContentSafety(config).report(recipient, digest(row.id), row.event.senderKey,
+    { kind: 'creator', reason, revision: row.event.revision }, now)
+}
