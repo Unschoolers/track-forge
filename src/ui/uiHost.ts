@@ -1,3 +1,4 @@
+import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
@@ -69,7 +70,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
-  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race'): Promise<void>
+  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void>
   persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
@@ -891,7 +892,9 @@ export class DomUiHost implements UiHost {
     this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
     this.marketMode = state.mode
     return createTrackMarketModal(this.runtime.cloudProgress, close,
-      (content, owner, epoch, isCurrent, shortCode, intent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent) ??
+      (content, owner, epoch, isCurrent, shortCode, intent, publication) => (publication
+        ? this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent, publication)
+        : this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent)) ??
         Promise.reject(new Error('Track import is unavailable.')))
   }
   private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
@@ -1013,11 +1016,13 @@ export class DomUiHost implements UiHost {
         const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
         return challenge ? () => this.openTrackShare(track, challenge) : undefined
       })(),
+      ranked: state.rankedRun,
+      submitRanked: () => this.controller.dispatch({ type: 'submit-ranked-race' }),
       challengeFriend: this.completedFriendChallenge(state),
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
       edit: () => this.controller.dispatch({ type: 'open-editor' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
-      garage: !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
+      garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
@@ -1125,6 +1130,7 @@ export class DomUiHost implements UiHost {
         }),
       start: () =>
         this.controller.dispatch({ type: 'start-race' }),
+      startRanked: () => this.controller.dispatch({ type: 'start-ranked-race' }),
       previewSkin: skinId => this.controller.dispatch({ type: 'start-feature-lab-race', skinId }),
     }, availability, flyover, currentTrack ? this.runtime.raceSession.ghostSetups?.(currentTrack) : undefined, existingRaceSetup)
   }

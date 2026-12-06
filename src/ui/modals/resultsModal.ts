@@ -1,3 +1,4 @@
+import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { CAR_SPECS } from '@/domain/config'
@@ -13,6 +14,8 @@ import { createFinishCelebration, medalForFinish } from '@/ui/components/finishM
 
 interface ResultsActions {
   readonly retry: () => void
+  readonly ranked?: RankedRunStatus | undefined
+  readonly submitRanked?: (() => void) | undefined
   readonly raceBestGhost?: (() => void) | undefined
   readonly shareChallengeResult?: (() => void) | undefined
   readonly challengeFriend?: (() => void) | undefined
@@ -69,6 +72,7 @@ export function createResultsModal(
   if (playerName && !hasStandings) frame.body.append(element('p', 'modal-subtitle', `DRIVER · ${playerName}`))
   }
   appendFinishTime()
+  if (!cupAction) appendRankedStatus(frame, actions)
   const finalCup = cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
   function appendRaceSummary(): void {
   const medal = !finalCup && result.ghostTime === undefined && !timeTrial && !boostPractice
@@ -197,6 +201,25 @@ export function createResultsModal(
   }
   appendRaceActions(frame, result, actions)
   return frame.overlay
+}
+
+function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
+  const status = actions.ranked
+  if (!status || status.kind === 'idle' || status.kind === 'issuing' || status.kind === 'running') return
+  const region = element('div', 'ranked-result-status')
+  const text = status.kind === 'verified' ? 'Server verified · ' + formatRaceTime(status.receipt.timeMicros / 1_000_000)
+    : status.kind === 'submitting' ? 'Verifying replay on the server…'
+    : status.kind === 'failed' ? 'Not verified · ' + status.message
+    : 'Ready to submit your exact race replay.'
+  const message = element('p', 'modal-subtitle', text)
+  message.setAttribute('role', 'status')
+  region.append(element('h3', 'results-heading', 'Ranked time trial'), message)
+  if (actions.submitRanked && (status.kind === 'ready' || (status.kind === 'failed' && status.retryable))) {
+    region.append(button(status.kind === 'ready' ? 'Submit ranked time' : 'Retry verification', 'results-submit-ranked', actions.submitRanked, 'button'))
+  }
+  if (status.kind !== 'verified') region.append(element('p', 'modal-subtitle', 'Leaving or restarting this race discards the local proof.'))
+  region.append(element('p', 'modal-subtitle', 'Other race actions are casual.'))
+  frame.body.append(region)
 }
 
 function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {

@@ -40,6 +40,7 @@ export interface CloudAccount {
   readonly accountDeletionAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
+  readonly rankedRacingAllowed?: boolean
   readonly progress: CloudProgress | null
   readonly transaction?: PaintTransaction
 }
@@ -945,6 +946,7 @@ function buildCloudAccount(action: string, discover: boolean, { value, userId, p
     ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
     ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
     ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
+    ...(action !== 'session' && 'rankedRacingAllowed' in value && value.rankedRacingAllowed === true ? { rankedRacingAllowed: true } : {}),
     ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
     ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
     ...(discover && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }

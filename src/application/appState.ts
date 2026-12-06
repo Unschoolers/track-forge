@@ -1,3 +1,4 @@
+import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
@@ -88,6 +89,8 @@ export type AppOverlay =
   | { readonly type: 'cup-final' }
 
 export interface AppSnapshot {
+  readonly rankedSetupAvailable?: boolean | undefined
+  readonly rankedRun?: RankedRunStatus | undefined
   readonly featureLab?: boolean
   readonly quests?: QuestSnapshot | undefined
   /** Presentation only; never persisted or added to editor history. */
@@ -167,6 +170,8 @@ export type AppCommand =
   | { readonly type: 'open-editor' }
   | { readonly type: 'race-current-track' }
   | { readonly type: 'start-race' }
+  | { readonly type: 'start-ranked-race' }
+  | { readonly type: 'submit-ranked-race' }
   | { readonly type: 'start-feature-lab-race'; readonly skinId: import('@/domain/progression/vehicleSkins').VehicleSkinId }
   | { readonly type: 'open-nearby' }
   | { readonly type: 'open-track-market' }
