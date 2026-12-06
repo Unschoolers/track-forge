@@ -66,7 +66,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
-  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void>
+  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race'): Promise<void>
   persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
@@ -841,7 +841,7 @@ export class DomUiHost implements UiHost {
     this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
     this.marketMode = state.mode
     return createTrackMarketModal(this.runtime.cloudProgress, close,
-      (content, owner, epoch, isCurrent, shortCode) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode) ??
+      (content, owner, epoch, isCurrent, shortCode, intent) => this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent) ??
         Promise.reject(new Error('Track import is unavailable.')))
   }
   private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
