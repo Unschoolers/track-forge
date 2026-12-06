@@ -4,10 +4,27 @@ import { readFileSync } from 'node:fs'
 // QA code, test fixtures, CI orchestration and documentation do not ship in the application.
 const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
 
-// Only paths known to contain web content, tests, or documentation may skip
-// native verification on PRs. Unknown paths intentionally require it.
+// Platform-specific paths select only their owning native target. Shared bridge,
+// dependency, packaging and unknown paths conservatively select both targets.
+const androidPath = /^(?:android\/|capacitor\.config\.[^/]+$|scripts\/(?:android-build-policy\.mjs|VerifyApkSigner\.java|test-apk-signer\.sh|sign-play-bundle\.sh)$|\.github\/workflows\/play-aab\.yml$|src\/application\/androidBackNavigation\.ts$|src\/infrastructure\/multiplayer\/androidNearby\.ts$)/
+const windowsPath = /^(?:src-tauri\/|src\/infrastructure\/updates\/windowsPortableUpdate\.ts$)/
+const sharedBridge = /^src\/infrastructure\/(?:auth\/nativeCloudProgress\.ts|export\/trackExport\.ts|feedback\/hapticsAdapter\.ts|multiplayer\/(?:lanNearby|selectNearbyConnection)\.ts)$/
+const webOnly = /^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/
+
+export function nativeScope(paths) {
+  let android = paths.length === 0
+  let windows = android
+  for (const path of paths) {
+    if (androidPath.test(path)) android = true
+    else if (windowsPath.test(path)) windows = true
+    else if (sharedBridge.test(path) || !webOnly.test(path)) android = windows = true
+  }
+  return { android, windows }
+}
+
 export function requiresNative(paths) {
-  return paths.length === 0 || paths.some((path) => !/^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/.test(path))
+  const { android, windows } = nativeScope(paths)
+  return android || windows
 }
 
 export function requiresRelease(paths) {
@@ -55,13 +72,22 @@ export function onlyNonProductChanges(comparison) {
 // must fail visibly rather than accidentally publishing a test-only change.
 export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName === 'pull_request') {
-    return { native: nativeRequired(eventName, baseSha, diff), release: false }
+    let scope
+    try { scope = nativeScope(changedPaths(baseSha, diff)) }
+    catch (error) {
+      console.warn('Could not determine native scope; running both native checks.', error)
+      scope = { android: true, windows: true }
+    }
+    return { ...scope, native: scope.android || scope.windows, release: false }
   }
-  if (eventName === 'workflow_dispatch') return { native: true, release: true }
+  if (eventName === 'workflow_dispatch') return { native: true, android: true, windows: true, release: true }
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
   const release = requiresRelease(paths)
-  return { native: release || paths.some(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path)), release }
+  const nativePaths = paths.filter(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path))
+  const { android, windows } = release ? { android: true, windows: true }
+    : nativePaths.length ? nativeScope(nativePaths) : { android: false, windows: false }
+  return { native: android || windows, android, windows, release }
 }
 
 // These scopes replace separate PR workflows. Failed diff detection runs all
@@ -90,7 +116,7 @@ if (process.argv[1]?.endsWith('/android-ci-native-required.mjs')) {
     console.log(onlyNonProductChanges(JSON.parse(readFileSync(process.argv[3], 'utf8'))))
   } else {
     const policy = buildPolicy(process.env.EVENT_NAME, process.env.BASE_SHA)
-    console.log(`native=${policy.native}\nrelease=${policy.release}`)
+    for (const [name, enabled] of Object.entries(policy)) console.log(name + '=' + enabled)
     for (const [name, enabled] of Object.entries(qaScope(process.env.EVENT_NAME, process.env.BASE_SHA))) console.log(name + '=' + enabled)
   }
 }

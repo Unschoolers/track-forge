@@ -1,3 +1,4 @@
+export function nativeScope(paths: string[]): { android: boolean; windows: boolean }
 export function requiresNative(paths: string[]): boolean
 export function nativeRequired(
   eventName: string,
@@ -11,7 +12,7 @@ export function buildPolicy(
   eventName: string,
   baseSha: string,
   diff?: (command: string, args: string[], options: { encoding: 'utf8'; maxBuffer: number }) => string,
-): { native: boolean; release: boolean }
+): { native: boolean; android: boolean; windows: boolean; release: boolean }
 export function qaScope(
   eventName: string,
   baseSha: string,
