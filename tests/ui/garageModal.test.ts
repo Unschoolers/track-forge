@@ -10,6 +10,43 @@ import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 describe('garage modal', () => {
+  it('keeps Tune focused on the selected build, with vehicle artwork only in Appearance', () => {
+    const snapshot = { ledger: newQuestLedger(0), error: null }
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, null, snapshot)
+    const control = (action: string) => {
+      const found = modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      if (!found) throw new Error('Missing control: ' + action)
+      return found
+    }
+    const hero = modal.querySelector<HTMLElement>('.garage-hero')
+    const art = modal.querySelector('.garage-art-slot')
+    const points = modal.querySelector('.garage-budget-count')
+    expect(modal.querySelector('.modal-header .garage-mode-tabs')).not.toBeNull()
+    expect(control('garage-performance-tab').textContent).toBe('Tune')
+    expect(hero?.hidden).toBe(true)
+    expect(art?.childElementCount).toBe(0)
+    expect(modal.querySelector('.garage-tune-context')?.textContent).toBe('Blue · Balanced')
+    expect(points?.textContent).toBe('0')
+    expect(control('garage-car-blue').querySelector('.garage-car-state')?.textContent).toBe('')
+    control('garage-minus-braking').click()
+    expect(points?.textContent).toBe('1')
+    expect(modal.querySelector<HTMLElement>('.garage-draft-status')?.hidden).toBe(false)
+    expect(control('garage-save').disabled).toBe(true)
+    control('garage-paint-tab').click()
+    expect(hero?.hidden).toBe(false)
+    expect(art?.querySelector('img')).not.toBeNull()
+    control('garage-outfit-tab').click()
+    expect(hero?.hidden).toBe(true)
+    expect(art?.childElementCount).toBe(0)
+    control('garage-performance-tab').click()
+    expect(points?.textContent).toBe('1')
+    expect(art?.childElementCount).toBe(0)
+    control('garage-plus-speed').click()
+    expect(points?.textContent).toBe('0')
+    expect(modal.querySelector<HTMLElement>('.garage-draft-status')?.hidden).toBe(true)
+    expect(control('garage-save').disabled).toBe(false)
+  })
+
   it('offers Save & race again in the post-race Garage and retains allocation validation', () => {
     const save = vi.fn()
     const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save }, null, undefined, false, undefined, true)
@@ -96,7 +133,7 @@ describe('garage modal', () => {
       .toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
     expect(control('paint-blue-violet').textContent).toContain('Rare · 9%')
     expect(control('paint-blue-violet').textContent).toContain('100/30 cans')
-    expect(Array.from(modal.querySelectorAll('.garage-mode-tabs button'), item => item.textContent)).toEqual(['Cars', 'Appearance', 'Racers'])
+    expect(Array.from(modal.querySelectorAll('.garage-mode-tabs button'), item => item.textContent)).toEqual(['Tune', 'Appearance', 'Racers'])
     expect(control('garage-collection-tab').closest('.garage-paint-panel')).not.toBeNull()
     control('garage-collection-tab').click()
     expect(control('garage-paint-tab').getAttribute('aria-pressed')).toBe('true')
