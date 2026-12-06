@@ -1,12 +1,13 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { authorizeAdminSession, createAdminSession, useAdminProof, type AdminSession, type AdminSessionStore } from './adminSessions.js'
 
 const owner = { subject: '123', audience: 'admin-client' }
 const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
 function proof(id: string, at: number, action = 'refresh', privateKey = key.privateKey) {
-  const message = ['trackforge-admin-v1', action, id, String(at)].join('\n')
-  return { id, at, signature: sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url') }
+  const nonce = randomUUID()
+  const message = ['trackforge-admin-v1', action, id, String(at), nonce].join('\n')
+  return { id, at, nonce, signature: sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url') }
 }
 function memoryStore() {
   let row: (AdminSession & { _etag: string }) | null = null
@@ -45,7 +46,7 @@ it('rejects wrong keys, stale proofs and concurrent replay; revokes all access o
   const initial = await createAdminSession(store, owner, key.publicKey.export({ format: 'jwk' }), 1000)
   const other = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
   await expect(useAdminProof(store, owner, 'refresh', proof(initial.id, 1001, 'refresh', other.privateKey), 1001)).rejects.toMatchObject({ status: 401 })
-  await expect(useAdminProof(store, owner, 'refresh', proof(initial.id, 1001), 1000000)).rejects.toMatchObject({ status: 401 })
+  await expect(useAdminProof(store, owner, 'refresh', proof(initial.id, 1001), 1000000)).rejects.toMatchObject({ status: 400 })
   const request = proof(initial.id, 1002)
   const results = await Promise.allSettled([useAdminProof(store, owner, 'refresh', request, 1002), useAdminProof(store, owner, 'refresh', request, 1002)])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
@@ -59,4 +60,17 @@ it('rejects malformed public keys and refuses to extend the absolute session exp
   await expect(createAdminSession(store, owner, { kty: 'RSA' }, 1000)).rejects.toMatchObject({ status: 400 })
   const issued = await createAdminSession(store, owner, key.publicKey.export({ format: 'jwk' }), 1000)
   await expect(useAdminProof(store, owner, 'refresh', proof(issued.id, issued.expiresAt), issued.expiresAt)).rejects.toMatchObject({ status: 401 })
+})
+
+it('allows separate browser tabs to renew at the same timestamp without accepting replay', async () => {
+  const { store } = memoryStore()
+  const initial = await createAdminSession(store, owner, key.publicKey.export({ format: 'jwk' }), 1000)
+  const first = proof(initial.id, 1001)
+  const second = proof(initial.id, 1001)
+  const results = await Promise.all([useAdminProof(store, owner, 'refresh', first, 1001), useAdminProof(store, owner, 'refresh', second, 1001)])
+  for (const result of results) {
+    if (!result) throw new Error('Missing access')
+    await authorizeAdminSession(store, owner, result.accessToken, 1001)
+  }
+  await expect(useAdminProof(store, owner, 'refresh', first, 1001)).rejects.toMatchObject({ status: 401 })
 })

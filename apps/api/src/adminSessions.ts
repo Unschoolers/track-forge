@@ -22,7 +22,7 @@ export interface AdminSession {
   audience: string
   publicKey: PublicKey
   expiresAt: number
-  lastProofAt: number
+  proofs: { nonce: string; at: number }[]
   access: Access[]
   ttl: number
 }
@@ -81,7 +81,7 @@ export async function createAdminSession(store: AdminSessionStore, owner: AdminO
   const row: AdminSession = {
     id: 'admin-' + randomBytes(16).toString('hex'), kind: 'admin-session', adminSubject: owner.subject,
     audience: owner.audience, publicKey: publicKey(key), expiresAt: now + SESSION_MS,
-    lastProofAt: 0, access: [], ttl: SESSION_MS / 1000,
+    proofs: [], access: [], ttl: SESSION_MS / 1000,
   }
   const issued = issueAccess(row, now)
   await store.create(issued.row)
@@ -98,24 +98,26 @@ export async function authorizeAdminSession(store: AdminSessionStore, owner: Adm
 
 type ProofAction = 'refresh' | 'logout'
 function readProof(body: Record<string, unknown>, now: number) {
-  const { id, at, signature } = body
+  const { id, at, nonce, signature } = body
   if (typeof id !== 'string' || !ID.test(id) || typeof at !== 'number' || !Number.isSafeInteger(at) ||
-      Math.abs(now - at) > CLOCK_SKEW_MS || typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) throw unauthorized()
-  return { id, at, signature }
+      typeof nonce !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(nonce) ||
+      typeof signature !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(signature)) throw unauthorized()
+  if (Math.abs(now - at) > CLOCK_SKEW_MS) throw new HttpError(400, 'Check the date and time on your device, then retry.')
+  return { id, at, nonce, signature }
 }
 function verifyProof(row: AdminSession, action: ProofAction, proof: ReturnType<typeof readProof>) {
-  if (proof.at <= row.lastProofAt) throw unauthorized()
-  const message = ['trackforge-admin-v1', action, proof.id, String(proof.at)].join('\n')
+  const message = ['trackforge-admin-v1', action, proof.id, String(proof.at), proof.nonce].join('\n')
   const key = createPublicKey({ key: row.publicKey, format: 'jwk' })
   if (!verify('sha256', Buffer.from(message), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(proof.signature, 'base64url'))) throw unauthorized()
+  if (row.proofs.some(item => item.nonce === proof.nonce)) throw unauthorized()
 }
 
-/** The ETag consumes a signed timestamp exactly once, including concurrent requests. */
+/** Consume each signed nonce once with an ETag, retaining every still-valid proof. */
 export async function useAdminProof(store: AdminSessionStore, owner: AdminOwner, action: ProofAction, body: Record<string, unknown>, now = Date.now()) {
   const proof = readProof(body, now)
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = await store.read(proof.id)
-    if (action === 'logout' && !current) return undefined
+    if (action === 'logout' && (!current || current.expiresAt <= now)) return undefined
     const row = valid(current, proof.id, owner, now)
     verifyProof(row, action, proof)
     try {
@@ -123,9 +125,16 @@ export async function useAdminProof(store: AdminSessionStore, owner: AdminOwner,
         await store.remove(row.id, row._etag)
         return undefined
       }
-      const { _etag, ...document } = row
-      const issued = issueAccess({ ...document, lastProofAt: proof.at, ttl: Math.max(1, Math.ceil((row.expiresAt - now) / 1000)) }, now)
-      await store.replace(issued.row, _etag)
+      const proofs = row.proofs.filter(item => item.at >= now - CLOCK_SKEW_MS)
+      if (proofs.length >= 64) throw new HttpError(429, 'Too many admin session renewals. Retry shortly.')
+      const document: AdminSession = {
+        id: row.id, kind: row.kind, adminSubject: row.adminSubject, audience: row.audience,
+        publicKey: row.publicKey, expiresAt: row.expiresAt, access: row.access,
+        proofs: [...proofs, { nonce: proof.nonce, at: proof.at }],
+        ttl: Math.max(1, Math.ceil((row.expiresAt - now) / 1000)),
+      }
+      const issued = issueAccess(document, now)
+      await store.replace(issued.row, row._etag)
       return issued.reply
     } catch (error) {
       if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error

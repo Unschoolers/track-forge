@@ -258,3 +258,12 @@ describe('Standalone admin release isolation', () => {
     ] })).toBe(false)
   })
 })
+
+it('does not release the game when only admin authentication changes', () => {
+  const paths = ['apps/api/src/adminSessions.ts', 'apps/api/src/adminSessionRoutes.ts', 'apps/api/src/adminIdentity.ts',
+    'apps/api/src/index.ts', 'src/ui/admin/adminSessionClient.ts', 'src/ui/admin/adminDeviceStore.ts',
+    'src/ui/admin/main.ts', 'tests/ui/adminSessionClient.test.ts', 'docs/admin-dashboard.md']
+  const diff = () => paths.join('\0') + '\0'
+  expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
+  expect(qaScope('pull_request', baseSha, diff)).toEqual({ lanes: false, mobile: false, physics: false })
+})

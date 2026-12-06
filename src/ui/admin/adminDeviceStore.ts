@@ -8,7 +8,7 @@ export interface RememberedAdminDevice {
 export interface AdminDeviceStore {
   load(): Promise<RememberedAdminDevice | undefined>
   save(device: RememberedAdminDevice): Promise<void>
-  remove(): Promise<void>
+  remove(id: string): Promise<void>
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -45,5 +45,11 @@ export const browserAdminDeviceStore: AdminDeviceStore = {
     return { id: row.id, expiresAt: row.expiresAt, privateKey: row.privateKey }
   },
   async save(device) { await transaction('readwrite', store => store.put(device, 'current')) },
-  async remove() { await transaction('readwrite', store => store.delete('current')) },
+  async remove(id) {
+    await transaction('readwrite', store => {
+      const request = store.get('current')
+      request.onsuccess = () => { if (request.result?.id === id) store.delete('current') }
+      return request
+    })
+  },
 }

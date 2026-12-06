@@ -3,7 +3,7 @@ import '@/styles/menu-system.css'
 import './admin.css'
 import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
-import { AdminSessionClient, AdminSessionError } from './adminSessionClient'
+import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
@@ -137,8 +137,14 @@ async function logout(): Promise<void> {
     resetDashboard('Signed out.')
     googleSlot.hidden = false
   } catch (error) {
-    failure(error)
-    account.open = true
+    if (error instanceof AdminDeviceStorageError) {
+      resetDashboard('Signed out on the server. Browser storage could not be cleared; reload before signing in again.')
+      googleSlot.hidden = true
+      authRetry.hidden = false
+    } else {
+      status.textContent = 'Sign-out not confirmed. ' + (error instanceof Error ? error.message : 'Retry.')
+      account.open = true
+    }
   } finally {
     authBusy = false
     render()
@@ -146,9 +152,15 @@ async function logout(): Promise<void> {
 }
 async function invalidateSession(message: string): Promise<void> {
   resetDashboard(message)
-  try { await sessionClient?.forget() }
-  catch (error) { failure(error); authRetry.hidden = false }
-  googleSlot.hidden = false
+  try {
+    await sessionClient?.forget()
+    googleSlot.hidden = false
+    authRetry.hidden = true
+  } catch {
+    status.textContent = 'Session ended but browser storage could not be cleared. Retry.'
+    authRetry.hidden = false
+    googleSlot.hidden = true
+  }
 }
 async function request(body?: Record<string, unknown>, route = 'review'): Promise<unknown> {
   if (!authenticated || authBusy || !endpoint || !sessionClient) throw new Error('Sign in first.')
@@ -190,7 +202,7 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(): Promise<void> { return tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
 async function loadLab(): Promise<void> {
-  if (busy || !authenticated) return
+  if (busy || authBusy || !authenticated) return
   busy = true
   const session = epoch
   seasonalEvents = undefined
@@ -207,7 +219,7 @@ async function loadLab(): Promise<void> {
   finally { if (session === epoch) { busy = false; refresh.disabled = false; render() } }
 }
 async function loadQueue(): Promise<void> {
-  if (busy || !authenticated) return
+  if (busy || authBusy || !authenticated) return
   busy = true
   const session = epoch
   refresh.disabled = true
@@ -319,10 +331,11 @@ async function restoreSession(): Promise<void> {
     if (error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
       await invalidateSession('Session expired. Sign in again.')
     } else {
-      status.textContent = 'Could not restore your session. Retry, or reload if browser storage is unavailable.'
+      status.textContent = error instanceof AdminDeviceStorageError
+        ? 'Browser storage is unavailable. You can sign in for this visit only.'
+        : 'Could not restore your session. ' + (error instanceof Error ? error.message : 'Retry.')
       authRetry.hidden = false
-      // Storage denial is a session-only fallback; a transient API failure retains the saved device.
-      if (!(error instanceof AdminSessionError) && error instanceof DOMException) googleSlot.hidden = false
+      googleSlot.hidden = !(error instanceof AdminDeviceStorageError)
     }
   } finally { authBusy = false; render() }
 }

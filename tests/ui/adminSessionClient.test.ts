@@ -11,7 +11,7 @@ function fixture() {
   const store: AdminDeviceStore = {
     async load() { return device },
     async save(value) { device = value },
-    async remove() { device = undefined },
+    async remove(id) { if (device?.id === id) device = undefined },
   }
   const send = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
@@ -21,6 +21,7 @@ function fixture() {
     }
     const body = JSON.parse(String(init?.body))
     expect(body.id).toBe(id)
+    expect(body.nonce).toMatch(/^[a-f0-9-]{36}$/)
     expect(body.signature).toMatch(/^[A-Za-z0-9_-]{86}$/)
     expect(init?.headers).not.toHaveProperty('Authorization')
     if (url.endsWith('/logout')) return new Response(null, { status: 204 })
@@ -56,4 +57,14 @@ it('does not erase the remembered key after a failed server sign-out', async () 
   send.mockResolvedValueOnce(new Response(null, { status: 503 }))
   await expect(client.logout()).rejects.toMatchObject({ status: 503 })
   expect(await store.load()).toBeDefined()
+})
+
+it('keeps a valid remembered device on transient renewal failure', async () => {
+  const { store, send, create } = fixture()
+  await create().enroll('google-id-token')
+  const client = create()
+  send.mockResolvedValueOnce(new Response(null, { status: 503 }))
+  await expect(client.restore()).rejects.toMatchObject({ status: 503 })
+  expect(await store.load()).toBeDefined()
+  expect(await client.restore()).toBe(true)
 })
