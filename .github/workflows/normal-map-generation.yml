@@ -40,6 +40,6 @@ jobs:
             echo "Candidate assets already current"
           else
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Regenerate and validate refined normal maps'
-            git pull --rebase origin "$GITHUB_REF_NAME"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' pull --rebase origin "$GITHUB_REF_NAME"
             git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           fi
