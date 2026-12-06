@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
-import { cupPlayerName, registeredPlayerName, reservePlayerName } from './playerNames.js'
+import { cupPlayerName, registeredPlayerName, reservePlayerName, resolveChallengeRecipient } from './playerNames.js'
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 type Row = { id: string; userId: string; _etag?: string }
@@ -55,4 +55,13 @@ it('uses the registered account name when publishing and reserves an unclaimed v
   expect(await cupPlayerName(config, '111', 'Another Name')).toBe('Racer One')
   await expect(cupPlayerName(config, '222', 'RACER ONE')).rejects.toMatchObject({ status: 409 })
   await expect(reservePlayerName(config, '222', 'Track Forge')).rejects.toMatchObject({ status: 400 })
+})
+
+it('resolves exact normalized recipient names and releases old names after renaming', async () => {
+  await reservePlayerName(config, '111', 'Racer One')
+  expect(await resolveChallengeRecipient(config, 'racer one')).toBe('111')
+  expect(await resolveChallengeRecipient(config, 'Racer')).toBeNull()
+  await reservePlayerName(config, '111', 'Racer Two')
+  expect(await resolveChallengeRecipient(config, 'Racer One')).toBeNull()
+  expect(await resolveChallengeRecipient(config, 'RACER TWO')).toBe('111')
 })
