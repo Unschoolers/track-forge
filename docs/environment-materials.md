@@ -19,6 +19,16 @@ Each environment should be identifiable from its material treatment at **driving
 - `createGroundTileRandom(variant, salt)` generates repeatable world-tile grain. Material tiles are baked once per environment, lighting and variant, rather than generated on every rendered frame.
 - Editor, race and flyover use the same base ground color. Preview/flyover retains its simplified hill rectangles; the race uses the authoritative terrain mesh and shading.
 
+## At-grade junction markings
+
+The road ribbon and bitmap atlas own the junction surface; a marking-layer
+polygon must never cover their material. Race and editor suppress decorative
+center dashes and curbs that intersect the canonical at-grade polygon
+(including stroke width). The spatial mask is built once per committed road
+path; bridges and authored timing markers are not suppressed. The mask
+omits whole decorative segments rather than clipping individual stroke
+fragments. No physics, track data or per-frame drawing work changes.
+
 ## Race material fidelity
 
 Base ground swatches are already baked at 256 pixels per 256 world units.
