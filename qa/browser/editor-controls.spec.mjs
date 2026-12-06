@@ -67,7 +67,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
     await page.setViewportSize({ width, height: 720 })
     await page.goto('/?qa')
     await enterTrackForge(page)
-    await page.getByRole('button', { name: 'Track editor', exact: true }).click()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByRole('button', { name: 'Edit ' + EDITOR_FIXTURE_NAME, exact: true }).click()
 
     const editor = page.locator('[data-screen="editor"]')
@@ -158,7 +158,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
 
       await page.reload()
       await enterTrackForge(page)
-      await page.getByRole('button', { name: 'Track editor', exact: true }).click()
+      await page.getByRole('button', { name: 'Create', exact: true }).click()
       await page.getByRole('button', { name: 'Edit ' + EDITOR_FIXTURE_NAME, exact: true }).click()
       await expect.poll(async () => (await readTrack()).environmentId).toBe('cityscape')
       await expect.poll(async () => (await readDraft()).scenery).toEqual(moved)
