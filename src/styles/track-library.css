@@ -315,3 +315,11 @@
   border-color: #ff925c;
   box-shadow: inset 0 0 0 1px #ff925c66;
 }
+
+/* Five racing scopes need room independent of the two icon controls. */
+.track-library-modal .track-library-filter:has([data-action='library-filter-official']) { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .track-library-modal .track-library-toolbar:has([data-action='library-filter-official']) { grid-template-columns: minmax(0, 1fr) 44px 44px; }
+  .track-library-modal .track-library-filter:has([data-action='library-filter-official']) { grid-column: 1 / -1; justify-self: stretch; }
+  .track-library-modal .track-library-filter:has([data-action='library-filter-official']) .track-library-filter-button { flex: 1 1 44px; min-width: 44px; }
+}
