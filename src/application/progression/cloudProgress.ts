@@ -673,6 +673,8 @@ export class CloudProgressClient implements CloudProgressPort {
       const result: unknown = await response.json()
       if (!object(result) || result.claimed !== true) throw new Error('Invalid gift acknowledgement.')
     }, signal)
+    // Refresh the wallet projection from the server after the atomic claim.
+    await this.refresh(signal, false)
   }
 
   async markInboxRead(id: string, signal?: AbortSignal): Promise<void> {
