@@ -98,3 +98,22 @@ it('detects corrupted ghosts and invalid verifier output', async () => {
   expect(() => describeVerifiedRace({ ...good, frames: [{ ...good.frames[0]!, x: Infinity }, good.frames[1]!] }, now)).toThrow('frame')
   expect(describeVerifiedRace(good, now).record.ghostDigest).toBe(digest(describeVerifiedRace(good, now).content))
 })
+
+it('allows only server-authorized stock public runs and rechecks access before publishing a best pointer', async () => {
+  const { service, rows, createBlob } = fixture()
+  const publicRace = { ...race(39, 'server-session-0001', '222'),
+    category: { ...category, trackId: digest('public-track'), difficulty: 'normal' as const } }
+  const authorize = vi.fn(async () => {})
+  await expect(service.commitPublic(publicRace, now, authorize)).resolves.toMatchObject({ improved: true, best: { time: 39, mine: true } })
+  expect(rows.size).toBe(1)
+  expect(authorize).toHaveBeenCalledTimes(2)
+  await expect(service.commit(publicRace, now)).rejects.toMatchObject({ status: 404 })
+  await expect(service.leaderboard('222', publicRace.category.trackId, publicRace.category.revision, leaderboardIdentity(publicRace.category))).rejects.toMatchObject({ status: 404 })
+  await expect(service.commitPublic({ ...publicRace, category: { ...publicRace.category, build: digest('tuned') } }, now, authorize)).rejects.toMatchObject({ status: 400 })
+  const changed = vi.fn(async () => {}).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Publication withdrawn'))
+  await expect(service.commitPublic({ ...publicRace, sessionId: 'server-session-0002', timeMicros: 38_000_000, frames: [
+    publicRace.frames[0]!, { ...publicRace.frames[1]!, t: 38 },
+  ] }, now, changed)).rejects.toThrow('Publication withdrawn')
+  expect([...rows.values()][0]?.timeMicros).toBe(39_000_000)
+  expect(createBlob).toHaveBeenCalledTimes(2)
+})
