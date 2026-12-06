@@ -188,3 +188,7 @@ Play is the default home destination and groups the existing Race, Race Again, C
 ### Results → Garage → rematch
 
 Ordinary solo race results expose Garage instead of Home. Change Track returns through the existing race browser. Garage opens the performance tab on the actual raced car; Save & race again commits all valid builds before restarting the same track, car, mode, laps, difficulty, lighting, weather and grid with the current allocation. Factory allocations clear old tuning overrides. Closing Garage returns to the same results without starting a new race; an unsuccessful save retains the draft and reports the error. Late finish notifications must not dismiss Garage or record another result. Cups, Nearby and unranked practice/Feature Lab retain their existing navigation and rules. The shared action/material components are unchanged.
+
+### Home action hierarchy correction
+
+Race Again (or Race for new players) remains the sole primary action. A current unfinished championship may expose a secondary shortcut with its actual Cup name and completed-round count. Completed or expired checkpoints remain accessible through the Cup hub rather than appearing as a home resume action. The Play region keeps its accessible label but no redundant visual heading. Options uses an accessible gear icon alongside quest notifications; the shared glass material and 48px touch targets are retained.
