@@ -35,16 +35,16 @@ function friendFailure(error: unknown, lookup: boolean): string {
 }
 
 export function createFriendsModal(access: FriendsAccess, close: () => void) {
-  const frame = createModalFrame('Friends', 'Race together, even when apart.', close, 'inbox-modal friends-modal')
+  const frame = createModalFrame('Friends', '', close, 'inbox-modal friends-modal')
   const abort = new AbortController()
   const alive = () => !abort.signal.aborted && access.current()
-  const form = element('form', 'name-form')
-  const label = element('label', 'name-label', 'FIND A PLAYER')
+  const form = element('form', 'name-form friends-search')
+  const label = element('label', 'name-label', 'Add a friend')
   const input = element('input', 'name-input')
   input.id = 'friend-search-name'
   input.maxLength = 24
   input.autocomplete = 'off'
-  input.placeholder = 'Exact Track Forge player name'
+  input.placeholder = 'Exact player name'
   label.htmlFor = input.id
   const status = element('p', 'inbox-status', 'Loading friends…')
   status.setAttribute('role', 'status')
@@ -52,18 +52,23 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
   list.setAttribute('aria-label', 'Friends and requests')
   let busy = false
   let found: string | undefined
-  const search = button('Find player', 'friends-find', () => { void find() })
+  const search = button('Find', 'friends-find', () => { void find() })
   const request = button('Send friend request', 'friends-request', () => { void send() }, 'button button-primary')
   const refresh = button('Refresh', 'friends-refresh', () => { void run(load) })
-  form.append(label, input, search, request)
-  frame.body.append(form, status, list)
-  frame.footer.append(refresh)
+  const searchRow = element('div', 'friends-search-row')
+  searchRow.append(input, search)
+  form.append(label, searchRow, request)
+  const toolbar = element('div', 'friends-toolbar')
+  const summary = element('h3', 'setup-label', 'My friends')
+  toolbar.append(summary, refresh)
+  frame.body.append(toolbar, list, form, status)
+  let expanded: string | undefined
   function controls(): void {
     input.disabled = busy
     search.disabled = busy || !normalizeDisplayName(input.value)
     request.hidden = !found
     request.disabled = busy || !found
-    refresh.disabled = busy
+    refresh.disabled = busy || Boolean(found)
     for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
   }
   async function run(operation: () => Promise<void>, lookup = false): Promise<void> {
@@ -107,50 +112,83 @@ export function createFriendsModal(access: FriendsAccess, close: () => void) {
       if (alive()) await load()
     })
   }
-  function renderRow(friend: Friend): HTMLElement {
-    const row = createUiSurface('article', 'inbox-row', 'dense')
-    const heading = element('h3', 'inbox-title', friend.name)
+  function renderIdentity(friend: Friend): HTMLElement {
+    const identity = element('div', 'friends-identity')
+    const avatar = element('span', 'friends-avatar')
+    avatar.setAttribute('aria-hidden', 'true')
     if (friend.avatar) {
       const image = element('img')
       image.src = racerArtwork(friend.avatar.car, friend.avatar.rarity)
       image.alt = ''
       image.width = image.height = 44
       image.loading = 'lazy'
-      heading.prepend(image)
+      avatar.append(image)
     } else {
-      const initial = element('span', 'inbox-unread', friend.name.charAt(0).toUpperCase())
-      initial.setAttribute('aria-hidden', 'true')
-      heading.prepend(initial)
+      avatar.textContent = friend.name.charAt(0).toUpperCase()
     }
-    row.append(heading, element('p', 'inbox-description', activity(friend)))
-    const actions = element('div', 'inbox-actions')
+    const details = element('div', 'friends-details')
+    details.append(element('h3', 'inbox-title', friend.name), element('p', 'inbox-description', activity(friend)))
+    identity.append(avatar, details)
+    return identity
+  }
+
+  function renderRow(friend: Friend): HTMLElement {
+    const row = createUiSurface('article', 'inbox-row friends-row', 'dense')
+    const main = element('div', 'friends-row-main')
+    main.append(renderIdentity(friend))
+    const actions = element('div', 'inbox-actions friends-row-actions')
+    const secondary = element('div', 'inbox-actions friends-secondary')
+    secondary.id = 'friend-actions-' + friend.id
+    secondary.hidden = expanded !== friend.id
+    const more = button('⋯', 'friend-more-' + friend.id, () => {
+      const open = secondary.hidden
+      for (const panel of list.querySelectorAll<HTMLElement>('.friends-secondary')) panel.hidden = true
+      for (const toggle of list.querySelectorAll<HTMLButtonElement>('.friends-more')) toggle.setAttribute('aria-expanded', 'false')
+      expanded = open ? friend.id : undefined
+      secondary.hidden = !open
+      more.setAttribute('aria-expanded', String(open))
+    }, 'button friends-more')
+    more.setAttribute('aria-label', 'More actions for ' + friend.name)
+    more.setAttribute('aria-controls', secondary.id)
+    more.setAttribute('aria-expanded', String(!secondary.hidden))
     if (friend.state === 'incoming') {
       actions.append(button('Accept', 'friend-accept-' + friend.id, () => act(friend, 'accept'), 'button button-primary'),
         button('Decline', 'friend-decline-' + friend.id, () => act(friend, 'decline')))
     } else {
       if (friend.state === 'accepted' && access.challenge)
-        actions.append(button('Challenge', 'friend-challenge-' + friend.id, () => { if (alive() && !busy) access.challenge?.(friend) }))
-      actions.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove', 'friend-remove-' + friend.id, () => act(friend, 'remove')))
+        actions.append(button('Challenge', 'friend-challenge-' + friend.id, () => { if (alive() && !busy) access.challenge?.(friend) }, 'button button-primary'))
+      secondary.append(button(friend.state === 'outgoing' ? 'Cancel request' : 'Remove friend', 'friend-remove-' + friend.id, () => act(friend, 'remove')))
     }
-    actions.append(button('Block', 'friend-block-' + friend.id, () => act(friend, 'block'), 'button button-danger'))
-    row.append(actions)
+    secondary.append(button('Block player', 'friend-block-' + friend.id, () => act(friend, 'block'), 'button button-danger'))
+    actions.append(more)
+    main.append(actions)
+    row.append(main, secondary)
     return row
   }
   async function load(): Promise<void> {
     const items = await access.list(abort.signal)
     if (!alive()) return
     list.replaceChildren()
-    for (const [state, title] of [['incoming', 'Friend requests'], ['accepted', 'My friends'], ['outgoing', 'Sent requests']] as const) {
+    expanded = undefined
+    const accepted = items.filter(friend => friend.state === 'accepted')
+    summary.textContent = 'My friends (' + accepted.length + ')'
+    if (accepted.length) list.append(...accepted.map(renderRow))
+    else list.append(element('p', 'inbox-description', 'No friends yet. Add a racer below.'))
+    for (const [state, title] of [['incoming', 'Friend requests'], ['outgoing', 'Sent requests']] as const) {
       const group = items.filter(friend => friend.state === state)
-      if (group.length) list.append(element('h3', 'setup-label', title), ...group.map(renderRow))
+      if (group.length) list.append(element('h3', 'setup-label', title + ' (' + group.length + ')'), ...group.map(renderRow))
     }
-    status.textContent = items.length ? 'Choose a friend or find a new racer.' : 'No friends yet. Find a player to get started.'
+    status.textContent = ''
     if (!access.challenge && items.some(friend => friend.state === 'accepted'))
       list.append(element('p', 'modal-subtitle', 'Choose a track with a saved ghost to send a challenge.'))
   }
   input.addEventListener('input', () => { found = undefined; controls() })
   form.addEventListener('submit', event => { event.preventDefault(); void find() })
   controls()
+  const refreshOnForeground = () => {
+    if (document.visibilityState === 'visible' && !found) void run(load)
+  }
+  document.addEventListener('visibilitychange', refreshOnForeground, { signal: abort.signal })
   void run(load)
   return { element: frame.overlay, dispose: () => abort.abort() }
 }
