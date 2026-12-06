@@ -24,7 +24,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   }, trackId)
   await page.goto('/?qa')
   await enterTrackForge(page)
-  await page.getByRole('button', { name: 'Track editor', exact: true }).click()
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByRole('button', { name: 'Edit Open Stage', exact: true }).click()
   await page.getByRole('button', { name: 'Editor menu' }).click()
   await page.getByRole('combobox', { name: 'Route type' }).selectOption('point-to-point')
