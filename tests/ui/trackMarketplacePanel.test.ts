@@ -173,6 +173,19 @@ it('normalizes a displayed code search with a leading hash and lowercase letters
   await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'A0Z19', {}))
 })
 
+it('offers Race as the primary circuit action and keeps a separate save-only action', async () => {
+  const { root, cloud, importCopy } = browse()
+  const race = 'market-race-' + other.trackId
+  await vi.waitFor(() => expect(control(root, race).disabled).toBe(false))
+  expect(control(root, race).textContent).toBe('Race')
+  expect(control(root, race).classList.contains('tf-menu-action--primary')).toBe(true)
+  expect(control(root, 'market-download-' + other.trackId).textContent).toBe('Save to library')
+  expect(root.querySelector('[data-action="market-race-' + mine.trackId + '"]')).toBeNull()
+  control(root, race).click()
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function), 'A0Z19', 'race'))
+  expect(cloud.downloadPublicTrack).toHaveBeenCalledOnce()
+})
+
 it('downloads through the existing import path and ignores a late response after close', async () => {
   const { root, cloud, importCopy } = browse()
   const download = 'market-download-' + other.trackId
