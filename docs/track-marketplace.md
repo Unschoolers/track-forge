@@ -73,3 +73,7 @@ Other players' published circuits expose Race as the primary action and Save to 
 ## Unified race browsing
 
 Ordinary Race selection retains the compact All, My tracks, Downloaded and Favorites row. Official circuits is a secondary scope inside the existing inline filter disclosure. Discover is a contextual shortcut from that browser, using the existing server-backed catalog rather than embedding an unbounded remote collection in the local list. The close action returns to the local race library with its current view, and Race Setup retains that Discover origin. Cup, Nearby and editor selection remain local and keep their existing contextual actions. No extra catalog requests are made until Discover is opened.
+
+## Creator browsing
+
+Tap a creator name to browse the exact publishing account's currently public tracks. The authenticated list route accepts `creatorOf` (a public track ID), resolves that visible publication server-side, and adds an indexed publisher equality predicate before paging. The response echoes the anchor for version compatibility; older servers cannot silently display an unrelated catalog as the creator's collection. Cursors bind to a digest of the publisher scope; no account IDs, private profiles or content payloads are returned. Existing blocked, suspended and moderated content policies apply to both anchor and results. Unpublished anchors cease to authorize browsing; All creators resets the scope. This is a public collection view, not a follow system, public profile or identity attestation.
