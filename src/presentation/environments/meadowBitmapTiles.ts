@@ -4,7 +4,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from './groundTexture'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
-import { createArtCanvas, getEnvironmentBitmapArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { createArtCanvas, getEnvironmentBitmapArt, getSnowDepositArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
 import { buildTerrainPresentation, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import { paintHarborOilSlicks } from './harborOilSlicks'
@@ -16,6 +16,7 @@ import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
 import { bridgePaintCommands, paintBridgeCanvas } from './bridgeMaterials'
 import { elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces } from './elevationMaterials'
+import { applyMaterial } from '@/presentation/surfaceMaterial'
 import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillMaterialWeights, smoothHillField } from './hillMaterialField'
 
 export const BITMAP_TILE_LIMIT = 48
@@ -320,6 +321,7 @@ function roadPatternPainter(context: CanvasRenderingContext2D, art: EnvironmentB
 }
 
 interface RacePaintTheme {
+  readonly snow?: boolean
   readonly environment: TrackEnvironmentId
   readonly night: boolean
 }
@@ -548,6 +550,16 @@ function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBi
 /** Rasterize only the padded tile's geometry at a bounded, world-aligned
  * resolution. The result is reused for the material and directional lighting
  * masks, not sampled during gameplay. */
+function paintHillSnow(context: CanvasRenderingContext2D, tile: GroundTile, night: boolean, opacity: number): void {
+  context.save()
+  try {
+    context.globalAlpha *= opacity
+    applyMaterial(context, 'snow', { x: tile.x * TILE, y: tile.y * TILE, width: TILE, height: TILE }, {
+      night, surface: 'ground', snowImage: getSnowDepositArt(), seed: Math.imul(tile.x, 73856093) ^ Math.imul(tile.y, 19349663),
+    })
+  } finally { context.restore() }
+}
+
 function paintHillBitmap(
   target: CanvasRenderingContext2D,
   faces: readonly ElevationFace[],
@@ -555,6 +567,7 @@ function paintHillBitmap(
   art: EnvironmentBitmapArt,
   tile: GroundTile,
   night: boolean,
+  snow: boolean,
 ): void {
   const resolution = target.canvas.width
   const left = tile.x * TILE
@@ -576,7 +589,7 @@ function paintHillBitmap(
   for (const [level, levelFaces] of groupElevationFaces(faces)) {
     if (!levelFaces.some(face => face.kind === 'hill-mask')) continue
     const material = elevationMaterialForLevel(art.elevationMaterials, level)
-    const shading = material.shading
+    const shading = snow ? { ...material.shading, slopeShadow: '30,45,65', slopeLight: '238,246,255', slopeShadowStrength: .19, slopeLightStrength: .10 } : material.shading
     const exposure = night ? 0.65 : 1
     field.context.setTransform(1, 0, 0, 1, 0, 0)
     field.context.clearRect(0, 0, fieldSize, fieldSize)
@@ -640,10 +653,13 @@ function paintHillBitmap(
     hill.context.fillStyle = shading.plateauGlaze
     hill.context.fillRect(left, top, TILE, TILE)
 
+    if (snow) paintHillSnow(hill.context, tile, night, 1)
+
     worldTransform(rock.context)
     rock.context.clearRect(left, top, TILE, TILE)
     rock.context.fillStyle = repeatPattern(rock.context, material.slope)
     rock.context.fillRect(left, top, TILE, TILE)
+    if (snow) paintHillSnow(rock.context, tile, night, .55)
     writeMask('rock')
     rock.context.globalCompositeOperation = 'destination-in'
     drawField(rock.context)
@@ -702,7 +718,7 @@ function paintHillBitmap(
 /** Painter order: sand outside, deep water, translucent shallow shelves
  * clipped to water, narrow contact foam, then the textured mountain faces.
  * All patterns are world anchored across tile boundaries. */
-export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, tile: GroundTile, night = false): void {
+export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: readonly TerrainBitmapItem[], art: EnvironmentBitmapArt, tile: GroundTile, night = false, snow = false): void {
   // Projected shadows were beneath the existing textured terrain overlay.
   // One combined path avoids double darkening on internal triangle edges.
   if (items.some(item => item.kind === 'hill-shadow' || item.kind === 'hill-upper-shadow' || item.kind === 'hill-upper-ground-shadow')) {
@@ -753,11 +769,11 @@ export function paintTerrainBitmap(context: CanvasRenderingContext2D, items: rea
   // A subtle contact shadow uses the same rounded bank as water; the
   // continuous field owns all interior rock and lighting transitions.
   bankStroke(context, items, 12, '#15202a', 0.055, 'hill-bank')
-  if (faces.length > 0) paintHillBitmap(context, faces, items, art, tile, night)
+  if (faces.length > 0) paintHillBitmap(context, faces, items, art, tile, night, snow)
 }
 
 function terrainTiles(geometry: TrackGeometry, art: EnvironmentBitmapArt, theme?: RacePaintTheme, part: 'all' | 'water' | 'hill' = 'all', limit: number = BITMAP_TILE_LIMIT, regionalCache?: RegionalTerrainMeshCache, minimumZoom = 0.18, night = theme?.night ?? false): BakeableBitmapTiles {
-  return new CachedBitmapTiles(terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache), (context, items, tile) => paintTerrainBitmap(context, items, art, tile, night), limit, minimumZoom, `terrain:${night}`)
+  return new CachedBitmapTiles(terrainBitmapIndex(geometry, Boolean(theme), part, regionalCache), (context, items, tile) => paintTerrainBitmap(context, items, art, tile, night, theme?.snow ?? false), limit, minimumZoom, `terrain:${night}:${theme?.snow ?? false}`)
 }
 
 // Water does not depend on road grade. Editor road changes only rebuild the
@@ -808,10 +824,10 @@ export interface RaceBitmapLayers extends EnvironmentBitmapLayers {
   readonly bridgeWalls: BakeableBitmapTiles | undefined
 }
 
-export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId): RaceBitmapLayers | undefined {
+export function createRaceBitmapLayers(geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId, snow = false): RaceBitmapLayers | undefined {
   const art = getEnvironmentBitmapArt(environment, night)
   if (!art) return undefined
-  const theme = { environment, night }
+  const theme = { environment, night, snow }
   const passes = bridgeRenderPasses(buildBridgePresentation(geometry))
   return {
     road: roadTiles(geometry, art, night, theme),
