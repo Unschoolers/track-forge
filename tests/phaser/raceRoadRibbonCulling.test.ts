@@ -132,6 +132,33 @@ describe('race road ribbon culling', () => {
     expect(bitmap.render).toHaveBeenCalledOnce()
   });
 
+  it.each([false, true])('never covers the textured crossing with an opaque marking polygon (night=%s)', night => {
+    vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
+      render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
+    })
+    const geometry = buildTrackGeometry({
+      points: [
+        { x: -1700, y: -830, surface: 'street', curve: 'corner' },
+        { x: 1600, y: 1110, surface: 'street', curve: 'corner' },
+        { x: 1750, y: -946, surface: 'street', curve: 'corner' },
+        { x: -1660, y: 821, surface: 'street', curve: 'corner' },
+        { x: -1700, y: -830, surface: 'street', curve: 'corner' },
+      ],
+      terrain: EMPTY_TERRAIN,
+      start: { ratio: 0.12, reversed: false },
+    })
+    const junction = geometry.path.crossings.find(crossing => crossing.upperSegment === null)
+    if (!junction) throw new Error('Expected at-grade crossing')
+    const { scene, graphics } = createRecordingScene()
+    expect(renderRaceTrackGeometryBase(scene, geometry, night, 'grass', true)?.bitmap).toBeDefined()
+    const fills = graphics.flatMap(object => object.paints).filter(([kind]) => kind === 'fill')
+    const [first, ...rest] = junction.polygon
+    const footprint = ['move', first.x, first.y, ...rest.flatMap(point => ['line', point.x, point.y]), 'close']
+    expect(fills.map(paint => paint.slice(3))).not.toContainEqual(footprint)
+    // The legitimate start line is still rendered.
+    expect(fills.length).toBeGreaterThanOrEqual(8)
+  })
+
   it('bakes atlas-backed toy curbs in texture-local coordinates and releases their textures on shutdown', () => {
     vi.mocked(createRaceBitmapAtlas).mockReturnValueOnce({
       render: vi.fn(), warmVisible: vi.fn(), destroy: vi.fn(), coverage: () => [],
