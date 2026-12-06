@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
+import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { decodeFriends, type Friend } from '@/domain/progression/friends'
 
@@ -36,4 +37,29 @@ it('does not apply late account responses after disposal', async () => {
   finish([incoming])
   await Promise.resolve()
   expect(modal.element.textContent).not.toContain('MaxRacer')
+})
+
+it.each([
+  [new CloudHttpError('not-found', 404), 'Player not found or unavailable'],
+  [new CloudHttpError('server', 503), 'Friends service temporarily unavailable (HTTP 503)'],
+  [new CloudHttpError('network'), 'Could not reach Track Forge'],
+] as const)('distinguishes lookup failures and leaves retry available: %s', async (error, message) => {
+  const lookup = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce('Fwenk')
+  const modal = createFriendsModal({ list: async () => [], act: vi.fn(), find: lookup, request: vi.fn(), current: () => true }, vi.fn())
+  try {
+    const input = modal.element.querySelector<HTMLInputElement>('#friend-search-name')
+    const search = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-find"]')
+    const request = modal.element.querySelector<HTMLButtonElement>('[data-action="friends-request"]')
+    if (!input || !search || !request) throw new Error('Missing friend controls')
+    await vi.waitFor(() => expect(input.disabled).toBe(false))
+    input.value = 'Fwenk'
+    input.dispatchEvent(new Event('input'))
+    search.click()
+    await vi.waitFor(() => expect(modal.element.textContent).toContain(message))
+    expect(request.hidden).toBe(true)
+    expect(search.disabled).toBe(false)
+    search.click()
+    await vi.waitFor(() => expect(request.hidden).toBe(false))
+    expect(modal.element.textContent).toContain('Found Fwenk.')
+  } finally { modal.dispose() }
 })
