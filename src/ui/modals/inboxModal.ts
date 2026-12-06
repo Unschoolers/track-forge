@@ -7,15 +7,17 @@ import { createModalFrame } from './modalFrame'
 interface InboxAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
+  claim?(id: string, signal: AbortSignal): Promise<void>
   current(): boolean
   changed(unread: number): void
   navigate(action: InboxAction): void
 }
 
-function copy(message: InboxMessage): { title: string; description: string; action: string } {
+function copy(message: InboxMessage): { title: string; description: string; action?: string } {
   const event = message.event
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
+    case 'admin-announcement': return { title: event.title, description: event.body }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
 }
@@ -50,7 +52,12 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
       row.append(date, heading, element('p', 'inbox-description', labels.description))
       const actions = element('div', 'inbox-actions')
-      actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
+      if (labels.action) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
+      const event = message.event
+      if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
+        row.append(element('p', 'inbox-description', event.claimed ? 'Gift claimed · ' + event.sprayCans + ' spray cans' : 'Gift · ' + event.sprayCans + ' spray cans'))
+        if (!event.claimed && access.claim) actions.append(button('Claim ' + event.sprayCans + ' spray cans', 'inbox-claim-' + message.id, () => { void claim(message) }))
+      }
       if (message.readAt === null) actions.append(button('Mark read', 'inbox-read-' + message.id, () => { void open(message, false) }))
       row.append(actions)
       list.append(row)
@@ -100,13 +107,33 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         access.changed(unread)
         showRows()
       }
-      if (navigate && alive()) access.navigate(inboxAction(message.event))
+      const action = inboxAction(message.event)
+      if (navigate && alive() && action) access.navigate(action)
     } catch (error) {
       if (alive()) {
         console.error('Inbox acknowledgement failed', error)
         status.textContent = 'Unable to update message. Refresh to retry.'
       }
     } finally { busy = false }
+  }
+
+  async function claim(message: InboxMessage): Promise<void> {
+    if (busy || !alive() || !access.claim) return
+    busy = true
+    try {
+      await access.claim(message.id, abort.signal)
+      if (!alive()) return
+      await access.read(message.id, abort.signal)
+      if (!alive()) return
+      if (message.event.kind === 'admin-announcement') rows.set(message.id, { ...message, readAt: message.readAt ?? Date.now(), event: { ...message.event, claimed: true } })
+      showRows()
+    } catch (error) {
+      if (alive()) {
+        console.error('Inbox gift claim failed', error)
+        status.textContent = 'Unable to claim gift. Refresh to retry.'
+      }
+    } finally { busy = false }
+    if (alive()) await load()
   }
 
   void load()

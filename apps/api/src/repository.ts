@@ -67,7 +67,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string };
 
 function entry(current: PlayerProgress, next: PlayerProgress, now: number, type: PaintTransactionType, sourceId: string, earnedAt?: number): StoredPaintTransaction {
   const sequence = (current.paintSequence ?? 0) + 1;
@@ -135,7 +135,7 @@ export async function paintEconomyPage(config: ApiConfig, from: number, to: numb
     ...(page.continuationToken ? { cursor: page.continuationToken } : {}) };
 }
 
-async function readPaintTransaction(config: ApiConfig, userId: string, id: string): Promise<PaintTransaction | null> {
+export async function readPaintTransaction(config: ApiConfig, userId: string, id: string): Promise<PaintTransaction | null> {
   try {
     const { resource } = await container(config).item(id, userId).read<StoredPaintTransaction>();
     if (!resource) return null;
@@ -187,7 +187,7 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
 
 export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const duplicate = economy?.type === 'quest-reward' ? await readPaintTransaction(config, userId, 'paint:' + economy.sourceId) : null;
+    const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, 'paint:' + economy.sourceId) : null;
     const current = await ensurePaintLedger(config, userId, now);
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     if (duplicate) return { progress: current, transaction: duplicate };
@@ -198,7 +198,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     const document = nextDocument(current, next);
     const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
     if (Object.keys(delta).length) {
-      // Only explicit quest rewards and permanent paint unlocks may change balances.
+      // Only explicit reward receipts and permanent paint unlocks may change balances.
       let command = economy;
       if (!command) {
         const unlocks = CAR_IDS.flatMap(car => getCarPaint(document.ledger.paintGarage, car).owned
@@ -206,7 +206,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
           .map(color => car + ':' + color));
         if (unlocks.length === 1 && PAINT_IDS.every(color => (delta[color] ?? 0) <= 0)) command = { type: 'paint-purchase', sourceId: 'unlock:' + unlocks[0] };
       }
-      if (!command || (command.type === 'quest-reward' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
+      if (!command || (command.type !== 'paint-purchase' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
       const transaction = entry(current, document, now, command.type, command.sourceId, command.type === 'quest-reward' ? command.earnedAt : undefined);
       document.paintSequence = transaction.sequence;
       const publicTransaction = decodePaintTransaction(transaction);

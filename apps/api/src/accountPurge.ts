@@ -3,6 +3,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 import { deletionJobId, ownsCupRecord } from './accountDeletionContract.js'
+import { ANNOUNCEMENT_PARTITION, audienceMember, type AudienceChunk } from './announcementAudience.js'
 import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
 
@@ -12,7 +13,7 @@ const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.lead
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
-const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox] as const
+const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience] as const
 const CUP_STAGE = 1
 const RECORD_STAGE = 2
 
@@ -245,6 +246,25 @@ async function purgeInbox(context: PurgeContext): Promise<boolean> {
   return drainOwner(inbox, userId, userId, budget, async row => {
     if (row.userId !== userId || row.kind !== 'inbox-message') throw new Error('Invalid account inbox message.')
     await deleteOwned(inbox, row, userId)
+  })
+}
+
+/** Remove pseudonymous audience membership too; recreating an account cannot revive old gifts. */
+async function purgeAnnouncementAudience(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  const member = audienceMember(userId)
+  return drainPages(budget, () => query(inbox, 'c.kind = "announcement-audience" AND ARRAY_CONTAINS(c.members, @member)',
+    [{ name: '@member', value: member }], { partitionKey: ANNOUNCEMENT_PARTITION, maxItemCount: PAGE_SIZE }), async row => {
+    if (row.kind !== 'announcement-audience' || row.userId !== ANNOUNCEMENT_PARTITION) throw new Error('Invalid announcement audience.')
+    const item = inbox.item(row.id, ANNOUNCEMENT_PARTITION)
+    try {
+      const { resource: chunk } = await withCosmosRetry(() => item.read<AudienceChunk>())
+      if (!chunk) return
+      if (!chunk._etag || chunk.kind !== 'announcement-audience' || !Array.isArray(chunk.members)) throw new Error('Invalid audience chunk.')
+      const { _etag, ...document } = chunk
+      await withCosmosRetry(() => item.replace({ ...document, members: chunk.members.filter(value => value !== member),
+        ttl: Math.max(1, Math.ceil((chunk.expiresAt - Date.now()) / 1000)) }, { accessCondition: { type: 'IfMatch', condition: _etag } }))
+    } catch (error) { if (!isNotFoundError(error)) throw error }
   })
 }
 

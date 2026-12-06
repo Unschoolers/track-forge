@@ -1,6 +1,6 @@
 import { PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
 
-export type PaintTransactionType = 'opening-balance' | 'quest-reward' | 'paint-purchase'
+export type PaintTransactionType = 'opening-balance' | 'quest-reward' | 'paint-purchase' | 'inbox-gift'
 export interface PaintTransaction {
   readonly id: string
   readonly kind: 'paint-transaction'
@@ -49,7 +49,7 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.timestamp !== 'number' || !Number.isSafeInteger(v.timestamp) || v.timestamp < 0 || v.timestamp > 8_640_000_000_000_000 ||
       !validEarnedAt(v.earnedAt, v.type, v.timestamp) ||
       typeof v.sourceId !== 'string' || !v.sourceId ||
-      (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase')) return null
+      (v.type !== 'opening-balance' && v.type !== 'quest-reward' && v.type !== 'paint-purchase' && v.type !== 'inbox-gift')) return null
   const delta = decodePaintDelta(v.delta, v.type)
   if (!delta) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,

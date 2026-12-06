@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { decodePaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../src/domain/progression/racerCards.js'
@@ -7,10 +7,13 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
-import { readProgress } from './repository.js'
+import { readProgress, readPaintTransaction, changeProgressWithReceipt } from './repository.js'
+import { activeAnnouncements, announcementEvent, liveAnnouncement } from './adminInboxStore.js'
+import { addRandomCans, featuredPaintCar, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { periodIds } from '../../../src/domain/progression/quests.js'
 
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
-type StoredMessage = InboxMessage & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
+type StoredMessage = Omit<InboxMessage, 'event'> & { event?: InboxEvent; broadcastId?: string } & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
 
 function ttl(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / 1000))
@@ -38,80 +41,103 @@ export function cupEvent(award: RacerCardAward): Event {
     sourceId: String(award.week), createdAt: weeklyCup(award.week).endsAt + PODIUM_SETTLEMENT_GRACE_MS }
 }
 
-/** Reconcile from durable committed sources, not best-effort writes after a grant.
- * A partial failure can retry safely; create conflicts never overwrite read state. */
-export async function reconcileInbox(config: ApiConfig, userId: string, now: number): Promise<void> {
-  const inbox = cosmosContainer(config, 'inbox')
-  const options = { partitionKey: userId }
-  const since = now - INBOX_RETENTION_MS
-  const [progress, receipts, existing] = await Promise.all([
+/** The durable game records and shared announcements are the inbox; reads do not materialize them. */
+async function projectMessages(config: ApiConfig, userId: string, now: number, announcements: boolean): Promise<StoredMessage[]> {
+  const [progress, receipts, broadcasts] = await Promise.all([
     readProgress(config, userId),
     withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
       query: 'SELECT * FROM c WHERE c.kind = "paint-transaction" AND c.type = "quest-reward" AND c.timestamp > @since',
-      parameters: [{ name: '@since', value: since }],
-    }, options).fetchAll()),
-    withCosmosRetry(() => inbox.items.query<string>({
-      query: 'SELECT VALUE c.id FROM c WHERE c.expiresAt > @now',
-      parameters: [{ name: '@now', value: now }],
-    }, options).fetchAll()),
+      parameters: [{ name: '@since', value: now - INBOX_RETENTION_MS }],
+    }, { partitionKey: userId }).fetchAll()),
+    announcements ? activeAnnouncements(config, userId, now) : Promise.resolve([]),
   ])
-  const known = new Set(existing.resources)
-  const events = (progress?.racerCards ?? []).map(cupEvent)
+  const events: Event[] = (progress?.racerCards ?? []).map(cupEvent)
   for (const raw of receipts.resources) {
     const event = questEvent(raw)
     if (!event) throw new Error('Invalid quest receipt in inbox source.')
     events.push(event)
   }
+  for (const row of broadcasts) events.push({ event: announcementEvent(row), sourceId: row.id, createdAt: row.createdAt })
+  const messages = new Map<string, StoredMessage>()
   for (const event of events) {
     const message = messageFor(userId, event, now)
-    if (!message || known.has(message.id)) continue
-    try { await withCosmosRetry(() => inbox.items.create(message)) }
-    catch (error) { if (!isConflictError(error)) throw error }
+    if (message) messages.set(message.id, message)
   }
+  return [...messages.values()]
 }
 
-export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string): Promise<InboxPage> {
-  // Only reconcile on the first page, not on every pagination request.
-  if (!before) await reconcileInbox(config, userId, now)
-  const inbox = cosmosContainer(config, 'inbox')
-  const parameters = [{ name: '@now', value: now }]
-  const [page, unread] = await Promise.all([
-    withCosmosRetry(() => inbox.items.query<StoredMessage>({
-      query: 'SELECT TOP 21 * FROM c WHERE c.expiresAt > @now' + (before ? ' AND c.id < @before' : '') + ' ORDER BY c.id DESC',
-      parameters: [...parameters, ...(before ? [{ name: '@before', value: before }] : [])],
-    }, { partitionKey: userId, maxItemCount: 21 }).fetchAll()),
-    withCosmosRetry(() => inbox.items.query<{ id: string }>({
-      query: 'SELECT TOP 8 c.id FROM c WHERE c.expiresAt > @now AND IS_NULL(c.readAt)',
-      parameters,
-    }, { partitionKey: userId, maxItemCount: 8 }).fetchAll()),
-  ])
-  const items = page.resources.slice(0, INBOX_PAGE_SIZE).map(row => {
-    const message = decodeInboxMessage(row)
-    if (!message || row.userId !== userId || row.schemaVersion !== 1) throw new Error('Invalid inbox message.')
+async function readStates(config: ApiConfig, userId: string, now: number): Promise<Map<string, number>> {
+  const result = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<Pick<StoredMessage, 'id' | 'readAt'>>({
+    query: 'SELECT c.id,c.readAt FROM c WHERE c.kind = "inbox-message" AND c.expiresAt > @now AND IS_NUMBER(c.readAt)',
+    parameters: [{ name: '@now', value: now }],
+  }, { partitionKey: userId }).fetchAll())
+  return new Map(result.resources.flatMap(row => typeof row.readAt === 'number' ? [[row.id, row.readAt] as const] : []))
+}
+
+export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false): Promise<InboxPage> {
+  const [projected, states] = await Promise.all([projectMessages(config, userId, now, announcements), readStates(config, userId, now)])
+  const sorted = projected.sort((a, b) => a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  const unread = Math.min(8, sorted.filter(row => !states.has(row.id)).length)
+  const page = sorted.filter(row => !before || row.id < before).slice(0, INBOX_PAGE_SIZE + 1)
+  const items = await Promise.all(page.slice(0, INBOX_PAGE_SIZE).map(async row => {
+    const event = row.event
+    const claimed = event?.kind === 'admin-announcement' && event.sprayCans > 0
+      ? await readPaintTransaction(config, userId, 'paint:inbox:' + event.announcementId) : null
+    const message = decodeInboxMessage({ ...row, readAt: states.get(row.id) ?? null,
+      event: event?.kind === 'admin-announcement' ? { ...event, claimed: Boolean(claimed) } : event })
+    if (!message) throw new Error('Invalid inbox message.')
     return message
-  })
+  }))
   const last = items.at(-1)
-  return { items, unread: Math.min(8, unread.resources.length), ...(page.resources.length > INBOX_PAGE_SIZE && last ? { nextBefore: last.id } : {}) }
+  return { items, unread, ...(page.length > INBOX_PAGE_SIZE && last ? { nextBefore: last.id } : {}) }
+}
+
+async function readStored(config: ApiConfig, userId: string, id: string): Promise<StoredMessage | undefined> {
+  try { return (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).read<StoredMessage>())).resource }
+  catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
 
 export async function markInboxRead(config: ApiConfig, userId: string, id: string, now: number): Promise<void> {
-  const item = cosmosContainer(config, 'inbox').item(id, userId)
+  const inbox = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const { resource: row } = await withCosmosRetry(() => item.read<StoredMessage>())
-      if (!row || row.expiresAt <= now) return
-      if (!decodeInboxMessage(row) || row.userId !== userId || row.id !== id || row.schemaVersion !== 1 || !row._etag) throw new Error('Invalid inbox message.')
-      if (row.readAt !== null) return
-      // Cosmos TTL is relative to the last modification. Preserve absolute expiry.
+    const row = await readStored(config, userId, id)
+    if (row) {
+      if (row.userId !== userId || row.id !== id || row.kind !== 'inbox-message' || !row._etag) throw new Error('Invalid inbox state.')
+      if (row.expiresAt <= now || row.readAt !== null) return
       const { _etag, ...document } = row
-      await withCosmosRetry(() => item.replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
-        accessCondition: { type: 'IfMatch', condition: _etag },
-      }))
-      return
-    } catch (error) {
-      if (isNotFoundError(error)) return
-      if (!isPreconditionFailedError(error)) throw error
+      try {
+        await withCosmosRetry(() => inbox.item(id, userId).replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
+          accessCondition: { type: 'IfMatch', condition: _etag },
+        }))
+        return
+      } catch (error) { if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error }
+      continue
     }
+    const message = (await projectMessages(config, userId, now, true)).find(candidate => candidate.id === id)
+    if (!message) return
+    const state = { id, userId, kind: 'inbox-message', schemaVersion: 1, createdAt: message.createdAt,
+      expiresAt: message.expiresAt, ttl: ttl(message.expiresAt, now), readAt: now }
+    try { await withCosmosRetry(() => inbox.items.create(state)); return }
+    catch (error) { if (!isConflictError(error)) throw error }
   }
   throw new HttpError(409, 'Inbox changed. Refresh and retry.')
+}
+
+/** The receipt and wallet projection commit in the same player partition.
+ * Retraction stops new authorizations; claims already authorized may finish. */
+export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<void> {
+  // Resolve eligibility from the server-owned snapshot, never from client-submitted content.
+  const row = (await projectMessages(config, userId, now, true)).find(candidate => candidate.id === id)
+  if (row?.event?.kind !== 'admin-announcement') throw new HttpError(404, 'Gift unavailable.')
+  const sourceId = 'inbox:' + row.event.announcementId
+  if (await readPaintTransaction(config, userId, 'paint:' + sourceId)) return
+  const announcement = await liveAnnouncement(config, row.event.announcementId, now)
+  if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(409, 'Gift no longer available.')
+  const count = announcement.sprayCans
+  const result = await changeProgressWithReceipt(config, userId, current => {
+    if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.')
+    const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32, featuredPaintCar(periodIds(now).weekly))
+    return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
+  }, { type: 'inbox-gift', sourceId }, now)
+  if (result.transaction?.type !== 'inbox-gift' || result.transaction.sourceId !== sourceId) throw new Error('Gift receipt was not committed.')
 }

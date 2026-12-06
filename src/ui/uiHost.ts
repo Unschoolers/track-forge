@@ -791,6 +791,7 @@ export class DomUiHost implements UiHost {
       cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch
     const modal = createInboxModal({
       list, read, current,
+      ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
       changed: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
     }, close)
