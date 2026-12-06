@@ -1,9 +1,10 @@
 import { CAR_IDS, isCarId } from '../carId.js'
 import { CAR_PALETTE, createPaintInventory, featuredPaintCar, isPaintColor, PAINT_IDS, paintDropRate, paintUnlockCost, type PaintInventory } from './carPaint.js'
 import { periodIds, QUEST_REWARDS, rewardCans, type QuestReward } from './quests.js'
+import { announcementId } from './inbox.js'
 import type { PaintTransaction } from './paintTransaction.js'
 
-export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount'
+export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount'
 export interface PaintEconomyTotals {
   readonly transactions: number
   readonly openings: number
@@ -35,6 +36,12 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     return issues
   }
   if (tx.sequence === 1) issues.push('opening')
+  if (tx.type === 'inbox-gift') {
+    if (!tx.sourceId.startsWith('inbox:') || !announcementId(tx.sourceId.slice(6))) issues.push('gift-source')
+    const total = PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0)
+    if (total < 1 || total > 100 || PAINT_IDS.some(color => (tx.delta[color] ?? 0) < 0)) issues.push('gift-amount')
+    return issues
+  }
   if (tx.type === 'quest-reward') {
     const source = questSource(tx)
     if (!source || periodIds(tx.earnedAt ?? tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return issues }
@@ -69,6 +76,7 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
       for (const color of PAINT_IDS) spent[color] += Math.max(0, -(tx.delta[color] ?? 0))
       continue
     }
+    if (tx.type === 'inbox-gift') continue // Gifts are audited in the wallet, not included in quest drop statistics.
     claims++
     for (const color of PAINT_IDS) earned[color] += Math.max(0, tx.delta[color] ?? 0)
     const source = questSource(tx)
