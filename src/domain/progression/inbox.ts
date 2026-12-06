@@ -1,18 +1,21 @@
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId } from '../race/cupLeaderboard.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from './trackChallenge.js'
+import { decodeFriendRequest, type FriendRequestEvent } from './friends.js'
 
 export const INBOX_RETENTION_MS = 90 * 86_400_000
 export const INBOX_PAGE_SIZE = 20
 
 export type InboxEvent =
   | TrackChallengeEvent
+  | FriendRequestEvent
   | { readonly kind: 'cup-result'; readonly week: number; readonly car: CarId; readonly rank: number; readonly entrants: number }
   | { readonly kind: 'quest-reward'; readonly receiptId: string; readonly paintCans: number }
   | { readonly kind: 'admin-announcement'; readonly announcementId: string; readonly title: string; readonly body: string; readonly sprayCans: number; readonly claimed: boolean }
 
 export type InboxAction = { readonly kind: 'view-racer-cards'; readonly week: number; readonly car: CarId }
   | { readonly kind: 'view-garage' }
+  | { readonly kind: 'view-friends' }
 
 export interface InboxMessage {
   readonly id: string
@@ -34,6 +37,7 @@ export function inboxAction(event: InboxEvent): InboxAction | undefined {
     case 'quest-reward': return { kind: 'view-garage' }
     case 'admin-announcement':
     case 'track-challenge': return undefined
+    case 'friend-request': return { kind: 'view-friends' }
   }
 }
 
@@ -65,6 +69,7 @@ export function decodeInboxEvent(value: unknown): InboxEvent | null {
   const v = value as Record<string, unknown>
   if (v.kind === 'admin-announcement') return decodeAnnouncement(v)
   if (v.kind === 'track-challenge') return decodeTrackChallengeEvent(v)
+  if (v.kind === 'friend-request') return decodeFriendRequest(v)
   if (v.kind === 'cup-result' && isWeeklyCupId(v.week) && isCarId(v.car) &&
       positive(v.rank) && positive(v.entrants) && v.rank <= v.entrants) {
     return { kind: v.kind, week: v.week, car: v.car, rank: v.rank, entrants: v.entrants }
