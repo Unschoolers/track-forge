@@ -1750,7 +1750,7 @@ case 'select-track-for-race':
     this.nameRegistrationFailed = false
     const current = () => !this.destroyed && cloud.snapshot()?.userId === account.userId &&
       cloud.accountEpoch?.() === epoch && this.state.preferences.displayName === name
-    const applicable = () => current() && this.canRunAutomaticSync() && !this.persistencePending
+    const applicable = () => current() && this.canRunAutomaticSync() && !this.persistencePending && !this.cloudBusy
     void cloud.ensurePlayerName(name).then(accepted => {
       if (!applicable()) {
         this.nameRegistrationKey = undefined
@@ -1825,11 +1825,13 @@ case 'select-track-for-race':
     this.completePersistence(this.library.recredit({ id, name }), result => {
       if (!current()) return
       if (!result.ok) {
+        if (quiet) this.nameRegistrationFailed = true
         this.update({ ...this.state, notice: 'Could not update track credits. Try again.' })
         return
       }
       const preferences = { ...this.state.preferences, displayName: name, creatorId: id }
       if (!this.dependencies.preferencesStore.save(preferences)) {
+        if (quiet) this.nameRegistrationFailed = true
         this.update({ ...this.state, notice: 'Could not save your player name. Try again.' })
         return
       }
