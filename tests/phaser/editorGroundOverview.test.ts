@@ -3,6 +3,7 @@ import type Phaser from 'phaser'
 import { describe, expect, it, vi } from 'vitest'
 import { EditorGroundOverview, editorGroundRepeatWindow, GROUND_REPEAT_SIZE } from '@/phaser/rendering/editorGroundOverview'
 import { visibleGroundTiles, GROUND_TILE_SIZE } from '@/presentation/environments/groundTexture'
+import { paintSnowGroundTile, SNOW_REPEAT_WORLD_SIZE } from '@/presentation/environments/snowGround'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
 
 vi.mock('@/presentation/environments/environmentTileImage', () => ({
@@ -12,6 +13,19 @@ vi.mock('@/presentation/environments/environmentTileImage', () => ({
 const view = { centerX: -9000, centerY: 8000, width: 844, height: 390, zoom: 0.02, rotation: 0 }
 
 describe('editor ground repeat', () => {
+  it('uses the same four snow quadrants on hills and in the ground repeat', () => {
+    const image = document.createElement('canvas')
+    image.width = image.height = 1024
+    const drawImage = vi.fn()
+    const context = { drawImage } as unknown as CanvasRenderingContext2D
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [-1, -1], [2, -2]] as const) {
+      paintSnowGroundTile(context, image, { x, y })
+      expect(drawImage).toHaveBeenLastCalledWith(image, (x & 1) * 512, (y & 1) * 512, 512, 512, x * 256, y * 256, 256, 256)
+    }
+    const window = editorGroundRepeatWindow({ ...view, zoom: 1 }, SNOW_REPEAT_WORLD_SIZE)
+    expect(window?.size).toBe(512)
+  })
+
   it('repeats the existing variant hash across positive and negative world coordinates', () => {
     for (let x = -8; x <= 8; x++) {
       for (let y = -8; y <= 8; y++) {
@@ -39,6 +53,25 @@ describe('editor ground repeat', () => {
       expect(editorGroundRepeatWindow({ ...camera, centerX: camera.centerX + 25 })?.size).toBe(size)
     }
     expect(editorGroundRepeatWindow({ ...view, zoom: 0 })).toBeUndefined()
+  })
+
+  it('registers opaque snow directly instead of composing grass and overlays', () => {
+    const snow = document.createElement('canvas')
+    snow.width = snow.height = 1024
+    const sprite = { setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+      setPosition: vi.fn().mockReturnThis(), setDisplaySize: vi.fn().mockReturnThis(),
+      setVisible: vi.fn().mockReturnThis(), destroy: vi.fn() }
+    const textures = { addCanvas: vi.fn(() => ({})), exists: vi.fn(() => false), remove: vi.fn() }
+    const scene = { textures, add: { image: vi.fn(() => sprite) } }
+    const renderer = new EditorGroundOverview(scene as unknown as Phaser.Scene)
+    const calls = vi.mocked(getEnvironmentTileImage).mock.calls.length
+    renderer.render({ ...view, zoom: 1 }, 'grass', false, undefined, { canvas: snow, worldSize: SNOW_REPEAT_WORLD_SIZE })
+    expect(textures.addCanvas).toHaveBeenCalledExactlyOnceWith(expect.any(String), snow)
+    expect(getEnvironmentTileImage).toHaveBeenCalledTimes(calls)
+    expect(sprite.setDisplaySize).toHaveBeenCalledWith(512, 512)
+    renderer.render({ ...view, zoom: 1 }, 'desert', false, undefined, { canvas: snow, worldSize: SNOW_REPEAT_WORLD_SIZE })
+    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    renderer.destroy()
   })
 
   it('composites base and overlays once per material and reuses ordinary images within a zoom band', () => {

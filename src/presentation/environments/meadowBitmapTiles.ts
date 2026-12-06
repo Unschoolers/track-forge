@@ -4,7 +4,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from './groundTexture'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
-import { createArtCanvas, getEnvironmentBitmapArt, getSnowDepositArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { createArtCanvas, getEnvironmentBitmapArt, getSnowGroundArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
 import { buildTerrainPresentation, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import { paintHarborOilSlicks } from './harborOilSlicks'
@@ -16,7 +16,7 @@ import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
 import { bridgePaintCommands, paintBridgeCanvas } from './bridgeMaterials'
 import { elevationLevelForHeight, elevationMaterialForLevel, groupElevationFaces } from './elevationMaterials'
-import { applyMaterial } from '@/presentation/surfaceMaterial'
+import { paintSnowGroundTile } from './snowGround'
 import { HILL_FIELD_PADDING, HILL_FIELD_STEP, hillMaterialWeights, smoothHillField } from './hillMaterialField'
 
 export const BITMAP_TILE_LIMIT = 48
@@ -550,16 +550,6 @@ function bankStroke(context: CanvasRenderingContext2D, items: readonly TerrainBi
 /** Rasterize only the padded tile's geometry at a bounded, world-aligned
  * resolution. The result is reused for the material and directional lighting
  * masks, not sampled during gameplay. */
-function paintHillSnow(context: CanvasRenderingContext2D, tile: GroundTile, night: boolean, opacity: number): void {
-  context.save()
-  try {
-    context.globalAlpha *= opacity
-    applyMaterial(context, 'snow', { x: tile.x * TILE, y: tile.y * TILE, width: TILE, height: TILE }, {
-      night, surface: 'ground', snowImage: getSnowDepositArt(), seed: Math.imul(tile.x, 73856093) ^ Math.imul(tile.y, 19349663),
-    })
-  } finally { context.restore() }
-}
-
 function paintHillBitmap(
   target: CanvasRenderingContext2D,
   faces: readonly ElevationFace[],
@@ -648,28 +638,31 @@ function paintHillBitmap(
     }
     worldTransform(hill.context)
     hill.context.clearRect(left, top, TILE, TILE)
-    hill.context.fillStyle = repeatPattern(hill.context, material.plateau)
-    hill.context.fillRect(left, top, TILE, TILE)
-    hill.context.fillStyle = shading.plateauGlaze
-    hill.context.fillRect(left, top, TILE, TILE)
+    if (snow) {
+      // One opaque, world-aligned material on both plateau and slope. The
+      // canonical elevation lighting below still distinguishes both levels.
+      paintSnowGroundTile(hill.context, getSnowGroundArt(night), tile)
+    } else {
+      hill.context.fillStyle = repeatPattern(hill.context, material.plateau)
+      hill.context.fillRect(left, top, TILE, TILE)
+      hill.context.fillStyle = shading.plateauGlaze
+      hill.context.fillRect(left, top, TILE, TILE)
 
-    if (snow) paintHillSnow(hill.context, tile, night, 1)
-
-    worldTransform(rock.context)
-    rock.context.clearRect(left, top, TILE, TILE)
-    rock.context.fillStyle = repeatPattern(rock.context, material.slope)
-    rock.context.fillRect(left, top, TILE, TILE)
-    if (snow) paintHillSnow(rock.context, tile, night, .55)
-    writeMask('rock')
-    rock.context.globalCompositeOperation = 'destination-in'
-    drawField(rock.context)
-    rock.context.globalCompositeOperation = 'source-over'
-    hill.context.drawImage(rock.canvas, left, top, TILE, TILE)
+      worldTransform(rock.context)
+      rock.context.clearRect(left, top, TILE, TILE)
+      rock.context.fillStyle = repeatPattern(rock.context, material.slope)
+      rock.context.fillRect(left, top, TILE, TILE)
+      writeMask('rock')
+      rock.context.globalCompositeOperation = 'destination-in'
+      drawField(rock.context)
+      rock.context.globalCompositeOperation = 'source-over'
+      hill.context.drawImage(rock.canvas, left, top, TILE, TILE)
+    }
 
     // Level two reuses the highest authored texture, with a subtle baked
     // warm shadow to keep its greater height readable in every environment.
     if (level > 1) {
-      hill.context.fillStyle = 'rgba(20,18,14,0.16)'
+      hill.context.fillStyle = snow ? 'rgba(30,45,65,0.16)' : 'rgba(20,18,14,0.16)'
       hill.context.fillRect(left, top, TILE, TILE)
     }
 
