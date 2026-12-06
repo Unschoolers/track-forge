@@ -1,8 +1,8 @@
 import type Phaser from 'phaser'
-import snowUrl from '@/assets/weather/snow-deposits.png?url&no-inline'
+import snowUrl from '@/assets/weather/snow-piles.webp?url&no-inline'
 import type { WeatherId } from '@/domain/race/weather'
 
-const SNOW_DEPOSITS = 'weather-snow-deposits'
+const SNOW_DEPOSITS = 'weather-snow-piles-v2'
 
 export function preloadSnowDeposits(scene: Phaser.Scene, weather: WeatherId | undefined): void {
   if (weather === 'snowstorm' && !scene.textures.exists(SNOW_DEPOSITS)) scene.load.image(SNOW_DEPOSITS, snowUrl)

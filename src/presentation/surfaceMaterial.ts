@@ -96,16 +96,20 @@ function paintSnowBase(context: CanvasRenderingContext2D, patch: MaterialPatch, 
  * is the only layer touching an edge, regardless of the selected variant. */
 export function groundSnowDetail(area: MaterialArea, options: MaterialOptions): readonly MaterialPatch[] {
   const patches = [
-    ...groundSnowBanks(area, options.seed),
+    ...groundSnowBanks(area, options.seed).map(patch => ({
+      ...patch, radiusX: patch.radiusX * .7, radiusY: patch.radiusY * .7,
+    })),
     ...materialPatches(area, options).map(patch => ({
       ...patch, radiusX: patch.radiusX * .9, radiusY: patch.radiusY * .9,
     })),
   ]
   return patches.flatMap(patch => {
-    const radius = Math.hypot(patch.radiusX, patch.radiusY) + 2
+    // Preserve the aspect ratio of the square atlas cells instead of flattening heaps.
+    const halfSize = Math.sqrt(patch.radiusX * patch.radiusY)
+    const radius = Math.SQRT2 * halfSize + 2
     if (area.width <= radius * 2 || area.height <= radius * 2) return []
     return [{
-      ...patch,
+      ...patch, radiusX: halfSize, radiusY: halfSize,
       x: Math.max(area.x + radius, Math.min(area.x + area.width - radius, patch.x)),
       y: Math.max(area.y + radius, Math.min(area.y + area.height - radius, patch.y)),
     }]
@@ -124,12 +128,9 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     context.translate(-cx, -cy)
     context.globalAlpha *= transform.opacity
   }
-  // Four separate authored deposits in the supplied 1254px atlas. Crop each
-  // quadrant with its transparent gutter to avoid sampling neighboring shapes.
-  const cells = [
-    [0, 90, 620, 520], [620, 90, 634, 520],
-    [0, 750, 630, 380], [700, 750, 500, 380],
-  ] as const
+  // The cleaned 512px atlas contains sixteen padded 128px square cells.
+  const cellSize = 128
+  const variantOffset = (options.seed ?? 0) >>> 0
   const ground = options.surface === 'ground'
   const road = options.surface === 'road'
   const patches = ground ? groundSnowDetail(area, options) : materialPatches(area, options)
@@ -143,14 +144,15 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     else if (road) paintSnowBase(context, patch, options.night, .10, .85, .85)
   }
   for (const [index, patch] of patches.entries()) {
-    const [x, y, width, height] = cells[index % cells.length]!
+    const cell = (index + variantOffset) % 16
+    const x = cell % 4 * cellSize
+    const y = Math.floor(cell / 4) * cellSize
     context.save()
     context.translate(patch.x, patch.y)
     context.rotate(patch.angle)
     context.globalAlpha *= patch.opacity * (options.night ? .7 : 1) * (ground ? 1 : road ? .85 : 1)
-    const radiusX = patch.radiusX * (road ? .85 : 1)
-    const radiusY = patch.radiusY * (road ? .85 : 1)
-    context.drawImage(options.snowImage, x, y, width, height, -radiusX, -radiusY, radiusX * 2, radiusY * 2)
+    const radius = Math.sqrt(patch.radiusX * patch.radiusY) * (road ? .85 : 1)
+    context.drawImage(options.snowImage, x, y, cellSize, cellSize, -radius, -radius, radius * 2, radius * 2)
     context.restore()
   }
 }
