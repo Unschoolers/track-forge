@@ -32,6 +32,7 @@ import { createQuestsModal } from '@/ui/modals/questsModal'
 import { createHomeScreen, updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createInboxModal } from '@/ui/modals/inboxModal'
 import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
+import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
 import { createRaceHud } from '@/ui/screens/raceHud'
@@ -287,7 +288,7 @@ export class DomUiHost implements UiHost {
     return saveJsonFile({ filename: `trackforge-nearby-${timestamp}.json`, content: JSON.stringify(report, null, 2) })
   }
 
-  private openTrackShare(track: Track, challengeOverride?: CreatorGhostChallenge): void {
+  private openTrackShare(track: Track, challengeOverride?: CreatorGhostChallenge, friendId?: string): void {
     if (isSeededTrack(track)) {
       this.showRaceExportNotice('Built-in tracks are already available to every player.')
       return
@@ -299,7 +300,7 @@ export class DomUiHost implements UiHost {
       laps: track.routeKind === 'point-to-point' ? 1 : current.preferences.raceLaps ?? 2,
     }
     const challenge = challengeOverride ?? this.creatorGhostForTrack(track, setup)
-    this.controller.dispatch({ type: 'open-track-share', track, challenge })
+    this.controller.dispatch({ type: 'open-track-share', track, challenge, friendId })
   }
 
   private creatorGhostForTrack(track: Track, preferred?: { car: CarId; difficulty: DifficultyId; laps: number }): CreatorGhostChallenge | undefined {
@@ -489,6 +490,7 @@ export class DomUiHost implements UiHost {
             resumeCup: () => this.controller.dispatch({ type: 'resume-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
             inbox: this.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => this.controller.dispatch({ type: 'open-inbox' }) : undefined,
+            friends: this.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => this.controller.dispatch({ type: 'open-friends' }) : undefined,
             unreadInbox: this.inboxIndicator.unread,
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             options: () =>
@@ -757,6 +759,7 @@ export class DomUiHost implements UiHost {
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
       case 'inbox': return this.renderInboxOverlay(close)
+      case 'friends': return this.renderFriendsOverlay(close)
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
@@ -803,6 +806,25 @@ export class DomUiHost implements UiHost {
       ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
       changed: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
+    }, close)
+    this.overlayCleanup = modal.dispose
+    return modal.element
+  }
+
+  private renderFriendsOverlay(close: () => void): HTMLElement {
+    const cloud = this.runtime.cloudProgress
+    const account = cloud?.snapshot()
+    if (!cloud?.friends || !cloud.findFriend || !cloud.requestFriend || !cloud.actOnFriend || !account?.friendsAllowed)
+      return createModalFrame('Friends', 'Connect your account to see friends.', close).overlay
+    const epoch = cloud.accountEpoch?.()
+    const track = this.controller.snapshot().currentTrack
+    const ghost = account.trackChallengesAllowed && track && !isSeededTrack(track) ? this.creatorGhostForTrack(track) : undefined
+    const modal = createFriendsModal({
+      list: cloud.friends.bind(cloud), find: cloud.findFriend.bind(cloud), request: cloud.requestFriend.bind(cloud),
+      act: cloud.actOnFriend.bind(cloud),
+      current: () => this.mounted && this.controller.snapshot().overlay.type === 'friends' &&
+        cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
+      ...(track && ghost ? { challenge: (friend) => this.openTrackShare(track, ghost, friend.id) } : {}),
     }, close)
     this.overlayCleanup = modal.dispose
     return modal.element
@@ -898,7 +920,7 @@ export class DomUiHost implements UiHost {
   private appendFriendChallenge(body: HTMLElement, overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>): void {
     const cloud = this.runtime.cloudProgress
     const account = cloud?.snapshot()
-    if (!cloud?.sendTrackChallenge || !account?.trackChallengesAllowed) return
+    if (!cloud?.sendTrackChallenge || !cloud.friends || !account?.trackChallengesAllowed || !account.friendsAllowed) return
     if (!overlay.challenge) {
       body.append(element('p', 'modal-subtitle', 'Finish a race to save your own ghost before sending a friend challenge.'))
       return
@@ -906,6 +928,8 @@ export class DomUiHost implements UiHost {
     const epoch = cloud.accountEpoch?.()
     const sender = createTrackChallengeSender(overlay.track, overlay.challenge, {
       send: cloud.sendTrackChallenge.bind(cloud),
+      list: cloud.friends.bind(cloud),
+      selectedId: overlay.friendId,
       current: () => this.mounted && this.controller.snapshot().overlay === overlay &&
         cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
     })
