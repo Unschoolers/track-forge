@@ -44,6 +44,16 @@ it.each(['rain', 'snow'] as const)('%s emits at incoming viewport boundaries, fr
   rain.render(camera, 1, 0, 0)
   const seeded = pools.map(pool => pool.emit.mock.calls.length)
   expect(seeded.every(count => count > 0)).toBe(true)
+  if (kind === 'snow') {
+    for (const config of configs) {
+      expect(config.deathZone).toMatchObject({ type: 'onEnter' })
+      const zone = config.deathZone as { source: { contains(x: number, y: number): boolean } }
+      expect(zone.source.contains(0, 0)).toBe(false)
+      expect(zone.source.contains(-408, 0)).toBe(false)
+      expect(zone.source.contains(409, 0)).toBe(true)
+      expect(zone.source.contains(0, 209)).toBe(true)
+    }
+  } else expect(configs.every(config => config.deathZone === undefined)).toBe(true)
   rain.render(camera, 1, 0, 0)
   expect(pools.map(pool => pool.emit.mock.calls.length)).toEqual(seeded)
   rain.render(camera, 1, 1, .1)

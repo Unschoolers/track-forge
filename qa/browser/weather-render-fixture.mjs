@@ -3,6 +3,7 @@
 import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
 import { FallingPrecipitation } from '../../src/phaser/rendering/fallingRain.ts'
+import { createSnowTrackSurface } from '../../src/phaser/rendering/snowTrackSurface.ts'
 import { applyMaterial } from '../../src/presentation/surfaceMaterial.ts'
 import { PuddleSpray, WheelMaterialSpray } from '../../src/phaser/rendering/puddleSpray.ts'
 import { buildTrackGeometry } from '../../src/domain/track/trackGeometry.ts'
@@ -154,6 +155,27 @@ function verifySnowBase(snowImage) {
   return { propSnow, propTransparent, groundSnow, actualGroundSnow, texturedGroundPixels, snowEdgesMatch: new Set(edges).size === 1 }
 }
 
+function makeSnowTrackFixture(scene) {
+  const origin = { x: 0, y: 0 }
+  const fresh = createSnowTrackSurface(scene, 'test-snow-fresh', 32, 32, origin, false)
+  const stale = { from: { x: 4, y: 5 }, to: { x: 28, y: 5 }, width: 3, strength: .45 }
+  fresh.paint(stale)
+  fresh.flush()
+  fresh.release()
+  const reused = createSnowTrackSurface(scene, 'test-snow-reused', 32, 32, origin, false)
+  const faded = createSnowTrackSurface(scene, 'test-snow-faded', 32, 32, origin, false)
+  const segment = { from: { x: 4, y: 16 }, to: { x: 28, y: 16 }, width: 4, strength: .45 }
+  reused.paint(segment)
+  reused.flush()
+  faded.paint(segment)
+  faded.fade()
+  faded.flush()
+  scene.add.graphics().setDepth(100).fillStyle(0x000000).fillRect(0, 0, 64, 32)
+  const first = scene.add.image(0, 0, reused.key).setOrigin(0).setDepth(101)
+  const second = scene.add.image(32, 0, faded.key).setOrigin(0).setDepth(101)
+  return () => { first.destroy(); second.destroy(); reused.release(); faded.release() }
+}
+
 export async function verifyStormRendering() {
   const snowImage = new Image()
   snowImage.src = '/src/assets/weather/snow-piles.webp'
@@ -181,10 +203,14 @@ export async function verifyStormRendering() {
                   set('light0', [100, 40, 39, -.95])
                 },
               }, 100, 100, 200, 200, ['test-road-mask', 'test-road-normals', 'test-scenery-reflection'])
+              const releaseSnowTracks = makeSnowTrackFixture(this)
               this.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
                 try {
                   const gl = this.game.renderer.gl
                   const result = {
+                    snowTrailFresh: sample(gl, 16, 16),
+                    snowTrailFaded: sample(gl, 48, 16),
+                    snowTrailCleared: sample(gl, 16, 5),
                     near: sample(gl, 100, 40),
                     scenery: sample(gl, 40, 40),
                     sceneryMirror: sample(gl, 40, 160),
@@ -195,6 +221,7 @@ export async function verifyStormRendering() {
                     ...verifySurfaceMaterials(snowImage),
                     ...verifySnowBase(snowImage),
                   }
+                  releaseSnowTracks()
                   resolve(result)
                 } catch (error) { reject(error) }
               })
