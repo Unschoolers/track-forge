@@ -144,6 +144,9 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
     await page.setViewportSize(originalViewport)
   })
   await test.step("Native concurrent touch", async () => {
+    const wheel = page.locator('[data-race-steering]')
+    await expect(wheel).toBeVisible()
+    await expect(wheel.locator('.steering-wheel-dot')).toBeVisible()
     const canvas = await page.locator('#game-container canvas').boundingBox()
     const brake = await page.getByRole('button', { name: 'Brake', exact: true }).boundingBox()
     expect(canvas).not.toBeNull()
@@ -160,6 +163,7 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
       await touch(cdp, 'touchMove', [steering])
       await expect.poll(async () => (await telemetry(page)).controls).toMatchObject({ braking: true })
       await expect.poll(async () => (await telemetry(page)).controls.steering).toBeGreaterThan(0.5)
+      await expect.poll(async () => Number(await wheel.getAttribute('aria-valuenow'))).toBeGreaterThan(0.5)
       steering = contact(1, first.x - 40, y)
       await touch(cdp, 'touchMove', [steering])
       await expect.poll(async () => (await telemetry(page)).controls.steering).toBeLessThan(-0.5)
@@ -183,6 +187,7 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
       // Lift steering, then regrab while Brake remains down.
       await touch(cdp, 'touchEnd', [steering])
       await expect.poll(async () => (await telemetry(page)).controls.steering).toBe(0)
+      await expect(wheel).toHaveAttribute('aria-valuenow', '0.00')
       expect((await telemetry(page)).controls.braking).toBe(true)
       const regrab = contact(3, first.x + 10, y)
       await touch(cdp, 'touchStart', [regrab])
