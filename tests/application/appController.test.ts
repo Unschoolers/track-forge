@@ -52,11 +52,11 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId } = {}) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId; displayName?: string } = {}) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
-    load: () => preferences,
+    load: () => ({ ...preferences, ...(options.displayName ? { displayName: options.displayName } : {}) }),
     save: vi.fn(() => true),
   }
   const scoreStore: ScoreStore = {
@@ -2838,5 +2838,54 @@ it('does not change a connected local name when the cloud reservation conflicts'
     expect(controller.snapshot().preferences.displayName).toBe(before)
     expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Taken Name' })
     expect(preferencesStore.save).not.toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Taken Name' }))
+  } finally { controller.destroy() }
+})
+
+it('claims an existing local player name on Home entry without prompting or changing it', async () => {
+  const ensurePlayerName = vi.fn(async () => 'Fwenk')
+  const cloud = { snapshot: () => ({ userId: '111' }), ensurePlayerName } as unknown as CloudProgressPort
+  const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, { displayName: 'Fwenk' })
+  try {
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledExactlyOnceWith('Fwenk'))
+    await Promise.resolve()
+    expect(controller.snapshot().overlay.type).toBe('none')
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'close-overlay' })
+    await Promise.resolve()
+    expect(ensurePlayerName).toHaveBeenCalledTimes(1)
+  } finally { controller.destroy() }
+})
+
+it('prompts an already signed-in player only when their local name conflicts', async () => {
+  const ensurePlayerName = vi.fn(async () => { throw new CloudHttpError('conflict', 409) })
+  const cloud = { snapshot: () => ({ userId: '111' }), ensurePlayerName } as unknown as CloudProgressPort
+  const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, { displayName: 'Fwenk' })
+  try {
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(controller.snapshot().overlay).toMatchObject({ type: 'player-name', draft: 'Fwenk' }))
+    expect(controller.snapshot().notice).toContain('already taken')
+    expect(preferencesStore.save).not.toHaveBeenCalled()
+  } finally { controller.destroy() }
+})
+
+it('does not apply a previous account name after an account switch', async () => {
+  let owner = '111'
+  let finish: (name: string) => void = () => undefined
+  const ensurePlayerName = vi.fn().mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve })).mockResolvedValue('Fwenk')
+  const cloud = { snapshot: () => ({ userId: owner }), ensurePlayerName } as unknown as CloudProgressPort
+  const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, { displayName: 'Fwenk' })
+  try {
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledTimes(1))
+    owner = '222'
+    finish('Previous Account')
+    await vi.waitFor(() => expect(ensurePlayerName).toHaveBeenCalledTimes(2))
+    expect(controller.snapshot().preferences.displayName).toBe('Fwenk')
+    expect(preferencesStore.save).not.toHaveBeenCalled()
   } finally { controller.destroy() }
 })
