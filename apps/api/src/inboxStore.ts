@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { decodePaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../src/domain/progression/racerCards.js'
@@ -7,10 +7,13 @@ import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
-import { readProgress } from './repository.js'
+import { readProgress, readPaintTransaction, changeProgressWithReceipt } from './repository.js'
+import { activeAnnouncements, liveAnnouncement } from './adminInboxStore.js'
+import { addRandomCans, featuredPaintCar, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { periodIds } from '../../../src/domain/progression/quests.js'
 
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
-type StoredMessage = InboxMessage & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
+type StoredMessage = Omit<InboxMessage, 'event'> & { event?: InboxEvent; broadcastId?: string } & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
 
 function ttl(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / 1000))
@@ -70,26 +73,30 @@ export async function reconcileInbox(config: ApiConfig, userId: string, now: num
   }
 }
 
-export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string): Promise<InboxPage> {
+export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false): Promise<InboxPage> {
   // Only reconcile on the first page, not on every pagination request.
   if (!before) await reconcileInbox(config, userId, now)
   const inbox = cosmosContainer(config, 'inbox')
-  const parameters = [{ name: '@now', value: now }]
+  const active = announcements ? await activeAnnouncements(config, now) : new Map<string, Extract<InboxEvent, { kind: 'admin-announcement' }>>()
+  const filter = ' AND (NOT IS_DEFINED(c.broadcastId) OR ARRAY_CONTAINS(@active, c.broadcastId))'
+  const parameters = [{ name: '@now', value: now }, { name: '@active', value: [...active.keys()] }]
   const [page, unread] = await Promise.all([
     withCosmosRetry(() => inbox.items.query<StoredMessage>({
-      query: 'SELECT TOP 21 * FROM c WHERE c.expiresAt > @now' + (before ? ' AND c.id < @before' : '') + ' ORDER BY c.id DESC',
+      query: 'SELECT TOP 21 * FROM c WHERE c.expiresAt > @now' + filter + (before ? ' AND c.id < @before' : '') + ' ORDER BY c.id DESC',
       parameters: [...parameters, ...(before ? [{ name: '@before', value: before }] : [])],
     }, { partitionKey: userId, maxItemCount: 21 }).fetchAll()),
     withCosmosRetry(() => inbox.items.query<{ id: string }>({
-      query: 'SELECT TOP 8 c.id FROM c WHERE c.expiresAt > @now AND IS_NULL(c.readAt)',
+      query: 'SELECT TOP 8 c.id FROM c WHERE c.expiresAt > @now AND IS_NULL(c.readAt)' + filter,
       parameters,
     }, { partitionKey: userId, maxItemCount: 8 }).fetchAll()),
   ])
-  const items = page.resources.slice(0, INBOX_PAGE_SIZE).map(row => {
-    const message = decodeInboxMessage(row)
+  const items = await Promise.all(page.resources.slice(0, INBOX_PAGE_SIZE).map(async row => {
+    const event = row.broadcastId ? active.get(row.broadcastId) : row.event
+    const claimed = event?.kind === 'admin-announcement' && event.sprayCans > 0 ? await readPaintTransaction(config, userId, 'paint:inbox:' + event.announcementId) : null
+    const message = decodeInboxMessage({ ...row, event: event?.kind === 'admin-announcement' ? { ...event, claimed: Boolean(claimed) } : event })
     if (!message || row.userId !== userId || row.schemaVersion !== 1) throw new Error('Invalid inbox message.')
     return message
-  })
+  }))
   const last = items.at(-1)
   return { items, unread: Math.min(8, unread.resources.length), ...(page.resources.length > INBOX_PAGE_SIZE && last ? { nextBefore: last.id } : {}) }
 }
@@ -100,7 +107,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
     try {
       const { resource: row } = await withCosmosRetry(() => item.read<StoredMessage>())
       if (!row || row.expiresAt <= now) return
-      if (!decodeInboxMessage(row) || row.userId !== userId || row.id !== id || row.schemaVersion !== 1 || !row._etag) throw new Error('Invalid inbox message.')
+      if ((!row.broadcastId && !decodeInboxMessage(row)) || row.userId !== userId || row.id !== id || row.schemaVersion !== 1 || !row._etag) throw new Error('Invalid inbox message.')
       if (row.readAt !== null) return
       // Cosmos TTL is relative to the last modification. Preserve absolute expiry.
       const { _etag, ...document } = row
@@ -114,4 +121,25 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
     }
   }
   throw new HttpError(409, 'Inbox changed. Refresh and retry.')
+}
+
+/** The receipt and wallet projection commit in the same player partition.
+ * Retraction stops new authorizations; claims already authorized may finish. */
+export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<void> {
+  const item = cosmosContainer(config, 'inbox').item(id, userId)
+  let row: StoredMessage | undefined
+  try { row = (await withCosmosRetry(() => item.read<StoredMessage>())).resource }
+  catch (error) { if (!isNotFoundError(error)) throw error }
+  if (!row || row.userId !== userId || row.id !== id || row.kind !== 'inbox-message' ||
+      row.schemaVersion !== 1 || !row.broadcastId || row.expiresAt <= now) throw new HttpError(404, 'Gift unavailable.')
+  const sourceId = 'inbox:' + row.broadcastId
+  if (await readPaintTransaction(config, userId, 'paint:' + sourceId)) return
+  const announcement = await liveAnnouncement(config, row.broadcastId, now)
+  if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(409, 'Gift no longer available.')
+  const count = announcement.sprayCans
+  await changeProgressWithReceipt(config, userId, current => {
+    if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.')
+    const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32, featuredPaintCar(periodIds(now).weekly))
+    return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
+  }, { type: 'inbox-gift', sourceId }, now)
 }
