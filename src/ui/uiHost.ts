@@ -31,6 +31,7 @@ import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
 import { createHomeScreen, updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createInboxModal } from '@/ui/modals/inboxModal'
+import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
 import { createRaceHud } from '@/ui/screens/raceHud'
@@ -71,6 +72,7 @@ export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
   importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void>
+  importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void>
   persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
@@ -793,6 +795,12 @@ export class DomUiHost implements UiHost {
     const modal = createInboxModal({
       list, read, current,
       ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
+      ...(cloud.downloadTrackChallenge && this.controller.importInboxChallenge ? { openChallenge: async (id, revision, signal) => {
+        const content = await cloud.downloadTrackChallenge!(id, revision, signal)
+        if (current() && !signal.aborted) await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted)
+      } } : {}),
+      ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
+      ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
       changed: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
     }, close)
@@ -873,7 +881,7 @@ export class DomUiHost implements UiHost {
     frame.body.append(element('p', 'modal-subtitle', ghost
       ? `Ghost included · ${CAR_SPECS[ghost.car].name} · ${formatRaceTime(ghost.time)} · ${ghost.laps} ${ghost.laps === 1 ? 'lap' : 'laps'}`
       : 'No saved ghost for this track and race setup.'))
-    frame.body.append(element('p', 'modal-subtitle', 'Both options include a signed, read-only track file.'))
+    frame.body.append(element('p', 'modal-subtitle', 'Sharing includes a signed, read-only track file.'))
     const send = button('NEARBY', 'share-nearby', () =>
       this.controller.dispatch({ type: 'send-nearby-track', track, challenge }), 'button button-primary')
     send.disabled = !nearby || nearby.snapshot().phase !== 'idle'
@@ -883,9 +891,28 @@ export class DomUiHost implements UiHost {
       close()
       void this.shareTrackChallenge(track, challenge)
     }, 'button'))
+    this.appendFriendChallenge(frame.body, overlay)
     frame.footer.append(button('CANCEL', 'share-cancel', close, 'button'))
     return frame.overlay
   }
+  private appendFriendChallenge(body: HTMLElement, overlay: Extract<AppSnapshot['overlay'], { type: 'track-share' }>): void {
+    const cloud = this.runtime.cloudProgress
+    const account = cloud?.snapshot()
+    if (!cloud?.sendTrackChallenge || !account?.trackChallengesAllowed) return
+    if (!overlay.challenge) {
+      body.append(element('p', 'modal-subtitle', 'Finish a race to save your own ghost before sending a friend challenge.'))
+      return
+    }
+    const epoch = cloud.accountEpoch?.()
+    const sender = createTrackChallengeSender(overlay.track, overlay.challenge, {
+      send: cloud.sendTrackChallenge.bind(cloud),
+      current: () => this.mounted && this.controller.snapshot().overlay === overlay &&
+        cloud.snapshot()?.userId === account.userId && cloud.accountEpoch?.() === epoch,
+    })
+    this.overlayCleanup = sender.dispose
+    body.append(sender.element)
+  }
+
   private renderTrackMarketOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     this.marketAccount = this.runtime.cloudProgress?.snapshot()?.userId
     this.marketEpoch = this.runtime.cloudProgress?.accountEpoch?.()

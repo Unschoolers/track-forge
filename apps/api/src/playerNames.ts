@@ -37,6 +37,19 @@ export async function registeredPlayerName(config: ApiConfig, owner: string): Pr
   return (await readOwner(config, owner))?.name ?? null
 }
 
+/** Exact registered-name lookup for an authenticated private challenge.
+ * Never expose the returned account ID to the calling client. */
+export async function resolveChallengeRecipient(config: ApiConfig, raw: unknown): Promise<string | null> {
+  const name = validName(raw)
+  const key = nameId(name)
+  const reservation = await read<Reservation>(config, key)
+  validateReservation(reservation, key)
+  if (!reservation) return null
+  const owner = await readOwner(config, reservation.owner)
+  // A concurrent rename may invalidate the first point read.
+  return owner && nameId(owner.name) === key ? owner.owner : null
+}
+
 async function reserveAttempt(config: ApiConfig, owner: string, name: string, key: string,
   current: Owner | null): Promise<boolean> {
   const sameKey = current !== null && nameId(current.name) === key

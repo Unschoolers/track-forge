@@ -1,0 +1,27 @@
+import { MAX_CREATOR_GHOST_SECONDS } from '../track/creatorGhostChallenge.js'
+import { normalizeDisplayName } from '../track/trackCreator.js'
+
+/** Inbox metadata only: the signed course and replay are downloaded on explicit request. */
+export interface TrackChallengeEvent {
+  readonly kind: 'track-challenge'
+  readonly sender: string
+  readonly senderKey: string
+  readonly trackName: string
+  readonly revision: string
+  readonly targetTime: number
+}
+
+const hash = /^[a-f0-9]{64}$/
+
+export function decodeTrackChallengeEvent(value: unknown): TrackChallengeEvent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  if (v.kind !== 'track-challenge' || typeof v.sender !== 'string' || normalizeDisplayName(v.sender) !== v.sender ||
+      typeof v.senderKey !== 'string' || !hash.test(v.senderKey) ||
+      typeof v.trackName !== 'string' || !v.trackName.trim() || v.trackName.length > 128 ||
+      typeof v.revision !== 'string' || !hash.test(v.revision) ||
+      typeof v.targetTime !== 'number' || !Number.isFinite(v.targetTime) || v.targetTime <= 0 ||
+      v.targetTime > MAX_CREATOR_GHOST_SECONDS) return null
+  return { kind: v.kind, sender: v.sender, senderKey: v.senderKey, trackName: v.trackName,
+    revision: v.revision, targetTime: v.targetTime }
+}

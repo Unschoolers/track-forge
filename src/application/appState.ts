@@ -49,7 +49,7 @@ export type OverlayReturn =
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
 
 type TrackMarketOverlay = { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' | 'race-library' }
-export type RaceSetupReturn = { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay
+export type RaceSetupReturn = { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay | { readonly type: 'inbox' }
 export type RaceSetupOverlay = { readonly type: 'race-setup'; readonly returnTo?: RaceSetupReturn }
 
 export type OptionsOverlay = {

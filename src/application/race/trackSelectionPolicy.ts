@@ -29,7 +29,7 @@ export function decideTrackSelection(input: {
 
 /** Solo setup retains only non-default entry points, without a generic modal stack. */
 export function raceSetupFromSelection(origin: AppOverlay): RaceSetupOverlay {
-  if (origin.type === 'track-market') return { type: 'race-setup', returnTo: origin }
+  if (origin.type === 'track-market' || origin.type === 'inbox') return { type: 'race-setup', returnTo: origin }
   if (origin.type === 'track-library' && origin.purpose === 'edit') {
     return { type: 'race-setup', returnTo: { type: 'track-library', purpose: 'edit' } }
   }

@@ -1,0 +1,26 @@
+import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
+import { encodeContent, ensureDocumentFits } from './compressedContent.js'
+import { HttpError } from './http.js'
+import { validatePublication } from './publicationValidation.js'
+import { creatorSafetyKey } from './publicContentSafety.js'
+import { MAX_TRACK_BYTES, MAX_TRACK_CHARS } from './trackBackup.js'
+
+/** No caller-supplied display name, target time or revision is trusted.
+ * The signature proves content integrity, not a verified competitive result. */
+export async function prepareTrackChallenge(senderId: string, senderName: string, content: string,
+  validate: typeof validatePublication = validatePublication) {
+  if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES)
+    throw new HttpError(413, 'Track challenge is too large.')
+  const validation = await validate(content)
+  if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified)
+    throw new HttpError(400, 'A race-ready signed track with a saved ghost is required.')
+  const event: TrackChallengeEvent | null = decodeTrackChallengeEvent({
+    kind: 'track-challenge', sender: senderName, senderKey: creatorSafetyKey(senderId),
+    trackName: validation.track.name.trim().slice(0, 128), revision: validation.revision,
+    targetTime: validation.track.creatorChallenge?.time,
+  })
+  if (!event) throw new HttpError(400, 'Invalid track challenge metadata.')
+  const prepared = { event, payload: encodeContent(content, MAX_TRACK_BYTES) }
+  ensureDocumentFits(prepared)
+  return prepared
+}

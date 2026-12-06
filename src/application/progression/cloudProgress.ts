@@ -1,6 +1,6 @@
 import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
-import { decodeInboxPage, type InboxPage } from '@/domain/progression/inbox'
+import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -37,6 +37,7 @@ export interface CloudAccount {
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
   readonly inboxAllowed?: boolean
+  readonly trackChallengesAllowed?: boolean
   readonly accountDeletionAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
@@ -203,6 +204,10 @@ export interface CloudProgressPort {
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   inbox?(before?: string, signal?: AbortSignal): Promise<InboxPage>
+  sendTrackChallenge?(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void>
+  downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
+  blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
+  reportChallengeSender?(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void>
   claimInboxGift?(id: string, signal?: AbortSignal): Promise<void>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
@@ -684,10 +689,45 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async inbox(before?: string, signal?: AbortSignal): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
+    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
+    }, signal)
+  }
+
+  async sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
+    if (!recipient.trim() || recipient.length > 24 || policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Enter a player name and accept the community rules.')
+    validatePublicTrackContent(content)
+    await this.trackChallengeMutation('inbox/challenges', { recipient, content, policyVersion }, signal)
+  }
+
+  async downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> {
+    if (!this.account?.trackChallengesAllowed || !inboxId(id) || !isDigest(revision)) throw new Error('Track challenge unavailable.')
+    return this.accountRequest('inbox/challenges/' + encodeURIComponent(id), { method: 'GET' }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || typeof result.content !== 'string') throw new Error('Invalid challenge response.')
+      validatePublicTrackContent(result.content)
+      if (await personalHash(result.content) !== revision) throw new Error('Challenge track changed.')
+      return result.content
+    }, signal)
+  }
+
+  async blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> {
+    if (!inboxId(id)) throw new Error('Invalid challenge.')
+    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id), { action: 'block' }, signal)
+  }
+
+  async reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> {
+    if (!inboxId(id)) throw new Error('Invalid challenge.')
+    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id), { action: 'report', reason }, signal)
+  }
+
+  private async trackChallengeMutation(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+    if (!this.account?.trackChallengesAllowed) throw new Error('Track challenges unavailable.')
+    await this.accountRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || result.accepted !== true) throw new Error('Invalid challenge acknowledgement.')
     }, signal)
   }
 
@@ -944,6 +984,7 @@ function buildCloudAccount(action: string, discover: boolean, { value, userId, p
     ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
     ...(transaction ? { transaction } : {}),
     ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
+    ...('trackChallengesAllowed' in value && value.trackChallengesAllowed === true ? { trackChallengesAllowed: true } : {}),
     ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
     ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
     ...(action !== 'session' && 'rankedRacingAllowed' in value && value.rankedRacingAllowed === true ? { rankedRacingAllowed: true } : {}),

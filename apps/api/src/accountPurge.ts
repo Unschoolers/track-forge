@@ -13,7 +13,7 @@ const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.lead
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
-const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience] as const
+const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience, purgeSentChallenges] as const
 const CUP_STAGE = 1
 const RECORD_STAGE = 2
 
@@ -244,7 +244,7 @@ async function purgePlayerData(context: PurgeContext): Promise<boolean> {
 async function purgeInbox(context: PurgeContext): Promise<boolean> {
   const { inbox, userId, budget } = context
   return drainOwner(inbox, userId, userId, budget, async row => {
-    if (row.userId !== userId || row.kind !== 'inbox-message') throw new Error('Invalid account inbox message.')
+    if (row.userId !== userId || !['inbox-message', 'track-challenge', 'track-challenge-sent', 'track-challenge-quota'].includes(row.kind ?? '')) throw new Error('Invalid account inbox message.')
     await deleteOwned(inbox, row, userId)
   })
 }
@@ -265,6 +265,17 @@ async function purgeAnnouncementAudience(context: PurgeContext): Promise<boolean
       await withCosmosRetry(() => item.replace({ ...document, members: chunk.members.filter(value => value !== member),
         ttl: Math.max(1, Math.ceil((chunk.expiresAt - Date.now()) / 1000)) }, { accessCondition: { type: 'IfMatch', condition: _etag } }))
     } catch (error) { if (!isNotFoundError(error)) throw error }
+  })
+}
+
+/** Only account erasure needs a cross-partition scan; normal inbox operations stay partition-scoped. */
+async function purgeSentChallenges(context: PurgeContext): Promise<boolean> {
+  const { inbox, userId, budget } = context
+  return drainPages(budget, () => query(inbox, 'c.kind = "track-challenge" AND c.owner = @user',
+    [{ name: '@user', value: userId }], { maxItemCount: PAGE_SIZE }), async row => {
+    if (row.kind !== 'track-challenge' || row.owner !== userId || !row.userId || !row.id.startsWith('challenge:'))
+      throw new Error('Invalid sent challenge.')
+    await deleteOwned(inbox, row, row.userId)
   })
 }
 
