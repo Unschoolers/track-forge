@@ -7,6 +7,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { AppSnapshot } from '@/application/appState'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { createCup } from '@/application/race/circuitCup'
 import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
@@ -48,7 +49,8 @@ describe('home screen', () => {
     const cup = vi.fn()
     const options = vi.fn()
     const updates = vi.fn()
-    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates })
+    const garage = vi.fn()
+    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates, garage })
 
     expect(screen.classList.contains('tf-menu')).toBe(true)
     expect(screen.querySelector('[aria-label="Race"] [data-action="race"]')?.classList.contains('tf-menu-action--secondary')).toBe(true)
@@ -59,17 +61,34 @@ describe('home screen', () => {
     expect(raceAgainAction?.querySelector('.home-race-again-label')?.textContent).toBe('Race again')
     expect(raceAgainAction?.querySelector('.home-race-again-track')?.textContent).toBe('City Sprint')
     const navigation = screen.querySelector('nav[aria-label="Main menu"]')
-    expect(navigation?.querySelectorAll(':scope > button')).toHaveLength(6)
-    expect(navigation?.querySelector('[data-action="discover"]')?.textContent).toBe('Discover')
-    expect(navigation?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
+    expect(Array.from(navigation?.querySelectorAll(':scope > button') ?? [], button => button.textContent)).toEqual(['Discover', 'Create', 'Garage'])
+    const play = screen.querySelector('section[aria-label="Play"]')
+    expect(play?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
+    expect(play?.querySelector('[data-action="arcade-cup"]')?.textContent).toBe('Cup')
+    expect(screen.querySelector('header [data-action="options"]')).not.toBeNull()
+    expect(screen.querySelector('header [data-action="open-updates"]')).not.toBeNull()
     expect(navigation?.closest('[data-material]')).toBeNull()
     expect(screen.querySelectorAll('.tf-menu-dock')).toHaveLength(1)
     expect(screen.textContent).toContain(track.name)
 
-    for (const [action, callback] of Object.entries({ race, 'race-again': raceAgain, editor: edit, nearby, discover, 'arcade-cup': cup, options, 'open-updates': updates })) {
+    for (const [action, callback] of Object.entries({ race, 'race-again': raceAgain, editor: edit, nearby, discover, garage, 'arcade-cup': cup, options, 'open-updates': updates })) {
       screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
       expect(callback).toHaveBeenCalledOnce()
     }
+  })
+
+  it('promotes a saved Cup without hiding Race or Race Again', () => {
+    const resumeCup = vi.fn()
+    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), resumeCup }
+    const screen = createHomeScreen({ ...state, cupProgress: { checkpoint: createCup(), bestPlacement: null, lineup: [track.id] } }, actions)
+    const primary = screen.querySelectorAll<HTMLButtonElement>('.tf-menu-action--primary')
+    expect(primary).toHaveLength(1)
+    expect(primary[0]?.dataset.action).toBe('resume-cup')
+    primary[0]?.click()
+    expect(resumeCup).toHaveBeenCalledOnce()
+    expect(screen.querySelector('[data-action="race"]')).not.toBeNull()
+    expect(screen.querySelector('[data-action="race-again"]')).not.toBeNull()
+    expect(createHomeScreen(state, actions).querySelector('[data-action="resume-cup"]')).toBeNull()
   })
 
   it('shows a header trophy only for available quests and marks unredeemed daily or weekly rewards', () => {
