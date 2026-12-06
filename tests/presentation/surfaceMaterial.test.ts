@@ -10,7 +10,8 @@ describe('shared surface weathering', () => {
     expect(drawImage).toHaveBeenCalled()
     expect(vi.mocked(context.fillRect).mock.invocationCallOrder[0]).toBeLessThan(drawImage.mock.invocationCallOrder[0]!)
     expect(drawImage.mock.calls.every(call => call[0] === image)).toBe(true)
-    expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(4)
+    expect(new Set(drawImage.mock.calls.map(call => `${call[1]}:${call[2]}`)).size).toBe(16)
+    expect(drawImage.mock.calls.every(call => call[3] === 128 && call[4] === 128 && call[7] === call[8])).toBe(true)
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
   })
 
@@ -77,6 +78,7 @@ describe('shared surface weathering', () => {
       const patches = groundSnowDetail(area, options)
       expect(patches.length).toBeGreaterThan(0)
       for (const patch of patches) {
+        expect(patch.radiusX).toBeCloseTo(patch.radiusY)
         const radius = Math.hypot(patch.radiusX, patch.radiusY)
         expect(patch.x - radius).toBeGreaterThan(0)
         expect(patch.y - radius).toBeGreaterThan(0)
