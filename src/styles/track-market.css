@@ -65,7 +65,7 @@
 
 .market-safety-actions, .market-safety-panel { display: grid; gap: .4rem; }
 .market-safety-actions { width: 100%; min-width: 0; }
-.market-safety-actions:not(.expanded) { height: 0; }
+.market-safety-actions:not(.expanded) { height: 0; margin-block-start: -.25rem; }
 .track-market-modal .market-card-more { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; }
 .track-market-modal :is(.market-card-save, .market-card-more) { display: grid; place-items: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: var(--menu-control-rounding); }
 .track-market-modal :is(.market-card-save, .market-card-more) svg { width: 1.2rem; height: 1.2rem; }
