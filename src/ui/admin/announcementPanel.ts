@@ -66,7 +66,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
 
   function setBusy(value: boolean) {
     busy = value
-    send.disabled = value || audience === undefined || audience === 0
+    send.disabled = value || (!draftId && (audience === undefined || audience === 0))
     refresh.disabled = value
     title.disabled = body.disabled = cans.disabled = value || Boolean(draftId)
     for (const control of history.querySelectorAll('button')) control.disabled = value
@@ -96,10 +96,10 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     setBusy(true)
     try { await update() }
     catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Unable to load announcements.' }
-    finally { if (current()) setBusy(false) }
+    finally { setBusy(false) }
   }
   async function start() {
-    if (busy || audience === undefined || !title.value.trim() || !body.value.trim() || !cans.value.trim() || !cans.checkValidity()) {
+    if (busy || !current() || audience === undefined || !title.value.trim() || !body.value.trim() || !cans.value.trim() || !cans.checkValidity()) {
       status.textContent = 'Enter a title, message and valid attachment quantity.'
       return
     }
@@ -128,7 +128,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       await update()
     } catch (error) {
       if (current()) status.textContent = (error instanceof Error ? error.message : 'Send failed.') + ' Refresh or resume the same announcement; do not create a duplicate.'
-    } finally { if (current()) setBusy(false) }
+    } finally { setBusy(false) }
   }
   async function retract(item: Announcement) {
     if (busy || !current() || !window.confirm('Delete this announcement for all recipients? Unclaimed gifts disappear. Already claimed cans stay in inventories.')) return
@@ -140,7 +140,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       status.textContent = 'Announcement deleted.'
       await update()
     } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Delete failed.' }
-    finally { if (current()) setBusy(false) }
+    finally { setBusy(false) }
   }
   return { element: panel, refresh: load }
 }
