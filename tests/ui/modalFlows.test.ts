@@ -847,6 +847,7 @@ it('filters built-in circuits independently and opens Discover only from ordinar
   }
   const library = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [ready] }
   const modal = createTrackLibraryModal(library, actions, new TrackGeometryService())
+  modal.querySelector<HTMLButtonElement>('[data-action="library-discovery-toggle"]')?.click()
   modal.querySelector<HTMLButtonElement>('[data-action="library-filter-official"]')?.click()
   expect(captureTrackLibraryViewState(modal).scope).toBe('official')
   expect(modal.querySelector('[data-action="select-race-ready"]')).toBeNull()
