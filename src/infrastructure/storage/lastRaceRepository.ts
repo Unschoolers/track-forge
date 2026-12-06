@@ -1,3 +1,4 @@
+import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isWeatherId } from '@/domain/race/weather'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore, LastRace, LastRaceStore } from '@/application/ports/storage'
@@ -43,7 +44,7 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       const setup = item.setup as Record<string, unknown>
       if (version === 1 && setup.handling !== 'arcade') return null
       const mode = setup.mode
-      if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || (setup.laps !== 1 && setup.laps !== 2 && setup.laps !== 3) ||
+      if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || !isRaceLapCount(setup.laps) ||
           !isSavedRaceMode(mode) || !isLightingMode(setup.lighting)) return null
       if (!isSavedWeather(setup.weather)) return null
       if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
