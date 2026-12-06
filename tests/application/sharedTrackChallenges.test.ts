@@ -13,9 +13,9 @@ const exported = (value: unknown): string =>
   JSON.stringify({ format: 'trackforge-track', formatVersion: 1, track: value })
 
 describe('shareable track challenges', () => {
-  it('round-trips signed creator ghost data while ordinary v1 exports remain track-only', async () => {
+  it.each([1, 10] as const)('round-trips a %s-lap signed creator ghost while ordinary v1 exports remain track-only', async laps => {
     const creatorChallenge: CreatorGhostChallenge = {
-      car: 'red' as const, laps: 1 as const, time: 1,
+      car: 'red' as const, laps, time: 1,
       frames: [
         { t: 0, x: 2, y: 3, angle: 0.2, z: 0, structureRunId: null },
         { t: 1, x: 12, y: 13, angle: 0.3, z: 0, structureRunId: null, cut: true },
