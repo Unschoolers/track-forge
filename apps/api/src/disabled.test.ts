@@ -146,6 +146,19 @@ it('advertises inventory availability only when explicitly enabled without readi
   expect(initializeProgress).not.toHaveBeenCalled()
 })
 
+it('advertises ranked racing only when the existing submission gate is enabled', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
+  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(ensurePaintLedger).mockResolvedValue(null)
+  const request = { method: 'GET', headers: new Headers() } as HttpRequest
+  const context = { error: vi.fn() } as unknown as InvocationContext
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', 'false')
+  expect((await handler('inventory')(request, context)).jsonBody).not.toHaveProperty('rankedRacingAllowed')
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', 'true')
+  expect((await handler('inventory')(request, context)).jsonBody).toHaveProperty('rankedRacingAllowed', true)
+})
+
 it('advertises private sync without accepting offline inventory imports', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
