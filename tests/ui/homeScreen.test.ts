@@ -63,6 +63,8 @@ describe('home screen', () => {
     const navigation = screen.querySelector('nav[aria-label="Main menu"]')
     expect(Array.from(navigation?.querySelectorAll(':scope > button') ?? [], button => button.textContent)).toEqual(['Discover', 'Create', 'Garage'])
     const play = screen.querySelector('section[aria-label="Play"]')
+    expect(play?.getAttribute('data-ui-surface')).toBe('dense')
+    expect(play?.querySelector('[data-ui-surface="glass"]')).toBeNull()
     expect(play?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
     expect(play?.querySelector('[data-action="arcade-cup"]')?.textContent).toBe('Cup')
     expect(screen.querySelector('header [data-action="options"]')).not.toBeNull()
