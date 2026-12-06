@@ -108,18 +108,18 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   heading.append(status)
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
-  const performanceTab = createMenuAction('Performance', 'garage-performance-tab', () => setTab('performance'))
-  const paintTab = createMenuAction('Paint', 'garage-paint-tab', () => setTab('paint'))
+  const performanceTab = createMenuAction('Cars', 'garage-performance-tab', () => setTab('performance'))
+  const paintTab = createMenuAction('Appearance', 'garage-paint-tab', () => setTab('paint'))
   const collectionTab = createMenuAction('My paints', 'garage-collection-tab', () => setTab('collection'))
   collectionTab.disabled = !paintSnapshot
   const outfitTab = createMenuAction('Racers', 'garage-outfit-tab', () => setTab('outfits'))
   outfitTab.hidden = false
-  modeTabs.append(performanceTab, paintTab, collectionTab, outfitTab)
+  modeTabs.append(performanceTab, paintTab, outfitTab)
   const collectionPanel = element('section', 'garage-collection-panel')
   const paintPanel = createUiSurface('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
   const paintContent = element('div')
-  paintPanel.append(paintContent)
+  paintPanel.append(collectionTab, paintContent)
   const outfitPanel = createUiSurface('section', 'garage-paint-panel')
   outfitPanel.setAttribute('aria-label', 'Racer outfits')
   outfitPanel.hidden = true
@@ -280,7 +280,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const edits = CAR_IDS.filter(changed).length
     status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` : ''
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
-    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint'))
+    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
     collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
     collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
     tabs.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history'
@@ -290,6 +290,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
         : createPaintCollection(paintSnapshot.ledger))
       if (actions.history && !paintSnapshot.unavailable) collectionPanel.prepend(createMenuAction('Transaction history', 'garage-paint-history', () => setTab('history')))
+      collectionPanel.prepend(createMenuAction('Back to appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
     } else if (activeTab === 'history' && actions.history && paintSnapshot && !history) {
       history = createPaintHistory(actions.history, () => setTab('collection'))
       collectionPanel.replaceChildren(history.root)
