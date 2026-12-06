@@ -20,6 +20,7 @@ export function createHomeScreen(
     readonly garage?: () => void
     readonly quests?: () => void
     readonly cup?: () => void
+    readonly resumeCup?: () => void
     readonly options: () => void
     readonly updates?: (() => void) | undefined
   },
@@ -49,9 +50,13 @@ export function createHomeScreen(
   const rank = equippedRacerRank(state.preferences.car, state.quests)
   if (rank) brand.append(element('span', 'home-eyebrow', 'Racer card · World #' + rank))
   header.append(brand)
+  const shortcuts = element('div', 'home-header-actions')
   if (actions.quests && state.quests) {
-    header.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
+    shortcuts.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
   }
+  shortcuts.append(createMenuAction('Options', 'options', actions.options))
+  if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
+  header.append(shortcuts)
 
   const track = state.currentTrack
   const best = track ? state.scoresByTrack[track.id]?.[0] : undefined
@@ -72,9 +77,13 @@ export function createHomeScreen(
 
   const primaryDock = createMenuDock('Race')
   primaryDock.classList.add('home-primary-dock')
+  const resume = state.cupProgress?.checkpoint ? actions.resumeCup : undefined
+  if (resume) {
+    primaryDock.append(createMenuAction('Resume Cup', 'resume-cup', resume, 'primary'))
+  }
   if (state.raceAgainTrackName) {
     const label = `Race again · ${state.raceAgainTrackName}`
-    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, 'primary')
+    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, resume ? 'secondary' : 'primary')
     raceAgain.setAttribute('aria-label', label)
     raceAgain.replaceChildren(
       element('span', 'home-race-again-label', 'Race again'),
@@ -82,18 +91,22 @@ export function createHomeScreen(
     )
     primaryDock.append(raceAgain)
   }
-  primaryDock.append(createMenuAction('Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
+  primaryDock.append(createMenuAction('Race', 'race', actions.race, resume || state.raceAgainTrackName ? 'secondary' : 'primary'))
+
+  const play = element('section', 'home-play')
+  play.setAttribute('aria-label', 'Play')
+  play.append(element('h2', 'home-section-title', 'Play'), primaryDock)
+  const modes = element('div', 'home-play-modes')
+  if (actions.cup) modes.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
+  if (actions.nearby) modes.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
+  if (modes.childElementCount) play.append(modes)
 
   const navigationDock = element('nav', 'home-navigation')
   navigationDock.setAttribute('aria-label', 'Main menu')
   if (actions.discover) navigationDock.append(createMenuAction('Discover', 'discover', actions.discover))
-  if (actions.nearby) navigationDock.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
-  if (actions.cup) navigationDock.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
-  navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
+  navigationDock.append(createMenuAction('Create', 'editor', actions.edit))
   if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
-  navigationDock.append(createMenuAction('Options', 'options', actions.options))
-  if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
-  footer.append(primaryDock, navigationDock)
+  footer.append(play, navigationDock)
   return screen
 }
 
