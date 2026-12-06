@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { ReplayProofRejected } from './replayErrors.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from './trackBackup.js'
 import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
@@ -46,27 +47,32 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   if (session.physicsVersion !== await physicsVersion()) throw new Error('Race physics version changed.')
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
       digest(content) !== session.revision) throw new Error('Race track revision changed.')
-  if (Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new Error('Race proof exceeds size limit.')
+  if (Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new ReplayProofRejected('Race proof exceeds size limit.')
   let input: unknown
-  try { input = JSON.parse(raw) } catch { throw new Error('Invalid race proof JSON.') }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid race proof envelope.')
+  try { input = JSON.parse(raw) } catch { throw new ReplayProofRejected('Invalid race proof JSON.') }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ReplayProofRejected('Invalid race proof envelope.')
   const envelope = input as Record<string, unknown>
   if (Object.keys(envelope).length !== 3 || envelope.version !== REPLAY_VERSION || envelope.sessionId !== session.sessionId) {
-    throw new Error('Invalid race proof envelope or session.')
+    throw new ReplayProofRejected('Invalid race proof envelope or session.')
   }
-  const { controls, ticks } = decodeControls(envelope.controls)
+  const { controls, ticks } = decodeProofControls(envelope.controls)
   // Coarse lower bound only. Issuance precedes countdown; this does not prove
   // live driving, and must not be used as a human/bot detector.
-  if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new Error('Replay exceeds elapsed server time.')
+  if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new ReplayProofRejected('Replay exceeds elapsed server time.')
   // The client cannot report a result, clock, seed or setup in this payload.
   const verifier = await import(bundleUrl.href) as Verifier
   const result = await verifier.simulateReplay(content, session.setup, controls)
-  if (!result.finished) throw new Error(result.reason)
-  if (result.ticks !== ticks) throw new Error('Replay contains controls after finish.')
+  if (!result.finished) throw new ReplayProofRejected(result.reason)
+  if (result.ticks !== ticks) throw new ReplayProofRejected('Replay contains controls after finish.')
   return { sessionId: session.sessionId, userId, category: { trackId: session.trackId, revision: session.revision,
     physicsVersion: session.physicsVersion, car: session.setup.car, difficulty: 'normal' as const,
     mode: 'time-trial' as const, routeKind: result.routeKind, direction: result.direction, laps: session.setup.laps,
     build: 'stock' as const }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
     proofHash: digest(JSON.stringify([REPLAY_VERSION, session.sessionId, session.userId, session.trackId,
       session.physicsVersion, session.revision, session.setup.car, session.setup.laps, session.setup.seed, controls])) }
+}
+
+function decodeProofControls(value: unknown) {
+  try { return decodeControls(value) }
+  catch { throw new ReplayProofRejected('Invalid replay controls.') }
 }
