@@ -310,6 +310,11 @@
 /* Two-thumb mobile layout: swipe the left side, brake on the right. */
 .touch-steer-hint { display: none; }
 @media (pointer: coarse) {
+  /* The wheel is feedback, not the thumb's target. Keep the drag hint low. */
+  #ui-root .race-controls[data-layout='drag'] .steering-pad {
+    transform: translateY(calc(-1 * clamp(3rem, 15vh, 5.5rem)));
+    pointer-events: none;
+  }
   .touch-steer-hint {
     display: flex;
     align-items: end;
