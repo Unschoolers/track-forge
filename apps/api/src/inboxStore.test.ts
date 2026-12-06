@@ -1,9 +1,11 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { messageFor, questEvent, listInbox, markInboxRead, claimInboxGift } from './inboxStore.js'
+import { messageFor, listInbox, markInboxRead, claimInboxGift } from './inboxStore.js'
 import { readProgress, readPaintTransaction, changeProgressWithReceipt } from './repository.js'
 import { activeAnnouncements, liveAnnouncement, type Announcement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { INBOX_RETENTION_MS } from '../../../src/domain/progression/inbox.js'
+import { createProgress } from './progress.js'
+import { weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintTransaction: vi.fn(), changeProgressWithReceipt: vi.fn() }))
@@ -27,11 +29,6 @@ describe('automated inbox', () => {
     expect(later?.ttl).toBe(7_775_999)
     expect(messageFor('123', event(), now + INBOX_RETENTION_MS)).toBeNull()
     expect(messageFor('123', event(), now - 1)).toBeNull()
-  })
-
-  it('does not turn purchases or invalid transactions into reward messages', () => {
-    expect(questEvent({ ...receipt, type: 'paint-purchase' })).toBeNull()
-    expect(questEvent({ ...receipt, delta: {} })).toBeNull()
   })
 
   it('uses the authenticated partition and preserves expiry when reading', async () => {
@@ -62,7 +59,7 @@ describe('lazy inbox projection and gift authorization', () => {
     vi.mocked(activeAnnouncements).mockResolvedValue(eligible ? [broadcast] : [])
     vi.mocked(readPaintTransaction).mockResolvedValue(null)
     vi.mocked(cosmosContainer).mockImplementation((_config, name) => ({
-      items: { create, query: () => ({ fetchAll: async () => ({ resources: name === 'players' ? [] : states }) }) },
+      items: { create, query: () => ({ fetchAll: async () => ({ resources: name === 'players' ? [receipt] : states }) }) },
       item: () => ({ read: async () => ({ resource: undefined }) }),
     }) as unknown as ReturnType<typeof cosmosContainer>)
     return { create, states }
@@ -79,6 +76,20 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(store.states[0]).not.toHaveProperty('event')
     expect((await listInbox(config, '123', now + 1000, undefined, true)).unread).toBe(0)
     expect(store.create).toHaveBeenCalledOnce()
+  })
+  it('excludes historic quest receipts from pages and unread counts while retaining announcements and cup results', async () => {
+    setup(true)
+    const week = weeklyCupId(now) - 7
+    const award = { week, car: weeklyCup(week).car, rank: 1, entrants: 10, revealed: false }
+    vi.mocked(readProgress).mockResolvedValue({ ...createProgress('123', now), racerCards: [award] })
+    const page = await listInbox(config, '123', now, undefined, true)
+    expect(page.items.map(item => item.event.kind)).toEqual(['admin-announcement', 'cup-result'])
+    expect(page.unread).toBe(2)
+    expect(page.nextBefore).toBeUndefined()
+    expect(cosmosContainer).not.toHaveBeenCalledWith(config, 'players')
+    const legacyPage = await listInbox(config, '123', now)
+    expect(legacyPage.items.map(item => item.event.kind)).toEqual(['cup-result'])
+    expect(legacyPage.unread).toBe(1)
   })
   it('rejects gifts outside the snapshot and after retraction', async () => {
     setup(false)

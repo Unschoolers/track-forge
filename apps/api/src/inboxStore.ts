@@ -1,6 +1,5 @@
 import { createHash, randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
-import { decodePaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../src/domain/progression/racerCards.js'
 import { weeklyCup, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -29,13 +28,6 @@ export function messageFor(userId: string, event: Event, now: number): StoredMes
   return { ...message, kind: 'inbox-message', userId, schemaVersion: 1, expiresAt, ttl: ttl(expiresAt, now) }
 }
 
-export function questEvent(raw: unknown): Event | null {
-  const receipt = decodePaintTransaction(raw)
-  if (!receipt || receipt.type !== 'quest-reward') return null
-  const amount = Object.values(receipt.delta).reduce((sum, count) => sum + count, 0)
-  return { event: { kind: 'quest-reward', receiptId: receipt.id, paintCans: amount }, sourceId: receipt.id, createdAt: receipt.timestamp }
-}
-
 export function cupEvent(award: RacerCardAward): Event {
   return { event: { kind: 'cup-result', week: award.week, car: award.car, rank: award.rank, entrants: award.entrants },
     sourceId: String(award.week), createdAt: weeklyCup(award.week).endsAt + PODIUM_SETTLEMENT_GRACE_MS }
@@ -43,20 +35,11 @@ export function cupEvent(award: RacerCardAward): Event {
 
 /** The durable game records and shared announcements are the inbox; reads do not materialize them. */
 async function projectMessages(config: ApiConfig, userId: string, now: number, announcements: boolean): Promise<StoredMessage[]> {
-  const [progress, receipts, broadcasts] = await Promise.all([
+  const [progress, broadcasts] = await Promise.all([
     readProgress(config, userId),
-    withCosmosRetry(() => cosmosContainer(config, 'players').items.query<unknown>({
-      query: 'SELECT * FROM c WHERE c.kind = "paint-transaction" AND c.type = "quest-reward" AND c.timestamp > @since',
-      parameters: [{ name: '@since', value: now - INBOX_RETENTION_MS }],
-    }, { partitionKey: userId }).fetchAll()),
     announcements ? activeAnnouncements(config, userId, now) : Promise.resolve([]),
   ])
   const events: Event[] = (progress?.racerCards ?? []).map(cupEvent)
-  for (const raw of receipts.resources) {
-    const event = questEvent(raw)
-    if (!event) throw new Error('Invalid quest receipt in inbox source.')
-    events.push(event)
-  }
   for (const row of broadcasts) events.push({ event: announcementEvent(row), sourceId: row.id, createdAt: row.createdAt })
   const messages = new Map<string, StoredMessage>()
   for (const event of events) {
