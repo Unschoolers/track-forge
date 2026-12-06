@@ -69,7 +69,7 @@ export type AppOverlay =
   | { readonly type: 'player-name'; readonly returnTo?: OptionsOverlay; readonly draft?: string; readonly saving?: true }
   | { readonly type: 'race-setup' }
   | { readonly type: 'cup'; readonly returnTo?: 'nearby'; readonly view?: CupMenuView }
-  | { readonly type: 'track-market' }
+  | { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' }
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
   | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
