@@ -91,7 +91,8 @@
 .race-controls[data-layout='buttons'] .steering-buttons { display: flex; }
 .steer-button { flex: none; width: var(--steer-button-size); height: var(--steer-button-size); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: rgb(20 26 36 / 82%); color: var(--color-text); font-size: 1.4rem; touch-action: none; }
 .steer-button.pressed { background: var(--color-accent); color: white; }
-.steering-wheel { position: absolute; inset: .48rem; transform: rotate(0deg); pointer-events: none; }
+.steering-wheel, .steering-wheel-indicator { position: absolute; inset: .48rem; pointer-events: none; }
+.steering-wheel-indicator { transform: rotate(0deg); }
 .steering-thumb { position: absolute; inset: 0; border: .28rem solid rgb(218 227 238 / 85%); border-radius: 50%; box-shadow: 0 .15rem .4rem #0008; }
 .steering-wheel-spokes { position: absolute; top: 44%; left: 7%; right: 7%; height: .24rem; border-radius: .2rem; background: rgb(218 227 238 / 85%); }
 .steering-wheel-spokes::after { content: ''; position: absolute; top: .1rem; left: 50%; width: .24rem; height: 1.55rem; translate: -50% 0; border-radius: .2rem; background: inherit; }
