@@ -1,3 +1,4 @@
+import { RankedRaceFlow, type RankedPublication, type RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
@@ -98,6 +99,8 @@ export class AppController {
   private readonly library: TrackLibraryService
   private state: AppSnapshot
   private readonly cupFlow: CupFlow
+  private readonly rankedFlow: RankedRaceFlow | undefined
+  private rankedCandidate: { readonly publication: RankedPublication; readonly localId: TrackId; readonly owner: string; readonly epoch: number } | undefined
   private pendingCreatorId: string | undefined
   private persistencePending = false
   private persistenceSettled: Promise<void> = Promise.resolve()
@@ -131,6 +134,7 @@ export class AppController {
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
+    this.rankedFlow = dependencies.cloudProgress ? new RankedRaceFlow(dependencies.cloudProgress, dependencies.raceSession, status => this.onRankedStatus(status)) : undefined
     this.editorSession = new EditorSession(dependencies.trackStore, this.now, dependencies.cloudProgress
       ? (track, previous) => {
         if (isSeededTrack(track) || isSharedTrack(track)) return
@@ -269,6 +273,7 @@ export class AppController {
   }
 
   private handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
+    this.rankedFlow?.observe(snapshot)
     const result = snapshot.result
     if (!result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
     if (this.isRaceResultAlreadyPresented()) {
@@ -359,7 +364,7 @@ export class AppController {
   }
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race'): Promise<void> {
+  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void> {
     if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
@@ -373,8 +378,11 @@ export class AppController {
     const result = await this.importSharedTrack(content, active, undefined, shortCode, race)
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
-    if (race) this.selectTrackForRace(result.track.id)
-    else this.update({ ...this.state, ...this.librarySnapshot() })
+    if (race) {
+      this.rankedCandidate = publication && epoch !== undefined && cloud?.snapshot()?.rankedRacingAllowed
+        ? { publication, localId: result.track.id, owner, epoch } : undefined
+      this.selectTrackForRace(result.track.id)
+    } else this.update({ ...this.state, ...this.librarySnapshot() })
   }
 
   async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
@@ -525,6 +533,7 @@ export class AppController {
     const closeMarketDuringCommit = this.persistencePending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.editorExitFlow.intercept(command)) return
+    if (this.dispatchRanked(command)) return
     if (this.dispatchGarage(command) || this.dispatchQuests(command) || this.dispatchCup(command) ||
         this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
         this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
@@ -1199,6 +1208,7 @@ case 'select-track-for-race':
 
   destroy(): void {
     this.destroyed = true
+    this.rankedFlow?.cancel(false)
     for (const wake of this.importAvailabilityWaiters) wake()
     this.importAvailabilityWaiters.clear()
     this.cupFlow.destroy()
@@ -1236,7 +1246,64 @@ case 'select-track-for-race':
     return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
   }
 
+  private dispatchRanked(command: AppCommand): boolean {
+    if (command.type === 'start-ranked-race') { void this.startRankedRace(); return true }
+    if (command.type !== 'submit-ranked-race') return false
+    if (this.state.mode === 'race' && this.state.overlay.type === 'results') void this.rankedFlow?.submit()
+    return true
+  }
+
+  private rankedSetupAvailable(state: AppSnapshot): boolean {
+    const candidate = this.rankedCandidate
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    return Boolean(candidate && this.rankedFlow && cloud?.issueRankedRace && cloud.submitRankedRace &&
+      this.dependencies.raceSession.startProofCapture && this.dependencies.raceSession.proofCaptureResult &&
+      state.mode === 'home' && state.overlay.type === 'race-setup' && !state.cup &&
+      state.currentTrack?.id === candidate.localId && account?.rankedRacingAllowed &&
+      account.userId === candidate.owner && cloud.accountEpoch?.() === candidate.epoch)
+  }
+
+  private async startRankedRace(): Promise<void> {
+    const candidate = this.rankedCandidate
+    const track = this.state.currentTrack
+    const flow = this.rankedFlow
+    if (!candidate || !track || !flow || !this.rankedSetupAvailable(this.state) || flow.snapshot().kind === 'issuing') return
+    const car = this.state.preferences.car
+    const current = () => !this.destroyed && this.rankedCandidate === candidate &&
+      this.state.currentTrack === track && this.state.preferences.car === car && this.rankedSetupAvailable(this.state)
+    try {
+      await flow.begin(track, candidate.publication, car, current)
+    } catch (error) {
+      if (current()) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Ranked race unavailable.' })
+    }
+  }
+
+  private onRankedStatus(status: RankedRunStatus): void {
+    if (this.destroyed) return
+    if (status.kind === 'running') {
+      this.update({ ...this.state, mode: 'race', paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })
+    } else this.update(this.state)
+  }
+
+  private rankedPresentation(state: AppSnapshot): AppSnapshot {
+    const flow = this.rankedFlow
+    if (!flow) return state
+    const overlay = state.overlay
+    const setupContext = state.mode === 'home' && (overlay.type === 'race-setup' ||
+      ((overlay.type === 'garage' || overlay.type === 'options') && overlay.returnTo === 'race-setup') ||
+      (overlay.type === 'player-name' && overlay.returnTo?.returnTo === 'race-setup'))
+    if (!setupContext || state.currentTrack?.id !== this.rankedCandidate?.localId) this.rankedCandidate = undefined
+    const available = this.rankedSetupAvailable(state)
+    const status = flow.snapshot()
+    if (!flow.currentRunAvailable() || (state.mode !== 'race' &&
+      (!available || (status.kind !== 'issuing' && status.kind !== 'failed' && status.kind !== 'idle')))) flow.cancel(false)
+    const rankedRun = flow.snapshot()
+    return { ...state, rankedSetupAvailable: available, rankedRun: rankedRun.kind === 'idle' ? undefined : rankedRun }
+  }
+
   private startRace(previewSkin?: VehicleSkinId): void {
+    this.rankedFlow?.cancel(false)
     const track = this.state.currentTrack
     if (!track) {
       this.update({
@@ -2386,7 +2453,7 @@ case 'select-track-for-race':
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
     const restoredTrack = this.restoreNearbyTrack(normalizedEditor, leavingRace)
-    const normalized = this.attachQuestPresentation(restoredTrack)
+    const normalized = this.rankedPresentation(this.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
   }

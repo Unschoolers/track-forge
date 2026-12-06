@@ -2,7 +2,7 @@ import { QuestService } from '@/application/progression/questService'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
-import { CloudProgressClient, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
+import { CloudProgressClient, personalHash, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
 import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
@@ -371,6 +371,40 @@ describe('AppController', () => {
     } finally {
       controller.destroy()
     }
+  })
+
+  it('starts ranked capture only from an enabled signed Discover revision and clears it on casual retry', async () => {
+    const source = createStarterTrack(asTrackId('ranked-circuit'), 1)
+    const content = await nearbyTestSigner()(source)
+    const publication = { trackId: 'a'.repeat(64), revision: await personalHash(content) }
+    let allowed = false
+    const issueRankedRace = vi.fn(async () => ({ owner: 'market-owner', accountEpoch: 4,
+      session: { ...publication, sessionId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', physicsVersion: 'c'.repeat(64),
+        setup: { car: 'blue' as const, laps: 1, seed: 7 }, issuedAt: 1, expiresAt: 900001 } }))
+    const submitRankedRace = vi.fn()
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true, rankedRacingAllowed: allowed }),
+      accountEpoch: () => 4, issueRankedRace, submitRankedRace } as unknown as CloudProgressPort
+    const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
+      expect(controller.snapshot().rankedSetupAvailable).toBe(false)
+      controller.dispatch({ type: 'start-ranked-race' })
+      expect(issueRankedRace).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'close-overlay' })
+      allowed = true
+      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
+      expect(controller.snapshot().rankedSetupAvailable).toBe(true)
+      controller.dispatch({ type: 'start-ranked-race' })
+      await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, rankedRun: { kind: 'running' } }))
+      expect(raceSession.snapshot().setup).toMatchObject({ car: 'blue', laps: 1, mode: 'time-trial', difficulty: 'normal' })
+      expect(raceSession.proofCaptureResult?.()).toEqual({ status: 'recording' })
+      expect(issueRankedRace).toHaveBeenCalledOnce()
+      controller.dispatch({ type: 'restart-race' })
+      expect(controller.snapshot().rankedRun).toBeUndefined()
+      expect(raceSession.proofCaptureResult?.()).toBeNull()
+      expect(submitRankedRace).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
   })
 
   it('races a signed community circuit directly and reuses the same read-only revision', async () => {
