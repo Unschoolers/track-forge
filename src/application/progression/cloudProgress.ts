@@ -198,6 +198,7 @@ export interface CloudProgressPort {
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   inbox?(before?: string, signal?: AbortSignal): Promise<InboxPage>
+  claimInboxGift?(id: string, signal?: AbortSignal): Promise<void>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
@@ -660,10 +661,17 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async inbox(before?: string, signal?: AbortSignal): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest('inbox' + (before ? '?' + new URLSearchParams({ before }) : ''), { method: 'GET' }, async response => {
+    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
+    }, signal)
+  }
+
+  async claimInboxGift(id: string, signal?: AbortSignal): Promise<void> {
+    await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action: 'claim' }) }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || result.claimed !== true) throw new Error('Invalid gift acknowledgement.')
     }, signal)
   }
 
