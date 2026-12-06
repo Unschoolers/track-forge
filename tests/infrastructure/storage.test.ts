@@ -85,6 +85,21 @@ it('decodes one stable ghost bank once, isolates references, and observes other 
   expect(reader.load(track, setup)?.time).toBe(0.8)
 })
 
+it('keeps ten-lap ghosts distinct and discoverable after reload', () => {
+  const storage = new MemoryStore()
+  const track = createStarterTrack(asTrackId('long-ghost'), 1)
+  const frames = [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 120, x: 1, y: 0, angle: 0, z: 0, structureRunId: null },
+  ]
+  const setup = { car: 'blue' as const, laps: 10 }
+  expect(new BrowserGhostRepository(storage).record(track, setup, 120, frames)).toBe(true)
+  const reader = new BrowserGhostRepository(storage)
+  expect(reader.availableSetups(track)).toContainEqual(setup)
+  expect(reader.load(track, setup)?.time).toBe(120)
+  expect(reader.load(track, { ...setup, laps: 3 })).toBeNull()
+})
+
 it('keeps its cached ghost snapshot unchanged after a quota write failure', () => {
   const storage = new MemoryStore()
   let quota = Number.POSITIVE_INFINITY
@@ -523,6 +538,8 @@ describe('score and preference repositories', () => {
     expect(preferences.load().raceLaps).toBe(2)
     expect(preferences.save({ ...preferences.load(), raceLaps: 3 })).toBe(true)
     expect(preferences.load().raceLaps).toBe(3)
+    expect(preferences.save({ ...preferences.load(), raceLaps: 10 })).toBe(true)
+    expect(new BrowserPreferencesRepository(storage).load().raceLaps).toBe(10)
   })
 
   it('defaults legacy and malformed steering sensitivity and persists each option', () => {
