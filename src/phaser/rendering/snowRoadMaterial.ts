@@ -1,5 +1,5 @@
 import type Phaser from 'phaser'
-import { getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
+import { getSnowMaterialArt } from '@/presentation/environments/meadowBitmapArt'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { groundedRoadQuads, planWetRoadMask } from '@/presentation/wetRoadMask'
@@ -37,7 +37,7 @@ export class SnowRoadMaterial {
       }
       context.clip()
       const area = { x: 0, y: 0, width: plan.width, height: plan.height }
-      const options = { night, surface: 'road' as const, snowImage: getSnowDepositArt() }
+      const options = { night, surface: 'road' as const, ...getSnowMaterialArt() }
       applyMaterial(context, 'snow', area, options)
       if (captureCoverage) this.coverage = createMaterialCoverage(plan, context.getImageData(0, 0, plan.width, plan.height).data)
       paintRoadSnowContactShadows(context, area, options)
