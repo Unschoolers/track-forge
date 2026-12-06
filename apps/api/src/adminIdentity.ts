@@ -1,15 +1,32 @@
 import type { HttpRequest } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
 import { HttpError } from './http.js'
+import { getConfig } from './config.js'
+import { adminSessionStore, authorizeAdminSession, type AdminOwner } from './adminSessions.js'
 
 export const ADMIN_ORIGIN = 'https://unschoolers.github.io'
 
-/** Dedicated Google OAuth web audience and immutable subject; never authorize by email or Origin alone. */
+export function configuredAdminOwner(): AdminOwner {
+  const audience = process.env.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID?.trim()
+  const subject = process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim()
+  if (!audience || !subject || !/^[0-9]{1,128}$/.test(subject)) throw new HttpError(503, 'Moderation dashboard is not configured.')
+  return { subject, audience }
+}
+
+/** Only a fresh Google credential for the dedicated admin audience can enroll a browser. */
+export async function authorizeGoogleOwner(request: HttpRequest, owner = configuredAdminOwner()): Promise<void> {
+  if (await verifyGoogleUser(request, owner.audience) !== owner.subject) throw new HttpError(403, 'Administrator access required.')
+}
+
 export async function authorizeModerator(request: HttpRequest): Promise<void> {
-  const clientId = process.env.TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID?.trim()
-  const owner = process.env.TRACKFORGE_ADMIN_GOOGLE_SUB?.trim()
-  if (!clientId || !/^[0-9]{1,128}$/.test(owner ?? '')) throw new HttpError(503, 'Moderation dashboard is not configured.')
-  if (await verifyGoogleUser(request, clientId) !== owner) throw new HttpError(403, 'Administrator access required.')
+  const owner = configuredAdminOwner()
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers?.get('authorization') ?? '')?.[1]
+  if (token?.startsWith('tfa1.')) {
+    await authorizeAdminSession(adminSessionStore(getConfig()), owner, token)
+    return
+  }
+  // Existing dashboard clients can still use verified Google credentials during rollout.
+  await authorizeGoogleOwner(request, owner)
 }
 
 /** Only call with an already authenticated Google subject or its verified device session. */

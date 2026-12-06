@@ -4,6 +4,7 @@ import './admin.css'
 import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
+import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
@@ -32,12 +33,17 @@ brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 
 const headerTools = element('div', 'admin-header-tools')
 layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')
+const googleSlot = element('div')
+const authRetry = button('Retry session', 'admin-session-retry', () => { void restoreSession() }, 'tf-menu-action')
+authRetry.hidden = true
+const authHint = element('p', 'admin-muted', 'This browser can remember your owner session for up to 30 days. Sign out on shared devices.')
+auth.append(googleSlot, authRetry, authHint)
 const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
 const summary = createUiSurface('section', 'admin-summary', 'dense')
 const list = element('div')
 const toolbar = element('div', 'admin-actions')
-const signout = button('Sign out', 'admin-signout', () => logout(), 'tf-menu-action')
+const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
@@ -65,7 +71,10 @@ layout.content.append(pageHeader, auth, summary, toolbar, list)
 layout.actions.append(navigation)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
-let credential: string | undefined
+const sessionClient = endpoint && /^https:\/\/[^/]+$/.test(endpoint) ? new AdminSessionClient(endpoint) : undefined
+let authenticated = false
+let authBusy = false
+let rememberWarning = ''
 let queue: ModerationQueue | undefined
 let showMonitoring = false
 let tab: 'moderation' | 'lab' | 'announcements' | 'cups' = 'moderation'
@@ -75,15 +84,16 @@ let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let busy = false
 let epoch = 0
 function render(): void {
-  auth.hidden = Boolean(credential)
-  headerTools.hidden = !credential
-  layout.actions.hidden = !credential
-  toolbar.hidden = !credential || tab !== 'moderation'
-  heading.textContent = credential ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
+  auth.hidden = authenticated || authBusy
+  headerTools.hidden = !authenticated
+  signout.disabled = authBusy
+  layout.actions.hidden = !authenticated
+  toolbar.hidden = !authenticated || tab !== 'moderation'
+  heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
   for (const { destination, control } of tabs) {
     control.setAttribute('aria-current', destination.id === tab ? 'page' : 'false')
   }
-  summary.hidden = !credential || tab !== 'moderation' || !queue
+  summary.hidden = !authenticated || tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
   summary.replaceChildren()
@@ -96,7 +106,7 @@ function render(): void {
     }
   }
   list.replaceChildren()
-  if (!credential) return
+  if (!authenticated) return
   if (tab === 'cups') {
     if (cupPanel) list.append(cupPanel.element)
     return
@@ -111,9 +121,9 @@ function render(): void {
   }
   if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
 }
-function logout(): void {
+function resetDashboard(message: string): void {
   epoch++
-  credential = undefined
+  authenticated = false
   queue = undefined
   seasonalEvents = undefined
   announcementPanel = undefined
@@ -121,35 +131,79 @@ function logout(): void {
   tab = 'moderation'
   busy = false
   refresh.disabled = false
+  rememberWarning = ''
   googleIdentity()?.disableAutoSelect()
-  status.textContent = 'Signed out.'
+  status.textContent = message
   render()
 }
+async function logout(): Promise<void> {
+  if (authBusy || !sessionClient) return
+  authBusy = true
+  signout.disabled = true
+  try {
+    await sessionClient.logout()
+    resetDashboard('Signed out.')
+    googleSlot.hidden = false
+  } catch (error) {
+    if (error instanceof AdminDeviceStorageError) {
+      resetDashboard('Signed out on the server. Browser storage could not be cleared; reload before signing in again.')
+      googleSlot.hidden = true
+      authRetry.hidden = false
+    } else {
+      status.textContent = 'Sign-out not confirmed. ' + (error instanceof Error ? error.message : 'Retry.')
+      account.open = true
+    }
+  } finally {
+    authBusy = false
+    render()
+  }
+}
+async function invalidateSession(message: string): Promise<void> {
+  resetDashboard(message)
+  try {
+    await sessionClient?.forget()
+    googleSlot.hidden = false
+    authRetry.hidden = true
+  } catch {
+    status.textContent = 'Session ended but browser storage could not be cleared. Retry.'
+    authRetry.hidden = false
+    googleSlot.hidden = true
+  }
+}
 async function request(body?: Record<string, unknown>, route = 'review'): Promise<unknown> {
-  if (!credential || !endpoint) throw new Error('Sign in first.')
+  if (!authenticated || authBusy || !endpoint || !sessionClient) throw new Error('Sign in first.')
   const session = epoch
-  const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + credential, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
-  })
-  if (session !== epoch) throw new Error('Account changed.')
-  if (response.status === 401 || response.status === 403) { logout(); throw new Error('Sign-in expired or administrator access denied.') }
-  if (response.status === 204) return undefined
-  const result = await response.json() as { error?: string }
-  if (!response.ok) throw new Error(result.error ?? 'Request failed.')
-  return result
+  try {
+    const token = await sessionClient.token()
+    if (session !== epoch || authBusy) throw new Error('Account changed.')
+    const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    if (session !== epoch) throw new Error('Account changed.')
+    if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
+    if (response.status === 204) return undefined
+    const result = await response.json() as { error?: string }
+    if (!response.ok) throw new Error(result.error ?? 'Request failed.')
+    return result
+  } catch (error) {
+    if (session === epoch && error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
+      await invalidateSession(error.message)
+    }
+    throw error
+  }
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
 async function switchTab(next: typeof tab): Promise<void> {
-  if (busy || !credential || next === tab) return
+  if (busy || authBusy || !authenticated || next === tab) return
   account.open = false
   tab = next
   status.textContent = ''
   layout.content.scrollTop = 0
   if (tab === 'cups' && !cupPanel) {
     const session = epoch
-    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && tab === 'cups')
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups')
   }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch
@@ -160,7 +214,7 @@ async function switchTab(next: typeof tab): Promise<void> {
 }
 function refreshTab(): Promise<void> { return tab === 'cups' ? cupPanel?.refresh() ?? Promise.resolve() : tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
 async function loadLab(): Promise<void> {
-  if (busy || !credential) return
+  if (busy || authBusy || !authenticated) return
   busy = true
   const session = epoch
   seasonalEvents = undefined
@@ -172,12 +226,12 @@ async function loadLab(): Promise<void> {
     if (session !== epoch) return
     if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
     seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
-    status.textContent = 'Simulation only · No real grants'
-  } catch (error) { if (session === epoch || !credential) failure(error) }
+    status.textContent = 'Simulation only · No real grants' + (rememberWarning ? ' · ' + rememberWarning : '')
+  } catch (error) { if (session === epoch || !authenticated) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false; render() } }
 }
 async function loadQueue(): Promise<void> {
-  if (busy || !credential) return
+  if (busy || authBusy || !authenticated) return
   busy = true
   const session = epoch
   refresh.disabled = true
@@ -186,9 +240,9 @@ async function loadQueue(): Promise<void> {
     const next = await request() as ModerationQueue
     if (session !== epoch) return
     queue = next
-    status.textContent = 'Updated ' + new Date().toLocaleTimeString()
+    status.textContent = rememberWarning || 'Updated ' + new Date().toLocaleTimeString()
     render()
-  } catch (error) { if (session === epoch || !credential) failure(error) }
+  } catch (error) { if (session === epoch || !authenticated) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false } }
 }
 async function inspect(item: ModerationCase, index: number, target: HTMLElement): Promise<void> {
@@ -250,24 +304,64 @@ async function decide(item: ModerationCase, action: Decision): Promise<void> {
   finally { if (session === epoch) busy = false }
   if (session === epoch) await loadQueue()
 }
-function initialize(): void {
-  const google = googleIdentity()
-  if (!clientId || !endpoint || !/^https:\/\/[^/]+$/.test(endpoint)) { status.textContent = 'Admin build configuration is missing.'; return }
-  if (!google) { status.textContent = 'Google sign-in unavailable. Reload to retry.'; return }
-  google.initialize({ client_id: clientId, auto_select: false, callback: result => {
-    if (!result.credential) return
-    epoch++
-    busy = false
-    credential = result.credential
-    queue = undefined
-    seasonalEvents = undefined
-    announcementPanel = undefined
+async function startDashboard(): Promise<void> {
+  epoch++
+  authenticated = true
+  busy = false
+  queue = undefined
+  seasonalEvents = undefined
+  announcementPanel = undefined
   cupPanel = undefined
-    tab = 'moderation'
-    void loadQueue()
-    render()
-  } })
-  google.renderButton(auth, { theme: 'outline', size: 'large' })
+  tab = 'moderation'
+  authBusy = false
+  render()
+  await loadQueue()
+}
+async function enroll(credential: string): Promise<void> {
+  if (!sessionClient || authBusy || authenticated) return
+  authBusy = true
+  status.textContent = 'Signing in…'
+  render()
+  try {
+    const remembered = await sessionClient.enroll(credential)
+    rememberWarning = remembered ? '' : 'This browser could not save the device. Sign-in lasts until you close the page.'
+    await startDashboard()
+  } catch (error) { failure(error) }
+  finally { authBusy = false; render() }
+}
+async function restoreSession(): Promise<void> {
+  if (!sessionClient || authBusy || authenticated) return
+  authBusy = true
+  googleSlot.hidden = true
+  authRetry.hidden = true
+  status.textContent = 'Checking remembered session…'
+  render()
+  try {
+    if (await sessionClient.restore()) { await startDashboard(); return }
+    status.textContent = 'Sign in with the owner account.'
+    googleSlot.hidden = false
+  } catch (error) {
+    if (error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
+      await invalidateSession('Session expired. Sign in again.')
+    } else {
+      status.textContent = error instanceof AdminDeviceStorageError
+        ? 'Browser storage is unavailable. You can sign in for this visit only.'
+        : 'Could not restore your session. ' + (error instanceof Error ? error.message : 'Retry.')
+      authRetry.hidden = false
+      googleSlot.hidden = !(error instanceof AdminDeviceStorageError)
+    }
+  } finally { authBusy = false; render() }
+}
+function initialize(): void {
+  if (!clientId || !sessionClient) { status.textContent = 'Admin build configuration is missing.'; return }
+  const google = googleIdentity()
+  if (google) {
+    google.initialize({ client_id: clientId, auto_select: false, callback: result => {
+      if (result.credential) void enroll(result.credential)
+    } })
+    google.renderButton(googleSlot, { theme: 'outline', size: 'large' })
+  } else authHint.textContent = 'Google sign-in unavailable. A remembered session may still work.'
+  void restoreSession()
 }
 render()
 attachMenuGlass(app, layout.root)
