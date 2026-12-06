@@ -1,6 +1,7 @@
 import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
+import { decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -38,6 +39,7 @@ export interface CloudAccount {
   readonly legacyImportAllowed?: boolean
   readonly inboxAllowed?: boolean
   readonly trackChallengesAllowed?: boolean
+  readonly friendsAllowed?: boolean
   readonly accountDeletionAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
@@ -204,6 +206,10 @@ export interface CloudProgressPort {
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
   inbox?(before?: string, signal?: AbortSignal): Promise<InboxPage>
+  friends?(signal?: AbortSignal): Promise<readonly Friend[]>
+  findFriend?(name: string, signal?: AbortSignal): Promise<string>
+  requestFriend?(name: string, signal?: AbortSignal): Promise<void>
+  actOnFriend?(id: string, action: FriendAction, signal?: AbortSignal): Promise<void>
   sendTrackChallenge?(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void>
   downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
   blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
@@ -689,15 +695,56 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   async inbox(before?: string, signal?: AbortSignal): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
+    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
     }, signal)
   }
 
+  async friends(signal?: AbortSignal): Promise<readonly Friend[]> {
+    if (!this.account?.friendsAllowed) throw new Error('Friends unavailable.')
+    return this.accountRequest('friends', { method: 'GET' }, async response => {
+      const items = decodeFriends(await response.json())
+      if (!items) throw new Error('Invalid friends response.')
+      return items
+    }, signal)
+  }
+
+  async findFriend(name: string, signal?: AbortSignal): Promise<string> {
+    if (!normalizeDisplayName(name)) throw new Error('Enter an exact player name.')
+    return this.friendRequest({ action: 'find', name }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || typeof result.name !== 'string' || normalizeDisplayName(result.name) !== result.name)
+        throw new Error('Invalid player lookup.')
+      return result.name
+    }, signal)
+  }
+
+  async requestFriend(name: string, signal?: AbortSignal): Promise<void> {
+    if (!normalizeDisplayName(name)) throw new Error('Enter an exact player name.')
+    await this.friendMutation({ action: 'request', name }, signal)
+  }
+
+  async actOnFriend(id: string, action: FriendAction, signal?: AbortSignal): Promise<void> {
+    if (!relationshipId(id)) throw new Error('Invalid friendship.')
+    await this.friendMutation({ action, id }, signal)
+  }
+
+  private async friendMutation(body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+    await this.friendRequest(body, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || result.accepted !== true) throw new Error('Invalid friend acknowledgement.')
+    }, signal)
+  }
+
+  private friendRequest<T>(body: Record<string, unknown>, decode: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!this.account?.friendsAllowed) throw new Error('Friends unavailable.')
+    return this.accountRequest('friends', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, decode, signal)
+  }
+
   async sendTrackChallenge(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void> {
-    if (!recipient.trim() || recipient.length > 24 || policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Enter a player name and accept the community rules.')
+    if (!relationshipId(recipient) || policyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Enter a player name and accept the community rules.')
     validatePublicTrackContent(content)
     await this.trackChallengeMutation('inbox/challenges', { recipient, content, policyVersion }, signal)
   }
@@ -985,6 +1032,7 @@ function buildCloudAccount(action: string, discover: boolean, { value, userId, p
     ...(transaction ? { transaction } : {}),
     ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
     ...('trackChallengesAllowed' in value && value.trackChallengesAllowed === true ? { trackChallengesAllowed: true } : {}),
+    ...('friendsAllowed' in value && value.friendsAllowed === true ? { friendsAllowed: true } : {}),
     ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
     ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
     ...(action !== 'session' && 'rankedRacingAllowed' in value && value.rankedRacingAllowed === true ? { rankedRacingAllowed: true } : {}),

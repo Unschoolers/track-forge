@@ -1,0 +1,32 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { friendAction, relationshipId } from '../../../src/domain/progression/friends.js'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { actOnFriend, findFriendName, friendsEnabled, listFriends, requestFriend } from './friendService.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+
+export async function friendsHandler(request: HttpRequest, context: InvocationContext) {
+  let origin: string | undefined
+  try {
+    origin = allowedOrigin(request)
+    if (request.method === 'OPTIONS') return response(204, undefined, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true' || !friendsEnabled()) return response(503, { error: 'Friends unavailable.' }, origin)
+    const config = getConfig()
+    const owner = await gameUser(request, config.googleClientId)
+    const now = Date.now()
+    if (request.method === 'GET') return response(200, { items: await listFriends(config, owner, now) }, origin)
+    if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const body = await readBody(request, 1024)
+    if (Object.keys(body).length !== 2) throw new HttpError(400, 'Invalid friend action.')
+    if (body.action === 'find') return response(200, { name: await findFriendName(config, owner, body.name) }, origin)
+    if (body.action === 'request') await requestFriend(config, owner, body.name, now)
+    else if (friendAction(body.action) && relationshipId(body.id)) await actOnFriend(config, owner, body.id, body.action, now)
+    else throw new HttpError(400, 'Invalid friend action.')
+    return response(200, { accepted: true }, origin)
+  } catch (error) {
+    if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+    context.error('Friends unavailable', error instanceof Error ? error.name : 'Unknown error')
+    return response(503, { error: 'Friends unavailable.' }, origin)
+  }
+}
+app.http('trackForgeFriends', { methods: ['GET', 'POST', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/friends', handler: friendsHandler })

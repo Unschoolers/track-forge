@@ -767,12 +767,12 @@ case 'leave-nearby':
             }
       case 'open-track-share': {
               const returnTo = this.state.overlay
-              if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu' && returnTo.type !== 'results') break
+              if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu' && returnTo.type !== 'results' && returnTo.type !== 'friends') break
               if (isSeededTrack(command.track)) {
                 this.update({ ...this.state, notice: 'Built-in tracks cannot be shared.' })
                 break
               }
-              this.update({ ...this.state, overlay: { type: 'track-share', track: command.track, challenge: command.challenge, returnTo }, notice: null })
+              this.update({ ...this.state, overlay: { type: 'track-share', track: command.track, challenge: command.challenge, friendId: command.friendId, returnTo }, notice: null })
               break
             }
       case 'save-nearby-track': {
@@ -1176,14 +1176,19 @@ case 'select-track-for-race':
       case 'open-inbox-action':
         if (this.state.mode === 'home' && this.state.overlay.type === 'inbox') {
           const action = command.action
+          if (action.kind === 'view-friends') {
+            this.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
+            break
+          }
           this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
             ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
           this.refreshCloudGameplay()
         }
         break
       case 'open-inbox':
+      case 'open-friends':
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-          this.update({ ...this.state, overlay: { type: 'inbox' }, notice: null })
+          this.update({ ...this.state, overlay: { type: command.type === 'open-friends' ? 'friends' : 'inbox' }, notice: null })
         }
         break
       case 'open-app-exit':

@@ -46,7 +46,7 @@ export type OverlayReturn =
   | { readonly type: 'editor-menu' }
   | { readonly type: 'editor-exit' }
 
-export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' }
+export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' } | { readonly type: 'friends' }
 
 type TrackMarketOverlay = { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' | 'race-library' }
 export type RaceSetupReturn = { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay | { readonly type: 'inbox' }
@@ -62,6 +62,7 @@ export type OptionsOverlay = {
 export type AppOverlay =
   | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'inbox' }
+  | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
@@ -80,7 +81,7 @@ export type AppOverlay =
   | TrackMarketOverlay
   | { readonly type: 'track-publication'; readonly track: Track; readonly returnTo: TrackShareReturn }
   | { readonly type: 'nearby'; readonly confirmLeave?: true; readonly shareReturnTo?: TrackShareReturn }
-  | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly returnTo: TrackShareReturn }
+  | { readonly type: 'track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined; readonly returnTo: TrackShareReturn }
   | { readonly type: 'editor-menu' }
   | { readonly type: 'editor-exit' }
   | OptionsOverlay
@@ -154,6 +155,7 @@ export type AppCommand =
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'open-inbox' }
+  | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-account-welcome' }
@@ -176,7 +178,7 @@ export type AppCommand =
   | { readonly type: 'open-nearby' }
   | { readonly type: 'open-track-market' }
   | { readonly type: 'open-track-publication'; readonly track: Track }
-  | { readonly type: 'open-track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined }
+  | { readonly type: 'open-track-share'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined; readonly friendId?: string | undefined }
   | { readonly type: 'send-nearby-track'; readonly track: Track; readonly challenge?: CreatorGhostChallenge | undefined }
   | { readonly type: 'scan-nearby-track' }
   | { readonly type: 'save-nearby-track' }

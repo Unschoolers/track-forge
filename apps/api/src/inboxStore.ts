@@ -11,6 +11,7 @@ import { activeAnnouncements, announcementEvent, liveAnnouncement } from './admi
 import { addRandomCans, featuredPaintCar, paintTotal } from '../../../src/domain/progression/carPaint.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
 import { listTrackChallengeEvents, trackChallengesEnabled } from './trackChallengeStore.js'
+import { friendRequestEvents, friendsEnabled } from './friendService.js'
 
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
 type StoredMessage = Omit<InboxMessage, 'event'> & { event?: InboxEvent; broadcastId?: string } & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
@@ -35,13 +36,14 @@ export function cupEvent(award: RacerCardAward): Event {
 }
 
 /** The durable game records and shared announcements are the inbox; reads do not materialize them. */
-async function projectMessages(config: ApiConfig, userId: string, now: number, announcements: boolean, challenges = false): Promise<StoredMessage[]> {
-  const [progress, broadcasts, directChallenges] = await Promise.all([
+async function projectMessages(config: ApiConfig, userId: string, now: number, announcements: boolean, challenges = false, friends = false): Promise<StoredMessage[]> {
+  const [progress, broadcasts, directChallenges, friendRequests] = await Promise.all([
     readProgress(config, userId),
     announcements ? activeAnnouncements(config, userId, now) : Promise.resolve([]),
     challenges ? listTrackChallengeEvents(config, userId, now) : Promise.resolve([]),
+    friends ? friendRequestEvents(config, userId, now) : Promise.resolve([]),
   ])
-  const events: Event[] = [...(progress?.racerCards ?? []).map(cupEvent), ...directChallenges]
+  const events: Event[] = [...(progress?.racerCards ?? []).map(cupEvent), ...directChallenges, ...friendRequests]
   for (const row of broadcasts) events.push({ event: announcementEvent(row), sourceId: row.id, createdAt: row.createdAt })
   const messages = new Map<string, StoredMessage>()
   for (const event of events) {
@@ -59,8 +61,8 @@ async function readStates(config: ApiConfig, userId: string, now: number): Promi
   return new Map(result.resources.flatMap(row => typeof row.readAt === 'number' ? [[row.id, row.readAt] as const] : []))
 }
 
-export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false, challenges = false): Promise<InboxPage> {
-  const [projected, states] = await Promise.all([projectMessages(config, userId, now, announcements, challenges), readStates(config, userId, now)])
+export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false, challenges = false, friends = false): Promise<InboxPage> {
+  const [projected, states] = await Promise.all([projectMessages(config, userId, now, announcements, challenges, friends), readStates(config, userId, now)])
   const sorted = projected.sort((a, b) => a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
   const unread = Math.min(8, sorted.filter(row => !states.has(row.id)).length)
   const page = sorted.filter(row => !before || row.id < before).slice(0, INBOX_PAGE_SIZE + 1)
@@ -98,7 +100,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
       } catch (error) { if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error }
       continue
     }
-    const message = (await projectMessages(config, userId, now, true, trackChallengesEnabled())).find(candidate => candidate.id === id)
+    const message = (await projectMessages(config, userId, now, true, trackChallengesEnabled(), friendsEnabled())).find(candidate => candidate.id === id)
     if (!message) return
     const state = { id, userId, kind: 'inbox-message', schemaVersion: 1, createdAt: message.createdAt,
       expiresAt: message.expiresAt, ttl: ttl(message.expiresAt, now), readAt: now }

@@ -1,11 +1,13 @@
 import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
-import { normalizeDisplayName } from '@/domain/track/trackCreator'
+import type { Friend } from '@/domain/progression/friends'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, element } from '@/ui/dom'
 
 interface ChallengeSenderAccess {
   send(recipient: string, content: string, policyVersion: string, signal: AbortSignal): Promise<void>
+  list(signal: AbortSignal): Promise<readonly Friend[]>
+  selectedId?: string | undefined
   current(): boolean
 }
 
@@ -15,12 +17,12 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   const abort = new AbortController()
   const form = element('form', 'name-form')
   const label = element('label', 'name-label', 'SEND TO FRIEND')
-  const input = element('input', 'name-input')
+  const input = element('select', 'name-input')
   input.id = 'challenge-recipient'
   input.name = 'challenge-recipient'
-  input.maxLength = 24
-  input.autocomplete = 'off'
-  input.placeholder = 'Exact Track Forge player name'
+  const placeholder = element('option', '', 'Choose an accepted friend')
+  placeholder.value = ''
+  input.append(placeholder)
   label.htmlFor = input.id
   const consent = element('input', 'market-policy-check')
   consent.type = 'checkbox'
@@ -35,10 +37,11 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   const current = () => !abort.signal.aborted && access.current()
   function refresh(): void {
     input.disabled = consent.disabled = busy
-    send.disabled = busy || !consent.checked || !normalizeDisplayName(input.value) || !current()
+    send.disabled = busy || !consent.checked || !input.value || !current()
   }
   async function submit(): Promise<void> {
-    const recipient = normalizeDisplayName(input.value)
+    const recipient = input.value
+    const name = input.selectedOptions[0]?.textContent ?? 'friend'
     if (busy || !recipient || !consent.checked || !current()) return
     busy = true
     refresh()
@@ -47,11 +50,11 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
       content ??= await serializeSharedTrack(track, ghost)
       if (!current()) return
       await access.send(recipient, content, COMMUNITY_POLICY_VERSION, abort.signal)
-      if (current()) status.textContent = 'Challenge sent to ' + recipient + '.'
+      if (current()) status.textContent = 'Challenge sent to ' + name + '.'
     } catch (error) {
       if (current()) {
         console.error('Track challenge delivery failed', error)
-        status.textContent = 'Could not send challenge. Check the exact player name and try again.'
+        status.textContent = 'Could not send challenge. Refresh your friends or try again.'
       }
     } finally {
       busy = false
@@ -63,5 +66,21 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   form.addEventListener('submit', event => { event.preventDefault(); void submit() })
   form.append(label, input, element('p', 'modal-subtitle', COMMUNITY_POLICY), acceptance, send, status)
   refresh()
+  void access.list(abort.signal).then(friends => {
+    if (!current()) return
+    for (const friend of friends.filter(item => item.state === 'accepted')) {
+      const option = element('option', '', friend.name)
+      option.value = friend.id
+      input.append(option)
+    }
+    if (access.selectedId && Array.from(input.options).some(option => option.value === access.selectedId)) input.value = access.selectedId
+    if (input.options.length === 1) status.textContent = 'Add an accepted friend in Friends first.'
+    refresh()
+  }).catch(error => {
+    if (current()) {
+      console.error('Friend selection unavailable', error)
+      status.textContent = 'Unable to load friends. Reopen Share to retry.'
+    }
+  })
   return { element: form, dispose: () => abort.abort() }
 }

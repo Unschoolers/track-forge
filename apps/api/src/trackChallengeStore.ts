@@ -8,7 +8,8 @@ import { decodeContent, ensureDocumentFits, type CompressedContent } from './com
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
-import { registeredPlayerName, resolveChallengeRecipient } from './playerNames.js'
+import { registeredPlayerName } from './playerNames.js'
+import { challengeFriend, friendsEnabled, requireAcceptedFriend } from './friendService.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { prepareTrackChallenge } from './trackChallengeContent.js'
@@ -24,7 +25,7 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 
 export function trackChallengesEnabled(): boolean {
-  return process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
+  return friendsEnabled() && process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
 }
 
 function messageId(sourceId: string, createdAt: number): string {
@@ -92,7 +93,7 @@ async function checkDelivery(config: ApiConfig, sender: string, recipient: strin
 
 export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
   const [recipient, senderName] = await Promise.all([
-    resolveChallengeRecipient(config, recipientName), registeredPlayerName(config, sender),
+    challengeFriend(config, sender, recipientName, now), registeredPlayerName(config, sender),
   ])
   if (!senderName) throw new HttpError(409, 'Choose your registered player name first.')
   if (!recipient || recipient === sender) throw new HttpError(404, 'Player unavailable for challenges.')
@@ -110,6 +111,7 @@ export async function sendTrackChallenge(config: ApiConfig, sender: string, reci
     ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared }
   ensureDocumentFits(record)
   await checkDelivery(config, sender, recipient)
+  await requireAcceptedFriend(config, sender, recipient, now)
   await commitWithQuota(config, record, 'receive', now)
 }
 
