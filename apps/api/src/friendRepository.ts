@@ -102,26 +102,50 @@ export async function mutateFriendship(container: Container, owner: string, peer
   throw new HttpError(409, 'Friendship changed. Retry.')
 }
 
+function withoutPeer(row: State, peer: string): State {
+  const { _etag, ...document } = row
+  return { ...document, edges: document.edges.filter(edge => edge.peer !== peer) }
+}
+
+/** Expired requests can have been pruned from only one list. The bounded
+ * registry lookup also removes those reverse references during erasure. */
+async function purgeReverseReference(container: Container, owner: string): Promise<boolean> {
+  const result = await withCosmosRetry(() => container.items.query<string>({
+    query: 'SELECT TOP 1 VALUE c.owner FROM c WHERE c.kind = "friend-list" AND EXISTS(SELECT VALUE e FROM e IN c.edges WHERE e.peer = @owner)',
+    parameters: [{ name: '@owner', value: owner }],
+  }, { partitionKey: FRIEND_PARTITION }).fetchAll())
+  const peer = result.resources[0]
+  if (peer === undefined) return true
+  if (!validOwner(peer) || peer === owner) throw new Error('Invalid friendship erasure reference.')
+  const row = await read(container, peer)
+  if (row?.edges.some(edge => edge.peer === owner)) {
+    const etag = row._etag
+    if (!etag) throw new Error('Missing friendship concurrency token.')
+    await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).replace(withoutPeer(row, owner), {
+      accessCondition: { type: 'IfMatch', condition: etag },
+    }))
+  }
+  return false
+}
+
 /** Account purge includes expired pending edges, removing both sides with CAS.
  * At most one peer is processed per call. The existing deletion fence runs a second sweep. */
 export async function purgeFriendStep(container: Container, owner: string): Promise<boolean> {
   const row = await read(container, owner)
-  if (!row) return true
-  const edge = row.edges[0]
-  if (!edge) {
-    try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } })) }
-    catch (error) { if (!isNotFoundError(error)) throw error }
+  const edge = row?.edges[0]
+  if (!row || !edge) {
+    if (!await purgeReverseReference(container, owner)) return false
+    if (row) {
+      const etag = row._etag
+      if (!etag) throw new Error('Missing friendship concurrency token.')
+      try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
+      catch (error) { if (!isNotFoundError(error)) throw error }
+    }
     return true
   }
   const peer = await read(container, edge.peer)
-  const { _etag, ...left } = row
-  left.edges = left.edges.filter(item => item.peer !== edge.peer)
-  const operations = [write(row, left)]
-  if (peer) {
-    const { _etag: peerEtag, ...right } = peer
-    right.edges = right.edges.filter(item => item.peer !== owner)
-    operations.push(write(peer, right))
-  }
+  const operations = [write(row, withoutPeer(row, edge.peer))]
+  if (peer) operations.push(write(peer, withoutPeer(peer, owner)))
   const result = await withCosmosRetry(() => container.items.batch(operations, FRIEND_PARTITION))
   if (result.result?.length !== operations.length || !result.result.every(item => item.statusCode >= 200 && item.statusCode < 300))
     throw new Error('Friendship purge transaction failed.')
