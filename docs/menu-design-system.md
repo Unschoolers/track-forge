@@ -200,3 +200,7 @@ Race Setup opened from the Creator workshop or Discover retains its typed entry 
 ### Post-race friend challenges
 
 Eligible completed solo races on shareable tracks expose a secondary Challenge a Friend action. It passes the actual completed-run ghost to the existing signed track sharing flow, not an unrelated best ghost. Built-in tracks, unsigned imported originals, Cup, Nearby, Feature Lab and Boost Practice do not expose this action. Existing creator-ghost reply races retain Send back my time instead. Challenges are portable files or Nearby shares, not authenticated online invitations or verified leaderboard entries.
+
+### Garage workbench
+
+The Garage is a functional workbench rather than an artwork gallery. Its fixed header contains Tune, Appearance and Racers in one compact row, and the body uses a layout-only dense workspace with the existing car-selector and active-panel glass groups. Darken the static backdrop so tuning labels and meters lead. Tune never mounts the large vehicle artwork; Appearance owns that preview. At wide short-landscape sizes the car selector occupies a narrow column beside a full tuning panel, with the existing header close and footer actions retained. Keep 44px stat controls and 48px primary actions, preserve the single scrolling body, and verify at 320px portrait and short landscape. No new optical implementation.
