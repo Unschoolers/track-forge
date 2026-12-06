@@ -1,3 +1,4 @@
+import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
 import { racerCardRarity } from '@/domain/progression/racerCards'
@@ -36,9 +37,11 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   const alive = () => !abort.signal.aborted && access.current()
   const more = button('Load more', 'inbox-more', () => { void load(cursor) })
   const retry = button('Refresh', 'inbox-refresh', () => { void load(undefined) })
+  const all = button('Mark all as read & claim gifts', 'inbox-read-all', () => { void completeAll() })
+  all.disabled = true
   more.hidden = true
   frame.body.append(status, list)
-  frame.footer.append(retry, more)
+  frame.footer.append(all, retry, more)
 
   function showRows(): void {
     list.replaceChildren()
@@ -64,21 +67,55 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     }
     status.textContent = rows.size ? (unread >= 8 ? '8+ unread' : unread + ' unread') : 'No messages yet.'
     more.hidden = !cursor
+    updateControls()
+  }
+
+  function updateControls(): void {
+    retry.disabled = more.disabled = busy
+    all.disabled = busy || !(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
+    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
+  }
+
+  function applyPage(page: InboxPage, before?: string): void {
+    if (!before) rows.clear()
+    for (const message of page.items) rows.set(message.id, message)
+    cursor = page.nextBefore
+    unread = page.unread
+    access.changed(unread)
+    showRows()
+  }
+
+  async function completeAll(): Promise<void> {
+    if (busy || !alive()) return
+    busy = true
+    updateControls()
+    status.textContent = 'Marking messages read and claiming gifts…'
+    try {
+      await completeInbox({ ...access, current: alive }, abort.signal)
+      if (!alive()) return
+      const page = await access.list(undefined, abort.signal)
+      if (!alive()) return
+      applyPage(page)
+      if (page.unread === 0) status.textContent = '0 unread · Gifts collected'
+    } catch (error) {
+      if (alive()) {
+        console.error('Inbox bulk completion failed', error)
+        status.textContent = 'Could not finish all messages. Retry Mark all or Refresh.'
+      }
+    } finally {
+      busy = false
+      updateControls()
+    }
   }
 
   async function load(before?: string): Promise<void> {
     if (busy || !alive()) return
     busy = true
-    retry.disabled = more.disabled = true
+    updateControls()
     try {
       const page = await access.list(before, abort.signal)
       if (!alive()) return
-      if (!before) rows.clear()
-      for (const message of page.items) rows.set(message.id, message)
-      cursor = page.nextBefore
-      unread = page.unread
-      access.changed(unread)
-      showRows()
+      applyPage(page, before)
     } catch (error) {
       if (alive()) {
         console.error('Inbox read failed', error)
@@ -86,13 +123,14 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       }
     } finally {
       busy = false
-      retry.disabled = more.disabled = false
+      updateControls()
     }
   }
 
   async function open(message: InboxMessage, navigate: boolean): Promise<void> {
     if (busy || !alive()) return
     busy = true
+    updateControls()
     try {
       if (message.readAt === null) {
         await access.read(message.id, abort.signal)
@@ -114,12 +152,13 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         console.error('Inbox acknowledgement failed', error)
         status.textContent = 'Unable to update message. Refresh to retry.'
       }
-    } finally { busy = false }
+    } finally { busy = false; updateControls() }
   }
 
   async function claim(message: InboxMessage): Promise<void> {
     if (busy || !alive() || !access.claim) return
     busy = true
+    updateControls()
     try {
       await access.claim(message.id, abort.signal)
       if (!alive()) return
@@ -132,7 +171,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         console.error('Inbox gift claim failed', error)
         status.textContent = 'Unable to claim gift. Refresh to retry.'
       }
-    } finally { busy = false }
+    } finally { busy = false; updateControls() }
     if (alive()) await load()
   }
 
