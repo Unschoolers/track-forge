@@ -196,3 +196,7 @@ Race Again (or Race for new players) remains the sole primary action. A current 
 ### Race Setup entry points
 
 Race Setup opened from the Creator workshop or Discover retains its typed entry overlay. Closing it returns to that destination, including the original Discover Home/Nearby origin. Garage and Options (including player name changes) retain this context on save or close. The ordinary race library and editor retain their previous Back behavior. This is ephemeral application navigation state, not a persisted menu stack. Android Back uses the same close-overlay command. Returning to Discover reloads its catalog; restoring query, page and scroll across screens remains a separate improvement.
+
+### Post-race friend challenges
+
+Eligible completed solo races on shareable tracks expose a secondary Challenge a Friend action. It passes the actual completed-run ghost to the existing signed track sharing flow, not an unrelated best ghost. Built-in tracks, unsigned imported originals, Cup, Nearby, Feature Lab and Boost Practice do not expose this action. Existing creator-ghost reply races retain Send back my time instead. Challenges are portable files or Nearby shares, not authenticated online invitations or verified leaderboard entries.
