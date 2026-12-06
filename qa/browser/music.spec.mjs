@@ -13,7 +13,7 @@ async function observeMusic(page) {
     const fetchAsset = window.fetch
     window.fetch = async (...args) => {
       const response = await fetchAsset(...args)
-      if (!/\\.mp3$/.test(new URL(response.url).pathname)) return response
+      if (!/\.mp3$/.test(new URL(response.url).pathname)) return response
       const read = response.arrayBuffer.bind(response)
       response.arrayBuffer = async () => {
         const bytes = await read()
