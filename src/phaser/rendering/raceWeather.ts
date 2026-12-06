@@ -10,6 +10,7 @@ import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { VehicleLightTransform } from './vehicleRenderer'
 import { FallingPrecipitation } from '@/phaser/rendering/fallingRain'
 import { SnowRoadMaterial } from './snowRoadMaterial'
+import { SnowTrackRenderer } from './snowTrackRenderer'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 
@@ -35,6 +36,7 @@ export function createRaceWeather(scene: Phaser.Scene, weather: WeatherId | unde
 class StormWeatherRenderer implements RaceWeatherRenderer {
   private readonly precipitation: FallingPrecipitation | undefined
   private readonly snow: SnowRoadMaterial | undefined
+  private readonly snowTracks: SnowTrackRenderer | undefined
   private readonly spray: WheelMaterialSpray | undefined
   private readonly flash: Phaser.GameObjects.Graphics
   private readonly wet: WetRoadMaterial | undefined
@@ -47,7 +49,8 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     this.precipitation = profile.precipitation !== 'none' && !options.reducedMotion
       ? new FallingPrecipitation(scene, profile.precipitationIntensity, options.quality, options.night, profile.precipitation) : undefined
     const contactEffects = options.quality !== 'low' && !options.reducedMotion && scene.game.renderer.type === Phaser.WEBGL
-    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, contactEffects && profile.vehicleBehavior.wheelContact === 'snow') : undefined
+    this.snow = profile.surfaceWeathering === 'snow' ? new SnowRoadMaterial(scene, geometry, options.quality, options.night, profile.vehicleBehavior.wheelContact === 'snow') : undefined
+    if (this.snow) this.snowTracks = new SnowTrackRenderer(scene, geometry, options.quality, options.night, this.snow.coverage)
     if (contactEffects) {
       if (profile.vehicleBehavior.wheelContact === 'snow' && this.snow) this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'snow', coverage: this.snow.coverage })
       else if (profile.vehicleBehavior.wheelContact === 'water') this.spray = new WheelMaterialSpray(scene, geometry, options.quality, options.night, { kind: 'water' })
@@ -69,6 +72,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
     if (!this.options.reducedMotion) this.clock += Math.max(0, Math.min(.1, deltaSeconds))
     this.precipitation?.render(camera, ratio, rotation, deltaSeconds)
     this.spray?.render(running ? vehicles : [], deltaSeconds)
+    this.snowTracks?.render(running ? vehicles : [], deltaSeconds)
     const intensity = lightningIntensity(elapsed, this.profile, this.options.reducedMotion)
     this.wet?.render(centerX, centerY, rotation, this.clock, intensity, lights)
     const resized = width !== this.width || height !== this.height
@@ -107,6 +111,7 @@ class StormWeatherRenderer implements RaceWeatherRenderer {
 
   destroy(): void {
     this.precipitation?.destroy()
+    this.snowTracks?.destroy()
     this.snow?.destroy()
     this.spray?.destroy()
     this.flash.destroy()
