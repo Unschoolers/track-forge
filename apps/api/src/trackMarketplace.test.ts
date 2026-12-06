@@ -84,6 +84,39 @@ it('binds creator filters to opaque pagination scope and parameterized queries',
   await expect(listPublicTrackRows(container, page.cursor, 'new', '', { creatorOwner: '987654321' })).rejects.toMatchObject({ status: 400 })
 })
 
+it('authorizes the exact currently visible public revision for a ranked race', async () => {
+  const { marketplace, rows, store } = fixture()
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+    signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
+  const published = await marketplace.publish('111', 'local-1', content, 10)
+  const blocked = new Set<string>()
+  const suspended = new Set<string>()
+  const ranked = new TrackMarketplace(store, validatePublication, {
+    blocked: async viewer => blocked.has(viewer) ? [{ key: creatorSafetyKey('111'), name: 'Creator' }] : [],
+    suspended: async key => suspended.has(key), setBlock: async () => {}, report: async () => {},
+  })
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).resolves.toMatchObject({
+    publisher: '111', trackId: published.trackId, revision: published.revision, content,
+  })
+  await expect(ranked.rankedRevision('111', published.trackId, published.revision)).resolves.toMatchObject({ publisher: '111' })
+  await expect(ranked.rankedRevision('222', published.trackId, digest('other'))).rejects.toMatchObject({ status: 404 })
+  blocked.add('222')
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
+  blocked.clear()
+  suspended.add(creatorSafetyKey('222'))
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 403 })
+  suspended.clear()
+  suspended.add(creatorSafetyKey('111'))
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
+  suspended.clear()
+  const row = rows.get(published.trackId)!
+  rows.set(published.trackId, { ...row, moderated: true })
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
+  rows.delete(published.trackId)
+  await expect(ranked.rankedRevision('222', published.trackId, published.revision)).rejects.toMatchObject({ status: 404 })
+  await expect(marketplace.rankedRevision('222', published.trackId, published.revision)).rejects.toThrow('safety')
+})
+
 it('rejects missing creator ghosts, incomplete tracks and mismatched local identifiers', async () => {
   const { marketplace, rows } = fixture()
   vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
