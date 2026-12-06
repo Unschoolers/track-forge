@@ -1,3 +1,4 @@
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CAR_IDS, normalizeRouteKind, type Track } from '@/domain/model'
@@ -168,7 +169,7 @@ export class BrowserGhostRepository implements GhostStore {
   availableSetups(track: Track): readonly GhostSetup[] {
     // Validate/read the bank once, not once for each button in the menu.
     const { runs } = this.all()
-    const laps = normalizeRouteKind(track.routeKind) === 'point-to-point' ? [1] : [1, 2, 3]
+    const laps = normalizeRouteKind(track.routeKind) === 'point-to-point' ? [1] : RACE_LAP_COUNTS
     return CAR_IDS.flatMap(car => laps.flatMap(laps => {
       const run = runs[ghostRaceKey(track, { car, laps })]
       return run?.car === car ? [{ car, laps }] : []

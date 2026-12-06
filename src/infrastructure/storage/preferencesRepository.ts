@@ -1,3 +1,4 @@
+import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
 import { createPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type {
@@ -131,7 +132,8 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const neonColor = read(STORAGE_KEYS.neonColor)
     const pedalMode = read(STORAGE_KEYS.pedalMode) ??
       (read(LEGACY_HANDLING_KEY) === 'simulation' ? 'manual' : 'auto')
-    const raceLaps = read(STORAGE_KEYS.raceLaps)
+    const storedLaps = read(STORAGE_KEYS.raceLaps)
+    const raceLaps = Number(storedLaps)
     const raceMode = read(STORAGE_KEYS.raceMode)
     const storedIdentity = read(STORAGE_KEYS.playerIdentity)
     let playerIdentity: PlayerIdentity
@@ -166,7 +168,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         ? difficulty
         : DEFAULT_PREFERENCES.difficulty,
       pedalMode: pedalMode === 'manual' ? 'manual' : 'auto',
-      raceLaps: raceLaps === '1' ? 1 : raceLaps === '3' ? 3 : 2,
+      raceLaps: isRaceLapCount(raceLaps) && String(raceLaps) === storedLaps ? raceLaps : 2,
       raceMode: raceMode === 'ghost' || raceMode === 'time-trial' || raceMode === 'boost-practice' ? raceMode : 'normal',
       playerIdentity,
       favoriteTrackIds: parseFavoriteTrackIds(read(STORAGE_KEYS.favoriteTrackIds)),
@@ -199,7 +201,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.car]: preferences.car,
       [STORAGE_KEYS.difficulty]: preferences.difficulty,
       [STORAGE_KEYS.pedalMode]: preferences.pedalMode === 'manual' ? 'manual' : 'auto',
-      [STORAGE_KEYS.raceLaps]: String(preferences.raceLaps === 1 || preferences.raceLaps === 3 ? preferences.raceLaps : 2),
+      [STORAGE_KEYS.raceLaps]: String(isRaceLapCount(preferences.raceLaps) ? preferences.raceLaps : 2),
       [STORAGE_KEYS.raceMode]: preferences.raceMode ?? 'normal',
       [STORAGE_KEYS.playerIdentity]: JSON.stringify(normalizePlayerIdentity(preferences.playerIdentity)),
       [STORAGE_KEYS.displayName]: normalizeDisplayName(preferences.displayName) ?? '',

@@ -1,3 +1,4 @@
+import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { CAR_IDS, type CarId, type LightingMode } from '@/domain/model'
@@ -158,7 +159,7 @@ function isControlRecord(value: unknown): value is ControlRecord {
 
 function validPrepare(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1) &&
-    isIntegerInRange(message.laps, 1, 5) &&
+    isRaceLapCount(message.laps) &&
     (message.lighting === 'day' || message.lighting === 'night') &&
     validCupMetadata(message.cupIndex, message.cupTotal) &&
     validProtocolVersion(message.protocolVersion)

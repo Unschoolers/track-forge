@@ -1,3 +1,4 @@
+import { isRaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { EventBus } from '@/application/eventBus'
@@ -284,7 +285,7 @@ export class NearbyRace {
 
   /** All selected tracks run in order in the same room; no saved multiplayer presets. */
   hostCup(tracks: readonly Track[], car: CarId, laps: number): void {
-    if (this.phase !== 'idle' || tracks.length < 1 || tracks.length > 12 ||
+    if (this.phase !== 'idle' || !isRaceLapCount(laps) || tracks.length < 1 || tracks.length > 12 ||
         !tracks.every(track => this.validateTrack(track))) return
     this.cupTracks = [...tracks]
     this.cupTotal = tracks.length
@@ -298,9 +299,9 @@ export class NearbyRace {
   }
 
   /** Host chooses circuit length before offering the round to peers. */
-  setLaps(laps: 1 | 2 | 3): boolean {
+  setLaps(laps: number): boolean {
     if (this.role !== 'host' || this.purpose !== 'race' || !this.course || this.phase !== 'hosting' ||
-        (laps !== 1 && laps !== 2 && laps !== 3) ||
+        !isRaceLapCount(laps) ||
         (this.cupTotal === 0 && this.course.track.routeKind === 'point-to-point')) return false
     if (this.cupTotal > 0) this.cupLaps = laps
     this.course = { ...this.course, laps: this.course.track.routeKind === 'point-to-point' ? 1 : laps }

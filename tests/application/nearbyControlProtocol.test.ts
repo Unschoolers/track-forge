@@ -83,6 +83,14 @@ describe('nearby eight-player control protocol', () => {
     }
   })
 
+  it('accepts ten-lap preparations and rejects out-of-range race lengths', () => {
+    const prepare = { type: 'prepare', slot: 1, lighting: 'day', laps: 10 } as const
+    expect(decodeControl(encodeControl(prepare))).toEqual(prepare)
+    for (const laps of [0, 11, 2.5, '10', null]) {
+      expect(decodeControl(packet({ ...prepare, laps }))).toBeNull()
+    }
+  })
+
   it('rejects malformed and oversize control messages before parsing or staging', () => {
     expect(decodeControl(new Uint8Array())).toBeNull()
     expect(decodeControl(new Uint8Array([Packet.Control]))).toBeNull()

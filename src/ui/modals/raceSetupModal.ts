@@ -1,3 +1,4 @@
+import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
 import { featureLabCatalog } from '@/domain/progression/featureLab'
@@ -105,7 +106,7 @@ export function createRaceSetupModal(
   lapSection.append(element('h3', 'setup-label', 'Laps'))
   const stepLaps = (direction: -1 | 1) => {
     const laps = state.preferences.raceLaps ?? 2
-    const next = direction === -1 ? (laps === 3 ? 2 : 1) : (laps === 1 ? 2 : 3)
+    const next = stepRaceLaps(laps, direction)
     if (next !== laps) actions.preferences({ ...state.preferences, raceLaps: next })
   }
   const decrement = button('−', 'laps-decrease', () => stepLaps(-1), 'setup-choice setup-lap-step')
@@ -239,10 +240,10 @@ export function createRaceSetupModal(
     lapValue.textContent = String(laps)
     lapValue.setAttribute('aria-label', lapLabel(laps))
     decrement.disabled = laps <= 1
-    increment.disabled = laps >= 3
+    increment.disabled = laps >= MAX_RACE_LAPS
     lapValue.removeAttribute('aria-description')
     lapValue.removeAttribute('title')
-    const ghostLaps = [1, 2, 3].filter(count => creatorChallenge?.laps === count ||
+    const ghostLaps = RACE_LAP_COUNTS.filter(count => creatorChallenge?.laps === count ||
       savedSetups.some(setup => setup.car === state.preferences.car && setup.laps === count))
     if (ghostLaps.includes(laps)) appendGhostIndicator(lapValue, creatorChallenge ? 'Creator ghost available' : 'Saved ghost available for this car')
     lapHint.textContent = ghostLaps.length ? 'Ghost available: ' + ghostLaps.map(lapLabel).join(', ') : ''
