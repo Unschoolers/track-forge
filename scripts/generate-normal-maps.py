@@ -48,6 +48,7 @@ def source_sheets() -> tuple[Sheet, ...]:
     for name in ("blue", "red", "green", "yellow", "yellow-vintage"):
         sheets.append(Sheet(f"vehicles/{name}.webp", 1, 1, 384,
                             (0.65,), (False,)))
+    sheets.append(Sheet("weather/snow-piles.webp", 4, 4, 128, (1.0,) * 16, (False,) * 16))
     return tuple(sheets)
 
 
@@ -148,8 +149,45 @@ def vehicle_normal_cell(source: Image.Image, car: str, strength: float) -> Image
     return result
 
 
+def snow_normal_cell(source: Image.Image, strength: float) -> Image.Image:
+    """Rounded accumulation from the alpha footprint, not baked blue highlights."""
+    width, height = source.size
+    alpha = list(source.convert("RGBA").getchannel("A").getdata())
+    # Chamfer distance to the edge of the opaque footprint, independently per cell.
+    distance = [0.0 if a < 96 or i % width in (0, width - 1) or
+                i // width in (0, height - 1) else float(width + height)
+                for i, a in enumerate(alpha)]
+    for y in range(1, height):
+        for x in range(1, width - 1):
+            i = y * width + x
+            distance[i] = min(distance[i], distance[i - 1] + 1, distance[i - width] + 1,
+                              distance[i - width - 1] + math.sqrt(2), distance[i - width + 1] + math.sqrt(2))
+    for y in range(height - 2, -1, -1):
+        for x in range(width - 2, 0, -1):
+            i = y * width + x
+            distance[i] = min(distance[i], distance[i + 1] + 1, distance[i + width] + 1,
+                              distance[i + width - 1] + math.sqrt(2), distance[i + width + 1] + math.sqrt(2))
+    # A low rounded bank: the interior settles to a nearly flat top.
+    heights = [7.5 * (1 - math.exp(-d / 9)) * (a / 255) for d, a in zip(distance, alpha)]
+    output = []
+    for y in range(height):
+        for x in range(width):
+            i = y * width + x
+            weight = strength * alpha[i] / 255
+            dx = (heights[y * width + min(width - 1, x + 1)] -
+                  heights[y * width + max(0, x - 1)]) * .5 * weight
+            dy = (heights[min(height - 1, y + 1) * width + x] -
+                  heights[max(0, y - 1) * width + x]) * .5 * weight
+            output.append(encode_normal(dx, dy))
+    result = Image.new("RGB", source.size)
+    result.putdata(output)
+    return result
+
+
 def material_normal_cell(cell: Image.Image, sheet: Sheet, index: int,
                          strength: float, wrap: bool) -> Image.Image:
+    if sheet.source == "weather/snow-piles.webp":
+        return snow_normal_cell(cell, strength)
     if sheet.source.startswith("vehicles/"):
         return vehicle_normal_cell(cell, Path(sheet.source).stem, strength)
     if sheet.source.endswith("/polish.webp") and index == 0:
