@@ -1,0 +1,88 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { gameUser } from './auth.js'
+import { getConfig } from './config.js'
+import { allowedOrigin, HttpError, response } from './http.js'
+import { isDigest } from './trackBackup.js'
+import { MAX_REPLAY_BYTES } from './replayContract.js'
+import { isCarId } from '../../../src/domain/carId.js'
+import { publicRankedRace } from './publicRankedRaceFactory.js'
+
+type Action = 'issue' | 'submit'
+
+/** Explicit rollout gate: ordinary cloud availability does not authorize ranked
+ * competition. Do not set the ranked switch until the parity/load gates pass. */
+export function rankedSubmissionEnabled(): boolean {
+  return process.env.TRACKFORGE_ENABLED === 'true' && process.env.TRACKFORGE_RANKED_ENABLED === 'true'
+}
+
+/** Bound bytes before parsing. The Functions host must also enforce its own
+ * request size limit; this protects application work, not host buffering. */
+async function readRankedBody(request: HttpRequest, maximum: number): Promise<string> {
+  const length = request.headers.get('content-length')
+  if (length !== null && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) > maximum)) {
+    throw new HttpError(413, 'Ranked request too large.')
+  }
+  const reader = request.body?.getReader()
+  if (!reader) throw new HttpError(400, 'Ranked request body required.')
+  let bytes = 0
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const chunks: string[] = []
+  try {
+    while (true) {
+      const next = await reader.read()
+      if (next.done) break
+      bytes += next.value.byteLength
+      if (bytes > maximum) throw new HttpError(413, 'Ranked request too large.')
+      try { chunks.push(decoder.decode(next.value, { stream: true })) }
+      catch { throw new HttpError(400, 'Invalid UTF-8 ranked request.') }
+    }
+    try { chunks.push(decoder.decode()) }
+    catch { throw new HttpError(400, 'Invalid UTF-8 ranked request.') }
+    return chunks.join('')
+  } finally {
+    await reader.cancel()
+    reader.releaseLock()
+  }
+}
+
+function issueRequest(raw: string) {
+  let value: unknown
+  try { value = JSON.parse(raw) } catch { throw new HttpError(400, 'Invalid ranked setup JSON.') }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Invalid ranked setup.')
+  const input = value as Record<string, unknown>
+  if (Object.keys(input).length !== 3 || !isDigest(input.trackId) || !isDigest(input.revision) || !isCarId(input.car)) {
+    throw new HttpError(400, 'Invalid ranked setup.')
+  }
+  return { trackId: input.trackId, revision: input.revision, car: input.car }
+}
+
+export function rankedSubmissionHandler(action: Action) {
+  return async (request: HttpRequest, context: InvocationContext) => {
+    let origin: string | undefined
+    try {
+      origin = allowedOrigin(request)
+      if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (!rankedSubmissionEnabled()) throw new HttpError(503, 'Ranked racing is not available.')
+      if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+      const config = getConfig()
+      const owner = await gameUser(request, config.googleClientId)
+      if (action === 'issue') {
+        const input = issueRequest(await readRankedBody(request, 512))
+        return response(201, await publicRankedRace(config).issue(owner, input.trackId, input.revision, input.car), origin)
+      }
+      const sessionId = request.params.sessionId ?? ''
+      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(sessionId)) throw new HttpError(400, 'Invalid race session.')
+      const raw = await readRankedBody(request, MAX_REPLAY_BYTES)
+      return response(200, await publicRankedRace(config).submit(owner, sessionId, raw), origin)
+    } catch (error) {
+      if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+      context.error('Ranked submission unavailable', error instanceof Error ? error.name : 'Unknown error')
+      return response(503, { error: 'Ranked racing temporarily unavailable.' }, origin)
+    }
+  }
+}
+
+app.http('trackForgeRankedIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/ranked/sessions', handler: rankedSubmissionHandler('issue') })
+app.http('trackForgeRankedSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/ranked/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit') })
