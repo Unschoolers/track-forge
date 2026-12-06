@@ -5,6 +5,7 @@ import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { SNOW_TRACK_CHUNK_SIZE as SIZE, SnowTrailSampler, snowTrailChunks, type SnowTrailSegment, type TrackVehicle } from '@/presentation/snowTrails'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
+import { createSnowTrackSurface, type SnowTrackSurface } from './snowTrackSurface'
 
 const CHUNK_LIMIT = 48
 const UPLOAD_INTERVAL = 1 / 15
@@ -14,15 +15,14 @@ const EXPIRE_SECONDS = 48
 let nextRenderer = 0
 
 interface Chunk {
-  readonly texture: Phaser.Textures.CanvasTexture
+  readonly surface: SnowTrackSurface
   readonly image: Phaser.GameObjects.Image
-  readonly origin: Vector2
   touched: number
   faded: number
 }
 
 /** Bounded, world-space persistent tire marks. One image per occupied chunk,
- * never a sprite per stroke. Only dirty canvases are uploaded, at most 60/s. */
+ * never a sprite per stroke. Only dirty surfaces flush, at most 60/s. */
 export class SnowTrackRenderer {
   private readonly prefix = 'snow-tracks-' + ++nextRenderer
   private readonly sampler = new SnowTrailSampler()
@@ -63,24 +63,7 @@ export class SnowTrackRenderer {
     for (const cell of snowTrailChunks(segment)) {
       const key = this.prefix + ':' + cell.x + ':' + cell.y
       const chunk = this.chunks.get(key) ?? this.createChunk(key, cell)
-      const { context } = chunk.texture
-      const scale = this.pixels / SIZE
-      context.save()
-      context.setTransform(scale, 0, 0, scale, -chunk.origin.x * scale, -chunk.origin.y * scale)
-      context.lineCap = 'round'
-      context.lineJoin = 'round'
-      const stroke = (width: number, color: string): void => {
-        context.lineWidth = width
-        context.strokeStyle = color
-        context.beginPath()
-        context.moveTo(segment.from.x, segment.from.y)
-        context.lineTo(segment.to.x, segment.to.y)
-        context.stroke()
-      }
-      // Soft displaced powder edges, then a blue-gray compressed center.
-      stroke(segment.width + 2, this.night ? 'rgba(175,197,219,.13)' : 'rgba(250,253,255,.28)')
-      stroke(segment.width, 'rgba(87,119,151,' + segment.strength * (this.night ? .7 : 1) + ')')
-      context.restore()
+      chunk.surface.paint(segment)
       chunk.touched = this.clock
       this.dirty.add(key)
     }
@@ -95,12 +78,11 @@ export class SnowTrackRenderer {
       }
       if (oldest !== undefined) this.release(oldest)
     }
-    const texture = this.scene.textures.createCanvas(key, this.pixels, this.pixels)
-    if (!texture) throw new Error('Could not create snow tire track chunk')
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
-    const image = this.scene.add.image(origin.x, origin.y, key).setOrigin(0)
-      .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45)
-    const chunk = { texture, image, origin, touched: this.clock, faded: this.clock }
+    const surface = createSnowTrackSurface(this.scene, key, this.pixels, SIZE, origin, this.night)
+    const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
+      .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
+    const chunk = { surface, image, touched: this.clock, faded: this.clock }
     this.chunks.set(key, chunk)
     return chunk
   }
@@ -111,19 +93,15 @@ export class SnowTrackRenderer {
     for (const [key, chunk] of this.chunks) {
       if (this.clock - chunk.touched >= EXPIRE_SECONDS) { this.release(key); continue }
       if (fades >= 2 || this.clock - chunk.faded < FADE_INTERVAL) continue
-      const context = chunk.texture.context
-      context.save()
-      context.globalCompositeOperation = 'destination-out'
-      context.fillStyle = 'rgba(0,0,0,.20)'
-      context.fillRect(0, 0, this.pixels, this.pixels)
-      context.restore()
+      chunk.surface.fade()
       chunk.faded = this.clock
       this.dirty.add(key)
       fades++
     }
     let uploads = 0
     for (const key of this.dirty) {
-      this.chunks.get(key)?.texture.refresh()
+      const chunk = this.chunks.get(key)
+      if (chunk) { chunk.surface.flush(); chunk.image.setVisible(true) }
       this.dirty.delete(key)
       if (++uploads >= UPLOAD_BUDGET) break
     }
@@ -133,7 +111,7 @@ export class SnowTrackRenderer {
     const chunk = this.chunks.get(key)
     if (!chunk) return
     chunk.image.destroy()
-    this.scene.textures.remove(key)
+    chunk.surface.release()
     this.chunks.delete(key)
     this.dirty.delete(key)
   }
