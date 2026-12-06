@@ -964,6 +964,17 @@ export class DomUiHost implements UiHost {
   private renderCupFinalOverlay(state: AppSnapshot): HTMLElement | undefined {
     return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
   }
+  private completedFriendChallenge(state: AppSnapshot): (() => void) | undefined {
+    const { track, setup, result } = this.runtime.raceSession.snapshot()
+    if (state.cup || !track || !setup || !result || result.outcome !== 'finished' ||
+        result.featureLab || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
+        isSeededTrack(track) || (track.origin === 'imported' && !track.signedSource)) return undefined
+    // Existing creator-ghost replies retain their dedicated Send back my time action.
+    if (track.origin === 'imported' && track.creatorChallenge && setup.mode === 'ghost') return undefined
+    const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
+    return challenge ? () => this.openTrackShare(track, challenge) : undefined
+  }
+
   private renderResultsOverlay(state: AppSnapshot): HTMLElement | undefined {
     const result = this.runtime.raceSession.snapshot().result
     if (!result) return undefined
@@ -994,6 +1005,7 @@ export class DomUiHost implements UiHost {
         const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
         return challenge ? () => this.openTrackShare(track, challenge) : undefined
       })(),
+      challengeFriend: this.completedFriendChallenge(state),
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
       edit: () => this.controller.dispatch({ type: 'open-editor' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),

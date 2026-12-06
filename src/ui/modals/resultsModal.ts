@@ -15,6 +15,7 @@ interface ResultsActions {
   readonly retry: () => void
   readonly raceBestGhost?: (() => void) | undefined
   readonly shareChallengeResult?: (() => void) | undefined
+  readonly challengeFriend?: (() => void) | undefined
   readonly exportRace?: (() => void) | undefined
   readonly diagnosticsOpened?: (() => void) | undefined
   readonly changeTrack?: () => void
@@ -222,6 +223,10 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     actions.garage ? button('GARAGE', 'results-garage', actions.garage, 'button')
       : button('HOME', 'results-home', actions.home, 'button'),
   )
+  if (actions.challengeFriend && result.outcome === 'finished' && result.playerTime !== null &&
+      !result.featureLab && result.mode !== 'boost-practice' && !shareChallengeResult) {
+    frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
+  }
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
 }

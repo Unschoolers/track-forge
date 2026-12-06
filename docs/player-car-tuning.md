@@ -73,3 +73,7 @@ Ten points target +15% and one point -15% relative to each car's factory value, 
 ## Ranked solo races with tuning
 
 Normal, ghost and time-trial races use the selected build and share existing ranked categories by car, course, laps, difficulty and mode. Each score and local best ghost carries the frozen non-stock allocation and revision; ghost keys deliberately ignore builds. Stock and legacy entries without metadata remain readable. Results show the player, AI factory allocations and tuned ghost build if available. Quests and medals apply as for stock solo races. AI, classic/custom Cups, nearby and boost practice stay stock. Solo Weekly World Cup rounds allow the featured car's saved garage build. Shared creator challenge pose exports remain compatible and do not carry tuning metadata.
+
+## Garage navigation
+
+Cars, Appearance and Racers are the three primary sections. Paint inventory and transaction history are secondary views of Appearance, not competing top-level tabs. Returning from the inventory restores the Appearance controls; unfinished performance allocations remain intact across all sections. Post-race Save & race again retains its existing tuning behavior.

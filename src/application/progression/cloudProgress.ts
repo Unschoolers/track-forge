@@ -106,6 +106,7 @@ export interface PublicTrackListing {
   readonly tags?: readonly TrackTagId[]
 }
 export interface PublicTrackFilters {
+  readonly creatorOf?: string
   readonly environment?: string
   readonly duration?: 'short' | 'medium' | 'long'
   readonly tag?: readonly TrackTagId[]
@@ -570,6 +571,10 @@ export class CloudProgressClient implements CloudProgressPort {
     const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}),
       ...(filters.environment ? { environment: filters.environment } : {}), ...(filters.duration ? { duration: filters.duration } : {}),
     })
+    if (filters.creatorOf !== undefined) {
+      if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
+      params.set('creatorOf', filters.creatorOf)
+    }
     for (const tag of filters.tag ?? []) {
       if (!isTrackTag(tag)) throw new Error('Invalid public track tag filter.')
       params.append('tag', tag)
@@ -580,6 +585,7 @@ export class CloudProgressClient implements CloudProgressPort {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
           (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
+      if (filters.creatorOf !== undefined && value.creatorOf !== filters.creatorOf) throw new Error('Creator browsing requires an updated community service.')
       return { items: value.items.map(decodePublicTrack), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     })
   }

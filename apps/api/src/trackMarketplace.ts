@@ -19,6 +19,8 @@ export interface PublicTrackFilters {
   readonly environment?: string
   readonly duration?: 'short' | 'medium' | 'long'
   readonly tags?: readonly TrackTagId[]
+  /** Internal, resolved from a visible published anchor; never a client-supplied account ID. */
+  readonly creatorOwner?: string
 }
 
 export interface PublicTrackListing {
@@ -36,7 +38,7 @@ export interface PublicTrackListing {
   readonly myVote: PublicTrackVote
   readonly preview?: TrackCatalogPreview
 }
-export interface PublicTrackPage { readonly items: readonly PublicTrackListing[]; readonly cursor?: string }
+export interface PublicTrackPage { readonly items: readonly PublicTrackListing[]; readonly cursor?: string; readonly creatorOf?: string }
 export interface PublicTrackRow {
   readonly id: 'published'
   readonly trackId: string
@@ -67,6 +69,7 @@ export interface TrackMarketplaceStore {
   unpublish(userId: string, trackId: string): Promise<void>
   list(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
+  readMetadata?(trackId: string): Promise<PublicTrackMetadata | null>
   hide?(trackId: string, revision: string): Promise<void>
   readReviewMetadata?(trackId: string): Promise<Pick<PublicTrackRow, 'name' | 'author' | 'revision' | 'moderated'> | undefined>
   readVote(userId: string, row: PublicTrackMetadata): Promise<PublicTrackVote>
@@ -179,12 +182,21 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
+  async listByCreator(userId: string, anchor: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
+    if (!isDigest(anchor)) throw new HttpError(404, 'Creator not found.')
+    const row = await (this.store.readMetadata ? this.store.readMetadata(anchor) : this.store.read(anchor))
+    if (!row || row.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
+        !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
+    const page = await this.list(userId, cursor, sort, search, { ...filters, creatorOwner: row.userId })
+    return { ...page, creatorOf: anchor }
+  }
   async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (search.length > 128) throw new HttpError(400, 'Search is too long.')
     if (filters.duration !== undefined && !['short', 'medium', 'long'].includes(filters.duration)) throw new HttpError(400, 'Invalid ghost duration filter.')
     if (filters.tags !== undefined && (!filters.tags.length || filters.tags.length > 3 || !normalizeTrackTags(filters.tags))) throw new HttpError(400, 'Invalid track tag filter.')
     if (filters.environment !== undefined && !/^[a-z0-9-]{1,32}$/.test(filters.environment)) throw new HttpError(400, 'Invalid environment filter.')
     const page = await this.store.list(cursor, sort, search.trim(), filters)
+    if (filters.creatorOwner && page.rows.some(row => row.userId !== filters.creatorOwner)) throw new Error('Creator catalog scope mismatch.')
     const blocked = new Set((await this.safety?.blocked(userId) ?? []).map(entry => entry.key))
     const checks = new Map<string, Promise<boolean>>()
     const visible = await Promise.all(page.rows.map(row => this.visible(userId, row, blocked, checks)))
@@ -258,6 +270,13 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
         return committed
       }
       return row
+    },
+    async readMetadata(trackId) {
+      const result = await withCosmosRetry(() => container.items.query<PublicTrackMetadata>({
+        query: catalogProjection + ' AND c.id = @id',
+        parameters: [{ name: '@kind', value: 'public-track' }, { name: '@id', value: 'published' }],
+      }, { partitionKey: trackId, maxItemCount: 1 }).fetchAll())
+      return result.resources[0] ?? null
     },
     async readReviewMetadata(trackId) {
       const result = await withCosmosRetry(() => container.items.query<Pick<PublicTrackRow, 'name' | 'author' | 'revision' | 'moderated'>>({
@@ -597,7 +616,7 @@ function normalizeCatalogSearch(search: string): string {
   return /^[0-9a-zA-Z]{5}$/.test(code) ? code.toUpperCase() : value
 }
 function filterScope(sort: PublicTrackSort, search: string, filters: PublicTrackFilters): string {
-  return JSON.stringify([sort, search, filters.environment ?? '', filters.duration ?? '', [...(filters.tags ?? [])].sort()])
+  return JSON.stringify([sort, search, filters.environment ?? '', filters.duration ?? '', [...(filters.tags ?? [])].sort(), ...(filters.creatorOwner ? [digest(JSON.stringify(['creator-catalog-v1', filters.creatorOwner]))] : [])])
 }
 function makeCatalogCursor(sort: PublicTrackSort, search: string, filters: PublicTrackFilters, phase: number, token?: string): string {
   return JSON.stringify({ version: 1, scope: filterScope(sort, search, filters), phase, ...(token ? { token } : {}) })
@@ -613,6 +632,7 @@ function parseCatalogCursor(cursor: string | undefined, sort: PublicTrackSort, s
         (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Marketplace filters changed. Start a new page sequence.')
     return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
   }
+  if (filters.creatorOwner) throw new HttpError(400, 'Invalid creator catalog cursor.')
   if (sort === 'top' && typeof value.phase === 'number' && Number.isInteger(value.phase) && value.phase >= 0 && value.phase < topPhases.length &&
       (value.token === undefined || typeof value.token === 'string')) return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
   if (search || filters.environment || filters.duration || filters.tags?.length) throw new HttpError(400, 'Invalid marketplace cursor.')
@@ -623,6 +643,7 @@ async function fetchCatalogPage(container: Container, sort: PublicTrackSort, sea
   token?: string, filters: PublicTrackFilters = {}): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
   const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
   const predicates = [
+    ...(filters.creatorOwner ? [' AND c.userId = @creatorOwner'] : []),
     ...(filters.environment ? [' AND c.preview.environmentId = @environment'] : []),
     ...(filters.duration === 'short' ? [' AND c.ghostTime > 0 AND c.ghostTime < 60'] : []),
     ...(filters.duration === 'medium' ? [' AND c.ghostTime >= 60 AND c.ghostTime <= 180'] : []),
@@ -635,6 +656,7 @@ async function fetchCatalogPage(container: Container, sort: PublicTrackSort, sea
     query: catalogProjection + searchPredicate + predicates + suffix,
     parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : []),
       ...(code ? [{ name: '@code', value: code }] : []), ...(filters.environment ? [{ name: '@environment', value: filters.environment }] : []),
+      ...(filters.creatorOwner ? [{ name: '@creatorOwner', value: filters.creatorOwner }] : []),
       ...(filters.tags ?? []).map((tag, index) => ({ name: '@tag' + index, value: tag }))],
   }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
   const page = await fetchResumablePage(iterator)

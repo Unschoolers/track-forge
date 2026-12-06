@@ -229,6 +229,20 @@ describe('Ghost Race setup', () => {
     expect(createResultsModal({ ...result, outcome: 'water', playerTime: null }, actions)
       .querySelector('[data-action="share-challenge-result"]')).toBeNull()
   })
+  it('offers a completed-run friend challenge without duplicating creator replies or unranked actions', () => {
+    const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+      playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
+    const challengeFriend = vi.fn()
+    const actions = { retry() {}, edit() {}, home() {}, challengeFriend }
+    const render = (run: RaceResult, callbacks = actions) => createResultsModal(run, callbacks)
+    render(result).querySelector<HTMLButtonElement>('[data-action="challenge-friend"]')?.click()
+    expect(challengeFriend).toHaveBeenCalledOnce()
+    expect(render({ ...result, outcome: 'water', playerTime: null }).querySelector('[data-action="challenge-friend"]')).toBeNull()
+    expect(render({ ...result, mode: 'boost-practice' }).querySelector('[data-action="challenge-friend"]')).toBeNull()
+    const reply = createResultsModal({ ...result, ghostTime: 62 }, { ...actions, shareChallengeResult: vi.fn() })
+    expect(reply.querySelector('[data-action="challenge-friend"]')).toBeNull()
+    expect(reply.querySelector('[data-action="share-challenge-result"]')).not.toBeNull()
+  })
   it('replaces Home with Garage only when the tuning route is available', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
