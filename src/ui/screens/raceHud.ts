@@ -203,7 +203,7 @@ export function createRaceHud(
   const updateControls = (): void => {
     const input = controls.snapshot()
     setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
-    const indicatorTransform = `rotate(${(input.steering * 100).toFixed(2)}deg)`
+    const indicatorTransform = `rotate(${Math.round(input.steering * 10000) / 100}deg)`
     if (indicator.style.transform !== indicatorTransform) indicator.style.transform = indicatorTransform
     setPressedIfChanged(left, input.steering < 0)
     setPressedIfChanged(right, input.steering > 0)
