@@ -72,12 +72,32 @@ function rainTexture(scene: Phaser.Scene): string {
   return RAIN_TEXTURE
 }
 
+// Emit at the two incoming viewport edges instead of simulating a large
+// invisible diagonal approach. The flux preserves the old per-area density.
+const SNOW_MARGIN = 8
+export function snowInflow(width: number, height: number, windRatio: number, overscan: number) {
+  const top = width + 2 * SNOW_MARGIN
+  const side = height * windRatio
+  return { rateFactor: (top + side) / (width + overscan), topFraction: top / (top + side) }
+}
+
+class SnowViewport {
+  width = 0
+  height = 0
+  contains(x: number, y: number): boolean {
+    // Positive X/Y velocities: once a flake exits these edges it cannot return.
+    return x > this.width / 2 + SNOW_MARGIN || y > this.height / 2 + SNOW_MARGIN
+  }
+}
+
 interface RainLayer {
   readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter
   readonly profile: RainLayerProfile
   carry: number
   readonly random: () => number
   seeded: boolean
+  readonly viewport: SnowViewport | undefined
+  height: number
 }
 
 /** Native pooled emitters in camera-local logical pixels. Rotation and zoom
@@ -95,8 +115,9 @@ export class FallingPrecipitation {
       // Each visual layer owns its sequence. Phaser's min/max emitter ops
       // otherwise consume Math.random(), which is also the production race RNG.
       const random = createRainRandom(0x9e3779b9 + index * 0x85ebca6b)
+      const viewport = kind === 'snow' ? new SnowViewport() : undefined
       return {
-        profile, carry: 0, random, seeded: false,
+        profile, carry: 0, random, seeded: false, viewport, height: 0,
         emitter: scene.add.particles(0, 0, key, {
           // CanvasTexture has a single __BASE frame. Explicit selection avoids
           // Phaser 4.2.1 getFrame() falling through to GetRandom on an empty frame list.
@@ -107,6 +128,7 @@ export class FallingPrecipitation {
           scale: () => profile.scale * (.70 + random() * .60),
           rotate: this.style.rotation, alpha: () => profile.opacity * (night ? .84 : 1) * (.48 + random() * .52),
           lifespan: 1200,
+          ...(viewport ? { deathZone: { type: 'onEnter', source: viewport } } : {}),
         }).setDepth(WORLD_RENDER_DEPTH.nightLight + 1).setActive(false),
       }
     })
@@ -123,7 +145,11 @@ export class FallingPrecipitation {
       const { emitter, profile } = layer
       emitter.setPosition(camera.scrollX + camera.width / 2, camera.scrollY + camera.height / 2)
         .setRotation(-rotation).setScale(ratio / Math.max(.001, camera.zoom))
-      emitter.setParticleLifespan((height + 100) / (profile.speed * .85) * 1000)
+      if (layer.viewport) { layer.viewport.width = width; layer.viewport.height = height }
+      if (layer.height !== height) {
+        emitter.setParticleLifespan((height + 100) / (profile.speed * .85) * 1000)
+        layer.height = height
+      }
       if (!layer.seeded) {
         const count = Math.min(profile.maxAlive, Math.round(profile.rate * height / profile.speed * this.intensity))
         for (let i = 0; i < count; i++) {
@@ -133,11 +159,14 @@ export class FallingPrecipitation {
       }
       if (delta === 0) continue
       emitter.preUpdate(0, delta * 1000)
-      layer.carry += profile.rate * this.intensity * delta
+      const inflow = layer.viewport ? snowInflow(width, height, this.style.windRatio + this.style.gust * Math.sin(this.clock * 1.4), overscan) : undefined
+      layer.carry += profile.rate * this.intensity * delta * (inflow?.rateFactor ?? 1)
       const births = Math.floor(layer.carry)
       layer.carry -= births
       for (let i = 0; i < births; i++) {
-        emitter.emitParticleAt(-width / 2 - overscan + layer.random() * (width + overscan), -height / 2 - 35, 1)
+        if (!inflow) emitter.emitParticleAt(-width / 2 - overscan + layer.random() * (width + overscan), -height / 2 - 35, 1)
+        else if (layer.random() < inflow.topFraction) emitter.emitParticleAt((layer.random() - .5) * (width + 2 * SNOW_MARGIN), -height / 2 - SNOW_MARGIN, 1)
+        else emitter.emitParticleAt(-width / 2 - SNOW_MARGIN, (layer.random() - .5) * height, 1)
       }
     }
   }
