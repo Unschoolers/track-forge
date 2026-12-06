@@ -13,7 +13,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const unauthorized = () => new HttpError(401, 'Admin session expired or revoked.')
 
 export interface AdminOwner { subject: string; audience: string }
-interface PublicKey { kty: 'EC'; crv: 'P-256'; x: string; y: string }
+type PublicKey = { kty: 'EC'; crv: 'P-256'; x: string; y: string }
 interface Access { hash: string; expiresAt: number }
 export interface AdminSession {
   id: string
