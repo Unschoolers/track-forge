@@ -35,12 +35,16 @@ function rewardTile(reward: RewardReveal, id: string, reveal: Reveal): HTMLEleme
 function vehiclePreview(feature: SeasonalFeature<'vehicle-skin'>): HTMLElement {
   if (!isFeatureLabSkin(feature.id)) throw new Error('Missing skin preview adapter: ' + feature.id)
   const section = createUiSurface('section', 'admin-case', 'dense')
-  section.append(element('h3', '', feature.definition.label))
+  const row = element('div', 'admin-lab-vehicle-row')
+  const info = element('div')
+  info.append(element('h3', '', feature.definition.label), element('p', '', feature.preview.description))
   const art = element('img', 'admin-lab-vehicle')
   art.src = SEASONAL_VEHICLE_ART[feature.id].url
   art.alt = feature.definition.label
-  section.append(art, element('p', '', feature.preview.description),
-    element('p', 'admin-muted', 'In the game, sign in with this Google account and open Race setup → Admin Feature Lab to test-drive it.'))
+  row.append(art, info)
+  const details = element('details')
+  details.append(element('summary', '', 'How to test-drive'), element('p', 'admin-muted', 'In the game, sign in with this Google account and open Race setup → Admin Feature Lab.'))
+  section.append(row, details)
   return section
 }
 
@@ -51,6 +55,8 @@ function cupPreview(feature: SeasonalFeature<'weekly-cup'>, reveal: Reveal): HTM
   section.append(element('h3', '', event.title + ' · ' + event.date), element('p', '', cup.trackIds.join(' · ')))
   if (cup.extraReward) section.append(element('p', 'admin-muted', 'Top ' + cup.extraReward.topRank + ': ' + cup.extraReward.skinId))
   const result = element('p', 'modal-subtitle')
+  result.setAttribute('role', 'status')
+  const controls = element('div', 'admin-actions')
   const ranks = [1, 4, 6, 26]
   for (const rank of ranks) {
     const control = button('Simulate #' + rank, 'lab-cup-' + feature.id + '-' + rank, () => {
@@ -59,9 +65,9 @@ function cupPreview(feature: SeasonalFeature<'weekly-cup'>, reveal: Reveal): HTM
       result.textContent = card.rarity + ' card' + (reward.podiumOutfitId ? ' · Podium avatar' : '') + (reward.skinId ? ' · ' + reward.skinId : '')
       reveal(card, control)
     }, 'tf-menu-action')
-    section.append(control)
+    controls.append(control)
   }
-  section.append(result)
+  section.append(controls, result)
   return section
 }
 
@@ -70,8 +76,13 @@ function questPreview(feature: SeasonalFeature<'seasonal-quest'>, reveal: Reveal
   const section = createUiSurface('section', 'admin-case', 'dense')
   let count = 0
   const status = element('p', 'modal-subtitle')
+  status.setAttribute('role', 'status')
+  const progress = element('progress', 'admin-quest-progress')
+  progress.max = event.target
+  progress.setAttribute('aria-label', 'Simulated quest progress')
   const activity: QuestEvent = event.activity === 'build' ? { kind: 'build', trackId: 'preview' } : { kind: 'race', activities: [event.activity] }
   const update = () => {
+    progress.value = count
     status.textContent = count + ' / ' + event.target + (count === event.target ? ' · Simulated reward ready' : '')
     step.disabled = count === event.target
     inspect.disabled = count !== event.target
@@ -87,7 +98,10 @@ function questPreview(feature: SeasonalFeature<'seasonal-quest'>, reveal: Reveal
   section.append(element('h3', '', event.title),
     element('p', '', event.activity + ' × ' + event.target + ' → ' + event.outfitId),
     element('p', 'admin-muted', new Date(event.startsAt).toISOString() + ' – ' + new Date(event.endsAt).toISOString()),
-    status, step, inspect, reset)
+    status, progress)
+  const controls = element('div', 'admin-actions')
+  controls.append(step, inspect, reset)
+  section.append(controls)
   update()
   return section
 }
@@ -104,7 +118,9 @@ function rotationPreview(feature: SeasonalFeature<'weekly-rotation'>): HTMLEleme
   }
   const next = button('Next week', 'lab-rotation-next', () => { week += 7; render() }, 'tf-menu-action')
   const reset = button('Reset week', 'lab-rotation-reset', () => { week = feature.definition.startWeek; render() }, 'tf-menu-action')
-  section.append(result, next, reset)
+  const controls = element('div', 'admin-actions')
+  controls.append(next, reset)
+  section.append(result, controls)
   render()
   return section
 }
@@ -112,13 +128,38 @@ function rotationPreview(feature: SeasonalFeature<'weekly-rotation'>): HTMLEleme
 function paintBoostPreview(feature: SeasonalFeature<'paint-boost'>): HTMLElement {
   const section = createUiSurface('section', 'admin-case', 'dense')
   section.append(element('h3', '', 'Weekly paint drop boost'))
-  const result = element('p', 'modal-subtitle')
+  const controls = element('div', 'admin-actions')
+  const result = element('div')
+  const choices = CAR_IDS.map(car => {
+    const control = button(CAR_SPECS[car].name, 'lab-boost-' + car, () => render(car), 'tf-menu-action')
+    controls.append(control)
+    return { car, control }
+  })
   const render = (featured: CarId) => {
-    result.textContent = CAR_IDS.map(car => CAR_SPECS[car].name + ': ' +
-      CAR_PALETTE[car].map((paint, index) => PAINT_RARITIES[index] + ' ' + paintDropRate(car, paint, featured) + '%').join(' · ')).join(' / ')
+    for (const choice of choices) choice.control.setAttribute('aria-pressed', String(choice.car === featured))
+    result.replaceChildren()
+    for (const car of CAR_IDS) {
+      const heading = element('h4', '', CAR_SPECS[car].name + (car === featured ? ' · Featured' : ''))
+      const table = element('table', 'admin-lab-rates')
+      table.setAttribute('aria-label', CAR_SPECS[car].name + ' paint drop rates')
+      const header = table.createTHead().insertRow()
+      for (const label of ['Rarity', 'Chance', 'Distribution']) header.append(element('th', '', label))
+      const rows = table.createTBody()
+      CAR_PALETTE[car].forEach((paint, index) => {
+        const rate = paintDropRate(car, paint, featured)
+        const rarity = PAINT_RARITIES[index] ?? ''
+        const row = rows.insertRow()
+        const bar = element('progress')
+        bar.max = 100
+        bar.value = rate
+        bar.setAttribute('aria-label', rarity + ' drop chance')
+        row.append(element('th', '', rarity), element('td', '', rate + '%'))
+        row.insertCell().append(bar)
+      })
+      result.append(heading, table)
+    }
   }
-  for (const car of CAR_IDS) section.append(button('Feature ' + CAR_SPECS[car].name, 'lab-boost-' + car, () => render(car), 'tf-menu-action'))
-  section.append(element('p', 'admin-muted', 'Normal: ' + feature.definition.normal.join('/') + '% · Featured: ' + feature.definition.featured.join('/') + '%'), result)
+  section.append(controls, element('p', 'admin-muted', 'Normal: ' + feature.definition.normal.join('/') + '% · Featured: ' + feature.definition.featured.join('/') + '%'), result)
   render(CAR_IDS[0])
   return section
 }
@@ -128,9 +169,12 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
   return {
     'vehicle-skin': vehiclePreview,
     'racer-card': feature => {
+      const section = createUiSurface('section', 'admin-lab-feature', 'artwork')
+      section.append(element('h3', '', feature.definition.rarity + ' racer cards'))
       const grid = element('div', 'admin-lab-grid')
       for (const car of CAR_IDS) grid.append(rewardTile(previewCard(car, feature), 'lab-reveal-' + racerCardOutfit(car, feature.definition.rarity), reveal))
-      return grid
+      section.append(grid)
+      return section
     },
     'podium-avatar': feature => {
       const section = createUiSurface('section', 'admin-case', 'dense')
@@ -147,18 +191,28 @@ function previewAdapters(reveal: Reveal): SeasonalFeatureAdapters<HTMLElement> {
   }
 }
 
+type LabCategory = 'Cosmetics' | 'Events' | 'Economy'
+const labCategories: Record<SeasonalFeature['kind'], LabCategory> = {
+  'vehicle-skin': 'Cosmetics', 'racer-card': 'Cosmetics', 'podium-avatar': 'Cosmetics',
+  'weekly-cup': 'Events', 'weekly-rotation': 'Events', 'seasonal-quest': 'Events', 'paint-boost': 'Economy',
+}
+
 export function createFeatureLabPanel(quests: readonly SeasonalFeature<'seasonal-quest'>[]): HTMLElement {
   const root = element('div', 'admin-list')
-  root.append(element('p', 'admin-muted', 'Owner-only simulation. Real inventory, rankings and reward history are never modified.'))
+  const categoryNav = createUiSurface('nav', 'admin-category')
+  categoryNav.setAttribute('aria-label', 'Feature Lab categories')
+  root.append(categoryNav, element('p', 'admin-muted admin-lab-intro', 'Preview rewards and events without changing inventory, rankings or reward history.'))
   const revealSlot = element('div')
   const content = element('div', 'admin-list')
   const reveal: Reveal = (reward, trigger) => {
     revealSlot.replaceChildren(createRewardReveal(reward, () => {
       revealSlot.replaceChildren()
       content.hidden = false
+      categoryNav.hidden = false
       trigger.focus()
     }))
     content.hidden = true
+    categoryNav.hidden = true
     revealSlot.scrollIntoView?.({ block: 'nearest' })
     revealSlot.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
   }
@@ -166,8 +220,21 @@ export function createFeatureLabPanel(quests: readonly SeasonalFeature<'seasonal
   for (const feature of seasonalFeatureRegistry(quests)) {
     const section = visitSeasonalFeature(feature, adapters)
     section.dataset.seasonalFeature = feature.kind + ':' + feature.id
+    section.dataset.labCategory = labCategories[feature.kind]
     content.append(section)
   }
+  const categories = (['Cosmetics', 'Events', 'Economy'] as const).map(category => {
+    const control = button(category, 'lab-category-' + category.toLowerCase(), () => select(category), 'tf-menu-action')
+    categoryNav.append(control)
+    return { category, control }
+  })
+  function select(category: LabCategory) {
+    for (const entry of categories) entry.control.setAttribute('aria-pressed', String(entry.category === category))
+    for (const section of content.querySelectorAll<HTMLElement>('[data-lab-category]')) {
+      section.hidden = section.dataset.labCategory !== category
+    }
+  }
+  select('Cosmetics')
   root.append(revealSlot, content)
   return root
 }

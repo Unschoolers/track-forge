@@ -26,21 +26,41 @@ const layout = createMenuLayout('static')
 layout.root.classList.add('admin')
 app.append(layout.root)
 const heading = element('h1', '', 'Moderation')
-layout.header.append(element('p', 'admin-kicker', 'TRACK FORGE · ADMIN'), heading)
+const brand = element('div', 'admin-brand')
+brand.append(element('p', 'admin-kicker', 'TRACK FORGE'), element('strong', '', 'Admin Studio'))
+const headerTools = element('div', 'admin-header-tools')
+layout.header.append(brand, headerTools)
 const auth = element('div', 'admin-auth')
 const status = element('p', 'admin-status', 'Sign in with the owner account.')
 status.setAttribute('role', 'status')
-const summary = createUiSurface('section', 'admin-summary')
+const summary = createUiSurface('section', 'admin-summary', 'dense')
 const list = element('div')
 const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => logout(), 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
-const labTab = button('Feature Lab', 'admin-feature-lab', () => { void switchTab(tab === 'lab' ? 'moderation' : 'lab') }, 'tf-menu-action')
-const announcementTab = button('Notifications', 'admin-notifications', () => { void switchTab(tab === 'announcements' ? 'moderation' : 'announcements') }, 'tf-menu-action')
-toolbar.append(refresh, toggle, labTab, announcementTab, signout)
-layout.content.append(auth, status, summary, toolbar, list)
-layout.actions.append(element('small', 'admin-muted', 'Private data · No automatic bans · Weekly Cup and marketplace'))
+const destinations = [
+  { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
+  { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
+  { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
+] as const
+const navigation = createUiSurface('nav', 'admin-navigation')
+navigation.setAttribute('aria-label', 'Admin navigation')
+const tabs = destinations.map(destination => {
+  const control = button(destination.label, destination.action, () => { void switchTab(destination.id) }, 'tf-menu-action')
+  navigation.append(control)
+  return { destination, control }
+})
+const account = element('details', 'admin-account')
+const accountLabel = element('summary', 'admin-account-label', 'Account')
+account.append(accountLabel, signout)
+signout.addEventListener('click', () => { account.open = false })
+headerTools.append(refresh, account)
+const pageHeader = element('div', 'admin-page-heading')
+pageHeader.append(heading, status)
+toolbar.append(toggle)
+layout.content.append(pageHeader, auth, summary, toolbar, list)
+layout.actions.append(navigation)
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
 const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undefined
 let credential: string | undefined
@@ -53,15 +73,27 @@ let busy = false
 let epoch = 0
 function render(): void {
   auth.hidden = Boolean(credential)
-  toolbar.hidden = !credential
-  heading.textContent = tab === 'announcements' ? 'Notifications' : tab === 'lab' ? 'Feature Lab' : 'Moderation'
-  labTab.textContent = tab === 'lab' ? 'Moderation' : 'Feature Lab'
-  announcementTab.textContent = tab === 'announcements' ? 'Moderation' : 'Notifications'
-  toggle.hidden = tab !== 'moderation'
-  summary.hidden = tab !== 'moderation' || !queue
+  headerTools.hidden = !credential
+  layout.actions.hidden = !credential
+  toolbar.hidden = !credential || tab !== 'moderation'
+  heading.textContent = credential ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
+  for (const { destination, control } of tabs) {
+    control.setAttribute('aria-current', destination.id === tab ? 'page' : 'false')
+  }
+  summary.hidden = !credential || tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
-  summary.replaceChildren(element('strong', '', queue ? queue.needsReview + ' need review · ' + queue.total + ' pending cases' : ''))
+  toggle.setAttribute('aria-pressed', String(showMonitoring))
+  summary.replaceChildren()
+  if (queue) {
+    const stats = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
+    for (const stat of stats) {
+      const metric = element('div', 'admin-metric')
+      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
+      summary.append(metric)
+    }
+  }
   list.replaceChildren()
+  if (!credential) return
   if (tab === 'announcements') {
     if (announcementPanel) list.append(announcementPanel.element)
     return
@@ -102,8 +134,11 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
 async function switchTab(next: typeof tab): Promise<void> {
-  if (busy || !credential) return
+  if (busy || !credential || next === tab) return
+  account.open = false
   tab = next
+  status.textContent = ''
+  layout.content.scrollTop = 0
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
@@ -125,7 +160,7 @@ async function loadLab(): Promise<void> {
     if (session !== epoch) return
     if (!Array.isArray(result.seasonalEvents)) throw new Error('Invalid Feature Lab response.')
     seasonalEvents = decodeSeasonalQuestFeatures(result.seasonalEvents)
-    status.textContent = 'Preview only · No real grants'
+    status.textContent = 'Simulation only · No real grants'
   } catch (error) { if (session === epoch || !credential) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false; render() } }
 }
