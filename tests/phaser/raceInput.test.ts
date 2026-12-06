@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RaceInputController, inputForPedals } from '@/phaser/input/raceInput'
+import { RaceInputController, STEERING_RETURN_MS, inputForPedals } from '@/phaser/input/raceInput'
 import { steeringFromDrag } from '@/phaser/input/racePointer'
 
 describe('RaceInputController', () => {
@@ -132,6 +132,41 @@ describe('RaceInputController', () => {
     input.updateSteering(4, 0.6)
     expect(input.snapshot().steering).toBe(0.6)
     input.endPointer(4)
+    expect(input.snapshot().steering).toBe(0)
+  })
+
+  it.each([-1, 1])('holds a drag until release and returns progressively to center from %s', angle => {
+    let now = 1000
+    const input = new RaceInputController(() => now)
+    input.beginSteering(1, angle)
+    input.beginBrake(2)
+    now += STEERING_RETURN_MS * 4
+    expect(input.snapshot()).toMatchObject({ steering: angle, braking: true })
+    input.endPointer(1, true)
+    expect(input.snapshot().steering).toBe(angle)
+    now += STEERING_RETURN_MS / 2
+    expect(input.snapshot()).toMatchObject({ steering: angle * 0.5, braking: true })
+    now += STEERING_RETURN_MS / 2
+    expect(input.snapshot()).toMatchObject({ steering: 0, braking: true })
+  })
+
+  it('catches the returning angle and never restores a stale spring after reset or keyboard input', () => {
+    let now = 1000
+    const input = new RaceInputController(() => now)
+    input.beginSteering(1, -1)
+    input.endPointer(1, true)
+    now += STEERING_RETURN_MS / 2
+    expect(input.beginSteering(2, 0)).toBe(-0.5)
+    now += STEERING_RETURN_MS
+    expect(input.snapshot().steering).toBe(-0.5)
+    input.endPointer(2, true)
+    input.setKeyboard('d', true)
+    expect(input.snapshot().steering).toBe(1)
+    input.setKeyboard('d', false)
+    expect(input.snapshot().steering).toBe(0)
+    input.beginSteering(3, 1)
+    input.endPointer(3, true)
+    input.reset()
     expect(input.snapshot().steering).toBe(0)
   })
 
