@@ -715,8 +715,8 @@ describe('race UI flow', () => {
     expect(controls.snapshot().steering).toBe(-1)
     now += STEERING_RETURN_MS / 2
     updateRace(raceSnapshot())
-    expect(controls.snapshot().steering).toBe(-0.5)
-    expect(indicator.style.transform).toBe('rotate(-50deg)')
+    expect(controls.snapshot().steering).toBeCloseTo(1 - Math.SQRT2)
+    expect(indicator.style.transform).toBe('rotate(-41.42deg)')
     now += STEERING_RETURN_MS / 2
     updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
