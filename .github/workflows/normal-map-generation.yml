@@ -31,7 +31,8 @@ jobs:
           python-version: '3.12'
       - name: Install offline generator dependency
         timeout-minutes: 3
-        run: python3 -m pip install --only-binary=:all: --disable-pip-version-check --timeout 20 --retries 2 Pillow==12.2.0 numpy==2.2.6
+        run: |
+          python3 -m pip install --only-binary=:all: --disable-pip-version-check --timeout 20 --retries 2 Pillow==12.2.0 numpy==2.2.6
       - name: Test and generate
         run: |
           python3 -m unittest discover -s scripts -p 'test_normal_maps.py'
