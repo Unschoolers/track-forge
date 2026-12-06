@@ -49,9 +49,17 @@ it('renders every registered seasonal feature, simulates real quest rules and Cu
     return item
   }
   expect(panel.textContent).toContain('Normal: 70/20/9/1% · Featured: 68/20/9/3%')
+  expect(control('lab-category-cosmetics').getAttribute('aria-pressed')).toBe('true')
+  control('lab-category-economy').click()
+  expect(control('lab-category-economy').getAttribute('aria-pressed')).toBe('true')
+  expect(panel.querySelector<HTMLElement>('[data-lab-category="Cosmetics"]')?.hidden).toBe(true)
   control('lab-boost-yellow').click()
   const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
-  expect(boost?.textContent).toMatch(/Yellow[^/]*Super rare 3%/i)
+  const yellowRates = boost?.querySelector('table[aria-label="Yellow paint drop rates"]')
+  const yellowRare = yellowRates?.querySelector<HTMLProgressElement>('progress[aria-label="Super rare drop chance"]')
+  expect(yellowRare?.value).toBe(3)
+  expect(boost?.querySelectorAll('progress')).toHaveLength(CAR_IDS.length * 4)
+  control('lab-category-events').click()
   const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
   const firstWeek = rotation?.textContent
   control('lab-rotation-next').click()

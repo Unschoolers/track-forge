@@ -28,3 +28,9 @@ The same configured Google subject authorizes a read-only Feature Lab tab. It li
 - The configured seasonal quest catalog is decoded by the same shared contract in API and preview, including runtime validation; environment-only changes still require operator review. Full multi-round future Cup play is not provided; placement simulation exercises reward eligibility and skin test drives exercise the real race. A client must contain preview assets; this is not protection against inspecting public bundled assets.
 
 Test owner/non-owner on deployed API and game builds before acceptance. No production settings are changed by this code.
+
+## Admin Studio presentation and release boundary
+
+The standalone owner site uses the shared LiquidGlass.dev material adapter. Persistent navigation separates moderation, Feature Lab and notifications; compact screens use a bottom dock and wide screens a left rail. Dense report, simulation and announcement data and reward artwork are explicitly non-optical. Feature Lab groups the exhaustive seasonal registry into Cosmetics, Events and Economy; previews retain shared production rules and reveal components. The announcement composer opens from history and shows a local message/gift preview; sending still requires the existing explicit confirmation.
+
+Changes confined to `apps/admin/`, `src/ui/admin/`, and the dedicated Pages workflow are not game product changes. The frontend verification workflow remains available for required checks, but admin-only changes do not produce a new game release or select native builds or game browser QA. Changes to shared game UI, assets, domain logic or dependencies still trigger the usual release rules. Admin Pages builds and deploys independently. The release policy also recognizes admin-only changes when checking whether a previously verified release remains current.

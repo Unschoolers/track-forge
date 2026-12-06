@@ -52,7 +52,30 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   let draftId: string | undefined
   let editing: Announcement | undefined
   const composerHeading = element('h2', '', 'New announcement')
-  const refresh = button('Refresh', 'admin-announcements-refresh', () => { void load() }, 'tf-menu-action')
+  const newAnnouncement = button('New announcement', 'admin-announcements-new', () => {
+    if (busy || !current()) return
+    compose.hidden = false
+    newAnnouncement.hidden = true
+    title.focus()
+  }, 'tf-menu-action tf-menu-action--primary')
+  const closeComposer = button('Close composer', 'admin-announcements-close', () => {
+    if (busy || draftId) return
+    if ((editing || title.value.trim() || body.value.trim() || cans.value !== '0') && !window.confirm('Discard this draft?')) return
+    resetComposer()
+    hideComposer()
+  }, 'tf-menu-action')
+  const preview = createUiSurface('section', 'admin-message-preview', 'dense')
+  const previewTitle = element('strong')
+  const previewBody = element('p', 'admin-announcement-body')
+  const previewGift = element('p', 'admin-muted')
+  preview.append(element('p', 'admin-kicker', 'PLAYER INBOX PREVIEW'), previewTitle, previewBody, previewGift)
+  function updatePreview() {
+    previewTitle.textContent = title.value.trim() || 'Announcement title'
+    previewBody.textContent = body.value.trim() || 'Your message appears here.'
+    previewGift.textContent = cans.value && cans.checkValidity() && Number(cans.value) > 0 ? cans.value + ' random spray cans · Claim in inbox' : 'No attached reward'
+  }
+  for (const field of [title, body, cans]) field.addEventListener('input', updatePreview)
+  updatePreview()
   const send = button('Send announcement', 'admin-announcements-send', () => { void start() }, 'tf-menu-action tf-menu-action--primary')
   send.disabled = true
   const label = (text: string, field: HTMLInputElement | HTMLTextAreaElement) => {
@@ -60,34 +83,52 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     node.append(field)
     return node
   }
-  const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { resetComposer(); setBusy(false) }, 'tf-menu-action')
+  const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { resetComposer(); hideComposer(); setBusy(false) }, 'tf-menu-action')
   cancelEdit.hidden = true
-  compose.append(composerHeading, audienceLabel,
+  compose.append(composerHeading,
     label('Title', title), label('Message', body), label('Spray cans per player (optional)', cans),
     element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
-    send, cancelEdit, status)
-  panel.append(compose, refresh, element('h2', '', 'Sent announcements'), history)
+    preview)
+  const composerActions = element('div', 'admin-actions')
+  composerActions.append(send, cancelEdit, closeComposer)
+  compose.append(composerActions)
+  compose.hidden = true
+  const historyHeader = element('div', 'admin-section-heading')
+  historyHeader.append(element('h2', '', 'Announcements'), newAnnouncement)
+  panel.append(historyHeader, audienceLabel, status, compose, history)
+
+  function hideComposer() {
+    compose.hidden = true
+    newAnnouncement.hidden = false
+    newAnnouncement.focus()
+  }
 
   function setBusy(value: boolean) {
     busy = value
     send.disabled = value || (!editing && !draftId && (audience === undefined || audience === 0))
     cancelEdit.disabled = value
-    refresh.disabled = value
+    newAnnouncement.disabled = value
+    closeComposer.disabled = value || Boolean(draftId)
     title.disabled = body.disabled = value || Boolean(draftId)
     cans.disabled = value || Boolean(draftId) || Boolean(editing)
     for (const control of history.querySelectorAll('button')) control.disabled = value
   }
   function showRows(items: Announcement[]) {
     history.replaceChildren()
-    if (!items.length) history.append(element('p', 'admin-muted', 'No announcements.'))
+    if (!items.length) history.append(element('p', 'admin-empty', 'No announcements yet. Create one to reach your players.'))
     for (const item of items) {
       const row = createUiSurface('article', 'admin-case', 'dense')
       row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
         element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.audience + ' eligible · lazy delivery'),
         element('p', 'admin-muted', item.sprayCans + ' spray cans per player · ' + item.state))
-      if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action'))
-      if (item.state === 'sent') row.append(button('Edit title / message', 'admin-announcement-edit', () => beginEdit(item), 'tf-menu-action'))
-      row.append(button('Delete for everyone', 'admin-announcement-delete', () => { void retract(item) }, 'tf-menu-action button-danger'))
+      const menu = element('details', 'admin-row-actions')
+      menu.append(element('summary', '', 'Manage announcement'))
+      const controls = element('div', 'admin-actions')
+      if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action tf-menu-action--primary'))
+      if (item.state === 'sent') controls.append(button('Edit title / message', 'admin-announcement-edit', () => beginEdit(item), 'tf-menu-action'))
+      controls.append(button('Delete for everyone', 'admin-announcement-delete', () => { void retract(item) }, 'tf-menu-action button-danger'))
+      menu.append(controls)
+      row.append(menu)
       history.append(row)
     }
   }
@@ -130,8 +171,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       status.textContent = 'Published for ' + next.audience + ' eligible players.'
       if (draftId === item.id) {
         draftId = undefined
-        title.value = body.value = ''
-        cans.value = '0'
+        resetComposer()
+        hideComposer()
       }
       await update()
     } catch (error) {
@@ -145,6 +186,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     cancelEdit.hidden = true
     title.value = body.value = ''
     cans.value = '0'
+    updatePreview()
   }
   function beginEdit(item: Announcement) {
     if (busy || !current()) return
@@ -157,6 +199,9 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     composerHeading.textContent = 'Edit sent announcement'
     send.textContent = 'Save changes'
     cancelEdit.hidden = false
+    compose.hidden = false
+    newAnnouncement.hidden = true
+    updatePreview()
     status.textContent = 'Only the text changes. Recipients and gifts stay unchanged.'
     setBusy(false)
     title.focus()
@@ -169,6 +214,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       decodeRow(await request({ action: 'edit', id: item.id, title: title.value.trim(), body: body.value.trim(), previousTitle: item.title, previousBody: item.body }))
       if (!current()) return
       resetComposer()
+      hideComposer()
       status.textContent = 'Announcement updated for everyone.'
       await update()
     } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Edit failed.' }
@@ -180,8 +226,11 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     try {
       await request({ action: 'retract', id: item.id })
       if (!current()) return
-      if (draftId === item.id) draftId = undefined
-      if (editing?.id === item.id) resetComposer()
+      if (draftId === item.id || editing?.id === item.id) {
+        draftId = undefined
+        resetComposer()
+        hideComposer()
+      }
       status.textContent = 'Announcement deleted.'
       await update()
     } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Delete failed.' }
