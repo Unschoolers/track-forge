@@ -1,0 +1,146 @@
+import { button, createUiSurface, element } from '@/ui/dom'
+import { announcementId } from '@/domain/progression/inbox'
+
+interface Announcement {
+  id: string; title: string; body: string; sprayCans: number; createdAt: number
+  state: 'sending' | 'sent'; audience: number; delivered: number
+}
+type AdminRequest = (body?: Record<string, unknown>) => Promise<unknown>
+
+function count(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+function decodeRow(value: unknown): Announcement {
+  if (!value || typeof value !== 'object') throw new Error('Invalid announcement.')
+  const row = value as Record<string, unknown>
+  if (!announcementId(row.id) || typeof row.title !== 'string' || typeof row.body !== 'string' ||
+      !count(row.sprayCans) || row.sprayCans > 100 || !count(row.createdAt) ||
+      (row.state !== 'sending' && row.state !== 'sent') || !count(row.audience) || !count(row.delivered) ||
+      row.delivered > row.audience) throw new Error('Invalid announcement.')
+  return { id: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans,
+    createdAt: row.createdAt, state: row.state, audience: row.audience, delivered: row.delivered }
+}
+function decodeList(value: unknown): { audience: number; items: Announcement[] } {
+  if (!value || typeof value !== 'object') throw new Error('Invalid announcement list.')
+  const data = value as Record<string, unknown>
+  if (!count(data.audience) || !Array.isArray(data.items)) throw new Error('Invalid announcement list.')
+  return { audience: data.audience, items: data.items.map(decodeRow) }
+}
+
+export function createAnnouncementPanel(request: AdminRequest, current: () => boolean) {
+  const panel = element('div', 'admin-list')
+  const compose = createUiSurface('section', 'admin-case', 'dense')
+  const title = element('input', 'admin-announcement-input')
+  title.maxLength = 100
+  title.required = true
+  const body = element('textarea', 'admin-announcement-input')
+  body.maxLength = 1000
+  body.rows = 5
+  body.required = true
+  const cans = element('input', 'admin-announcement-input')
+  cans.type = 'number'
+  cans.min = '0'
+  cans.max = '100'
+  cans.step = '1'
+  cans.value = '0'
+  const audienceLabel = element('p', 'admin-muted', 'Loading eligible players…')
+  const status = element('p', 'admin-status')
+  status.setAttribute('role', 'status')
+  const history = element('div', 'admin-list')
+  let audience: number | undefined
+  let busy = false
+  let draftId: string | undefined
+  const refresh = button('Refresh', 'admin-announcements-refresh', () => { void load() }, 'tf-menu-action')
+  const send = button('Send announcement', 'admin-announcements-send', () => { void start() }, 'tf-menu-action tf-menu-action--primary')
+  send.disabled = true
+  const label = (text: string, field: HTMLInputElement | HTMLTextAreaElement) => {
+    const node = element('label', 'admin-announcement-field', text)
+    node.append(field)
+    return node
+  }
+  compose.append(element('h2', '', 'New announcement'), audienceLabel,
+    label('Title', title), label('Message', body), label('Spray cans per player (optional)', cans),
+    element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
+    send, status)
+  panel.append(compose, refresh, element('h2', '', 'Sent announcements'), history)
+
+  function setBusy(value: boolean) {
+    busy = value
+    send.disabled = value || audience === undefined || audience === 0
+    refresh.disabled = value
+    title.disabled = body.disabled = cans.disabled = value || Boolean(draftId)
+    for (const control of history.querySelectorAll('button')) control.disabled = value
+  }
+  function showRows(items: Announcement[]) {
+    history.replaceChildren()
+    if (!items.length) history.append(element('p', 'admin-muted', 'No announcements.'))
+    for (const item of items) {
+      const row = createUiSurface('article', 'admin-case', 'dense')
+      row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
+        element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.delivered + '/' + item.audience + ' delivered'),
+        element('p', 'admin-muted', item.sprayCans + ' spray cans per player · ' + item.state))
+      if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action'))
+      row.append(button('Delete for everyone', 'admin-announcement-delete', () => { void retract(item) }, 'tf-menu-action button-danger'))
+      history.append(row)
+    }
+  }
+  async function update() {
+    const data = decodeList(await request())
+    if (!current()) return
+    audience = data.audience
+    audienceLabel.textContent = audience + ' eligible players · connected or active in the last 90 days'
+    showRows(data.items)
+  }
+  async function load() {
+    if (busy || !current()) return
+    setBusy(true)
+    try { await update() }
+    catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Unable to load announcements.' }
+    finally { if (current()) setBusy(false) }
+  }
+  async function start() {
+    if (busy || audience === undefined || !title.value.trim() || !body.value.trim() || !cans.value.trim() || !cans.checkValidity()) {
+      status.textContent = 'Enter a title, message and valid attachment quantity.'
+      return
+    }
+    const sprayCans = Number(cans.value)
+    if (!draftId && !window.confirm('Send to approximately ' + audience + ' players' + (sprayCans ? ' with ' + sprayCans + ' cans each (' + audience * sprayCans + ' total)' : '') + '?')) return
+    draftId ??= crypto.randomUUID()
+    await publish({ id: draftId, title: title.value.trim(), body: body.value.trim(), sprayCans,
+      createdAt: Date.now(), state: 'sending', audience, delivered: 0 })
+  }
+  async function publish(item: Announcement) {
+    if (busy || !current()) return
+    setBusy(true)
+    try {
+      let next = item
+      do {
+        next = decodeRow(await request({ action: 'send', id: item.id, title: item.title, body: item.body, sprayCans: item.sprayCans }))
+        if (!current()) return
+        status.textContent = 'Delivering ' + next.delivered + '/' + next.audience + '…'
+      } while (next.state === 'sending')
+      status.textContent = 'Sent to ' + next.delivered + ' players.'
+      if (draftId === item.id) {
+        draftId = undefined
+        title.value = body.value = ''
+        cans.value = '0'
+      }
+      await update()
+    } catch (error) {
+      if (current()) status.textContent = (error instanceof Error ? error.message : 'Send failed.') + ' Refresh or resume the same announcement; do not create a duplicate.'
+    } finally { if (current()) setBusy(false) }
+  }
+  async function retract(item: Announcement) {
+    if (busy || !current() || !window.confirm('Delete this announcement for all recipients? Unclaimed gifts disappear. Already claimed cans stay in inventories.')) return
+    setBusy(true)
+    try {
+      await request({ action: 'retract', id: item.id })
+      if (!current()) return
+      if (draftId === item.id) draftId = undefined
+      status.textContent = 'Announcement deleted.'
+      await update()
+    } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Delete failed.' }
+    finally { if (current()) setBusy(false) }
+  }
+  return { element: panel, refresh: load }
+}
