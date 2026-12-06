@@ -22,6 +22,7 @@ type Actions = {
   readonly lighting: (lighting: LightingMode) => void
   readonly weather?: (weather: WeatherId) => void
   readonly start: () => void
+  readonly startRanked?: (() => void) | undefined
   readonly options: () => void
   readonly garage?: () => void
   readonly previewSkin?: (id: VehicleSkinId) => void
@@ -140,6 +141,25 @@ export function createRaceSetupModal(
   }
   const start = button('Start Race', 'setup-start', actions.start, 'button button-primary')
   frame.footer.append(start)
+  const rankedEntry = createUiSurface('section', 'setup-section')
+  const rankedHint = element('p', 'modal-subtitle')
+  rankedHint.setAttribute('role', 'status')
+  const rankedStart = button('Ranked time trial', 'setup-start-ranked', () => {
+    if (state.rankedSetupAvailable && state.rankedRun?.kind !== 'issuing') actions.startRanked?.()
+  }, 'tf-menu-action')
+  rankedEntry.append(element('h3', 'setup-label', 'Global competition'), rankedHint, rankedStart)
+  rankedEntry.hidden = true
+  frame.body.append(rankedEntry)
+  function syncRankedEntry(): void {
+    const available = Boolean(state.rankedSetupAvailable && actions.startRanked)
+    const issuing = state.rankedRun?.kind === 'issuing'
+    rankedEntry.hidden = !available
+    rankedStart.disabled = !available || issuing
+    start.disabled = available && issuing
+    rankedHint.textContent = issuing ? 'Requesting a ranked session…'
+      : state.rankedRun?.kind === 'failed' ? state.rankedRun.message
+      : 'One lap · Stock car · Normal. Other race settings do not apply.'
+  }
   let lab: HTMLElement | undefined
   const canPreview = () => state.featureLab === true && Boolean(actions.previewSkin) && !state.cup
   function syncFeatureLab(): void {
@@ -164,6 +184,7 @@ export function createRaceSetupModal(
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncFeatureLab()
+    syncRankedEntry()
     function updateMode() {
     const ghost = typeof availability === 'number' ? { kind: 'exact' as const, time: availability } : availability ?? { kind: 'none' as const }
     const ghostTime = ghost.kind === 'exact' ? ghost.time : null
