@@ -141,7 +141,7 @@ it('advertises inventory availability only when explicitly enabled without readi
   vi.mocked(gameUser).mockResolvedValue('123')
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true })
   expect(readProgress).not.toHaveBeenCalled()
   expect(initializeProgress).not.toHaveBeenCalled()
 })
