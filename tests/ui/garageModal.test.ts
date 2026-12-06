@@ -352,3 +352,52 @@ it('uses the earned seasonal avatar rarity in the same reveal and never equips a
   refreshGarageModal(modal, snapshot, null)
   expect(modal.querySelector('[data-action="garage-reveal-seasonal-blue:winter"]')).toBeNull()
 })
+
+it('distinguishes equipped, owned, locked and affordable paints without duplicating inventory progress', () => {
+  const ledger = { ...newQuestLedger(Date.UTC(2026, 10, 23)), balance: 124,
+    inventory: { ...createPaintInventory(), violet: 24, turquoise: 100 },
+    paintGarage: { blue: { owned: ['cyan' as const, 'silver' as const], equipped: 'silver' as const } } }
+  const paint = vi.fn()
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint, history: vi.fn() }, null,
+    { ledger, error: null, source: 'cloud' })
+  const control = (name: string) => {
+    const node = modal.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)
+    if (!node) throw new Error('Missing control: ' + name)
+    return node
+  }
+  control('garage-paint-tab').click()
+  const silver = control('paint-blue-silver')
+  expect(silver.dataset.paintState).toBe('equipped')
+  expect(silver.getAttribute('aria-pressed')).toBe('true')
+  expect(silver.querySelector('progress')).toBeNull()
+  expect(control('paint-blue-cyan').dataset.paintState).toBe('owned')
+  expect(control('paint-blue-violet').dataset.paintState).toBe('locked')
+  expect(control('paint-blue-violet').querySelector('progress')?.value).toBe(24)
+  expect(control('paint-blue-violet').disabled).toBe(true)
+  expect(control('paint-blue-turquoise').dataset.paintState).toBe('available')
+  expect(control('paint-blue-turquoise').disabled).toBe(false)
+  silver.click()
+  expect(paint).toHaveBeenCalledWith('blue', 'factory')
+  control('garage-collection-tab').click()
+  const collection = modal.querySelector('.paint-collection')
+  expect(collection?.textContent).toContain('2/16 colors unlocked')
+  expect(collection?.querySelectorAll('progress')).toHaveLength(14)
+  const item = collection?.querySelector('[data-paint-color="silver"]')
+  expect(item?.textContent).toContain('Unlocked')
+  expect(item?.querySelector('progress')).toBeNull()
+  expect(control('garage-paint-history').getAttribute('aria-label')).toBe('Transaction history')
+  control('garage-collection-back').click()
+  expect(control('garage-paint-tab').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('shows synchronization as status, but keeps genuine inventory failures accessible', () => {
+  const snapshot = { ledger: newQuestLedger(0), source: 'cloud' as const, readOnly: true,
+    error: 'Synchronizing cloud inventory…' }
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn() }, null, snapshot)
+  modal.querySelector<HTMLButtonElement>('[data-action="garage-paint-tab"]')?.click()
+  expect(modal.querySelector('.garage-paint-wallet[role="status"]')?.textContent).toBe('Syncing…')
+  expect(modal.querySelector('.garage-paint-choices [role="alert"]')).toBeNull()
+  expect(modal.querySelector<HTMLButtonElement>('[data-action="paint-blue-cyan"]')?.disabled).toBe(true)
+  refreshGarageModal(modal, { ...snapshot, error: 'Cloud connection failed' }, null)
+  expect(modal.querySelector('.garage-paint-choices [role="alert"]')?.textContent).toBe('Cloud connection failed')
+})

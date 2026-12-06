@@ -5,9 +5,15 @@ import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { element } from '@/ui/dom'
 
+const SYNCING = 'Synchronizing cloud inventory…'
+
 export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | undefined,
-  select: ((car: CarId, paint: PaintChoice) => void) | undefined): HTMLElement {
+  select: ((car: CarId, paint: PaintChoice) => void) | undefined, collectionAction?: HTMLButtonElement): HTMLElement {
   const content = element('div', 'garage-paint-choices')
+  const heading = element('div', 'garage-paint-heading')
+  heading.append(element('strong', undefined, 'Paint finish'))
+  if (collectionAction) heading.append(collectionAction)
+  content.append(heading)
   if (!snapshot || !select) {
     content.append(element('p', 'modal-subtitle', 'Paint inventory is unavailable on this device.'))
     return content
@@ -19,38 +25,63 @@ export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | und
   }
   const featured = featuredPaintCar(ledger.weekly.id)
   const current = getCarPaint(ledger.paintGarage, car)
-  const heading = element('div', 'garage-paint-heading')
-  heading.append(element('strong', undefined, 'Paint finish'),
-    element('span', 'garage-paint-wallet', snapshot.source === 'cloud' ? 'Cloud inventory' : 'Device-local inventory'))
-  content.append(heading, element('p', 'modal-subtitle', 'Collect matching cans to unlock colors. Tap an equipped color again to restore the factory finish.'))
-  if (car === featured) content.append(element('p', 'modal-subtitle', '★ Featured this week · All weekly rewards are for this car'))
-  if (error) {
+  const meta = element('div', 'garage-paint-meta')
+  const syncing = snapshot.source === 'cloud' && snapshot.readOnly && error === SYNCING
+  const wallet = element('span', 'garage-paint-wallet', syncing ? 'Syncing…' :
+    snapshot.source === 'cloud' ? (error || snapshot.readOnly ? 'Cloud inventory' : 'Cloud · Synced') : 'Device inventory')
+  wallet.setAttribute('role', 'status')
+  if (car === featured) {
+    const featuredLabel = element('span', 'garage-paint-featured', '★ Featured')
+    featuredLabel.title = 'Weekly rewards are for this car.'
+    meta.append(featuredLabel)
+  }
+  meta.append(wallet)
+  content.append(meta)
+  if (error && !syncing) {
     const message = element('p', 'garage-error', error)
     message.setAttribute('role', 'alert')
     content.append(message)
   }
   const grid = element('div', 'garage-paint-grid')
   for (const paint of new Set<PaintColor>([...CAR_PALETTE[car], ...current.owned])) {
-    const entry = PAINT_COLORS[paint]
-    const rarity = paintRarity(car, paint)
-    const rate = paintDropRate(car, paint, featured)
-    const cost = paintUnlockCost(car, paint)
-    const owned = current.owned.includes(paint)
-    const equipped = current.equipped === paint
-    const affordable = cost !== undefined && ledger.inventory[paint] >= cost
-    const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, equipped ? 'factory' : paint))
-    action.classList.add('garage-paint-choice')
-    action.dataset.paintRarity = rarity ?? 'Legacy'
-    action.style.setProperty('--paint-swatch', entry.swatch)
-    action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
-      element('span', 'garage-paint-rarity', rarity ? `${rarity} · ${rate}%` : 'Legacy'),
-      element('span', 'garage-paint-count', owned ? 'Owned' : `${ledger.inventory[paint]}/${cost} cans`),
-      element('span', 'garage-paint-state', equipped ? 'Equipped · Tap to remove' : owned ? 'Equip' : affordable ? 'Unlock & equip' : 'Locked'))
-    action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
-    action.setAttribute('aria-pressed', String(equipped))
-    action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
-    grid.append(action)
+    grid.append(paintChoice(car, paint, snapshot, select))
   }
   content.append(grid)
   return content
+}
+
+function paintChoice(car: CarId, paint: PaintColor, snapshot: QuestSnapshot,
+  select: (car: CarId, paint: PaintChoice) => void): HTMLButtonElement {
+  const { ledger } = snapshot
+  const current = getCarPaint(ledger.paintGarage, car)
+  const featured = featuredPaintCar(ledger.weekly.id)
+  const entry = PAINT_COLORS[paint]
+  const rarity = paintRarity(car, paint)
+  const rate = paintDropRate(car, paint, featured)
+  const cost = paintUnlockCost(car, paint)
+  const owned = current.owned.includes(paint)
+  const equipped = current.equipped === paint
+  const affordable = cost !== undefined && ledger.inventory[paint] >= cost
+  const action = createMenuAction('', `paint-${car}-${paint}`, () => select(car, equipped ? 'factory' : paint))
+  action.classList.add('garage-paint-choice')
+  action.dataset.paintRarity = rarity ?? 'Legacy'
+  action.style.setProperty('--paint-swatch', entry.swatch)
+  action.dataset.paintState = equipped ? 'equipped' : owned ? 'owned' : affordable ? 'available' : 'locked'
+  action.append(createSprayCanIcon(paint), element('strong', 'garage-paint-name', entry.label),
+    element('span', 'garage-paint-rarity', rarity ? `${rarity} · ${rate}%` : 'Legacy'))
+  if (!owned) {
+    action.append(element('span', 'garage-paint-count', `${ledger.inventory[paint]}/${cost} cans`))
+    if (cost !== undefined) {
+      const meter = element('progress', 'garage-paint-progress')
+      meter.max = cost
+      meter.value = Math.min(ledger.inventory[paint], cost)
+      meter.setAttribute('aria-hidden', 'true')
+      action.append(meter)
+    }
+  }
+  action.append(element('span', 'garage-paint-state', equipped ? '✓ Equipped · Tap to remove' : owned ? 'Owned · Equip' : affordable ? 'Unlock & equip' : 'Locked'))
+  action.setAttribute('aria-label', `${entry.label}, ${rarity ? `${rarity}, ${rate}% per car` : 'Legacy'}, ${equipped ? 'equipped, tap to restore factory finish' : owned ? 'equip' : `${ledger.inventory[paint]} of ${cost} matching cans, ${affordable ? 'unlock and equip' : 'locked'}`}`)
+  action.setAttribute('aria-pressed', String(equipped))
+  action.disabled = Boolean(snapshot.readOnly) || (!equipped && !owned && !affordable)
+  return action
 }

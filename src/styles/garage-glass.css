@@ -119,19 +119,17 @@
 .garage-paint-count { color: #d9e6f3; font-size: .7rem; font-variant-numeric: tabular-nums; }
 #app .garage-modal .garage-paint-choice:disabled { opacity: .72; cursor: default; }
 #app .garage-modal .garage-paint-choice[aria-pressed='true'] { opacity: 1; }
-/* Equipped finishes are persistent state, so give their tiles a clear orange
-   glass tint. These controls sit inside the paint panel's single lens and
-   remain paint-only; no nested backdrop filter is introduced. */
+/* Keep selected content readable over shared glass in every quality mode. */
 #app .garage-modal :is(.garage-skin-choice, .garage-paint-choice)[aria-pressed='true'] {
-  background: var(--menu-static-selection-fill);
-  border: 1px solid #ffd0ba;
-  color: #20130f;
-  box-shadow: var(--menu-static-selection-rim), 0 0 0 1px #ff925c66;
+  background: #20384b;
+  border: 1px solid #9edaff;
+  color: #f6fbff;
+  box-shadow: inset 0 -2px #7bd3ff;
   text-shadow: none;
 }
 #app .garage-modal .garage-skin-choice[aria-pressed='true']:disabled { opacity: 1; }
 #app .garage-modal :is(.garage-skin-choice, .garage-paint-choice)[aria-pressed='true'] :is(.garage-skin-state, .garage-paint-rarity, .garage-paint-count, .garage-paint-state) {
-  color: #382116;
+  color: #e2f1ff;
 }
 #app .garage-modal .modal-footer:has([data-action='garage-paint-done']:not([hidden])) { grid-template-columns: 1fr; }
 @media (max-width: 640px) and (orientation: portrait) {
@@ -188,3 +186,72 @@
 .garage-neon-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; }
 #app .garage-modal .garage-neon-choice { min-width: 0; min-height: 44px; padding: .25rem; font-size: .65rem; border-bottom: 3px solid var(--neon-color); }
 #app .garage-modal .garage-neon-choice[aria-pressed='true'] { background: color-mix(in srgb, var(--neon-color) 32%, #142435); border-color: var(--neon-color); box-shadow: inset 0 0 0 1px var(--neon-color); }
+
+/* Appearance workbench: one shared glass panel, calm readable card paint. */
+#app .garage-modal .modal-card { background: rgb(10 19 29 / 94%); }
+#app .garage-modal .garage-mode-tabs .tf-menu-action[aria-pressed='true'],
+#app .garage-modal .garage-car-choice[aria-pressed='true'] {
+  background: #173a59;
+  border-color: #78bfff;
+  color: #f5faff;
+  box-shadow: inset 0 -2px #78bfff;
+}
+#app .garage-modal .garage-paint-panel { padding: .6rem; background: #101f2de8; }
+.garage-paint-choices { gap: .35rem; }
+.garage-paint-heading { flex-wrap: nowrap; }
+.garage-paint-heading > strong { font-size: 1rem; }
+#app .garage-modal .garage-paint-heading .tf-menu-action { min-height: 44px; min-width: 0; padding: .35rem .65rem; font-size: .75rem; }
+.garage-paint-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; font-size: .72rem; }
+.garage-paint-meta .garage-paint-wallet { margin-inline-start: auto; }
+.garage-paint-featured { color: #9edaff; font-weight: 650; }
+#app .garage-modal .garage-paint-choice {
+  grid-template-columns: 1.65rem minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto;
+  align-content: center; min-height: 84px; padding: .4rem;
+  gap: .1rem .35rem; background: #142738; color: #f4f8fc;
+  border: 1px solid #5b778e; border-inline-start: 3px solid var(--paint-swatch);
+}
+#app .garage-modal .garage-paint-choice:disabled { opacity: 1; cursor: default; }
+.garage-paint-choice .quest-can-icon { grid-column: 1; grid-row: 1 / 6; width: 1.65rem; height: 2rem; }
+.garage-paint-choice > :is(strong, span:not(.quest-can-icon), progress) { grid-column: 2; }
+.garage-paint-rarity, .garage-paint-count { color: #c5d7e7; font-size: .69rem; }
+.garage-paint-state { color: #b8e9d7; font-size: .72rem; font-weight: 650; }
+.garage-paint-choice[data-paint-state='locked'] .garage-paint-state { color: #c1cfdd; }
+.garage-paint-choice[data-paint-state='available'] .garage-paint-state { color: #ffcc9e; }
+.garage-paint-progress { width: 100%; height: .3rem; accent-color: var(--paint-swatch); border: 0; border-radius: 99px; overflow: hidden; }
+.garage-paint-progress::-webkit-progress-bar { background: #324858; }
+.garage-paint-progress::-webkit-progress-value { background: var(--paint-swatch); }
+#app .garage-modal .garage-paint-choice[aria-pressed='true'] { background: #20384b; border-color: #9edaff; color: #f6fbff; box-shadow: inset 0 -2px #7bd3ff; }
+.garage-neon-section { display: grid; gap: .3rem; padding-top: .55rem; margin-top: .55rem; border-top: 1px solid #a8c9e238; }
+.garage-neon-heading { margin: 0; }
+.garage-neon-hint { margin: 0; color: #c5d7e7; font-size: .72rem; }
+#app .garage-modal .garage-neon-choice { display: grid; justify-items: center; align-content: center; gap: .15rem; border: 1px solid #5b778e; background: #142738; color: #f4f8fc; }
+#app .garage-modal .garage-neon-choice::before { content: ''; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: var(--neon-color); border: 1px solid #fff8; }
+#app .garage-modal .garage-neon-choice[aria-pressed='true'] { background: #20384b; border-color: #9edaff; color: #f6fbff; box-shadow: inset 0 -2px #7bd3ff; }
+.garage-collection-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .5rem; }
+#app .garage-modal .garage-collection-toolbar .tf-menu-action { min-height: 44px; min-width: 0; padding: .35rem .65rem; font-size: .78rem; white-space: normal; }
+.garage-modal .paint-collection { gap: .55rem; }
+.garage-modal .paint-collection > .modal-subtitle { margin: 0; font-size: .72rem; }
+.garage-modal .paint-collection-car { padding: .4rem; border-radius: 12px; border: 1px solid #425b70; background: #122333; }
+.garage-modal .paint-collection-car .paint-collection-heading { color: #e8f3ff; }
+.garage-modal .paint-collection-grid { gap: .25rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.garage-modal .paint-collection-item { padding: .35rem .15rem; gap: .15rem; background: #192d3d; border: 1px solid #425b70; border-top: 2px solid var(--paint-swatch); color: #f1f7fc; }
+.garage-modal .paint-collection-item .paint-can-sprite { width: 36px; height: 36px; }
+.garage-modal .paint-collection-owned { color: #b5efd5; font-weight: 650; }
+@media (min-width: 440px) {
+  .garage-modal .garage-paint-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #app .garage-modal .garage-paint-choice { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; justify-items: center; text-align: center; }
+  .garage-paint-choice .quest-can-icon { grid-row: auto; width: 2.25rem; height: 2.25rem; }
+  .garage-paint-choice > :is(strong, span:not(.quest-can-icon), progress) { grid-column: 1; }
+  .garage-skin-section .garage-paint-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 340px) {
+  .garage-modal .paint-collection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 520px) and (orientation: landscape) {
+  .garage-modal[data-garage-view='paint'] .garage-layout { grid-template-columns: minmax(0, .65fr) minmax(0, 1.35fr); align-items: start; }
+  .garage-modal[data-garage-view='paint'] .garage-paint-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #app .garage-modal .modal-card, #app .garage-modal .garage-paint-panel { background: #101d29; }
+}
