@@ -5,6 +5,8 @@ import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { SNOW_TRACK_CHUNK_SIZE as SIZE, SnowTrailSampler, snowTrailChunks, type SnowTrailSegment, type TrackVehicle } from '@/presentation/snowTrails'
 import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailProfile } from '@/presentation/tireTrailMaterials'
+import { buildRoadRibbonQuads, type RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
+import { inRoadQuad } from '@/presentation/stormPuddles'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, type SnowTrackSurface } from './snowTrackSurface'
@@ -31,11 +33,13 @@ export class SnowTrackRenderer {
   private readonly dirty = new Set<string>()
   private readonly activeIds = new Set<string>()
   private readonly pixels: number
+  private readonly quads: readonly RoadRibbonQuad[]
   private clock = 0
   private uploadCarry = 0
 
   constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, private readonly night: boolean, private readonly roadCoverage: ((point: Vector2) => number) | undefined, private readonly environment: TrackEnvironmentId = 'grass', private readonly wet = false) {
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
+    this.quads = buildRoadRibbonQuads(geometry.path, geometry.ribbon)
   }
 
   render(vehicles: readonly RaceVehicle[], deltaSeconds: number): void {
@@ -59,7 +63,23 @@ export class SnowTrackRenderer {
   private readonly accepts = (point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined => {
     if (this.geometry.path.terrainSurface.materialAt(point) === 'water') return undefined
     if (this.roadCoverage && (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18)) return 'snow'
-    return tireMaterial(this.environment, vehicle.currentSurface, this.wet, Math.abs(vehicle.slip) >= 20 || vehicle.braking)
+    const road = this.localRoad(point, vehicle.pathIndex ?? 0)
+    // Do not paint a ground-colored line over a nearby road or connect a
+    // road mark across the verge when vehicle center contact has not changed yet.
+    const surface = road?.surface ?? (vehicle.currentSurface === 'grass' ? 'grass' : undefined)
+    return surface && tireMaterial(this.environment, surface, this.wet, Math.abs(vehicle.slip) >= 20 || vehicle.braking)
+  }
+
+  private localRoad(point: Vector2, pathIndex: number): RoadRibbonQuad | undefined {
+    const count = this.quads.length
+    if (!count) return undefined
+    for (let offset = -4; offset <= 4; offset++) {
+      const raw = Math.round(pathIndex) + offset
+      const index = this.geometry.path.closed ? ((raw % count) + count) % count : raw
+      const quad = this.quads[index]
+      if (quad && inRoadQuad(point, quad)) return quad
+    }
+    return undefined
   }
 
   private paint(segment: SnowTrailSegment): void {
