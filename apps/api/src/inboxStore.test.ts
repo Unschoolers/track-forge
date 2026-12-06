@@ -1,10 +1,13 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { messageFor, questEvent, markInboxRead } from './inboxStore.js'
+import { messageFor, questEvent, markInboxRead, claimInboxGift } from './inboxStore.js'
+import { readPaintTransaction, changeProgressWithReceipt } from './repository.js'
+import { liveAnnouncement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { INBOX_RETENTION_MS } from '../../../src/domain/progression/inbox.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-vi.mock('./repository.js', () => ({ readProgress: vi.fn() }))
+vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintTransaction: vi.fn(), changeProgressWithReceipt: vi.fn() }))
+vi.mock('./adminInboxStore.js', () => ({ activeAnnouncements: vi.fn(), liveAnnouncement: vi.fn() }))
 afterEach(() => vi.resetAllMocks())
 const config = { databaseId: 'trackforge-prod', cosmosEndpoint: 'https://cosmos.example/', googleClientId: 'test' }
 const now = 1_800_000_000_000
@@ -41,5 +44,33 @@ describe('automated inbox', () => {
     expect(item).toHaveBeenCalledWith(row.id, '123')
     expect(replace).toHaveBeenCalledWith(expect.objectContaining({ readAt: now + 5000, expiresAt: row.expiresAt, ttl: 7_775_995 }),
       { accessCondition: { type: 'IfMatch', condition: 'v1' } })
+  })
+})
+
+describe('inbox gift authorization', () => {
+  const broadcastId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'
+  const id = now + ':' + 'a'.repeat(64)
+  function recipient(userId: string) {
+    vi.mocked(cosmosContainer).mockReturnValue({ item: () => ({
+      read: async () => ({ resource: { id, userId, kind: 'inbox-message', schemaVersion: 1, broadcastId, expiresAt: now + 10000 } })
+    }) } as unknown as ReturnType<typeof cosmosContainer>)
+  }
+  it('rejects gifts from a different account and retracted broadcasts', async () => {
+    recipient('456')
+    await expect(claimInboxGift(config, '123', id, now)).rejects.toThrow('Gift unavailable')
+    recipient('123')
+    vi.mocked(readPaintTransaction).mockResolvedValue(null)
+    vi.mocked(liveAnnouncement).mockResolvedValue(undefined)
+    await expect(claimInboxGift(config, '123', id, now)).rejects.toThrow('Gift no longer available')
+    expect(changeProgressWithReceipt).not.toHaveBeenCalled()
+  })
+  it('does not execute a second inventory mutation when the durable receipt exists', async () => {
+    recipient('123')
+    vi.mocked(readPaintTransaction).mockResolvedValue({ id: 'paint:inbox:' + broadcastId, kind: 'paint-transaction',
+      schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: now, type: 'inbox-gift',
+      sourceId: 'inbox:' + broadcastId, delta: { blue: 2 } })
+    await claimInboxGift(config, '123', id, now)
+    expect(readPaintTransaction).toHaveBeenCalledWith(config, '123', 'paint:inbox:' + broadcastId)
+    expect(changeProgressWithReceipt).not.toHaveBeenCalled()
   })
 })
