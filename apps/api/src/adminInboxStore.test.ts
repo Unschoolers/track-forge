@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { announcementCopy, recipientMessage, retractAnnouncement, sendAnnouncement, type Announcement } from './adminInboxStore.js'
+import { announcementCopy, editAnnouncement, recipientMessage, retractAnnouncement, sendAnnouncement, type Announcement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { activePlayerIds } from './playerPresence.js'
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
@@ -37,6 +37,21 @@ describe('owner announcements', () => {
     expect(announcementCopy(' Hello ', ' News ', 5)).toEqual({ title: 'Hello', body: 'News', sprayCans: 5 })
     for (const quantity of [-1, 101, 1.5, '5']) expect(() => announcementCopy('Hi', 'News', quantity)).toThrow()
     expect(() => announcementCopy(' ', 'News', 0)).toThrow()
+  })
+  it('edits only the shared content without rewriting recipients or renewing expiry', async () => {
+    const store = setup()
+    vi.mocked(activePlayerIds).mockResolvedValue(['123', '456'])
+    await sendAnnouncement(config, id, 'Hi', 'News', 5, now)
+    const before = [...store.deliveries.entries()]
+    const expiresAt = store.row()?.expiresAt
+    const edited = await editAnnouncement(config, id, 'Corrected', 'Updated news', 'Hi', 'News', now + 1000)
+    expect(edited).toMatchObject({ title: 'Corrected', body: 'Updated news', sprayCans: 5, audience: 2, delivered: 2 })
+    expect([...store.deliveries.entries()]).toEqual(before)
+    expect(store.row()?.expiresAt).toBe(expiresAt)
+    expect(store.row()?.ttl).toBe(7_775_999)
+    await expect(editAnnouncement(config, id, 'Stale', 'Old', 'Hi', 'News', now + 2000)).rejects.toThrow('Announcement text changed')
+    await retractAnnouncement(config, id, now + 3000)
+    await expect(editAnnouncement(config, id, 'Again', 'Again', 'Corrected', 'Updated news', now + 4000)).rejects.toThrow()
   })
   it('freezes recipients, delivers once, skips deletion and erases content on retraction', async () => {
     const store = setup()
