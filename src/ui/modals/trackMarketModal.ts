@@ -40,11 +40,10 @@ function normalizeSearch(value: string): string {
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
   importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string) => Promise<void>): HTMLElement {
-  const frame = createModalFrame('Track marketplace', 'Discover community circuits and race their creator ghosts.', close,
+  const frame = createModalFrame('Discover', 'Community circuits', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
   const status = statusLine()
-  frame.footer.append(createMenuAction('Back', 'market-back', close))
   if (!owner || !client?.snapshot()?.trackBackupsAllowed || !client.listPublicTracks || !client.downloadPublicTrack) {
     status.textContent = accountMessage(client)
     frame.body.append(status)
@@ -110,11 +109,11 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const top = button('Top', 'market-sort-top', () => changeSort('top'), 'setup-choice')
   const latest = button('New', 'market-sort-new', () => changeSort('new'), 'setup-choice')
   tabs.append(top, latest)
-  const refresh = createMenuAction('Refresh', 'market-list', () => run(async () => {
+  const refresh = iconAction('Refresh circuits', 'refresh', 'market-list', () => run(async () => {
     await load()
     pageIndex = 0
     pageStarts = [undefined]
-  }))
+  }), 'track-library-search-toggle')
   const pageLabel = element('span', 'market-page-label')
   const previous = createMenuAction('Previous', 'market-previous', () => run(async () => {
     if (pageIndex === 0) return
@@ -189,6 +188,15 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   searchRow.append(search, searchSubmit)
   updateSearchToggle()
   const filterControls = element('div', 'market-filters')
+  filterControls.id = 'market-filters'
+  filterControls.hidden = true
+  const filterToggle = iconAction('Filters', 'filter', 'market-filter-toggle', () => {
+    if (busy) return
+    filterControls.hidden = !filterControls.hidden
+    filterToggle.setAttribute('aria-expanded', String(!filterControls.hidden))
+  }, 'track-library-search-toggle market-filter-toggle')
+  filterToggle.setAttribute('aria-controls', filterControls.id)
+  filterToggle.setAttribute('aria-expanded', 'false')
   const environmentFilter = element('select', 'market-filter')
   environmentFilter.dataset.action = 'market-filter-environment'
   environmentFilter.setAttribute('aria-label', 'Filter by environment')
@@ -237,6 +245,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     }
     if (JSON.stringify(filters) === JSON.stringify(next)) return
     filters = next
+    const active = Object.keys(filters).length > 0
+    filterToggle.classList.toggle('active', active)
+    filterToggle.setAttribute('aria-label', active ? 'Filters active' : 'Filters')
     cursor = undefined
     pageIndex = 0
     pageStarts = [undefined]
@@ -264,7 +275,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       status.textContent = ''
     })
   })
-  toolbar.append(tabs, refresh, searchToggle, searchRow, filterControls)
+  toolbar.append(tabs, refresh, searchToggle, filterToggle, searchRow, filterControls)
   frame.body.append(toolbar, status, list, pagination)
   // Block management is secondary to browsing, but remains available even on an empty catalog.
   if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
@@ -351,7 +362,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       control.setAttribute('aria-pressed', String(sort === key))
       control.disabled = busy
     }
-    refresh.disabled = busy
+    refresh.disabled = filterToggle.disabled = busy
     manageBlocked.disabled = busy
     manageBlocked.setAttribute('aria-expanded', String(Boolean(blockedCreators)))
     blockedPanel.hidden = !blockedCreators
@@ -376,6 +387,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     previous.disabled = busy || pageIndex === 0
     more.disabled = busy || !cursor
     pageLabel.textContent = 'Page ' + (pageIndex + 1)
+    renderCards()
+  }
+  function renderCards(): void {
     list.replaceChildren()
     for (const item of items) {
       const row = createUiSurface('article', 'track-card market-card')
@@ -383,7 +397,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       const preview = item.preview ? createTrackPreview(item.preview, undefined, item.preview.environmentId)
         : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
       const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
-      copy.append(element('span', 'track-card-creator', item.isOwner ? 'Your publication' : 'Creator ghost · Read-only'))
+      if (!item.isOwner) copy.append(element('span', 'track-card-creator', 'Creator ghost'))
       if (item.shortCode) copy.append(element('span', 'market-track-code', '#' + item.shortCode))
       if (item.ghostTime !== undefined) copy.append(element('span', 'market-ghost-time', 'Ghost · ' + formatGhostTime(item.ghostTime)))
       if (item.tags?.length) copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
@@ -418,8 +432,8 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         }
         votes.append(control)
       }
-      actions.append(votes)
       if (!item.isOwner) {
+        actions.append(votes)
         const download = createMenuAction('Download', 'market-download-' + item.trackId, () => run(async () => {
           const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
           if (!current()) throw new Error('Download cancelled because the account or screen changed.')
@@ -432,7 +446,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         actions.append(download)
         if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) actions.append(safetyControls(item))
       } else {
-        actions.append(element('span', 'market-owned-label', 'Published by you'))
+        actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
       }
       row.append(details, actions)
       list.append(row)
