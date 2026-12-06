@@ -44,9 +44,10 @@ describe('inbox typed events', () => {
   })
 
   it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
-    const gift: InboxMessage = { ...message, readAt: now, event: { kind: 'admin-announcement',
-      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false } }
-    const claimed: InboxMessage = { ...gift, event: { ...gift.event, claimed: true } }
+    const event = { kind: 'admin-announcement' as const,
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
+    const gift: InboxMessage = { ...message, readAt: now, event }
+    const claimed: InboxMessage = { ...gift, event: { ...event, claimed: true } }
     const list = vi.fn<() => Promise<InboxPage>>()
       .mockResolvedValueOnce({ items: [gift], unread: 0 })
       .mockResolvedValueOnce({ items: [gift], unread: 0 })
