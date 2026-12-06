@@ -76,6 +76,19 @@ class NormalMapTests(unittest.TestCase):
             self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((0,i)), first.getpixel((63,i)))), 5)
             self.assertLessEqual(max(abs(a-b) for a,b in zip(first.getpixel((i,0)), first.getpixel((i,63)))), 5)
 
+    def test_snow_normals_follow_shape_not_baked_color(self):
+        source = Image.new("RGBA", (64, 64))
+        source.paste((240, 240, 240, 255), (8, 8, 56, 56))
+        tinted = source.copy()
+        tinted.paste((140, 170, 220, 255), (16, 16, 48, 48))
+        first = maps.snow_normal_cell(source, 1)
+        self.assertEqual(first.tobytes(), maps.snow_normal_cell(tinted, 1).tobytes())
+        self.assertEqual(first.getpixel((0, 0)), FLAT)
+        self.assertLess(first.getpixel((11, 32))[0], 128)
+        self.assertGreater(first.getpixel((52, 32))[0], 128)
+        self.assertGreater(first.getpixel((32, 11))[1], 128)
+        self.assertGreater(first.getpixel((32, 32))[2], 250)
+
     def test_carpet_relief_is_reduced(self):
         sheet = next(s for s in maps.source_sheets() if s.source == "environments/kids-room/ground.webp")
         self.assertEqual(sheet.strengths, (.45,))
@@ -88,7 +101,7 @@ class NormalMapTests(unittest.TestCase):
 
     def test_all_environments_and_shared_artwork_are_covered(self):
         sheets = maps.source_sheets()
-        self.assertEqual(len(sheets), 22)
+        self.assertEqual(len(sheets), 23)
         self.assertEqual(len({sheet.source for sheet in sheets}), len(sheets))
         for environment in maps.ENVIRONMENTS:
             for material in ("ground", "roads", "polish"):
