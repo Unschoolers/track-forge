@@ -839,6 +839,25 @@ it('exposes only the unified Share action for personal tracks', () => {
   expect(menu?.open).toBe(false)
 })
 
+it('filters built-in circuits independently and opens Discover only from ordinary race selection', () => {
+  const discover = vi.fn()
+  const actions = {
+    share: vi.fn(), discover, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }
+  const library = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [ready] }
+  const modal = createTrackLibraryModal(library, actions, new TrackGeometryService())
+  modal.querySelector<HTMLButtonElement>('[data-action="library-filter-official"]')?.click()
+  expect(captureTrackLibraryViewState(modal).scope).toBe('official')
+  expect(modal.querySelector('[data-action="select-race-ready"]')).toBeNull()
+  expect(modal.querySelector('[data-action^="select-race-official-"]')).not.toBeNull()
+  modal.querySelector<HTMLButtonElement>('[data-action="library-discover"]')?.click()
+  expect(discover).toHaveBeenCalledOnce()
+  const edit = createTrackLibraryModal({ ...library, overlay: { type: 'track-library', purpose: 'edit' } }, actions, new TrackGeometryService())
+  expect(edit.querySelector('[data-action="library-filter-official"]')).toBeNull()
+  expect(edit.querySelector('[data-action="library-discover"]')).toBeNull()
+})
+
 it('exposes contextual publication without embedding marketplace browsing in the library', () => {
   const personal = { ...ready, origin: 'local' as const }
   const downloaded = { ...ready, id: asTrackId('downloaded'), origin: 'imported' as const }
