@@ -52,20 +52,20 @@ export async function exerciseItemLifecycle(store: ProbeStore): Promise<void> {
 }
 
 export function itemConnectivityContainers() {
-  return ['players', 'tracks', 'records', 'ghosts', ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? ['sessions'] : [])]
+  return ['players', 'tracks', 'records', 'ghosts', ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? ['sessions'] : []), 'inbox']
 }
 export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
-  const containers = [['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId']] as const
+  const containers = [['players', 'userId'], ['tracks', 'trackId'], ['records', 'leaderboardId'], ['ghosts', 'ghostId'], ['inbox', 'userId']] as const
   const enabled = process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
   for (const [name, partitionKey] of [...containers, ...(enabled ? [['sessions', 'id']] as const : [])]) {
     const container = cosmosContainer(config, name)
     const { resource } = await container.read()
-    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== '/' + partitionKey || (name === 'sessions' && resource.defaultTtl !== -1)) {
+    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== '/' + partitionKey || ((name === 'sessions' || name === 'inbox') && resource.defaultTtl !== -1)) {
       throw new Error('Unexpected Cosmos container configuration: ' + name)
     }
     const item = (id: string, userId: string) => container.item(partitionKey === 'id' ? userId : id, userId)
     const documentBody = (document: ProbeDocument) => ({ ...document, [partitionKey]: document.userId,
-      ...(name === 'sessions' ? { ttl: 600 } : {}) })
+      ...(name === 'sessions' || name === 'inbox' ? { ttl: 600 } : {}) })
     try {
       await exerciseItemLifecycle({
     async create(document) { await container.items.create(documentBody(document)) },

@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { createInboxModal } from '@/ui/modals/inboxModal'
+import { decodeInboxMessage, inboxAction, type InboxMessage, type InboxPage } from '@/domain/progression/inbox'
+import { updateInboxShortcut } from '@/ui/screens/homeScreen'
+
+const now = 1_800_000_000_000
+const message: InboxMessage = { id: now + ':' + 'a'.repeat(64), createdAt: now, readAt: null,
+  event: { kind: 'quest-reward', receiptId: 'paint:quest:daily:123:finish', paintCans: 2 } }
+
+describe('inbox typed events', () => {
+  it('rejects unknown event types and derives navigation from validated data', () => {
+    expect(decodeInboxMessage({ ...message, event: { kind: 'open-url', url: 'https://example.com' } })).toBeNull()
+    expect(decodeInboxMessage(message)).toEqual(message)
+    expect(inboxAction(message.event)).toEqual({ kind: 'view-garage' })
+  })
+
+  it('renders the unread cap and hides the badge at zero', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<button data-action="inbox"></button><span class="inbox-badge"></span>'
+    updateInboxShortcut(root, 8)
+    expect(root.querySelector('.inbox-badge')?.textContent).toBe('8+')
+    expect(root.querySelector('button')?.getAttribute('aria-label')).toBe('Inbox · 8+ unread')
+    updateInboxShortcut(root, 0)
+    expect(root.querySelector<HTMLElement>('.inbox-badge')?.hidden).toBe(true)
+  })
+
+  it('acknowledges a message before opening its contextual destination', async () => {
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [message], unread: 1 })
+      .mockResolvedValueOnce({ items: [{ ...message, readAt: now + 1 }], unread: 0 })
+    const read = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+    const changed = vi.fn()
+    const modal = createInboxModal({ list, read, navigate, changed, current: () => true }, vi.fn())
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('2 paint cans'))
+    const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'Open Garage')
+    expect(action).toBeDefined()
+    action?.click()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ kind: 'view-garage' }))
+    expect(read).toHaveBeenCalledWith(message.id, expect.any(AbortSignal))
+    expect(changed).toHaveBeenLastCalledWith(0)
+    modal.dispose()
+  })
+
+  it('discards late responses after closing', async () => {
+    let resolve: (page: InboxPage) => void = () => undefined
+    const list = () => new Promise<InboxPage>(done => { resolve = done })
+    const changed = vi.fn()
+    const modal = createInboxModal({ list, changed, read: vi.fn(), navigate: vi.fn(), current: () => true }, vi.fn())
+    modal.dispose()
+    resolve({ items: [message], unread: 1 })
+    await Promise.resolve()
+    expect(changed).not.toHaveBeenCalled()
+  })
+})

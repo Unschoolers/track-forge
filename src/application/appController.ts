@@ -1144,6 +1144,19 @@ case 'select-track-for-race':
 
   private dispatchNavigation(command: AppCommand): boolean {
     switch (command.type) {
+      case 'open-inbox-action':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'inbox') {
+          const action = command.action
+          this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
+            ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
+          this.refreshCloudGameplay()
+        }
+        break
+      case 'open-inbox':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
+          this.update({ ...this.state, overlay: { type: 'inbox' }, notice: null })
+        }
+        break
       case 'open-app-exit':
               if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
                 this.update({ ...this.state, overlay: { type: 'app-exit' }, notice: null })

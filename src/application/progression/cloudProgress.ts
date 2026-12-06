@@ -1,3 +1,4 @@
+import { decodeInboxPage, type InboxPage } from '@/domain/progression/inbox'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -33,6 +34,7 @@ export interface CloudAccount {
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
   readonly legacyImportAllowed?: boolean
+  readonly inboxAllowed?: boolean
   readonly accountDeletionAllowed?: boolean
   readonly trackBackupsAllowed?: boolean
   readonly personalRecordsAllowed?: boolean
@@ -195,6 +197,8 @@ export interface CloudProgressPort {
   weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
+  inbox?(before?: string, signal?: AbortSignal): Promise<InboxPage>
+  markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
   needsCredentialRenewal?(): boolean
@@ -654,6 +658,23 @@ export class CloudProgressClient implements CloudProgressPort {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
     return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true, signal)
   }
+  async inbox(before?: string, signal?: AbortSignal): Promise<InboxPage> {
+    if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
+    return this.accountRequest('inbox' + (before ? '?' + new URLSearchParams({ before }) : ''), { method: 'GET' }, async response => {
+      const page = decodeInboxPage(await response.json())
+      if (!page) throw new Error('Invalid inbox response.')
+      return page
+    }, signal)
+  }
+
+  async markInboxRead(id: string, signal?: AbortSignal): Promise<void> {
+    if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
+    await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result) || result.read !== true) throw new Error('Invalid inbox acknowledgement.')
+    }, signal)
+  }
+
   async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')
     if (!this.account?.progress) throw new Error('Paint inventory unavailable.')
@@ -885,6 +906,7 @@ function buildCloudAccount(action: string, discover: boolean, { value, userId, p
   return { userId, progress,
     ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
     ...(transaction ? { transaction } : {}),
+    ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
     ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
     ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
     ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
