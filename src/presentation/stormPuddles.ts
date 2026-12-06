@@ -32,7 +32,7 @@ function inTriangle(p: Vector2, a: Vector2, b: Vector2, c: Vector2): boolean {
   return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)
 }
 
-function inRoadQuad(point: Vector2, quad: RoadRibbonQuad): boolean {
+export function inRoadQuad(point: Vector2, quad: RoadRibbonQuad): boolean {
   if (quad.from.structure !== 'surface' || quad.to.structure !== 'surface') return false
   const [a, b, c, d] = quad.road
   return inTriangle(point, a, b, c) || inTriangle(point, a, c, d)
