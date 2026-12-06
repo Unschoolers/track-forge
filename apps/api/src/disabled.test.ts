@@ -32,8 +32,9 @@ describe('disabled cloud progression', () => {
   })
 })
 
-it.each([undefined, 'false', 'true'])('always advertises Friends when cloud sign-in is enabled, regardless of legacy flag %s', async legacyFlag => {
+it.each([undefined, 'false', 'true'])('always advertises Friends and challenges when cloud sign-in is enabled, regardless of legacy flags %s', async legacyFlag => {
   vi.stubEnv('TRACKFORGE_FRIENDS_ENABLED', legacyFlag)
+  vi.stubEnv('TRACKFORGE_TRACK_CHALLENGES_ENABLED', legacyFlag)
   const context = { error: vi.fn() } as unknown as InvocationContext
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   vi.stubEnv('TRACKFORGE_ENABLED', 'false')
@@ -42,7 +43,7 @@ it.each([undefined, 'false', 'true'])('always advertises Friends when cloud sign
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
   vi.mocked(gameUser).mockResolvedValue('123')
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, friendsAllowed: true })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   expect(initializeProgress).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
@@ -142,7 +143,7 @@ it('advertises inventory availability only when explicitly enabled without readi
   vi.mocked(gameUser).mockResolvedValue('123')
   const request = { method: 'GET', headers: new Headers() } as HttpRequest
   const context = { error: vi.fn() } as unknown as InvocationContext
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, friendsAllowed: true })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   expect(readProgress).not.toHaveBeenCalled()
   expect(initializeProgress).not.toHaveBeenCalled()
 })
@@ -168,7 +169,7 @@ it('advertises private sync without accepting offline inventory imports', async 
   const context = { error: vi.fn() } as unknown as InvocationContext
   for (const userId of ['123', '456']) {
     vi.mocked(gameUser).mockResolvedValue(userId)
-    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, friendsAllowed: true })
+    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true })
   }
   expect(initializeProgress).not.toHaveBeenCalled()
 })
