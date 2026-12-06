@@ -72,3 +72,7 @@ The first slice only provides the offline generator and its synthetic contract
 tests. Generated asset review, geometry normals, Phaser binding and physical
 device validation remain open; there is deliberately no runtime behavior
 change yet. Rollback is removal of the offline tooling.
+
+## Snow accumulation normals
+
+The offline generator also produces `src/assets/normal-maps/weather/snow-piles.png`, a 512×512 RGB tangent-space map aligned cell-for-cell with the sixteen diffuse snow deposits. A bounded silhouette-distance height field shapes low rounded banks; painted luminance is deliberately ignored, transparent gutters are flat, and cells never bleed. The existing fixed-sun bake is reused for daytime snow, with eight local light directions for ground/hills/props and four lower-contrast directions for road deposits. The stamp rotation selects the inverse local direction before composition. A single lazily prepared CPU atlas cache (12 MiB of RGBA pixels, plus decoded source images) is warmed by the existing race-atlas preparation scheduler. The final snow is composited into existing material textures, with no new GPU normal textures, filters or draw calls during a frame. Night retains the established non-sun treatment. Authored prop world rotation still rotates its baked surface lighting; there is no new per-object dynamic normal-light path. Contact shadows and geometry-derived hill slope shading remain independent. No physical-device comparison has been measured yet.
