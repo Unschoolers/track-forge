@@ -416,8 +416,10 @@ describe('race canvas steering', () => {
     try {
       const pad = hud.element.querySelector<HTMLElement>('[data-race-steering]')
       const wheel = pad?.querySelector<HTMLElement>('.steering-wheel')
-      if (!pad || !wheel) throw new Error('Missing steering wheel')
-      expect(pad.querySelector('.steering-wheel-dot')).not.toBeNull()
+      const indicator = pad?.querySelector<HTMLElement>('.steering-wheel-indicator')
+      if (!pad || !wheel || !indicator) throw new Error('Missing steering wheel or indicator')
+      expect(indicator.querySelector('.steering-wheel-dot')).not.toBeNull()
+      expect(wheel.querySelector('.steering-wheel-dot')).toBeNull()
       expect(pad.querySelector('.steering-wheel-center')).not.toBeNull()
       const target = surface === 'canvas' ? canvas : pad
       const frame = () => session.advance(1 / 60, controls.snapshot())
@@ -425,12 +427,14 @@ describe('race canvas steering', () => {
       target.dispatchEvent(pointer('pointermove', 1, 248))
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('1.00')
-      expect(wheel.style.transform).toBe('rotate(100.00deg)')
+      expect(indicator.style.transform).toBe('rotate(100.00deg)')
+      expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerup', 1, 248))
       now += STEERING_RETURN_MS / 2
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
-      expect(wheel.style.transform).toBe('rotate(50.00deg)')
+      expect(indicator.style.transform).toBe('rotate(50.00deg)')
+      expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerdown', 2, 300))
       target.dispatchEvent(pointer('pointermove', 2, 300))
       expect(controls.snapshot().steering).toBeCloseTo(0.5)
@@ -441,7 +445,8 @@ describe('race canvas steering', () => {
       now += STEERING_RETURN_MS
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
-      expect(wheel.style.transform).toBe('rotate(0.00deg)')
+      expect(indicator.style.transform).toBe('rotate(0.00deg)')
+      expect(wheel.style.transform).toBe('')
     } finally { hud.destroy(); shutdown() }
   })
 
