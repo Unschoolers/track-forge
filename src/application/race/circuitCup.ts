@@ -1,6 +1,6 @@
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
-import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
+import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import type { RaceStanding } from '@/application/race/raceSession'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
@@ -69,6 +69,21 @@ export function cupTrackIds(cup: CircuitCup): readonly string[] {
   return cup.trackIds ?? DEFAULT_CUP_TRACK_IDS
 }
 export function cupRoundCount(cup: CircuitCup): number { return cupTrackIds(cup).length }
+
+export function cupDisplayName(ids: readonly string[], week?: number): string {
+  if (week !== undefined) return isWeeklyCupId(week) ? weeklyCup(week).title : 'Weekly World Cup'
+  const board = cupBoardFor(ids)
+  return board === 'classic-v1' ? 'Classic Cup' : board === 'curated-v1' ? 'Curated Cup' : 'Custom Cup'
+}
+
+/** A completed checkpoint remains recoverable in the Cup hub, not a home rematch prompt. */
+export function unfinishedCup(cup: CircuitCup | null | undefined): CircuitCup | undefined {
+  if (!cup || cup.rounds.length >= cupRoundCount(cup)) return undefined
+  if (cup.weeklyId !== undefined && cup.weeklyId !== weeklyCupId(Date.now())) return undefined
+  if (cup.solo && (cup.weeklyId === undefined || !isWeeklyCupId(cup.weeklyId) ||
+      cup.car !== weeklyCup(cup.weeklyId).car || cup.leaderGhost === undefined)) return undefined
+  return cup
+}
 export interface CupProgress {
   readonly checkpoint: CircuitCup | null
   readonly bestPlacement: number | null

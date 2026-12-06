@@ -2,14 +2,14 @@ import { createMenuAction } from '@/ui/menu/menuControls'
 import { VINTAGE_BITMAP_URL } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { racerArtwork } from '@/presentation/racerArtwork'
-import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
+import { cupDisplayName, CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, MAX_CUP_ROUNDS, cupLineupForView, cupRoundCount, cupTrackIds, pendingCupPublications, type CupMenuView } from '@/application/race/circuitCup'
 import type { CloudAccount } from '@/application/progression/cloudProgress'
 import type { RewardIntegrity } from '@/domain/progression/rewards'
 import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { CUP_DIFFICULTIES, PODIUM_CUP_START, cupBoardFor, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, PODIUM_CUP_START, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
@@ -68,11 +68,7 @@ function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
   return svg
 }
 
-function cupName(ids: readonly string[], weeklyId?: number): string {
-  if (weeklyId !== undefined) return isWeeklyCupId(weeklyId) ? weeklyCup(weeklyId).title : titles.weekly
-  const board = cupBoardFor(ids)
-  return board === 'classic-v1' ? titles.classic : board === 'curated-v1' ? titles.curated : titles.custom
-}
+
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
   const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
@@ -118,7 +114,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       const count = cupRoundCount(checkpoint)
       const completed = checkpoint.rounds.length
       progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', cupName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('h3', 'cup-progress-title', cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
         element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
       const meter = element('div', 'cup-progress-meter')
       meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
