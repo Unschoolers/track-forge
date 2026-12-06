@@ -4,7 +4,7 @@ import { getConfig, type ApiConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { registeredPlayerName } from './playerNames.js'
 import { cosmosTrackMarketplace } from './trackMarketplace.js'
-import { TrackMarketplace } from './trackMarketplace.js'
+import { TrackMarketplace, type PublicTrackFilters } from './trackMarketplace.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
 import { cosmosPublicContentSafety, reportSubmission, type Report } from './publicContentSafety.js'
@@ -97,7 +97,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const duration = request.query.get('duration') ?? undefined
   if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
   const environment = request.query.get('environment') ?? undefined
-  const filters = { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
+  const filters: PublicTrackFilters = { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
   const creatorOf = request.query.get('creatorOf')
   const page = creatorOf !== null
     ? await marketplace.listByCreator(userId, creatorOf, cursor, sort, search, filters)
