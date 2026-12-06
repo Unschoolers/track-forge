@@ -533,11 +533,7 @@ export class AppController {
     const closeMarketDuringCommit = this.persistencePending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.editorExitFlow.intercept(command)) return
-    if (command.type === 'start-ranked-race') { void this.startRankedRace(); return }
-    if (command.type === 'submit-ranked-race') {
-      if (this.state.mode === 'race' && this.state.overlay.type === 'results') void this.rankedFlow?.submit()
-      return
-    }
+    if (this.dispatchRanked(command)) return
     if (this.dispatchGarage(command) || this.dispatchQuests(command) || this.dispatchCup(command) ||
         this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
         this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
@@ -1250,6 +1246,13 @@ case 'select-track-for-race':
     return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
   }
 
+  private dispatchRanked(command: AppCommand): boolean {
+    if (command.type === 'start-ranked-race') { void this.startRankedRace(); return true }
+    if (command.type !== 'submit-ranked-race') return false
+    if (this.state.mode === 'race' && this.state.overlay.type === 'results') void this.rankedFlow?.submit()
+    return true
+  }
+
   private rankedSetupAvailable(state: AppSnapshot): boolean {
     const candidate = this.rankedCandidate
     const cloud = this.dependencies.cloudProgress
@@ -1293,7 +1296,8 @@ case 'select-track-for-race':
     if (!setupContext || state.currentTrack?.id !== this.rankedCandidate?.localId) this.rankedCandidate = undefined
     const available = this.rankedSetupAvailable(state)
     const status = flow.snapshot()
-    if (state.mode !== 'race' && (!available || (status.kind !== 'issuing' && status.kind !== 'failed' && status.kind !== 'idle'))) flow.cancel(false)
+    if (!flow.currentRunAvailable() || (state.mode !== 'race' &&
+      (!available || (status.kind !== 'issuing' && status.kind !== 'failed' && status.kind !== 'idle')))) flow.cancel(false)
     const rankedRun = flow.snapshot()
     return { ...state, rankedSetupAvailable: available, rankedRun: rankedRun.kind === 'idle' ? undefined : rankedRun }
   }
