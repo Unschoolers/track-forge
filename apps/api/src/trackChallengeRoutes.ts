@@ -4,14 +4,14 @@ import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
-import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, sendTrackChallenge, trackChallengesEnabled } from './trackChallengeStore.js'
+import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, sendTrackChallenge } from './trackChallengeStore.js'
 
 export async function trackChallengeHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true' || !trackChallengesEnabled())
+    if (process.env.TRACKFORGE_ENABLED !== 'true')
       return response(503, { error: 'Track challenges unavailable.' }, origin)
     const config = getConfig()
     const owner = await gameUser(request, config.googleClientId)

@@ -10,7 +10,7 @@ import { readProgress, readPaintTransaction, changeProgressWithReceipt } from '.
 import { activeAnnouncements, announcementEvent, liveAnnouncement } from './adminInboxStore.js'
 import { addRandomCans, featuredPaintCar, paintTotal } from '../../../src/domain/progression/carPaint.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
-import { listTrackChallengeEvents, trackChallengesEnabled } from './trackChallengeStore.js'
+import { listTrackChallengeEvents } from './trackChallengeStore.js'
 import { friendRequestEvents } from './friendService.js'
 
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
@@ -100,7 +100,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
       } catch (error) { if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error }
       continue
     }
-    const message = (await projectMessages(config, userId, now, true, trackChallengesEnabled(), true)).find(candidate => candidate.id === id)
+    const message = (await projectMessages(config, userId, now, true, true, true)).find(candidate => candidate.id === id)
     if (!message) return
     const state = { id, userId, kind: 'inbox-message', schemaVersion: 1, createdAt: message.createdAt,
       expiresAt: message.expiresAt, ttl: ttl(message.expiresAt, now), readAt: now }
