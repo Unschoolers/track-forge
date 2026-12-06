@@ -11,18 +11,20 @@ import { createHighScores, createStandings } from '@/ui/components/scoreboard'
 import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 
+interface ResultsActions {
+  readonly retry: () => void
+  readonly raceBestGhost?: (() => void) | undefined
+  readonly shareChallengeResult?: (() => void) | undefined
+  readonly exportRace?: (() => void) | undefined
+  readonly diagnosticsOpened?: (() => void) | undefined
+  readonly changeTrack?: () => void
+  readonly edit: () => void
+  readonly home: () => void
+}
+
 export function createResultsModal(
   result: RaceResult,
-  actions: {
-    readonly retry: () => void
-    readonly raceBestGhost?: (() => void) | undefined
-    readonly shareChallengeResult?: (() => void) | undefined
-    readonly exportRace?: (() => void) | undefined
-    readonly diagnosticsOpened?: (() => void) | undefined
-    readonly changeTrack?: () => void
-    readonly edit: () => void
-    readonly home: () => void
-  },
+  actions: ResultsActions,
   cupAction?: { readonly cup: CircuitCup; readonly next: () => void },
   newTimeMedal?: TimeMedal | null,
   playerName?: string,
@@ -191,6 +193,11 @@ export function createResultsModal(
     )
     return frame.overlay
   }
+  appendRaceActions(frame, result, actions)
+  return frame.overlay
+}
+
+function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
   const shareChallengeResult = result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
@@ -215,7 +222,6 @@ export function createResultsModal(
   )
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
-  return frame.overlay
 }
 
 type NextRaceAction = 'retry' | 'share' | 'ghost'
