@@ -1,6 +1,6 @@
 import { button, element } from '@/ui/dom'
 
-type TrackActionIcon = 'edit' | 'share' | 'nearby' | 'delete' | 'search' | 'publish' | 'filter'
+type TrackActionIcon = 'edit' | 'share' | 'nearby' | 'delete' | 'search' | 'publish' | 'filter' | 'refresh'
 const actionPaths: Record<TrackActionIcon, string> = {
   edit: 'M4 20h4l11-11-4-4L4 16v4z M13 7l4 4',
   share: 'M12 16V3 M7 8l5-5 5 5 M5 13v7h14v-7',
@@ -9,6 +9,7 @@ const actionPaths: Record<TrackActionIcon, string> = {
   publish: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M3 12h18 M12 3c-5 5-5 13 0 18 M12 3c5 5 5 13 0 18',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0 M14.5 14.5 21 21',
   filter: 'M4 6h16 M7 12h10 M10 18h4',
+  refresh: 'M20 10a8 8 0 0 0-14-4L3 9 M3 3v6h6 M4 14a8 8 0 0 0 14 4l3-3 M21 21v-6h-6',
 }
 
 export function iconAction(label: string, icon: TrackActionIcon, action: string, invoke: () => void, variant = ''): HTMLButtonElement {
