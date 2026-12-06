@@ -943,11 +943,14 @@ export class DomUiHost implements UiHost {
     this.marketEpoch = this.runtime.cloudProgress?.accountEpoch?.()
     this.marketBackupsAllowed = this.runtime.cloudProgress?.snapshot()?.trackBackupsAllowed
     this.marketMode = state.mode
+    const track = state.currentTrack
+    const ghost = track && !isSeededTrack(track) ? this.creatorGhostForTrack(track) : undefined
     return createTrackMarketModal(this.runtime.cloudProgress, close,
       (content, owner, epoch, isCurrent, shortCode, intent, publication) => (publication
         ? this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent, publication)
         : this.controller.importMarketplaceTrack?.(content, owner, epoch, isCurrent, shortCode, intent)) ??
-        Promise.reject(new Error('Track import is unavailable.')))
+        Promise.reject(new Error('Track import is unavailable.')),
+      track && ghost ? friend => this.openTrackShare(track, ghost, friend.id) : undefined)
   }
   private renderTrackPublicationOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-publication' }>, close: () => void): HTMLElement | undefined {
     const track = overlay.track

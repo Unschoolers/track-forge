@@ -182,12 +182,17 @@ export class TrackMarketplace {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     await this.store.unpublish(userId, trackId)
   }
-  async listByCreator(userId: string, anchor: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
+  /** Internal identity resolution; never expose the publisher account ID to the client. */
+  async resolveCreator(userId: string, anchor: string): Promise<string> {
     if (!isDigest(anchor)) throw new HttpError(404, 'Creator not found.')
     const row = await (this.store.readMetadata ? this.store.readMetadata(anchor) : this.store.read(anchor))
     if (!row || row.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
         !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
-    const page = await this.list(userId, cursor, sort, search, { ...filters, creatorOwner: row.userId })
+    return row.userId
+  }
+  async listByCreator(userId: string, anchor: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
+    const creatorOwner = await this.resolveCreator(userId, anchor)
+    const page = await this.list(userId, cursor, sort, search, { ...filters, creatorOwner })
     return { ...page, creatorOf: anchor }
   }
   async list(userId: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {

@@ -11,6 +11,7 @@ import { HttpError } from './http.js'
 import { registeredPlayerName, resolveChallengeRecipient } from './playerNames.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
 import { readProgress } from './repository.js'
+import { cosmosTrackMarketplace, TrackMarketplace } from './trackMarketplace.js'
 
 const DAY = 86_400_000
 
@@ -38,7 +39,25 @@ export async function requestFriend(config: ApiConfig, owner: string, raw: unkno
   const [peer, ownName] = await Promise.all([resolveChallengeRecipient(config, raw), registeredPlayerName(config, owner)])
   if (!ownName) throw new HttpError(409, 'Register your player name first.')
   if (!peer) throw new HttpError(404, 'Player unavailable.')
+  await requestFriendPeer(config, owner, peer, now)
+}
+async function requestFriendPeer(config: ApiConfig, owner: string, peer: string, now: number): Promise<void> {
   await mutateFriendship(cosmosContainer(config, 'players'), owner, peer, 'request', now, undefined, () => requireAvailable(config, owner, peer))
+}
+
+export async function creatorFriend(config: ApiConfig, owner: string, trackId: unknown, now: number, request: boolean): Promise<Friend | null> {
+  if (typeof trackId !== 'string') throw new HttpError(400, 'Invalid public track.')
+  const market = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, cosmosPublicContentSafety(config))
+  const peer = await market.resolveCreator(owner, trackId)
+  await requireAvailable(config, owner, peer)
+  const name = await registeredPlayerName(config, peer)
+  if (!name) throw new HttpError(404, 'Player unavailable.')
+  if (request) {
+    if (!await registeredPlayerName(config, owner)) throw new HttpError(409, 'Register your player name first.')
+    await requestFriendPeer(config, owner, peer, now)
+  }
+  const edge = (await friendEdges(cosmosContainer(config, 'players'), owner, now)).find(item => item.peer === peer)
+  return edge ? { id: edge.id, name, state: edge.state } : null
 }
 export async function actOnFriend(config: ApiConfig, owner: string, id: string, action: FriendAction, now: number): Promise<void> {
   const container = cosmosContainer(config, 'players')

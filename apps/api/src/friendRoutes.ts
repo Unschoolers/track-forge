@@ -2,7 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { friendAction, relationshipId } from '../../../src/domain/progression/friends.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { actOnFriend, findFriendName, listFriends, requestFriend } from './friendService.js'
+import { actOnFriend, creatorFriend, findFriendName, listFriends, requestFriend } from './friendService.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 
 export async function friendsHandler(request: HttpRequest, context: InvocationContext) {
@@ -18,6 +18,8 @@ export async function friendsHandler(request: HttpRequest, context: InvocationCo
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 1024)
     if (Object.keys(body).length !== 2) throw new HttpError(400, 'Invalid friend action.')
+    if (body.action === 'creator-status' || body.action === 'creator-request')
+      return response(200, { friend: await creatorFriend(config, owner, body.trackId, now, body.action === 'creator-request') }, origin)
     if (body.action === 'find') return response(200, { name: await findFriendName(config, owner, body.name) }, origin)
     if (body.action === 'request') await requestFriend(config, owner, body.name, now)
     else if (friendAction(body.action) && relationshipId(body.id)) await actOnFriend(config, owner, body.id, body.action, now)

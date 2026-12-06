@@ -62,6 +62,7 @@ it('browses the exact publishing account rather than creators with identical lab
     signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
   const first = await marketplace.publish('111', 'local-1', content, 10)
   await marketplace.publish('222', 'local-1', content, 11)
+  expect(await marketplace.resolveCreator('333', first.trackId)).toBe('111')
   const page = await marketplace.listByCreator('333', first.trackId)
   expect(page.creatorOf).toBe(first.trackId)
   expect(page.items.map(item => item.trackId)).toEqual([first.trackId])
@@ -70,8 +71,10 @@ it('browses the exact publishing account rather than creators with identical lab
   const row = rows.get(first.trackId)!
   rows.set(first.trackId, { ...row, moderated: true })
   await expect(marketplace.listByCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
+  await expect(marketplace.resolveCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
   const blocked = new TrackMarketplace(store, undefined, { blocked: async () => [{ key: creatorSafetyKey('222'), name: 'Claimed Racer' }], suspended: async () => false } as never)
   await expect(blocked.listByCreator('333', publicTrackId('222', 'local-1'))).rejects.toMatchObject({ status: 404 })
+  await expect(blocked.resolveCreator('333', publicTrackId('222', 'local-1'))).rejects.toMatchObject({ status: 404 })
 })
 
 it('binds creator filters to opaque pagination scope and parameterized queries', async () => {

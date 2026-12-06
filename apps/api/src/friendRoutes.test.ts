@@ -4,14 +4,14 @@ import { friendsHandler } from './friendRoutes.js'
 import { inboxHandler } from './inboxRoutes.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { listFriends, findFriendName } from './friendService.js'
+import { listFriends, findFriendName, creatorFriend } from './friendService.js'
 import { listInbox } from './inboxStore.js'
 import { HttpError } from './http.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('./friendService.js', () => ({ listFriends: vi.fn(), findFriendName: vi.fn(), requestFriend: vi.fn(), actOnFriend: vi.fn() }))
+vi.mock('./friendService.js', () => ({ listFriends: vi.fn(), findFriendName: vi.fn(), requestFriend: vi.fn(), actOnFriend: vi.fn(), creatorFriend: vi.fn() }))
 vi.mock('./inboxStore.js', () => ({ listInbox: vi.fn(), markInboxRead: vi.fn(), claimInboxGift: vi.fn() }))
 vi.mock('./playerPresence.js', () => ({ notePlayerConnection: vi.fn() }))
 
@@ -63,4 +63,16 @@ it('distinguishes successful exact-name lookup, unavailable player and infrastru
   expect(findFriendName).toHaveBeenCalledWith(config, '123', 'Fwenk')
   expect(await friendsHandler(lookup, context)).toMatchObject({ status: 404, jsonBody: { error: 'Player unavailable.' } })
   expect(await friendsHandler(lookup, context)).toMatchObject({ status: 503, jsonBody: { error: 'Friends unavailable.' } })
+})
+
+it.each(['creator-status', 'creator-request'])('routes %s through authenticated publication identity', async action => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const trackId = 'a'.repeat(64)
+  const friend = { id: '00000000-0000-4000-8000-000000000001', name: 'Racer', state: 'outgoing' as const }
+  vi.mocked(creatorFriend).mockResolvedValue(friend)
+  const post = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action, trackId }) } as unknown as HttpRequest
+  expect(await friendsHandler(post, context)).toMatchObject({ status: 200, jsonBody: { friend } })
+  expect(creatorFriend).toHaveBeenCalledWith(config, '123', trackId, expect.any(Number), action === 'creator-request')
 })

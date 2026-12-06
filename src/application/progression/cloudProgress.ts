@@ -1,7 +1,7 @@
 import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
-import { decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
+import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
@@ -210,6 +210,7 @@ export interface CloudProgressPort {
   friends?(signal?: AbortSignal): Promise<readonly Friend[]>
   findFriend?(name: string, signal?: AbortSignal): Promise<string>
   requestFriend?(name: string, signal?: AbortSignal): Promise<void>
+  creatorFriend?(trackId: string, request?: boolean, signal?: AbortSignal): Promise<Friend | null>
   actOnFriend?(id: string, action: FriendAction, signal?: AbortSignal): Promise<void>
   sendTrackChallenge?(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void>
   downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
@@ -719,6 +720,18 @@ export class CloudProgressClient implements CloudProgressPort {
       if (!object(result) || typeof result.name !== 'string' || normalizeDisplayName(result.name) !== result.name)
         throw new Error('Invalid player lookup.')
       return result.name
+    }, signal)
+  }
+
+  async creatorFriend(trackId: string, request = false, signal?: AbortSignal): Promise<Friend | null> {
+    if (!isDigest(trackId)) throw new Error('Invalid public track.')
+    return this.friendRequest({ action: request ? 'creator-request' : 'creator-status', trackId }, async response => {
+      const result: unknown = await response.json()
+      if (!object(result)) throw new Error('Invalid creator friendship.')
+      if (result.friend === null && !request) return null
+      const friend = decodeFriend(result.friend)
+      if (!friend) throw new Error('Invalid creator friendship.')
+      return friend
     }, signal)
   }
 
