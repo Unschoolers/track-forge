@@ -62,6 +62,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let cursor: string | undefined
   let searchQuery = ''
   let filters: PublicTrackFilters = {}
+  let creator: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined
   let pageIndex = 0
   let pageStarts: (string | undefined)[] = [undefined]
   let safetyItem: string | undefined
@@ -92,12 +93,26 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       })
   }
   const load = async (next?: string) => {
-    const page = await client.listPublicTracks!(next, sort, searchQuery, filters)
+    const page = await client.listPublicTracks!(next, sort, searchQuery, { ...filters, ...(creator ? { creatorOf: creator.trackId } : {}) })
     if (!current()) throw new Error('Account or screen changed.')
     items.splice(0, items.length, ...page.items)
     cursor = page.cursor
     status.textContent = items.length ? '' : cursor ? 'No tracks on this page. Tap Next to continue.' : searchQuery ? 'No circuits or creators match your search.' : 'No public tracks yet.'
   }
+  const changeCreator = (next: Pick<PublicTrackListing, 'trackId' | 'author'> | undefined) => {
+    if (busy || !current()) return
+    creator = next
+    cursor = undefined
+    pageIndex = 0
+    pageStarts = [undefined]
+    items.length = 0
+    frame.body.scrollTop = 0
+    run(() => load())
+  }
+  const clearCreator = createMenuAction('All creators', 'market-clear-creator', () => changeCreator(undefined))
+  const creatorLabel = element('strong', 'market-creator-label')
+  const creatorScope = element('div', 'market-creator-scope')
+  creatorScope.append(creatorLabel, clearCreator)
   const changeSort = (next: PublicTrackSort) => {
     if (busy || sort === next) return
     sort = next
@@ -277,7 +292,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     })
   })
   toolbar.append(tabs, refresh, searchToggle, filterToggle, searchRow, filterControls)
-  frame.body.append(toolbar, status, list, pagination)
+  frame.body.append(toolbar, creatorScope, status, list, pagination)
   // Block management is secondary to browsing, but remains available even on an empty catalog.
   if (marketClient.listBlockedCreators && marketClient.unblockPublicCreator) {
     const safety = element('details', 'market-community-safety')
@@ -351,6 +366,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     return group
   }
   function render(): void {
+    creatorScope.hidden = !creator
+    creatorLabel.textContent = creator ? 'Circuits by ' + creator.author : ''
+    clearCreator.disabled = busy
     search.disabled = busy
     searchToggle.disabled = busy
     searchSubmit.disabled = busy
@@ -428,6 +446,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       if (item.shortCode) copy.append(element('span', 'market-track-code', '#' + item.shortCode))
       if (item.ghostTime !== undefined) copy.append(element('span', 'market-ghost-time', 'Ghost · ' + formatGhostTime(item.ghostTime)))
       if (item.tags?.length) copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
+      if (!creator) {
+        const name = copy.querySelector('.track-creator-name')
+        const creatorAction = button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link')
+        creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
+        creatorAction.disabled = busy
+        name?.replaceWith(creatorAction)
+      }
       details.append(preview, copy)
       const actions = element('div', 'market-track-actions')
       const votes = element('div', 'market-votes')

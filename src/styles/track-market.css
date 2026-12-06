@@ -86,3 +86,8 @@
   .track-market-modal .market-track-actions { padding: .35rem; }
   .market-tag-options { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 }
+
+.market-creator-scope { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem; }
+.market-creator-label { min-width: 0; overflow-wrap: anywhere; }
+.market-creator-link { min-height: 44px; min-width: 44px; padding: .15rem .3rem; text-align: start; border: 0; background: transparent; color: #fff; text-decoration: underline; overflow-wrap: anywhere; }
+.market-creator-link:focus-visible { outline: 2px solid white; outline-offset: 2px; }

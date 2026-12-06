@@ -31,7 +31,7 @@ function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTra
       if (!row || row.userId !== userId) throw new HttpError(404, 'Public track not found.')
       rows.delete(trackId)
     },
-    async list() { return { rows: [...rows.values()] } },
+    async list(_cursor, _sort, _search, filters) { return { rows: [...rows.values()].filter(row => !filters?.creatorOwner || row.userId === filters.creatorOwner) } },
     async read(trackId) { return rows.get(trackId) ?? null },
     async readVote() { return 0 },
     async vote() { throw new Error('Not exercised by publication fixture') },
@@ -54,6 +54,34 @@ it('publishes only validated ghost-ready content and derives stable opaque owner
   expect(await marketplace.list('222')).toMatchObject({ items: [{ isOwner: false }] })
   expect((await marketplace.download('222', listing.trackId)).content).toBe(content)
   await expect(marketplace.download('111', listing.trackId)).rejects.toMatchObject({ status: 403 })
+})
+
+it('browses the exact publishing account rather than creators with identical labels', async () => {
+  const { marketplace, store, rows } = fixture()
+  vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit', signatureVerified: true,
+    signedReply: true, creatorGhostVerified: true, revision: digest(content), publishable: false })
+  const first = await marketplace.publish('111', 'local-1', content, 10)
+  await marketplace.publish('222', 'local-1', content, 11)
+  const page = await marketplace.listByCreator('333', first.trackId)
+  expect(page.creatorOf).toBe(first.trackId)
+  expect(page.items.map(item => item.trackId)).toEqual([first.trackId])
+  expect(page.items[0]).not.toHaveProperty('userId')
+  expect(page.items[0]).not.toHaveProperty('payload')
+  const row = rows.get(first.trackId)!
+  rows.set(first.trackId, { ...row, moderated: true })
+  await expect(marketplace.listByCreator('333', first.trackId)).rejects.toMatchObject({ status: 404 })
+  const blocked = new TrackMarketplace(store, undefined, { blocked: async () => [{ key: creatorSafetyKey('222'), name: 'Claimed Racer' }], suspended: async () => false } as never)
+  await expect(blocked.listByCreator('333', publicTrackId('222', 'local-1'))).rejects.toMatchObject({ status: 404 })
+})
+
+it('binds creator filters to opaque pagination scope and parameterized queries', async () => {
+  const query = vi.fn(() => ({ hasMoreResults: () => true, fetchNext: async () => ({ resources: [], continuationToken: 'next' }) }))
+  const container = { items: { query } } as unknown as Container
+  const page = await listPublicTrackRows(container, undefined, 'new', '', { creatorOwner: '123456789' })
+  expect(query).toHaveBeenCalledWith({ query: expect.stringContaining('c.userId = @creatorOwner'),
+    parameters: expect.arrayContaining([{ name: '@creatorOwner', value: '123456789' }]) }, { maxItemCount: 25 })
+  expect(page.cursor).not.toContain('123456789')
+  await expect(listPublicTrackRows(container, page.cursor, 'new', '', { creatorOwner: '987654321' })).rejects.toMatchObject({ status: 400 })
 })
 
 it('rejects missing creator ghosts, incomplete tracks and mismatched local identifiers', async () => {
