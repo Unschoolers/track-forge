@@ -13,6 +13,13 @@ export function steeringFromDrag(deltaPx: number): number {
   return Math.sign(deltaPx) * normalized ** 1.35
 }
 
+/** Inverse of the response curve: regrabbing a moving wheel must not jump. */
+function dragFromSteering(steering: number): number {
+  if (!Number.isFinite(steering) || steering === 0) return 0
+  const magnitude = STEERING_DEAD_ZONE + (1 - STEERING_DEAD_ZONE) * Math.min(1, Math.abs(steering)) ** (1 / 1.35)
+  return Math.sign(steering) * magnitude * STEERING_RANGE_PX
+}
+
 export interface RacePointerBinding {
   cancel(): void
   destroy(): void
@@ -29,9 +36,9 @@ export function bindRacePointer(
 ): RacePointerBinding {
   const anchors = new Map<number, number>()
 
-  const end = (id: number): void => {
+  const end = (id: number, springReturn = false): void => {
     if (!anchors.delete(id)) return
-    controls.endPointer(id)
+    controls.endPointer(id, springReturn && role === 'steering')
     try {
       if (target.hasPointerCapture?.(id)) target.releasePointerCapture(id)
     } catch {
@@ -56,7 +63,10 @@ export function bindRacePointer(
     } catch {
       // Keep tracking through the window until release or focus loss.
     }
-    if (role === 'steering') controls.beginSteering(event.pointerId, 0)
+    if (role === 'steering') {
+      const caught = controls.beginSteering(event.pointerId, 0) ?? 0
+      if (caught !== 0) anchors.set(event.pointerId, event.clientX - dragFromSteering(caught) / (getSensitivity() ?? 1))
+    }
     else if (role === 'left' || role === 'right') controls.beginSteeringButton(event.pointerId, role === 'left' ? -1 : 1)
     else if (role === 'brake') controls.beginBrake(event.pointerId)
     else if (role === 'boost') controls.beginBoost(event.pointerId)
@@ -86,7 +96,8 @@ export function bindRacePointer(
     controls.updateSteering(event.pointerId, steeringFromDrag(travel * sensitivity))
     onChange()
   }
-  const onUp = (event: PointerEvent): void => end(event.pointerId)
+  const onUp = (event: PointerEvent): void => end(event.pointerId, true)
+  const onCancel = (event: PointerEvent): void => end(event.pointerId)
   const onOut = (event: PointerEvent): void => {
     if (event.relatedTarget === null && !target.hasPointerCapture?.(event.pointerId)) {
       end(event.pointerId)
@@ -97,10 +108,10 @@ export function bindRacePointer(
   }
 
   target.addEventListener('pointerdown', onDown)
-  target.addEventListener('lostpointercapture', onUp)
+  target.addEventListener('lostpointercapture', onCancel)
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
-  window.addEventListener('pointercancel', onUp)
+  window.addEventListener('pointercancel', onCancel)
   window.addEventListener('pointerout', onOut)
   window.addEventListener('blur', cancel)
   window.addEventListener('resize', cancel)
@@ -112,10 +123,10 @@ export function bindRacePointer(
       cancel()
       unsubscribeReset()
       target.removeEventListener('pointerdown', onDown)
-      target.removeEventListener('lostpointercapture', onUp)
+      target.removeEventListener('lostpointercapture', onCancel)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('pointerout', onOut)
       window.removeEventListener('blur', cancel)
       window.removeEventListener('resize', cancel)
