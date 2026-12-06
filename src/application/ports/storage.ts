@@ -1,3 +1,4 @@
+import type { RaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -86,7 +87,7 @@ export interface Preferences {
   readonly controlSize?: 'standard' | 'large'
   readonly steeringSensitivity?: SteeringSensitivity
   readonly pedalMode?: PedalMode
-  readonly raceLaps?: 1 | 2 | 3
+  readonly raceLaps?: RaceLapCount
   readonly raceMode?: 'normal' | 'ghost' | 'time-trial' | 'boost-practice'
   readonly playerIdentity?: PlayerIdentity
   readonly displayName?: string
