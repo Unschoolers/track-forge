@@ -1,8 +1,9 @@
+import { isRaceLapCount, type RaceLapCount } from '../race/raceLaps.js'
 import { isCarId, type CarId } from '../carId.js'
 
 export interface CreatorGhostChallenge {
   readonly car: CarId
-  readonly laps: 1 | 2 | 3
+  readonly laps: RaceLapCount
   readonly time: number
   readonly frames: readonly {
     readonly t: number
@@ -30,10 +31,6 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function lapCount(value: unknown): value is 1 | 2 | 3 {
-  return value === 1 || value === 2 || value === 3
-}
-
 /** External challenge data is untrusted and must stay within replay/storage bounds. */
 export function decodeCreatorGhostChallenge(value: unknown): CreatorGhostChallenge | undefined {
   const input = object(value)
@@ -47,9 +44,9 @@ export function decodeCreatorGhostChallenge(value: unknown): CreatorGhostChallen
 }
 
 function validChallengeHeader(input: Record<string, unknown>): input is Record<string, unknown> & {
-  car: CarId; laps: 1 | 2 | 3; time: number; frames: unknown
+  car: CarId; laps: RaceLapCount; time: number; frames: unknown
 } {
-  return isCarId(input.car) && lapCount(input.laps) && finite(input.time) && input.time > 0 &&
+  return isCarId(input.car) && isRaceLapCount(input.laps) && finite(input.time) && input.time > 0 &&
     input.time <= MAX_CREATOR_GHOST_SECONDS && Array.isArray(input.frames) && input.frames.length >= 2 &&
     input.frames.length <= MAX_CREATOR_GHOST_FRAMES
 }
