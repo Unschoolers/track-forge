@@ -1,4 +1,4 @@
-import type { TrackLibraryPurpose } from '@/application/appState'
+import type { AppOverlay, RaceSetupOverlay, RaceSetupReturn, TrackLibraryPurpose } from '@/application/appState'
 
 export type TrackSelectionDecision =
   | { readonly type: 'invalid' }
@@ -25,4 +25,22 @@ export function decideTrackSelection(input: {
     default:
       return { type: 'solo' }
   }
+}
+
+/** Solo setup retains only non-default entry points, without a generic modal stack. */
+export function raceSetupFromSelection(origin: AppOverlay): RaceSetupOverlay {
+  if (origin.type === 'track-market') return { type: 'race-setup', returnTo: origin }
+  if (origin.type === 'track-library' && origin.purpose === 'edit') {
+    return { type: 'race-setup', returnTo: { type: 'track-library', purpose: 'edit' } }
+  }
+  return { type: 'race-setup' }
+}
+
+export function retainRaceSetupReturn(origin: AppOverlay, destination: string): { readonly raceSetupReturn?: RaceSetupReturn } {
+  if (destination !== 'race-setup' || origin.type !== 'race-setup' || !origin.returnTo) return {}
+  return { raceSetupReturn: origin.returnTo }
+}
+
+export function restoreRaceSetup(context: { readonly raceSetupReturn?: RaceSetupReturn }): RaceSetupOverlay {
+  return { type: 'race-setup', ...(context.raceSetupReturn ? { returnTo: context.raceSetupReturn } : {}) }
 }

@@ -192,3 +192,7 @@ Ordinary solo race results expose Garage instead of Home. Change Track returns t
 ### Home action hierarchy correction
 
 Race Again (or Race for new players) remains the sole primary action. A current unfinished championship may expose a secondary shortcut with its actual Cup name and completed-round count. Completed or expired checkpoints remain accessible through the Cup hub rather than appearing as a home resume action. The Play region keeps its accessible label but no redundant visual heading. Options uses an accessible gear icon alongside quest notifications; the shared glass material and 48px touch targets are retained.
+
+### Race Setup entry points
+
+Race Setup opened from the Creator workshop or Discover retains its typed entry overlay. Closing it returns to that destination, including the original Discover Home/Nearby origin. Garage and Options (including player name changes) retain this context on save or close. The ordinary race library and editor retain their previous Back behavior. This is ephemeral application navigation state, not a persisted menu stack. Android Back uses the same close-overlay command. Returning to Discover reloads its catalog; restoring query, page and scroll across screens remains a separate improvement.

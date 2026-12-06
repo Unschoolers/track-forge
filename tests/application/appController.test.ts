@@ -110,6 +110,38 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('returns Test race to the Creator workshop through Options and Garage', () => {
+    const { controller, raceSession } = setup()
+    try {
+      const origin = { type: 'track-library', purpose: 'edit' }
+      const raceSetup = { type: 'race-setup', returnTo: origin }
+      controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+      expect(controller.snapshot().overlay).toEqual(raceSetup)
+      controller.dispatch({ type: 'open-options', returnTo: 'race-setup' })
+      controller.dispatch({ type: 'open-player-name' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toMatchObject({ type: 'options', raceSetupReturn: origin })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual(raceSetup)
+      controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual(raceSetup)
+      controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+      controller.dispatch({ type: 'save-player-builds', car: 'blue', builds: DEFAULT_PLAYER_BUILDS })
+      expect(controller.snapshot().overlay).toEqual(raceSetup)
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual(origin)
+      expect(raceSession.start).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-track-library', purpose: 'race' })
+      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+      expect(controller.snapshot().overlay).toEqual({ type: 'race-setup' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
+    } finally { controller.destroy() }
+  })
+
   it('opens tuning for the previous race and only rematches after successfully saving the updated build', () => {
     const { controller, raceSession, preferencesStore } = setup(undefined, true)
     try {
@@ -338,9 +370,7 @@ describe('AppController', () => {
         currentTrack: { id: asTrackId('created'), origin: 'imported', signedSource: content, shortCode: 'A0Z19' } })
       expect(trackStore.save).toHaveBeenCalledOnce()
       controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
       await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
       expect(controller.snapshot()).toMatchObject({ overlay: { type: 'race-setup' }, currentTrack: { id: asTrackId('created') } })
       expect(trackStore.save).toHaveBeenCalledOnce()
@@ -435,8 +465,7 @@ describe('AppController', () => {
       expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-1'))
       expect(trackStore.save).toHaveBeenCalledOnce()
       controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
       const updated = await sign({ ...source, name: 'Updated community circuit' })
       await controller.importMarketplaceTrack(updated, 'market-owner', 4, () => true, 'A0Z19', 'race')
       expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-2'))
