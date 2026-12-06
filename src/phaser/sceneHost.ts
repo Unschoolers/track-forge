@@ -131,6 +131,11 @@ export class PhaserSceneHost implements SceneHost {
     }
   }
 
+  get webAudio(): Phaser.Sound.WebAudioSoundManager | undefined {
+    const sound = this.game?.sound
+    return sound instanceof Phaser.Sound.WebAudioSoundManager ? sound : undefined
+  }
+
   whenReady(): Promise<void> {
     const game = this.game
     if (!game) throw new Error('Phaser must start before waiting for it to be ready')

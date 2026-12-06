@@ -721,11 +721,7 @@ case 'leave-nearby':
     switch (command.type) {
       case 'open-track-market':
               if (this.state.mode === 'home' && (!this.dependencies.nearby || this.dependencies.nearby.snapshot().phase === 'idle')) {
-                const origin = this.state.overlay.type
-                if (origin === 'none' || origin === 'nearby') {
-                  const overlay = origin === 'none' ? { type: 'track-market' as const, returnTo: 'home' as const } : { type: 'track-market' as const }
-                  this.update({ ...this.state, overlay, ...this.librarySnapshot(), notice: null })
-                }
+                this.openTrackMarket()
               }
               break
       case 'open-track-publication': {
@@ -1492,6 +1488,16 @@ case 'select-track-for-race':
     this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
   }
 
+  private openTrackMarket(): void {
+    const origin = this.state.overlay
+    if (origin.type === 'track-library' && origin.purpose === 'race') {
+      this.update({ ...this.state, overlay: { type: 'track-market', returnTo: 'race-library' }, notice: null })
+    } else if (origin.type === 'none' || origin.type === 'nearby') {
+      const overlay = origin.type === 'none' ? { type: 'track-market' as const, returnTo: 'home' as const } : { type: 'track-market' as const }
+      this.update({ ...this.state, overlay, ...this.librarySnapshot(), notice: null })
+    }
+  }
+
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'garage') {
       const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
@@ -1503,7 +1509,9 @@ case 'select-track-for-race':
       return true
     }
     if (overlay.type === 'track-market') {
-      this.update({ ...this.state, overlay: { type: overlay.returnTo === 'home' ? 'none' : 'nearby' }, notice: null })
+      const next: AppSnapshot['overlay'] = overlay.returnTo === 'race-library' ? { type: 'track-library', purpose: 'race' }
+        : overlay.returnTo === 'home' ? { type: 'none' } : { type: 'nearby' }
+      this.update({ ...this.state, ...this.librarySnapshot(), overlay: next, notice: null })
       return true
     }
     if (overlay.type === 'track-publication') {
