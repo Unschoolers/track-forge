@@ -2,6 +2,7 @@ import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
 import '@/styles/racer-preview.css'
+import { createAnnouncementPanel } from './announcementPanel'
 import { createFeatureLabPanel } from './featureLabPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
@@ -35,8 +36,9 @@ const toolbar = element('div', 'admin-actions')
 const signout = button('Sign out', 'admin-signout', () => logout(), 'tf-menu-action')
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
-const labTab = button('Feature Lab', 'admin-feature-lab', () => { void switchTab() }, 'tf-menu-action')
-toolbar.append(refresh, toggle, labTab, signout)
+const labTab = button('Feature Lab', 'admin-feature-lab', () => { void switchTab(tab === 'lab' ? 'moderation' : 'lab') }, 'tf-menu-action')
+const announcementTab = button('Notifications', 'admin-notifications', () => { void switchTab(tab === 'announcements' ? 'moderation' : 'announcements') }, 'tf-menu-action')
+toolbar.append(refresh, toggle, labTab, announcementTab, signout)
 layout.content.append(auth, status, summary, toolbar, list)
 layout.actions.append(element('small', 'admin-muted', 'Private data · No automatic bans · Weekly Cup and marketplace'))
 const clientId = import.meta.env.VITE_TRACKFORGE_ADMIN_GOOGLE_CLIENT_ID as string | undefined
@@ -44,20 +46,26 @@ const endpoint = import.meta.env.VITE_TRACKFORGE_ADMIN_API_URL as string | undef
 let credential: string | undefined
 let queue: ModerationQueue | undefined
 let showMonitoring = false
-let tab: 'moderation' | 'lab' = 'moderation'
+let tab: 'moderation' | 'lab' | 'announcements' = 'moderation'
 let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
+let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let busy = false
 let epoch = 0
 function render(): void {
   auth.hidden = Boolean(credential)
   toolbar.hidden = !credential
-  heading.textContent = tab === 'lab' ? 'Feature Lab' : 'Moderation'
+  heading.textContent = tab === 'announcements' ? 'Notifications' : tab === 'lab' ? 'Feature Lab' : 'Moderation'
   labTab.textContent = tab === 'lab' ? 'Moderation' : 'Feature Lab'
-  toggle.hidden = tab === 'lab'
-  summary.hidden = tab === 'lab' || !queue
+  announcementTab.textContent = tab === 'announcements' ? 'Moderation' : 'Notifications'
+  toggle.hidden = tab !== 'moderation'
+  summary.hidden = tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   summary.replaceChildren(element('strong', '', queue ? queue.needsReview + ' need review · ' + queue.total + ' pending cases' : ''))
   list.replaceChildren()
+  if (tab === 'announcements') {
+    if (announcementPanel) list.append(announcementPanel.element)
+    return
+  }
   if (tab === 'lab') {
     if (seasonalEvents) list.append(createFeatureLabPanel(seasonalEvents))
     return
@@ -69,6 +77,7 @@ function logout(): void {
   credential = undefined
   queue = undefined
   seasonalEvents = undefined
+  announcementPanel = undefined
   tab = 'moderation'
   busy = false
   refresh.disabled = false
@@ -92,13 +101,17 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
   return result
 }
 function failure(error: unknown): void { status.textContent = error instanceof Error ? error.message : 'Request failed.' }
-async function switchTab(): Promise<void> {
+async function switchTab(next: typeof tab): Promise<void> {
   if (busy || !credential) return
-  tab = tab === 'lab' ? 'moderation' : 'lab'
+  tab = next
+  if (tab === 'announcements' && !announcementPanel) {
+    const session = epoch
+    announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
+  }
   render()
   await refreshTab()
 }
-function refreshTab(): Promise<void> { return tab === 'lab' ? loadLab() : loadQueue() }
+function refreshTab(): Promise<void> { return tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
 async function loadLab(): Promise<void> {
   if (busy || !credential) return
   busy = true
@@ -201,6 +214,7 @@ function initialize(): void {
     credential = result.credential
     queue = undefined
     seasonalEvents = undefined
+    announcementPanel = undefined
     tab = 'moderation'
     void loadQueue()
     render()
