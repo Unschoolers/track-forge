@@ -427,13 +427,13 @@ describe('race canvas steering', () => {
       target.dispatchEvent(pointer('pointermove', 1, 248))
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('1.00')
-      expect(indicator.style.transform).toBe('rotate(100.00deg)')
+      expect(indicator.style.transform).toBe('rotate(100deg)')
       expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerup', 1, 248))
       now += STEERING_RETURN_MS / 2
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
-      expect(indicator.style.transform).toBe('rotate(50.00deg)')
+      expect(indicator.style.transform).toBe('rotate(50deg)')
       expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerdown', 2, 300))
       target.dispatchEvent(pointer('pointermove', 2, 300))
@@ -445,7 +445,7 @@ describe('race canvas steering', () => {
       now += STEERING_RETURN_MS
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
-      expect(indicator.style.transform).toBe('rotate(0.00deg)')
+      expect(indicator.style.transform).toBe('rotate(0deg)')
       expect(wheel.style.transform).toBe('')
     } finally { hud.destroy(); shutdown() }
   })
@@ -497,7 +497,8 @@ describe('race canvas steering', () => {
   })
 
   it('recovers once on R and cancels a held canvas pointer', () => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const { session } = recoverySession()
     session.advance(3.7, controls.snapshot())
     session.advance(1 / 60, controls.snapshot())
@@ -527,8 +528,10 @@ describe('race canvas steering', () => {
       pad.dispatchEvent(pointer('pointermove', 22, 148))
       expect(controls.snapshot().steering).toBe(1)
       pad.dispatchEvent(pointer('pointerup', 22))
+      now += STEERING_RETURN_MS / 2
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
-      canvas.dispatchEvent(pointer('pointermove', 21, 52))
+      expect(controls.snapshot().steering).toBeCloseTo(0.5)
+      canvas.dispatchEvent(pointer('pointermove', 21, 4))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }))
