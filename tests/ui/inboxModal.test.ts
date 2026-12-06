@@ -43,6 +43,31 @@ describe('inbox typed events', () => {
     modal.dispose()
   })
 
+  it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
+    const event = { kind: 'admin-announcement' as const,
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
+    const gift: InboxMessage = { ...message, readAt: now, event }
+    const claimed: InboxMessage = { ...gift, event: { ...event, claimed: true } }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [gift], unread: 0 })
+      .mockResolvedValueOnce({ items: [gift], unread: 0 })
+      .mockResolvedValueOnce({ items: [claimed], unread: 0 })
+    const claim = vi.fn(async () => undefined)
+    const read = vi.fn(async () => undefined)
+    const changed = vi.fn()
+    const modal = createInboxModal({ list, claim, read, changed, navigate: vi.fn(), current: () => true }, vi.fn())
+    const all = modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')
+    await vi.waitFor(() => expect(all?.disabled).toBe(false))
+    all?.click()
+    expect(all?.disabled).toBe(true)
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('Gift claimed'))
+    expect(claim).toHaveBeenCalledExactlyOnceWith(gift.id, expect.any(AbortSignal))
+    expect(read).not.toHaveBeenCalled()
+    expect(changed).toHaveBeenLastCalledWith(0)
+    expect(all?.disabled).toBe(true)
+    modal.dispose()
+  })
+
   it('discards late responses after closing', async () => {
     let resolve: (page: InboxPage) => void = () => undefined
     const list = () => new Promise<InboxPage>(done => { resolve = done })

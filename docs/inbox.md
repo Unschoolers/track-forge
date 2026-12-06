@@ -17,3 +17,7 @@ Home envelope uses the shared glass header control, and the modal uses createMod
 
 ## Validation
 Verify API and frontend CI, account isolation and deletion, cross-device read state, stable deduplication, expiry, responsive Home and inbox on Android. Confirm the actual Cosmos probe before deployment approval. No production setting or resource changes are part of the PR.
+
+## Mark all as read and claim gifts
+
+The inbox footer offers one explicit action for every retained page, not just loaded rows. It claims outstanding announcement gifts even on already-read messages, then acknowledges unread items. Quest paint and Cup awards are already committed and are never granted again. The client reuses the existing authenticated claim/read endpoints sequentially and stops on failure, cancellation or account change. Successful prior writes remain durable; explicit retry is safe through the same receipt IDs and idempotent read state. Refresh the inbox and badge from the server after completion. No new route, storage schema, reward authority or background operation. Cost is proportional to retained pages and pending messages; each existing mutation may reproject the feed, and each gift refreshes the wallet. A server-side bulk optimization is a separate change if measurements justify it.
