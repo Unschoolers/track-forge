@@ -4,13 +4,14 @@ import { readProgress, readPaintTransaction, changeProgressWithReceipt } from '.
 import { activeAnnouncements, liveAnnouncement, type Announcement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { friendRequestEvents } from './friendService.js'
+import { listTrackChallengeEvents } from './trackChallengeStore.js'
 import { INBOX_RETENTION_MS } from '../../../src/domain/progression/inbox.js'
 import { createProgress } from './progress.js'
 import { weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./friendService.js', () => ({ friendRequestEvents: vi.fn() }))
-vi.mock('./trackChallengeStore.js', () => ({ listTrackChallengeEvents: vi.fn(), trackChallengesEnabled: () => false }))
+vi.mock('./trackChallengeStore.js', () => ({ listTrackChallengeEvents: vi.fn() }))
 vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintTransaction: vi.fn(), changeProgressWithReceipt: vi.fn() }))
 vi.mock('./adminInboxStore.js', () => ({ activeAnnouncements: vi.fn(), liveAnnouncement: vi.fn(), announcementEvent: (row: Announcement) => ({ kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false }) }))
 afterEach(() => vi.resetAllMocks())
@@ -60,6 +61,7 @@ describe('lazy inbox projection and gift authorization', () => {
     const create = vi.fn(async (row: { id: string; readAt: number }) => { states.push(row) })
     vi.mocked(readProgress).mockResolvedValue(null)
     vi.mocked(friendRequestEvents).mockResolvedValue([])
+    vi.mocked(listTrackChallengeEvents).mockResolvedValue([])
     vi.mocked(activeAnnouncements).mockResolvedValue(eligible ? [broadcast] : [])
     vi.mocked(readPaintTransaction).mockResolvedValue(null)
     vi.mocked(cosmosContainer).mockImplementation((_config, name) => ({
