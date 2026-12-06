@@ -571,21 +571,24 @@ export class DomUiHost implements UiHost {
   private captureTrackLibraryView(state: AppSnapshot): void {
     const returningThroughSetup = state.mode === 'home' && (
       state.overlay.type === 'race-setup' ||
-      (state.overlay.type === 'options' && state.overlay.returnTo === 'race-setup') ||
-      (state.overlay.type === 'track-library' && state.overlay.purpose === 'race' && this.previousOverlayType === 'race-setup')
+      ((state.overlay.type === 'options' || state.overlay.type === 'garage') && state.overlay.returnTo === 'race-setup') ||
+      (state.overlay.type === 'player-name' && state.overlay.returnTo?.returnTo === 'race-setup') ||
+      (state.overlay.type === 'track-library' && this.previousOverlayType === 'race-setup')
     )
     const returningThroughShare = ((state.overlay.type === 'track-share' || state.overlay.type === 'track-publication') && state.overlay.returnTo.type === 'track-library') ||
       (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
       (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'track-publication' || this.previousOverlayType === 'nearby'))
+    const returningThroughDiscover = (state.overlay.type === 'track-market' && state.overlay.returnTo === 'race-library') ||
+      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-market')
     const returningThroughDelete = state.overlay.type === 'track-delete' ||
       (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
     const currentLibrary = this.previousOverlayType === 'track-library' &&
-      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare || returningThroughDelete)
+      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare || returningThroughDelete || returningThroughDiscover)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
       : null
     if (currentLibrary) {
       this.trackLibraryViewState = captureTrackLibraryViewState(currentLibrary)
-    } else if (!returningThroughSetup && !returningThroughShare && !returningThroughDelete) this.trackLibraryViewState = undefined
+    } else if (!returningThroughSetup && !returningThroughShare && !returningThroughDelete && !returningThroughDiscover) this.trackLibraryViewState = undefined
   }
 
   private captureNearbyLobbyView(state: AppSnapshot, lobbyTrack: Track | undefined): void {
@@ -973,6 +976,7 @@ export class DomUiHost implements UiHost {
     return createTrackLibraryModal(state, {
       close,
       create: () => this.controller.dispatch({ type: 'start-track-draft' }),
+      discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
       toggleFavorite: (id) => this.controller.dispatch({ type: 'toggle-track-favorite', id }),
       setTags: (id, tags) => this.controller.dispatch({ type: 'set-track-tags', id, tags }),
       ghostTime: track => {
