@@ -63,3 +63,51 @@ it.each([
     expect(modal.element.textContent).toContain('Found Fwenk.')
   } finally { modal.dispose() }
 })
+
+it('prioritizes accepted racers and hides management actions behind a disclosure', async () => {
+  const accepted: Friend = { id: 'a4311ce9-984a-4f0a-9158-1e7b91a0b307', name: 'Fwenk', state: 'accepted' }
+  const act = vi.fn(async () => undefined)
+  const modal = createFriendsModal({
+    list: async () => [incoming, accepted], act, challenge: vi.fn(),
+    find: vi.fn(), request: vi.fn(), current: () => true,
+  }, vi.fn())
+  const find = (action: string) => modal.element.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+  try {
+    await vi.waitFor(() => expect(find('friend-more-' + accepted.id)?.disabled).toBe(false))
+    const rows = [...modal.element.querySelectorAll('.friends-row')]
+    expect(rows.map(row => row.querySelector('.inbox-title')?.textContent)).toEqual(['Fwenk', 'MaxRacer'])
+    expect(rows[0]?.querySelector('.friends-avatar')?.textContent).toBe('F')
+    expect(modal.element.textContent).toContain('My friends (1)')
+    const more = find('friend-more-' + accepted.id)
+    const panel = find('friend-block-' + accepted.id)?.closest<HTMLElement>('.friends-secondary')
+    expect(panel?.hidden).toBe(true)
+    expect(more?.getAttribute('aria-expanded')).toBe('false')
+    more?.click()
+    expect(panel?.hidden).toBe(false)
+    expect(more?.getAttribute('aria-expanded')).toBe('true')
+    find('friend-more-' + incoming.id)?.click()
+    expect(panel?.hidden).toBe(true)
+    expect(more?.getAttribute('aria-expanded')).toBe('false')
+    expect(act).not.toHaveBeenCalled()
+    more?.click()
+    find('friend-remove-' + accepted.id)?.click()
+    await vi.waitFor(() => expect(act).toHaveBeenCalledExactlyOnceWith(accepted.id, 'remove', expect.any(AbortSignal)))
+  } finally { modal.dispose() }
+})
+
+it('refreshes activity on foreground without polling or updating a disposed dialog', async () => {
+  const list = vi.fn(async () => [incoming])
+  const modal = createFriendsModal({ list, act: vi.fn(), find: vi.fn(), request: vi.fn(), current: () => true }, vi.fn())
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  try {
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="friends-refresh"]')?.disabled).toBe(false))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    modal.dispose()
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(list).toHaveBeenCalledTimes(2)
+  } finally {
+    modal.dispose()
+    visibility.mockRestore()
+  }
+})

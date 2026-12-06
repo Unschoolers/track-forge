@@ -330,3 +330,57 @@
 .inbox-unread { color: #ffbc99; font-size: .72rem; margin-inline-start: .65rem; }
 .inbox-description { margin: .4rem 0 .65rem; overflow-wrap: anywhere; }
 .inbox-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* Friends use the shared modal and action material. Rows are dense list content,
+   not nested optical cards. */
+.friends-modal .modal-subtitle:empty,
+.friends-modal .inbox-status:empty,
+.friends-modal .friends-secondary[hidden],
+.friends-modal .friends-search [hidden] { display: none; }
+.friends-modal .modal-header { padding-block: .85rem; }
+.friends-modal .modal-body { display: grid; gap: .7rem; }
+.friends-toolbar, .friends-row-main, .friends-identity {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+}
+.friends-toolbar { justify-content: space-between; }
+.friends-toolbar .setup-label { margin: 0; }
+.friends-toolbar .button { min-height: 44px; width: auto; padding-inline: .85rem; }
+.friends-modal .inbox-list { gap: .35rem; }
+.friends-modal .friends-row { padding: .45rem 0; }
+.friends-row-main { flex-wrap: wrap; }
+.friends-identity { flex: 1 1 9rem; }
+.friends-details { min-width: 0; }
+.friends-details .inbox-title { margin: 0; overflow-wrap: anywhere; }
+.friends-details .inbox-description { margin: .15rem 0 0; font-size: .78rem; color: var(--menu-muted); }
+.friends-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #ffffff14;
+  color: var(--menu-ink);
+  font-size: 1.2rem;
+  font-weight: 750;
+}
+.friends-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.friends-row-actions { margin-inline-start: auto; align-items: center; }
+.friends-modal .friends-more {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.4rem;
+}
+.friends-secondary { justify-content: flex-end; margin-block-start: .4rem; }
+.friends-modal .friends-search { gap: .4rem; margin: 0; }
+.friends-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+.friends-search-row .name-input { min-width: 0; width: 100%; }
+.friends-search-row .button { width: auto; padding-inline: .85rem; }
+.friends-modal .inbox-status { margin: 0; }
