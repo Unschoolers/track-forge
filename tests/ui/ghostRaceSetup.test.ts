@@ -24,6 +24,41 @@ const state: AppSnapshot = {
 }
 const actions = () => ({ close: vi.fn(), preferences: vi.fn(), lighting: vi.fn(), start: vi.fn(), options: vi.fn() })
 describe('Shared race preparation', () => {
+  it('shows ranked setup only when available and prevents duplicate starts while issuing', () => {
+    const callbacks = { ...actions(), startRanked: vi.fn() }
+    const modal = createRaceSetupModal(state, callbacks)
+    expect(modal.querySelector('[data-action="setup-start-ranked"]')).toBeNull()
+    const available = { ...state, rankedSetupAvailable: true }
+    createRaceSetupModal(available, callbacks, null, undefined, undefined, modal)
+    const control = modal.querySelector<HTMLButtonElement>('[data-action="setup-start-ranked"]')
+    expect(control).not.toBeNull()
+    control?.click()
+    expect(callbacks.startRanked).toHaveBeenCalledOnce()
+    createRaceSetupModal({ ...available, rankedRun: { kind: 'issuing' } }, callbacks, null, undefined, undefined, modal)
+    expect(control?.disabled).toBe(true)
+    expect(modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.disabled).toBe(true)
+    createRaceSetupModal(state, callbacks, null, undefined, undefined, modal)
+    expect(modal.querySelector('[data-action="setup-start-ranked"]')).toBeNull()
+    expect(modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.disabled).toBe(false)
+  })
+
+  it('distinguishes local finish, explicit submission, failure and server receipt', () => {
+    const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name, playerPlace: 1,
+      playerTime: 2.1, newRecord: true, standings: [], highScores: [] }
+    const callbacks = { retry: vi.fn(), edit: vi.fn(), home: vi.fn(), submitRanked: vi.fn() }
+    expect(createResultsModal(result, callbacks).querySelector('.ranked-result-status')).toBeNull()
+    const ready = createResultsModal(result, { ...callbacks, ranked: { kind: 'ready' } })
+    expect(ready.querySelector('.ranked-result-status')?.textContent).not.toContain('Server verified')
+    ready.querySelector<HTMLButtonElement>('[data-action="results-submit-ranked"]')?.click()
+    expect(callbacks.submitRanked).toHaveBeenCalledOnce()
+    const failed = createResultsModal(result, { ...callbacks, ranked: { kind: 'failed', message: 'Unavailable', retryable: true } })
+    expect(failed.querySelector('[data-action="results-submit-ranked"]')?.textContent).toBe('Retry verification')
+    const verified = createResultsModal(result, { ...callbacks, ranked: { kind: 'verified',
+      receipt: { leaderboardId: 'd'.repeat(64), timeMicros: 2_000_000 } } })
+    expect(verified.querySelector('.ranked-result-status')?.textContent).toContain('Server verified')
+    expect(verified.querySelector('[data-action="results-submit-ranked"]')).toBeNull()
+  })
+
   it('keeps lighting and weather controls independent across in-place updates', () => {
     const callbacks = { ...actions(), weather: vi.fn() }
     const modal = createRaceSetupModal(state, callbacks)
