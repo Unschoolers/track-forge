@@ -3,11 +3,14 @@ import { messageFor, listInbox, markInboxRead, claimInboxGift } from './inboxSto
 import { readProgress, readPaintTransaction, changeProgressWithReceipt } from './repository.js'
 import { activeAnnouncements, liveAnnouncement, type Announcement } from './adminInboxStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
+import { friendRequestEvents } from './friendService.js'
 import { INBOX_RETENTION_MS } from '../../../src/domain/progression/inbox.js'
 import { createProgress } from './progress.js'
 import { weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+vi.mock('./friendService.js', () => ({ friendRequestEvents: vi.fn() }))
+vi.mock('./trackChallengeStore.js', () => ({ listTrackChallengeEvents: vi.fn(), trackChallengesEnabled: () => false }))
 vi.mock('./repository.js', () => ({ readProgress: vi.fn(), readPaintTransaction: vi.fn(), changeProgressWithReceipt: vi.fn() }))
 vi.mock('./adminInboxStore.js', () => ({ activeAnnouncements: vi.fn(), liveAnnouncement: vi.fn(), announcementEvent: (row: Announcement) => ({ kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false }) }))
 afterEach(() => vi.resetAllMocks())
@@ -56,6 +59,7 @@ describe('lazy inbox projection and gift authorization', () => {
     const states: { id: string; readAt: number }[] = []
     const create = vi.fn(async (row: { id: string; readAt: number }) => { states.push(row) })
     vi.mocked(readProgress).mockResolvedValue(null)
+    vi.mocked(friendRequestEvents).mockResolvedValue([])
     vi.mocked(activeAnnouncements).mockResolvedValue(eligible ? [broadcast] : [])
     vi.mocked(readPaintTransaction).mockResolvedValue(null)
     vi.mocked(cosmosContainer).mockImplementation((_config, name) => ({
@@ -76,6 +80,25 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(store.states[0]).not.toHaveProperty('event')
     expect((await listInbox(config, '123', now + 1000, undefined, true)).unread).toBe(0)
     expect(store.create).toHaveBeenCalledOnce()
+  })
+  it('acknowledges projected friend requests without a dedicated feature switch', async () => {
+    const store = setup(false)
+    const relationshipId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'
+    vi.mocked(friendRequestEvents).mockResolvedValue([{
+      event: { kind: 'friend-request', sender: 'Racer', relationshipId },
+      sourceId: relationshipId,
+      createdAt: now,
+    }])
+    const page = await listInbox(config, '123', now, undefined, true, false, true)
+    expect(page.unread).toBe(1)
+    const message = page.items[0]
+    if (!message) throw new Error('Missing friend request')
+    expect(message.event).toMatchObject({ kind: 'friend-request', relationshipId })
+    expect(store.create).not.toHaveBeenCalled()
+    await markInboxRead(config, '123', message.id, now + 1000)
+    expect(store.create).toHaveBeenCalledOnce()
+    expect(store.states[0]).toMatchObject({ id: message.id, readAt: now + 1000 })
+    expect((await listInbox(config, '123', now + 1000, undefined, true, false, true)).unread).toBe(0)
   })
   it('excludes historic quest receipts from pages and unread counts while retaining announcements and cup results', async () => {
     setup(true)
