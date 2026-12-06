@@ -4,25 +4,28 @@ import { cupTrackIds, cupRoundCount } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
 import { OFFICIAL_CIRCUITS, OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { AppSnapshot } from '@/application/appState'
-import { element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
 import { formatRaceTime } from '@/ui/format'
 
+interface HomeActions {
+  readonly edit: () => void
+  readonly race: () => void
+  readonly raceAgain: () => void
+  readonly discover?: (() => void) | undefined
+  readonly nearby?: (() => void) | undefined
+  readonly garage?: () => void
+  readonly quests?: () => void
+  readonly cup?: () => void
+  readonly resumeCup?: () => void
+  readonly options: () => void
+  readonly updates?: (() => void) | undefined
+}
+
 export function createHomeScreen(
   state: AppSnapshot,
-  actions: {
-    readonly edit: () => void
-    readonly race: () => void
-    readonly raceAgain: () => void
-    readonly discover?: (() => void) | undefined
-    readonly nearby?: (() => void) | undefined
-    readonly garage?: () => void
-    readonly quests?: () => void
-    readonly cup?: () => void
-    readonly options: () => void
-    readonly updates?: (() => void) | undefined
-  },
+  actions: HomeActions,
 ): HTMLElement {
   const { root: screen, media, header, content, actions: footer } = createMenuLayout('static')
   screen.classList.add('screen', 'home-screen')
@@ -49,9 +52,13 @@ export function createHomeScreen(
   const rank = equippedRacerRank(state.preferences.car, state.quests)
   if (rank) brand.append(element('span', 'home-eyebrow', 'Racer card · World #' + rank))
   header.append(brand)
+  const shortcuts = element('div', 'home-header-actions')
   if (actions.quests && state.quests) {
-    header.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
+    shortcuts.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
   }
+  shortcuts.append(createMenuAction('Options', 'options', actions.options))
+  if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
+  header.append(shortcuts)
 
   const track = state.currentTrack
   const best = track ? state.scoresByTrack[track.id]?.[0] : undefined
@@ -70,11 +77,20 @@ export function createHomeScreen(
   appendHomeProgress(details, state)
   content.append(details)
 
+  appendHomeNavigation(footer, state, actions)
+  return screen
+}
+
+function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
   const primaryDock = createMenuDock('Race')
   primaryDock.classList.add('home-primary-dock')
+  const resume = state.cupProgress?.checkpoint ? actions.resumeCup : undefined
+  if (resume) {
+    primaryDock.append(createMenuAction('Resume Cup', 'resume-cup', resume, 'primary'))
+  }
   if (state.raceAgainTrackName) {
     const label = `Race again · ${state.raceAgainTrackName}`
-    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, 'primary')
+    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, resume ? 'secondary' : 'primary')
     raceAgain.setAttribute('aria-label', label)
     raceAgain.replaceChildren(
       element('span', 'home-race-again-label', 'Race again'),
@@ -82,19 +98,23 @@ export function createHomeScreen(
     )
     primaryDock.append(raceAgain)
   }
-  primaryDock.append(createMenuAction('Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
+  primaryDock.append(createMenuAction('Race', 'race', actions.race, resume || state.raceAgainTrackName ? 'secondary' : 'primary'))
+
+  // Layout-only grouping of compact controls. The individual actions own their lenses.
+  const play = createUiSurface('section', 'home-play', 'dense')
+  play.setAttribute('aria-label', 'Play')
+  play.append(element('h2', 'home-section-title', 'Play'), primaryDock)
+  const modes = element('div', 'home-play-modes')
+  if (actions.cup) modes.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
+  if (actions.nearby) modes.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
+  if (modes.childElementCount) play.append(modes)
 
   const navigationDock = element('nav', 'home-navigation')
   navigationDock.setAttribute('aria-label', 'Main menu')
   if (actions.discover) navigationDock.append(createMenuAction('Discover', 'discover', actions.discover))
-  if (actions.nearby) navigationDock.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
-  if (actions.cup) navigationDock.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
-  navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))
+  navigationDock.append(createMenuAction('Create', 'editor', actions.edit))
   if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
-  navigationDock.append(createMenuAction('Options', 'options', actions.options))
-  if (actions.updates) navigationDock.append(createMenuAction('Update available', 'open-updates', actions.updates))
-  footer.append(primaryDock, navigationDock)
-  return screen
+  footer.append(play, navigationDock)
 }
 
 function appendHomeProgress(details: HTMLElement, state: AppSnapshot): void {
