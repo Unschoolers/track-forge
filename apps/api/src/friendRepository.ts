@@ -1,0 +1,129 @@
+import type { Container } from '@azure/cosmos'
+import { randomUUID } from 'node:crypto'
+import { FRIEND_REQUEST_MS, MAX_FRIENDS, relationshipId, type FriendState } from '../../../src/domain/progression/friends.js'
+import { digest } from './trackBackup.js'
+import { HttpError } from './http.js'
+import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
+
+export const FRIEND_PARTITION = 'friendship-registry-v1'
+const DAY = 86_400_000
+const DAILY_LIMIT = 10
+export type Edge = { id: string; peer: string; state: FriendState; createdAt: number }
+type State = { id: string; userId: string; owner: string; kind: 'friend-list'; edges: Edge[]; day: number; sent: number; _etag?: string }
+const idFor = (owner: string) => 'friends:' + digest(owner)
+const validOwner = (owner: unknown): owner is string => typeof owner === 'string' && /^[0-9]{1,128}$/.test(owner)
+
+function validate(row: State, owner: string): void {
+  if (row.id !== idFor(owner) || row.userId !== FRIEND_PARTITION || row.owner !== owner ||
+      row.kind !== 'friend-list' || !row._etag || !Array.isArray(row.edges) || row.edges.length > MAX_FRIENDS ||
+      !Number.isSafeInteger(row.day) || !Number.isSafeInteger(row.sent) || row.sent < 0 || row.sent > DAILY_LIMIT)
+    throw new Error('Invalid friend list.')
+  const peers = new Set<string>()
+  for (const edge of row.edges) {
+    if (!validOwner(edge.peer) || edge.peer === owner || peers.has(edge.peer) || !relationshipId(edge.id) ||
+        !['incoming', 'outgoing', 'accepted'].includes(edge.state) || !Number.isSafeInteger(edge.createdAt) || edge.createdAt < 0)
+      throw new Error('Invalid friendship.')
+    peers.add(edge.peer)
+  }
+}
+async function read(container: Container, owner: string): Promise<State | undefined> {
+  try {
+    const row = (await withCosmosRetry(() => container.item(idFor(owner), FRIEND_PARTITION).read<State>())).resource
+    if (row) validate(row, owner)
+    return row
+  } catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+}
+function live(edge: Edge, now: number): boolean {
+  return edge.state === 'accepted' || edge.createdAt + FRIEND_REQUEST_MS > now
+}
+export async function friendEdges(container: Container, owner: string, now: number): Promise<Edge[]> {
+  return (await read(container, owner))?.edges.filter(edge => live(edge, now)) ?? []
+}
+function next(owner: string, row: State | undefined, now: number): State {
+  const day = Math.floor(now / DAY)
+  return { id: idFor(owner), userId: FRIEND_PARTITION, owner, kind: 'friend-list',
+    edges: row?.edges.filter(edge => live(edge, now)) ?? [], day, sent: row?.day === day ? row.sent : 0 }
+}
+function write(row: State | undefined, resourceBody: State) {
+  return row?._etag ? { operationType: 'Replace' as const, id: row.id, ifMatch: row._etag, resourceBody }
+    : { operationType: 'Create' as const, resourceBody }
+}
+function conflict(error: unknown): boolean {
+  return isConflictError(error) || isPreconditionFailedError(error) || isNotFoundError(error)
+}
+function paired(a: Edge | undefined, b: Edge | undefined): boolean {
+  return Boolean(a && b && a.id === b.id && a.createdAt === b.createdAt &&
+    (a.state === 'accepted' ? b.state === 'accepted' : a.state === 'incoming' ? b.state === 'outgoing' : b.state === 'incoming'))
+}
+type Mutation = 'request' | 'accept' | 'decline' | 'remove'
+function transition(a: State, b: State, action: Mutation, expected: string | undefined, now: number): boolean {
+  const left = a.edges.find(edge => edge.peer === b.owner)
+  const right = b.edges.find(edge => edge.peer === a.owner)
+  if ((left || right) && !paired(left, right)) throw new Error('Inconsistent friendship.')
+  if (action === 'request') {
+    if (left) return false
+    if (a.sent >= DAILY_LIMIT || a.edges.length >= MAX_FRIENDS || b.edges.length >= MAX_FRIENDS)
+      throw new HttpError(429, 'Friend request limit reached.')
+    const id = randomUUID()
+    a.sent++
+    a.edges.push({ id, peer: b.owner, state: 'outgoing', createdAt: now })
+    b.edges.push({ id, peer: a.owner, state: 'incoming', createdAt: now })
+    return true
+  }
+  if (!left || !right) return false
+  if (left.id !== expected) throw new HttpError(409, 'Friendship changed. Refresh.')
+  if (action === 'accept') {
+    if (left.state === 'accepted') return false
+    if (left.state !== 'incoming') throw new HttpError(403, 'Only the recipient can accept.')
+    left.state = right.state = 'accepted'
+  } else {
+    if (action === 'decline' && left.state !== 'incoming') throw new HttpError(403, 'Only the recipient can decline.')
+    a.edges = a.edges.filter(edge => edge.id !== expected)
+    b.edges = b.edges.filter(edge => edge.id !== expected)
+  }
+  return true
+}
+export async function mutateFriendship(container: Container, owner: string, peer: string, action: Mutation,
+  now: number, expected?: string, authorize?: () => Promise<void>): Promise<void> {
+  if (!validOwner(owner) || !validOwner(peer) || owner === peer) throw new HttpError(400, 'Invalid friend.')
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await authorize?.()
+    const [a, b] = await Promise.all([read(container, owner), read(container, peer)])
+    const left = next(owner, a, now), right = next(peer, b, now)
+    if (!transition(left, right, action, expected, now)) return
+    await authorize?.()
+    try {
+      const result = await withCosmosRetry(() => container.items.batch([write(a, left), write(b, right)], FRIEND_PARTITION))
+      const statuses = result.result?.map(item => item.statusCode) ?? []
+      if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return
+      if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Friendship transaction failed.')
+    } catch (error) { if (!conflict(error)) throw error }
+  }
+  throw new HttpError(409, 'Friendship changed. Retry.')
+}
+
+/** Account purge includes expired pending edges, removing both sides with CAS.
+ * At most one peer is processed per call. The existing deletion fence runs a second sweep. */
+export async function purgeFriendStep(container: Container, owner: string): Promise<boolean> {
+  const row = await read(container, owner)
+  if (!row) return true
+  const edge = row.edges[0]
+  if (!edge) {
+    try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } })) }
+    catch (error) { if (!isNotFoundError(error)) throw error }
+    return true
+  }
+  const peer = await read(container, edge.peer)
+  const { _etag, ...left } = row
+  left.edges = left.edges.filter(item => item.peer !== edge.peer)
+  const operations = [write(row, left)]
+  if (peer) {
+    const { _etag: peerEtag, ...right } = peer
+    right.edges = right.edges.filter(item => item.peer !== owner)
+    operations.push(write(peer, right))
+  }
+  const result = await withCosmosRetry(() => container.items.batch(operations, FRIEND_PARTITION))
+  if (result.result?.length !== operations.length || !result.result.every(item => item.statusCode >= 200 && item.statusCode < 300))
+    throw new Error('Friendship purge transaction failed.')
+  return false
+}
