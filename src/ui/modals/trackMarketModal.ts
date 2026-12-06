@@ -302,15 +302,16 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   function safetyControls(item: PublicTrackListing): HTMLElement {
     const group = element('div', 'market-safety-actions')
     const expanded = safetyItem === item.trackId
-    const toggle = createMenuAction('Report or block', 'market-safety-' + item.trackId, () => {
+    const toggle = iconAction('Report or block', 'more', 'market-safety-' + item.trackId, () => {
       safetyItem = expanded ? undefined : item.trackId
       reportKind = undefined
       render()
       list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
-    })
+    }, 'market-card-more')
     toggle.disabled = busy
     toggle.setAttribute('aria-expanded', String(expanded))
     group.append(toggle)
+    group.classList.toggle('expanded', expanded)
     if (!expanded) return group
     if (marketClient.reportPublicTrack) {
       for (const kind of ['track', 'creator'] as const) {
@@ -409,8 +410,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     renderCards()
   }
   function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
-    const action = createMenuAction(intent === 'race' ? 'Race' : 'Save to library',
-      (intent === 'race' ? 'market-race-' : 'market-download-') + item.trackId, () => run(async refreshCatalog => {
+    const invoke = () => run(async refreshCatalog => {
         const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
@@ -429,7 +429,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
           if (current()) status.textContent = 'Imported a read-only copy to your library.'
         }
-      }, true), intent === 'race' ? 'primary' : 'secondary')
+      }, true)
+    const action = intent === 'race'
+      ? createMenuAction('Race', 'market-race-' + item.trackId, invoke, 'primary')
+      : iconAction('Save to library', 'bookmark', 'market-download-' + item.trackId, invoke, 'market-card-save')
     action.disabled = busy
     action.setAttribute('aria-label', (intent === 'race' ? 'Race ' : 'Save to library: ') + item.name)
     return action
@@ -442,7 +445,6 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       const preview = item.preview ? createTrackPreview(item.preview, undefined, item.preview.environmentId)
         : element('span', 'track-preview market-preview-unavailable', 'Preview unavailable')
       const copy = createTrackCardCopy(item.name, item.author, item.preview?.environmentId)
-      if (!item.isOwner) copy.append(element('span', 'track-card-creator', 'Creator ghost'))
       if (item.shortCode) copy.append(element('span', 'market-track-code', '#' + item.shortCode))
       if (item.ghostTime !== undefined) copy.append(element('span', 'market-ghost-time', 'Ghost · ' + formatGhostTime(item.ghostTime)))
       if (item.tags?.length) copy.append(element('span', 'market-track-tags', item.tags.map(tag => TRACK_TAGS.find(candidate => candidate.id === tag)?.label ?? tag).join(' · ')))
@@ -451,6 +453,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         const creatorAction = button(item.author, 'market-creator-' + item.trackId, () => changeCreator(item), 'market-creator-link')
         creatorAction.setAttribute('aria-label', 'More circuits by ' + item.author)
         creatorAction.disabled = busy
+        creatorAction.title = item.author
         name?.replaceWith(creatorAction)
       }
       details.append(preview, copy)
@@ -485,9 +488,11 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
         votes.append(control)
       }
       if (!item.isOwner) {
-        actions.append(votes)
-        actions.prepend(importAction(item, 'race'), importAction(item, 'save'))
-        if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) actions.append(safetyControls(item))
+        actions.append(importAction(item, 'race'), importAction(item, 'save'), votes)
+        if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
+          row.classList.add('market-card-with-safety')
+          actions.append(safetyControls(item))
+        }
       } else {
         actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))
       }

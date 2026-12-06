@@ -39,6 +39,24 @@
   #app [data-menu-material='static'] :is(.tf-menu-action, .button, .modal-close):not(:where(.track-card *, .cup-track-row *, [data-liquid-glass-kind='group'][data-liquid-glass] *)) { backdrop-filter: var(--menu-static-action-filter); }
   #app [data-menu-material='static'] [data-liquid-glass-kind='group'][data-liquid-glass] :is(.tf-menu-action, .button, .modal-close) { backdrop-filter: none; }
 }
+/* Repeated cards own their optical layer. Their explicit menu actions still
+   require the same readable painted material, even without a child lens. */
+#app [data-menu-material='static'] :is(.track-card, .cup-track-row) .tf-menu-action {
+  background: var(--menu-control-fill);
+  border-color: var(--menu-control-border);
+  border-radius: var(--menu-control-rounding);
+  box-shadow: var(--menu-control-rim);
+  color: var(--menu-control-ink);
+  clip-path: none;
+  backdrop-filter: none;
+}
+#app [data-menu-material='static'] :is(.track-card, .cup-track-row) .tf-menu-action[data-menu-action-intent='primary'] {
+  background: var(--menu-control-selected-fill);
+  border-color: var(--menu-static-primary-border);
+  color: #20110a;
+  box-shadow: var(--menu-static-primary-rim);
+  text-shadow: none;
+}
 /* Settings choices share a light painted rim; only race setup has optical
    choices because it already owns independent action lenses. */
 #app [data-menu-material='static'] :is(.setup-choice, .toggle-button):not(:where(.options-tab-list *)) {
