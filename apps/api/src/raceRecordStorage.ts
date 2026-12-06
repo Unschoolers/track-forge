@@ -5,6 +5,8 @@ import type { ApiConfig } from './config.js'
 import { cosmosTrackMetadata, cosmosGhostContent } from './trackStorage.js'
 import { MAX_GHOST_BYTES, RankedRecords, type RankedRecord, type RankedRecordStore, type StoredRecord, type VerifiedRace } from './raceRecords.js'
 import { HttpError } from './http.js'
+import { TrackMarketplace, cosmosTrackMarketplace } from './trackMarketplace.js'
+import { cosmosPublicContentSafety } from './publicContentSafety.js'
 
 export function cosmosRankedRecords(config: ApiConfig): RankedRecordStore {
   const container = cosmosContainer(config, 'records')
@@ -53,4 +55,21 @@ export async function commitVerifiedRaceRecord(config: ApiConfig, race: Verified
   if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
   await requireAccountNotDeleting(config, race.userId)
   return rankedRecords(config).commit(race, now)
+}
+
+/** Trusted internal published-revision access. No public record route invokes
+ * this function. Both accounts must remain eligible at submission time. */
+export async function requirePublicRaceRevision(config: ApiConfig, userId: string, trackId: string, revision: string) {
+  await requireAccountNotDeleting(config, userId)
+  const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, cosmosPublicContentSafety(config))
+  const publication = await marketplace.rankedRevision(userId, trackId, revision)
+  await requireAccountNotDeleting(config, publication.publisher)
+  return publication
+}
+
+export async function commitPublicVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
+  if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
+  return rankedRecords(config).commitPublic(race, now, async () => {
+    await requirePublicRaceRevision(config, race.userId, race.category.trackId, race.category.revision)
+  })
 }

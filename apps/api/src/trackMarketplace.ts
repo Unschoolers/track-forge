@@ -214,6 +214,23 @@ export class TrackMarketplace {
     const row = await this.store.vote(userId, trackId, revision, value)
     return listing(row, userId, value)
   }
+  /** Internal ranked authorization. The current publication, not a downloaded
+   * client copy or the author's display name, is the authority. */
+  async rankedRevision(userId: string, trackId: string, revision: string) {
+    if (!this.safety) throw new Error('Ranked publication safety is not configured.')
+    if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Public race not found.')
+    const row = await this.store.read(trackId)
+    if (!row || row.kind !== 'public-track' || row.id !== 'published' ||
+        row.trackId !== trackId || row.trackId !== publicTrackId(row.userId, row.localTrackId) ||
+        row.revision !== revision || !await this.visible(userId, row)) {
+      throw new HttpError(404, 'Public race revision not found.')
+    }
+    if (await this.safety.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Access to public competition is suspended.')
+    const content = decodeContent(row.payload, MAX_TRACK_BYTES)
+    if (digest(content) !== revision) throw new Error('Published race content is corrupted.')
+    return { trackId, revision, publisher: row.userId, content }
+  }
+
   async download(userId: string, trackId: string) {
     if (!isDigest(trackId)) throw new HttpError(404, 'Public track not found.')
     const row = await this.store.read(trackId)
