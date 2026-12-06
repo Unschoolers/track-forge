@@ -804,6 +804,7 @@ export class DomUiHost implements UiHost {
       } } : {}),
       ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
       ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
+      ...(cloud.actOnFriend ? { resolveFriend: cloud.actOnFriend.bind(cloud) } : {}),
       changed: count => this.inboxIndicator.setUnread(count),
       navigate: action => this.navigateInbox(action),
     }, close)
