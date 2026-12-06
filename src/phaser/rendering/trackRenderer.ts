@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { roadColorsForEnvironment } from '@/presentation/environments/roadMaterials'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import type { RoadPath } from '@/domain/track/pathBuilder'
-import { renderCrossingUnderlay } from '@/phaser/rendering/crossingRenderer'
+import { junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import {
   boundsVisible,
@@ -180,14 +180,7 @@ export function renderRaceTrackGeometryBase(
       renderCurbBatch(batch)
     }
   }
-  const { path } = geometry
-  const count = path.closed ? path.points.length : path.points.length - 1
-  const stripes = []
-  for (let index = 0; index < count; index += 3) {
-    const previous = path.points[index]
-    const current = path.points[(index + 1) % path.points.length]
-    if (previous && current) stripes.push({ previous, current })
-  }
+  const stripes = buildRoadStripes(geometry.path)
   const stripeBatchSize = batchSize(stripes.length)
   for (let i = 0; i < stripes.length; i += stripeBatchSize) {
     const batch = stripes.slice(i, i + stripeBatchSize)
@@ -236,23 +229,34 @@ function renderTrackGeometryMarkings(
   environmentId: TrackEnvironmentId = 'grass',
 ): void {
   const { path } = geometry
-  const segmentCount = path.closed
-    ? path.points.length
-    : path.points.length - 1
   renderCurbs(graphics, path, night, environmentId)
-
-  for (let index = 0; index < segmentCount; index += 3) {
-    const previous = path.points[index]
-    const current = path.points[(index + 1) % path.points.length]
-    if (!previous || !current) continue
+  for (const { previous, current } of buildRoadStripes(path)) {
     renderStripe(graphics, previous, current, night, environmentId)
   }
   renderTrackMarkers(graphics, geometry, night)
 }
 
+function buildRoadStripes(path: RoadPath) {
+  const count = path.closed ? path.points.length : path.points.length - 1
+  const blocked = junctionMarkingMask(path)
+  const stripes = []
+  for (let index = 0; index < count; index += 3) {
+    const previous = path.points[index]
+    const current = path.points[(index + 1) % path.points.length]
+    if (previous && current && !blocked(previous, current, stripeWidth(previous))) {
+      stripes.push({ previous, current })
+    }
+  }
+  return stripes
+}
+
+function stripeWidth(point: RoadPath['points'][number]): number {
+  return point.surface === 'street' ? 2.2 : 1.5
+}
+
 function renderStripe(graphics: Phaser.GameObjects.Graphics, previous: RoadPath['points'][number], current: RoadPath['points'][number], night: boolean, environmentId: TrackEnvironmentId): void {
   const spec = roadColorsForEnvironment(previous.surface, environmentId)
-  graphics.lineStyle(previous.surface === 'street' ? 2.2 : 1.5, color(night ? spec.nightStripe : spec.stripe), previous.surface === 'street' ? 0.78 : 0.45)
+  graphics.lineStyle(stripeWidth(previous), color(night ? spec.nightStripe : spec.stripe), previous.surface === 'street' ? 0.78 : 0.45)
   graphics.beginPath()
   graphics.moveTo(previous.x, previous.y)
   graphics.lineTo(current.x, current.y)
@@ -262,7 +266,6 @@ function renderStripe(graphics: Phaser.GameObjects.Graphics, previous: RoadPath[
 function renderTrackMarkers(graphics: Phaser.GameObjects.Graphics, geometry: TrackGeometry, night: boolean): void {
   const { path } = geometry
   renderStartLine(graphics, path, night, geometry.start.ratio)
-  renderCrossingUnderlay(graphics, path, night)
   if (geometry.finish) {
     for (const [marker, markerColor] of [[geometry.start, 0x38df9b], [geometry.finish, 0xffd45c]] as const) {
       const normal = { x: -marker.tangent.y, y: marker.tangent.x }
