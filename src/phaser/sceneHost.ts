@@ -138,13 +138,14 @@ export class PhaserSceneHost implements SceneHost {
     return new Promise((resolve) => game.events.once(Phaser.Core.Events.READY, resolve))
   }
 
-  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode): () => void {
+  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, snow = false): () => void {
     const game = this.game
     return this.racePreparation.prepare(
       geometry,
       normalizeTrackEnvironmentId(track.environmentId),
       lighting === 'night',
       game?.isRunning ? { textures: game.textures, width: game.scale.width, height: game.scale.height, lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures } : undefined,
+      snow,
     )
   }
 
