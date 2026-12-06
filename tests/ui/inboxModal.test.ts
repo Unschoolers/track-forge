@@ -43,6 +43,31 @@ describe('inbox typed events', () => {
     modal.dispose()
   })
 
+  it('opens the exact private track challenge after acknowledging it, without claiming a gift', async () => {
+    const revision = 'b'.repeat(64)
+    const challenge: InboxMessage = { ...message, event: { kind: 'track-challenge', sender: 'Racer One', senderKey: 'c'.repeat(64), trackName: 'City Harbor', revision, targetTime: 84.382 } }
+    expect(decodeInboxMessage(challenge)).toEqual(challenge)
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [challenge], unread: 1 })
+      .mockResolvedValueOnce({ items: [{ ...challenge, readAt: now + 1 }], unread: 0 })
+    const read = vi.fn(async () => undefined)
+    const openChallenge = vi.fn(async () => undefined)
+    const claim = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+    const modal = createInboxModal({ list, read, openChallenge, claim, navigate, changed: vi.fn(), current: () => true }, vi.fn())
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('Try to beat my score!'))
+    expect(modal.element.textContent).toContain('City Harbor')
+    const action = [...modal.element.querySelectorAll('button')].find(button => button.textContent === 'Race challenge')
+    expect(action).toBeDefined()
+    action?.click()
+    await vi.waitFor(() => expect(openChallenge).toHaveBeenCalledExactlyOnceWith(challenge.id, revision, expect.any(AbortSignal)))
+    expect(read).toHaveBeenCalledExactlyOnceWith(challenge.id, expect.any(AbortSignal))
+    expect(read.mock.invocationCallOrder[0]).toBeLessThan(openChallenge.mock.invocationCallOrder[0]!)
+    expect(claim).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    modal.dispose()
+  })
+
   it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
     const event = { kind: 'admin-announcement' as const,
       announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
