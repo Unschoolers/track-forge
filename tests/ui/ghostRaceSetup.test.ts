@@ -229,6 +229,28 @@ describe('Ghost Race setup', () => {
     expect(createResultsModal({ ...result, outcome: 'water', playerTime: null }, actions)
       .querySelector('[data-action="share-challenge-result"]')).toBeNull()
   })
+  it('promotes exactly one available next action without hiding retry', () => {
+    const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+      playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
+    const raceBestGhost = vi.fn()
+    const shareChallengeResult = vi.fn()
+    const callbacks = { retry() {}, edit() {}, home() {}, raceBestGhost, shareChallengeResult }
+    const primary = (run: RaceResult, available = callbacks) => {
+      const modal = createResultsModal(run, available)
+      const buttons = modal.querySelectorAll<HTMLButtonElement>('.results-footer .button-primary')
+      expect(buttons).toHaveLength(1)
+      expect(modal.querySelector('[data-action="retry-race"]')).not.toBeNull()
+      return buttons[0]?.dataset.action
+    }
+    expect(primary(result)).toBe('race-best-ghost')
+    expect(primary({ ...result, ghostTime: 62 })).toBe('share-challenge-result')
+    expect(primary({ ...result, ghostTime: 60 })).toBe('retry-race')
+    expect(primary({ ...result, ghostTime: 61 })).toBe('retry-race')
+    expect(primary({ ...result, outcome: 'water', playerTime: null })).toBe('retry-race')
+    expect(primary({ ...result, mode: 'boost-practice' })).toBe('retry-race')
+    const noGhost = createResultsModal(result, { retry() {}, edit() {}, home() {} })
+    expect(noGhost.querySelector('.results-footer .button-primary')?.getAttribute('data-action')).toBe('retry-race')
+  })
   it('states Boost Practice is unranked without showing record or ghost save prompts', () => {
     const result: RaceResult = { mode: 'boost-practice', outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }
