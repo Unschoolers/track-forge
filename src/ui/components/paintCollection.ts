@@ -28,10 +28,6 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
       item.dataset.paintColor = color
       item.dataset.paintRarity = paintRarity(car, color) ?? 'Legacy'
       item.style.setProperty('--paint-swatch', entry.swatch)
-      const meter = element('progress', 'paint-collection-progress')
-      meter.max = cost
-      meter.value = Math.min(count, cost)
-      meter.setAttribute('aria-label', `${entry.label} matching cans`)
       item.dataset.paintState = owned ? 'owned' : count >= cost ? 'available' : 'locked'
       item.append(createSprayCanIcon(color), element('strong', undefined, entry.label),
         element('span', 'paint-collection-rarity', `${paintRarity(car, color)} · ${paintDropRate(car, color, featured)}%`))
@@ -39,6 +35,10 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
         item.append(element('span', 'paint-collection-owned', '✓ Unlocked'),
           element('span', 'paint-collection-count', `${count} cans`))
       } else {
+        const meter = element('progress', 'paint-collection-progress')
+        meter.max = cost
+        meter.value = Math.min(count, cost)
+        meter.setAttribute('aria-label', `${entry.label} matching cans`)
         item.append(element('span', 'paint-collection-count', `${count}/${cost}`), meter)
         if (count >= cost) item.append(element('span', 'paint-collection-owned', 'Ready to unlock'))
       }
