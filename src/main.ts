@@ -172,7 +172,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
     },
   }),
   geometry,
-  prepareRace: (track, trackGeometry, lighting) => sceneHost.prepareRace(track, trackGeometry, lighting),
+  prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
   previewAudioVolume: setAudioVolume,
   ...((import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()) || isPortableWindows() ? { updateProvider: new GitHubUpdateProvider(
     Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN),
@@ -311,7 +311,7 @@ export async function prepareStartupRace(
   if (lastTrack && showLastCircuit) showLastCircuit(lastTrack.name, geometry.get(lastTrack).path)
   const track = lastTrack ?? OFFICIAL_COURSES[0]?.track
   if (!track) { report(1); return }
-  await sceneHost.prepareStartupRace(track, (lastTrack && lastRace ? lastRace.setup.lighting : track.lighting) ?? track.lighting, report)
+  await sceneHost.prepareStartupRace(track, (lastTrack && lastRace ? lastRace.setup.lighting : track.lighting) ?? track.lighting, report, Boolean(lastTrack && lastRace?.setup.weather === 'snowstorm'))
 }
 
 // Render the controls before a scene uses their bounds to fit the camera.

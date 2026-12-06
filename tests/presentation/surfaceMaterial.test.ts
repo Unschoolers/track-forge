@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyMaterial, groundSnowBanks, groundSnowDetail, materialPatches } from '@/presentation/surfaceMaterial'
+import { applyMaterial, groundSnowBanks, groundSnowDetail, materialPatches, snowContactShadow } from '@/presentation/surfaceMaterial'
 
 describe('shared surface weathering', () => {
   it('stamps the supplied artwork into the clipped snow material', () => {
@@ -15,7 +15,7 @@ describe('shared surface weathering', () => {
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
   })
 
-  it('uses full-strength authored ground artwork instead of procedural circles', () => {
+  it('bakes compact contact shadows beneath full-strength authored ground artwork', () => {
     const alphas: number[] = []
     const stack: number[] = []
     const context = {
@@ -29,12 +29,22 @@ describe('shared surface weathering', () => {
     }
     const image = {} as CanvasImageSource
     applyMaterial(context as unknown as CanvasRenderingContext2D, 'snow', { x: 0, y: 0, width: 256, height: 256 }, { night: false, surface: 'ground', snowImage: image })
-    expect(context.fillRect).toHaveBeenCalledTimes(1)
-    expect(context.createRadialGradient).not.toHaveBeenCalled()
+    expect(context.fillRect.mock.calls.length).toBeGreaterThan(1)
+    expect(context.createRadialGradient).toHaveBeenCalled()
+    expect(context.fillRect.mock.invocationCallOrder.at(-1)).toBeLessThan(context.drawImage.mock.invocationCallOrder[0]!)
     expect(alphas.length).toBeGreaterThan(10)
     expect(Math.min(...alphas)).toBeGreaterThanOrEqual(.5)
     expect(Math.max(...alphas)).toBeGreaterThan(.8)
     expect(context.globalAlpha).toBe(1)
+  })
+
+  it('casts compact ground shadows southeast and weakens them at night', () => {
+    const patch = { x: 50, y: 50, radiusX: 20, radiusY: 20, angle: 1, opacity: .8 }
+    const day = snowContactShadow(patch, false)
+    expect(day.x).toBeGreaterThan(patch.x)
+    expect(day.y).toBeGreaterThan(patch.y)
+    expect(day.radiusX + Math.hypot(day.x - patch.x, day.y - patch.y)).toBeLessThan(Math.SQRT2 * patch.radiusX)
+    expect(day.opacity).toBeGreaterThan(snowContactShadow(patch, true).opacity)
   })
 
   it('creates reproducible irregular deposits without unbounded work on a road mask', () => {

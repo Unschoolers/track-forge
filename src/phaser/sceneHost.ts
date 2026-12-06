@@ -138,17 +138,18 @@ export class PhaserSceneHost implements SceneHost {
     return new Promise((resolve) => game.events.once(Phaser.Core.Events.READY, resolve))
   }
 
-  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode): () => void {
+  prepareRace(track: Track, geometry: TrackGeometry, lighting: LightingMode, snow = false): () => void {
     const game = this.game
     return this.racePreparation.prepare(
       geometry,
       normalizeTrackEnvironmentId(track.environmentId),
       lighting === 'night',
       game?.isRunning ? { textures: game.textures, width: game.scale.width, height: game.scale.height, lowQuality: this.controller.snapshot().preferences?.graphicsQuality === 'low', atlasTextures: game.textures } : undefined,
+      snow,
     )
   }
 
-  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void): Promise<void> {
+  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, snow = false): Promise<void> {
     const game = this.game
     if (!game?.isRunning) throw new Error('Phaser must be ready before race atlas preparation')
     const nextPaint = () => new Promise<void>(resolve => {
@@ -156,7 +157,7 @@ export class PhaserSceneHost implements SceneHost {
     })
     report(0)
     await nextPaint()
-    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId))
+    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId), snow)
     let deadline = performance.now() + 8
     for (const progress of work) {
       report(progress)

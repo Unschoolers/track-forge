@@ -86,7 +86,7 @@ export interface UiRuntime {
   readonly raceControls: RaceControlsPort
   readonly feedback: FeedbackPort
   readonly geometry: TrackGeometryService
-  readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode) => () => void
+  readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode, snow?: boolean) => () => void
   readonly previewAudioVolume?: (setting: AudioVolumeSetting, volume: number) => void
   readonly updateProvider?: UpdateProvider
 }
@@ -100,7 +100,7 @@ export class DomUiHost implements UiHost {
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
   private paintReceipt: readonly PaintReward[] | undefined
-  private racePreparation: { track: Track; lighting: LightingMode; cancel: () => void } | undefined
+  private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
   private mounted = false
   private previousSnapshot: AppSnapshot | undefined
@@ -427,7 +427,7 @@ export class DomUiHost implements UiHost {
       previous.notice !== state.notice || previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
     const existing = this.root.querySelector<HTMLElement>('.race-setup-modal')
     if (!existing) return false
-    if (this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting)) this.cancelRacePreparation()
+    if ((this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting) || this.racePreparation?.snow !== (state.raceWeather === 'snowstorm'))) this.cancelRacePreparation()
     this.flyover.begin(state.currentTrack ? 'solo:' + state.currentTrack.id : undefined)
     this.renderOverlay(state, existing)
     this.flyover.end()
@@ -445,7 +445,7 @@ export class DomUiHost implements UiHost {
     this.materialCleanup?.()
     this.materialCleanup = undefined
     if (state.overlay.type !== 'race-setup' || this.racePreparation?.track !== state.currentTrack ||
-      this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting)) this.cancelRacePreparation()
+      (this.racePreparation?.lighting !== (state.raceLighting ?? state.currentTrack?.lighting) || this.racePreparation?.snow !== (state.raceWeather === 'snowstorm'))) this.cancelRacePreparation()
   }
 
   private beginRender(state: AppSnapshot): Track | undefined {
@@ -1040,8 +1040,9 @@ export class DomUiHost implements UiHost {
         )
       : undefined
     if (currentTrack && geometry && flyover && !this.racePreparation) {
-      const cancel = this.runtime.prepareRace?.(currentTrack, geometry, lighting)
-      if (cancel) this.racePreparation = { track: currentTrack, lighting, cancel }
+      const snow = state.raceWeather === 'snowstorm'
+      const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
+      if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
     }
     return createRaceSetupModal(state, {
       close,

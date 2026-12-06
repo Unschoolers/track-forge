@@ -1,21 +1,9 @@
 import type Phaser from 'phaser'
-import snowUrl from '@/assets/weather/snow-piles.webp?url&no-inline'
-import type { WeatherId } from '@/domain/race/weather'
-
-const SNOW_DEPOSITS = 'weather-snow-piles-v2'
-
-export function preloadSnowDeposits(scene: Phaser.Scene, weather: WeatherId | undefined): void {
-  if (weather === 'snowstorm' && !scene.textures.exists(SNOW_DEPOSITS)) scene.load.image(SNOW_DEPOSITS, snowUrl)
-}
-
-export function snowDepositImage(scene: Phaser.Scene): CanvasImageSource {
-  if (!scene.textures.exists(SNOW_DEPOSITS)) throw new Error('Snow deposit artwork is not loaded')
-  return scene.textures.get(SNOW_DEPOSITS).getSourceImage() as CanvasImageSource
-}
+import { getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
 import type { GraphicsQuality } from '@/application/ports/storage'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { groundedRoadQuads, planWetRoadMask } from '@/presentation/wetRoadMask'
-import { applyMaterial } from '@/presentation/surfaceMaterial'
+import { applyMaterial, paintRoadSnowContactShadows } from '@/presentation/surfaceMaterial'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createMaterialCoverage } from '@/presentation/materialCoverage'
 import type { Vector2 } from '@/domain/model'
@@ -48,9 +36,12 @@ export class SnowRoadMaterial {
         context.closePath()
       }
       context.clip()
-      applyMaterial(context, 'snow', { x: 0, y: 0, width: plan.width, height: plan.height }, { night, surface: 'road', snowImage: snowDepositImage(scene) })
-      context.restore()
+      const area = { x: 0, y: 0, width: plan.width, height: plan.height }
+      const options = { night, surface: 'road' as const, snowImage: getSnowDepositArt() }
+      applyMaterial(context, 'snow', area, options)
       if (captureCoverage) this.coverage = createMaterialCoverage(plan, context.getImageData(0, 0, plan.width, plan.height).data)
+      paintRoadSnowContactShadows(context, area, options)
+      context.restore()
       texture.refresh()
       this.image = scene.add.image(plan.origin.x + plan.extent.x / 2, plan.origin.y + plan.extent.y / 2, key)
         .setDisplaySize(plan.extent.x, plan.extent.y).setDepth(WORLD_RENDER_DEPTH.road + .3)
