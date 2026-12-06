@@ -1,3 +1,5 @@
+import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
+import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, type InboxPage } from '@/domain/progression/inbox'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
@@ -175,6 +177,8 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
+  submitRankedRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
@@ -566,6 +570,24 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
+  async issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
+    const request = rankedRequest(input)
+    const accountEpoch = this.generation
+    return this.accountRequest('ranked/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request) }, async (response, owner) => ({
+      session: decodeRankedSession(await response.json(), request), owner, accountEpoch,
+    }), signal)
+  }
+
+  async submitRankedRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
+    if (ticket.owner !== this.account?.userId || ticket.accountEpoch !== this.generation) throw new Error('Account changed.')
+    signal?.throwIfAborted()
+    const raw = encodeRankedProof(ticket.session, controls)
+    return this.accountRequest('ranked/sessions/' + ticket.session.sessionId + '/proof',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw },
+      async response => decodeRankedReceipt(await response.json()), signal)
+  }
+
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
     if (search.length > 128) throw new Error('Search is too long.')
@@ -859,6 +881,10 @@ export class CloudProgressClient implements CloudProgressPort {
         this.advanceGeneration()
         throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
       }
+      // Ranked session conflicts belong to the proof protocol, not inventory.
+      // Preserve typed HTTP and decoding failures so callers can distinguish
+      // a retryable claim conflict from a malformed server response.
+      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/')) throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
