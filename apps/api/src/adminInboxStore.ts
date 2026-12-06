@@ -112,3 +112,19 @@ export async function retractAnnouncement(config: ApiConfig, id: string, now: nu
   }
   throw new HttpError(409, 'Announcement changed. Refresh and retry.')
 }
+
+/** Edit content only. The original audience, attachment, expiry and recipient IDs are immutable. */
+export async function editAnnouncement(config: ApiConfig, id: string, title: string, body: string, previousTitle: string, previousBody: string, now: number) {
+  const row = await liveAnnouncement(config, id, now)
+  if (!row) throw new HttpError(409, 'Only active, sent announcements can be edited.')
+  if (row.title === title && row.body === body) return publicAnnouncement(row)
+  if (row.title !== previousTitle || row.body !== previousBody) throw new HttpError(409, 'Announcement text changed. Refresh before editing.')
+  const { _etag, ...old } = row
+  const next: Announcement = { ...old, title, body, ttl: ttl(row.expiresAt, now) }
+  try { await withCosmosRetry(() => address(config, id).replace(next, { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } })) }
+  catch (error) {
+    if (!isPreconditionFailedError(error)) throw error
+    throw new HttpError(409, 'Announcement changed. Refresh before editing.')
+  }
+  return publicAnnouncement(next)
+}
