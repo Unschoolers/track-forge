@@ -84,10 +84,9 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
   const release = requiresRelease(paths)
-  const scope = release ? { android: true, windows: true } : nativeScope(paths.filter(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.(?:mjs|d\.mts)$)/.test(path)))
-  const verifyNative = release || paths.some(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.(?:mjs|d\.mts)$)/.test(path))
-  const android = verifyNative && scope.android
-  const windows = verifyNative && scope.windows
+  const nativePaths = paths.filter(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path))
+  const { android, windows } = release ? { android: true, windows: true }
+    : nativePaths.length ? nativeScope(nativePaths) : { android: false, windows: false }
   return { native: android || windows, android, windows, release }
 }
 
