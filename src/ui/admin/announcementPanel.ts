@@ -83,7 +83,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     for (const item of items) {
       const row = createUiSurface('article', 'admin-case', 'dense')
       row.append(element('h3', '', item.title), element('p', 'admin-announcement-body', item.body),
-        element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.delivered + '/' + item.audience + ' delivered'),
+        element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.audience + ' eligible · lazy delivery'),
         element('p', 'admin-muted', item.sprayCans + ' spray cans per player · ' + item.state))
       if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action'))
       if (item.state === 'sent') row.append(button('Edit title / message', 'admin-announcement-edit', () => beginEdit(item), 'tf-menu-action'))
@@ -127,7 +127,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
         if (!current()) return
         status.textContent = 'Delivering ' + next.delivered + '/' + next.audience + '…'
       } while (next.state === 'sending')
-      status.textContent = 'Sent to ' + next.delivered + ' players.'
+      status.textContent = 'Published for ' + next.audience + ' eligible players.'
       if (draftId === item.id) {
         draftId = undefined
         title.value = body.value = ''
