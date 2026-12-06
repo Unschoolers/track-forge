@@ -93,8 +93,9 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         // Refresh the saturated unread count from the server instead of subtracting from 8+.
         const page = await access.list(undefined, abort.signal)
         if (!alive()) return
-        for (const item of page.items) rows.set(item.id, item)
-        if (!page.items.some(item => item.id === message.id)) rows.set(message.id, { ...message, readAt: Date.now() })
+        if (page.items.some(item => item.id === message.id)) {
+          for (const item of page.items) if (rows.has(item.id)) rows.set(item.id, item)
+        } else rows.set(message.id, { ...message, readAt: Date.now() })
         unread = page.unread
         access.changed(unread)
         showRows()
