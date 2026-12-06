@@ -1,3 +1,5 @@
+import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
+import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, type InboxPage } from '@/domain/progression/inbox'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
@@ -175,6 +177,8 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
+  submitRankedRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
   publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
   unpublishPublicTrack?(trackId: string): Promise<void>
@@ -563,6 +567,24 @@ export class CloudProgressClient implements CloudProgressPort {
         if (!object(body) || body.accepted !== true) throw new Error('Invalid unpublish acknowledgement.')
       }
     })
+  }
+
+  async issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
+    const request = rankedRequest(input)
+    const accountEpoch = this.generation
+    return this.accountRequest('ranked/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request) }, async (response, owner) => ({
+      session: decodeRankedSession(await response.json(), request), owner, accountEpoch,
+    }), signal)
+  }
+
+  async submitRankedRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
+    if (ticket.owner !== this.account?.userId || ticket.accountEpoch !== this.generation) throw new Error('Account changed.')
+    signal?.throwIfAborted()
+    const raw = encodeRankedProof(ticket.session, controls)
+    return this.accountRequest('ranked/sessions/' + ticket.session.sessionId + '/proof',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw },
+      async response => decodeRankedReceipt(await response.json()), signal)
   }
 
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
