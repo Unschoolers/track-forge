@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { cosmosContainer } from './cloudCosmos.js'
-import { cupPlayerName, registeredPlayerName, reservePlayerName, resolveChallengeRecipient } from './playerNames.js'
+import { cupPlayerName, ensureRegisteredPlayerName, registeredPlayerName, reservePlayerName, resolveChallengeRecipient } from './playerNames.js'
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 type Row = { id: string; userId: string; _etag?: string }
@@ -64,4 +64,14 @@ it('resolves exact normalized recipient names and releases old names after renam
   await reservePlayerName(config, '111', 'Racer Two')
   expect(await resolveChallengeRecipient(config, 'Racer One')).toBeNull()
   expect(await resolveChallengeRecipient(config, 'RACER TWO')).toBe('111')
+})
+
+it('automatically registers a local name once without overwriting a registered name', async () => {
+  expect(await ensureRegisteredPlayerName(config, '111', 'Fwenk')).toBe('Fwenk')
+  expect(await resolveChallengeRecipient(config, 'fwenk')).toBe('111')
+  expect(await ensureRegisteredPlayerName(config, '111', 'Different Device')).toBe('Fwenk')
+  expect(await resolveChallengeRecipient(config, 'Different Device')).toBeNull()
+  await expect(ensureRegisteredPlayerName(config, '222', 'FWENK')).rejects.toMatchObject({ status: 409 })
+  expect(await registeredPlayerName(config, '222')).toBeNull()
+  expect(await resolveChallengeRecipient(config, 'Fwenk')).toBe('111')
 })
