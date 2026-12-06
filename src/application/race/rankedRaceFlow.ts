@@ -46,6 +46,8 @@ export class RankedRaceFlow {
 
   snapshot(): RankedRunStatus { return this.status }
 
+  currentRunAvailable(): boolean { return !this.active || this.matches(this.active, this.session.snapshot()) }
+
   cancel(notify = true): void {
     this.operation?.abort(new Error('Ranked race cancelled.'))
     this.operation = undefined
@@ -77,20 +79,12 @@ export class RankedRaceFlow {
       if (!current()) return
       const ticket = await issue.call(this.cloud, { ...publication, car }, operation.signal)
       if (!current()) return
-      if (ticket.owner !== owner || ticket.accountEpoch !== epoch ||
-          ticket.session.trackId !== publication.trackId || ticket.session.revision !== publication.revision ||
-          ticket.session.setup.car !== car || ticket.session.setup.laps !== 1) {
-        throw new Error('Ranked session does not match this circuit or account.')
-      }
+      requireMatchingTicket(ticket, owner, epoch, publication, car)
       const previousRun = this.session.snapshot().runId
       start.call(this.session, track, ticket.session.setup)
       const race = this.session.snapshot()
-      if (race.runId === undefined || race.runId === previousRun || race.track !== track ||
-          race.setup?.mode !== 'time-trial' || race.setup.car !== car || race.setup.laps !== 1 ||
-          this.session.proofCaptureResult()?.status !== 'recording') {
-        throw new Error('Ranked input capture could not start.')
-      }
-      this.active = { ticket, runId: race.runId, track }
+      const runId = requireStartedCapture(race, previousRun, track, car, this.session.proofCaptureResult()?.status)
+      this.active = { ticket, runId, track }
       this.publish({ kind: 'running' })
     } catch (error) {
       if (current()) this.publish({ kind: 'failed', message: message(error), retryable: false })
@@ -109,7 +103,6 @@ export class RankedRaceFlow {
     if (this.status.kind !== 'running' || !race.result) return
     const capture = this.session.proofCaptureResult?.()
     if (race.result.outcome !== 'finished' || race.result.playerTime === null || capture?.status !== 'complete') {
-      this.active = undefined
       this.publish({ kind: 'failed', message: capture?.status === 'unavailable' ? capture.reason : 'No complete ranked proof was captured.', retryable: false })
       return
     }
@@ -136,7 +129,7 @@ export class RankedRaceFlow {
     } finally {
       if (this.operation === operation) {
         this.operation = undefined
-        if (this.status.kind === 'submitting') this.cancel()
+        if (this.snapshot().kind === 'submitting') this.cancel()
       }
     }
   }
@@ -150,4 +143,18 @@ export class RankedRaceFlow {
     this.status = status
     this.changed(status)
   }
+}
+
+function requireMatchingTicket(ticket: RankedRaceTicket, owner: string, epoch: number, publication: RankedPublication, car: CarId): void {
+  if (ticket.owner !== owner || ticket.accountEpoch !== epoch ||
+      ticket.session.trackId !== publication.trackId || ticket.session.revision !== publication.revision ||
+      ticket.session.setup.car !== car || ticket.session.setup.laps !== 1) {
+    throw new Error('Ranked session does not match this circuit or account.')
+  }
+}
+function requireStartedCapture(race: RaceSessionSnapshot, previousRun: number | undefined, track: Track, car: CarId, captureStatus: string | undefined): number {
+  if (race.runId === undefined || race.runId === previousRun || race.track !== track ||
+      race.setup?.mode !== 'time-trial' || race.setup.car !== car || race.setup.laps !== 1 ||
+      captureStatus !== 'recording') throw new Error('Ranked input capture could not start.')
+  return race.runId
 }
