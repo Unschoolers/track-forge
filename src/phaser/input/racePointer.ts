@@ -2,7 +2,8 @@ import type { RaceControlsPort } from '@/application/ports/input'
 import type { SteeringSensitivity } from '@/application/ports/storage'
 import { clamp } from '@/domain/geometry/math'
 
-export const STEERING_RANGE_PX = 48
+/** Full-lock drag distance at Normal sensitivity, measured in CSS pixels. */
+export const STEERING_RANGE_PX = 96
 const STEERING_DEAD_ZONE = 0.08
 /** More travel near center gives thumbs precise small corrections without losing full lock. */
 export function steeringFromDrag(deltaPx: number): number {
