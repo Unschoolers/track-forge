@@ -9,7 +9,7 @@ import type { Unsubscribe } from '@/application/eventBus'
 import { countdownCue, manualRecoveryTicksRemaining } from '@/domain/race/raceState'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
-import { bindRacePointer, STEERING_RANGE_PX } from '@/phaser/input/racePointer'
+import { bindRacePointer } from '@/phaser/input/racePointer'
 import { driftCue } from '@/ui/screens/driftCue'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
 import { upcomingRaceTurnCue } from '@/ui/components/raceTurnCue'
@@ -133,7 +133,11 @@ export function createRaceHud(
   steering.setAttribute('aria-valuemax', '1')
   steering.setAttribute('aria-valuenow', '0')
   const steeringThumb = element('i', 'steering-thumb')
-  steering.append(steeringThumb)
+  steeringThumb.setAttribute('aria-hidden', 'true')
+  const wheel = element('span', 'steering-wheel')
+  wheel.setAttribute('aria-hidden', 'true')
+  wheel.append(steeringThumb, element('span', 'steering-wheel-spokes'), element('span', 'steering-wheel-hub'), element('span', 'steering-wheel-dot'))
+  steering.append(element('span', 'steering-wheel-center'), wheel)
   const brake = button('BRAKE', 'brake', () => undefined, 'brake-button')
   brake.setAttribute('aria-label', 'Brake')
   const boostControl = element('div', 'race-boost-control')
@@ -196,8 +200,8 @@ export function createRaceHud(
   const updateControls = (): void => {
     const input = controls.snapshot()
     setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
-    const thumbTransform = `translateX(${input.steering * STEERING_RANGE_PX}px)`
-    if (steeringThumb.style.transform !== thumbTransform) steeringThumb.style.transform = thumbTransform
+    const wheelTransform = `rotate(${(input.steering * 100).toFixed(2)}deg)`
+    if (wheel.style.transform !== wheelTransform) wheel.style.transform = wheelTransform
     setPressedIfChanged(left, input.steering < 0)
     setPressedIfChanged(right, input.steering > 0)
     setPressedIfChanged(brake, input.braking)
