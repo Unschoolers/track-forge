@@ -1,3 +1,4 @@
+import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
@@ -39,7 +40,7 @@ function normalizeSearch(value: string): string {
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race') => Promise<void>): HTMLElement {
+  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication) => Promise<void>): HTMLElement {
   const frame = createModalFrame('Discover', 'Community circuits', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -424,7 +425,10 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
           return
         }
         if (intent === 'race') {
-          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race')
+          if (marketClient.snapshot()?.rankedRacingAllowed) {
+            await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race',
+              { trackId: downloaded.trackId, revision: downloaded.revision })
+          } else await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race')
         } else {
           await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
           if (current()) status.textContent = 'Imported a read-only copy to your library.'
