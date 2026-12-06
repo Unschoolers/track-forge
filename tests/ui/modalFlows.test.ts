@@ -654,10 +654,12 @@ describe('modal application flows', () => {
     expect(root.querySelector('.race-setup-modal')).toBe(modal)
     expect(root.querySelector('[data-action="laps-increase"]')).toBe(laps)
     expect(root.querySelector('.race-flyover')).toBe(canvas)
+    expect(laps?.disabled).toBe(false)
+    update({ ...state({ type: 'race-setup' }), preferences: { ...preferences, raceLaps: 10 } })
     expect(laps?.disabled).toBe(true)
     root.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')?.click()
     expect(port.dispatch).toHaveBeenLastCalledWith({
-      type: 'set-preferences', preferences: { ...preferences, raceLaps: 2 },
+      type: 'set-preferences', preferences: { ...preferences, raceLaps: 9 },
     })
     root.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'race-setup' })
