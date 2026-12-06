@@ -89,6 +89,18 @@
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .track-library-modal .track-card.edit { flex-direction: row; }
+.track-library-modal .track-card.creator-track-card { flex-direction: column; }
+.track-library-modal .creator-track-card .track-card-select { flex: 1; }
+.track-library-modal .creator-next-action {
+  align-self: stretch;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0 .45rem .45rem;
+  padding: .4rem .5rem;
+  font-size: .78rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .track-library-modal .track-card:is(:hover, :focus-within) { border-color: #c1cad4; z-index: 2; }
 .track-library-modal .track-card.selected { border-color: #ff925c; box-shadow: inset 0 0 0 1px #ff925c66; }
 .track-library-modal .track-card:has(.track-card-overflow[open]) { z-index: 5; }

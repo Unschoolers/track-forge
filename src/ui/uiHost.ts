@@ -471,6 +471,7 @@ export class DomUiHost implements UiHost {
             nearby: this.runtime.nearby || this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
             raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
             cup: () => this.controller.dispatch({ type: 'open-cup' }),
+            resumeCup: () => this.controller.dispatch({ type: 'resume-cup' }),
             quests: () => this.controller.dispatch({ type: 'open-quests' }),
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             options: () =>
