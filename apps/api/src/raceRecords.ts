@@ -116,9 +116,21 @@ export class RankedRecords {
   /** Private-track preview: only the track owner can submit a verified result.
    * Shared competition requires a separate published-revision authorization policy. */
   async commit(race: VerifiedRace, now: number) {
+    return this.commitAuthorized(race, now, () => requireOwnedRevision(this.tracks, race.userId, race.category.trackId, race.category.revision))
+  }
+
+  /** Internal only. Public authorization must recheck the exact published
+   * revision, account deletion and moderation at each commit attempt. */
+  async commitPublic(race: VerifiedRace, now: number, authorize: () => Promise<void>) {
+    if (race.category.mode !== 'time-trial' || race.category.difficulty !== 'normal' ||
+        race.category.build !== 'stock' || race.category.laps > 5) throw new HttpError(400, 'Unsupported public ranked category.')
+    return this.commitAuthorized(race, now, authorize)
+  }
+
+  private async commitAuthorized(race: VerifiedRace, now: number, authorize: () => Promise<void>) {
     const { record, content } = describeVerifiedRace(race, now)
-    await requireOwnedRevision(this.tracks, race.userId, record.category.trackId, record.category.revision)
     for (let attempt = 0; attempt < 5; attempt++) {
+      await authorize()
       const previous = await this.records.read(record.leaderboardId, record.id)
       if (previous) {
         requireRecord(previous, record.leaderboardId, record.category.trackId, record.category.revision)
@@ -135,6 +147,7 @@ export class RankedRecords {
       // Persist content first, then atomically publish the best pointer with ETag CAS.
       // A failed compare-and-swap can leave an orphan, not a dangling best pointer.
       await this.ghosts.createOnly(ghostKey(record), content)
+      await authorize()
       const won = previous ? await this.records.replace(record, previous._etag) : await this.records.create(record)
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
