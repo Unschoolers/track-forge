@@ -3,7 +3,7 @@ import { ADMIN_ORIGIN, authorizeModerator } from './adminIdentity.js'
 import { getConfig } from './config.js'
 import { HttpError, readBody, response } from './http.js'
 import { activePlayerIds } from './playerPresence.js'
-import { announcementCopy, announcementId, listAnnouncements, retractAnnouncement, sendAnnouncement } from './adminInboxStore.js'
+import { announcementCopy, announcementId, editAnnouncement, listAnnouncements, retractAnnouncement, sendAnnouncement } from './adminInboxStore.js'
 
 export async function adminInboxHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
@@ -25,6 +25,11 @@ export async function adminInboxHandler(request: HttpRequest, context: Invocatio
     if (body.action === 'retract') {
       await retractAnnouncement(config, body.id, now)
       return response(204, undefined, origin)
+    }
+    if (body.action === 'edit') {
+      if (Object.keys(body).length !== 6 || typeof body.previousTitle !== 'string' || typeof body.previousBody !== 'string') throw new HttpError(400, 'Invalid edit.')
+      const copy = announcementCopy(body.title, body.body, 0)
+      return response(200, await editAnnouncement(config, body.id, copy.title, copy.body, body.previousTitle, body.previousBody, now), origin)
     }
     if (body.action !== 'send') throw new HttpError(400, 'Invalid announcement action.')
     const copy = announcementCopy(body.title, body.body, body.sprayCans ?? 0)
