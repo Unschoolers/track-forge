@@ -68,6 +68,28 @@ describe('inbox typed events', () => {
     modal.dispose()
   })
 
+  it('accepts a friend request inline without navigating or granting rewards', async () => {
+    const relationshipId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'
+    const request: InboxMessage = { ...message, event: { kind: 'friend-request', sender: 'MaxRacer', relationshipId } }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [request], unread: 1 })
+      .mockResolvedValueOnce({ items: [], unread: 0 })
+    const resolveFriend = vi.fn(async () => undefined)
+    const navigate = vi.fn()
+    const claim = vi.fn(async () => undefined)
+    const changed = vi.fn()
+    const modal = createInboxModal({ list, resolveFriend, navigate, claim, changed, read: vi.fn(), current: () => true }, vi.fn())
+    const accept = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-friend-accept-' + relationshipId + '"]')
+    await vi.waitFor(() => expect(accept()?.disabled).toBe(false))
+    accept()?.click()
+    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith(0))
+    expect(resolveFriend).toHaveBeenCalledExactlyOnceWith(relationshipId, 'accept', expect.any(AbortSignal))
+    expect(navigate).not.toHaveBeenCalled()
+    expect(claim).not.toHaveBeenCalled()
+    expect(accept()).toBeNull()
+    modal.dispose()
+  })
+
   it('offers bulk completion even with zero unread when a gift is outstanding', async () => {
     const event = { kind: 'admin-announcement' as const,
       announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 10, claimed: false }
