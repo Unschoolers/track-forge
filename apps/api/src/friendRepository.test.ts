@@ -31,7 +31,9 @@ function store() {
         expect(partition).toBe(FRIEND_PARTITION)
         const conflict = operations.some(op => op.operationType === 'Create'
           ? rows.has(op.resourceBody.id) : rows.get(op.resourceBody.id)?._etag !== op.ifMatch)
-        if (!conflict) operations.forEach(op => seed(op.resourceBody))
+        if (!conflict) {
+          for (const operation of operations) seed(operation.resourceBody)
+        }
         return { result: operations.map(() => ({ statusCode: conflict ? 412 : 200 })) }
       },
       query: (spec: { parameters: { name: string; value: string }[] }, options: { partitionKey: string }) => {
