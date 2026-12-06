@@ -1509,8 +1509,8 @@ case 'select-track-for-race':
       return true
     }
     if (overlay.type === 'track-market') {
-      const next = overlay.returnTo === 'race-library' ? { type: 'track-library' as const, purpose: 'race' as const }
-        : { type: overlay.returnTo === 'home' ? 'none' as const : 'nearby' as const }
+      const next: AppSnapshot['overlay'] = overlay.returnTo === 'race-library' ? { type: 'track-library', purpose: 'race' }
+        : overlay.returnTo === 'home' ? { type: 'none' } : { type: 'nearby' }
       this.update({ ...this.state, ...this.librarySnapshot(), overlay: next, notice: null })
       return true
     }
