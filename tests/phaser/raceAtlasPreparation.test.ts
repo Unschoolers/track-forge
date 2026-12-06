@@ -46,6 +46,19 @@ describe('race atlas preparation', () => {
     expect(bake).toHaveBeenCalledTimes(4)
   })
 
+  it('retires summer terrain when snow starts and reuses snowy terrain on restart', () => {
+    const { scene, textures, geometry } = fixture()
+    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
+    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass', true))
+    expect(textures.remove).toHaveBeenCalledTimes(1)
+    expect(bake).toHaveBeenCalledTimes(4)
+    const renderer = createRaceBitmapAtlas(scene, geometry, false, 'grass', true)
+    expect(bake).toHaveBeenCalledTimes(4)
+    renderer?.destroy()
+    Array.from(prepareRaceAtlas(textures as never, geometry, false, 'grass'))
+    expect(bake).toHaveBeenCalledTimes(6)
+  })
+
   it('releases a failed upload and retries without keeping a corrupt atlas', () => {
     const { scene, textures, geometry } = fixture()
     textures.addSpriteSheet.mockImplementationOnce(() => { throw new Error('upload failed') })
