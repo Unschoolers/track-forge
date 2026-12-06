@@ -17,6 +17,7 @@ import { formatRaceTime } from '@/ui/format'
 export interface TrackLibraryActions {
   readonly share: (track: Track) => void
   readonly publish?: (track: Track) => void
+  readonly discover?: (() => void) | undefined
   readonly importFile: (content: string) => void
   readonly close: () => void
   readonly create: () => void
@@ -28,12 +29,14 @@ export interface TrackLibraryActions {
   readonly delete: (track: Track) => void
 }
 
+type LibraryScope = 'all' | 'official' | 'mine' | 'downloaded'
+
 export interface TrackLibraryViewState {
   readonly searchQuery: string
   readonly searchOpen?: boolean
   readonly filtersOpen?: boolean
   readonly filter: 'all' | 'favorites'
-  readonly scope?: 'all' | 'mine' | 'downloaded'
+  readonly scope?: LibraryScope
   readonly scrollTop?: number
   readonly environment?: string
   readonly ghostDuration?: 'all' | 'short' | 'medium' | 'long'
@@ -55,7 +58,7 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
       ? 'downloaded'
       : modal.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed') === 'true'
         ? 'mine'
-        : 'all',
+        : modal.querySelector<HTMLButtonElement>('[data-action="library-filter-official"]')?.getAttribute('aria-pressed') === 'true' ? 'official' : 'all',
     scrollTop: modal.querySelector<HTMLElement>('.modal-body')?.scrollTop ?? 0,
     environment: modal.querySelector<HTMLSelectElement>('.track-library-environment')?.value ?? 'all',
     ghostDuration: (modal.querySelector<HTMLSelectElement>('.track-library-ghost-duration')?.value as TrackLibraryViewState['ghostDuration']) ?? 'all',
@@ -88,7 +91,7 @@ export function orderLibraryTracks(tracks: readonly Track[], favoriteIds: readon
 
 interface LibraryTrackFilters {
   readonly query: string
-  readonly scope: 'all' | 'mine' | 'downloaded'
+  readonly scope: LibraryScope
   readonly favoriteOnly: boolean
   readonly favorites: ReadonlySet<string>
   readonly environment: string
@@ -113,7 +116,7 @@ interface TrackCardContext {
 
 interface MutableLibraryView {
   filter: 'all' | 'favorites'
-  scope: 'all' | 'mine' | 'downloaded'
+  scope: LibraryScope
   environment: string
   ghostDuration: 'all' | 'short' | 'medium' | 'long'
   tags: Set<TrackTagId>
@@ -132,6 +135,7 @@ interface TrackLibraryControls {
 }
 
 function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters): boolean {
+  if (filters.scope === 'official' && !OFFICIAL_TRACK_IDS.has(track.id)) return false
   if (filters.scope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
   if (filters.scope === 'downloaded' && !isSharedTrack(track)) return false
   if (filters.favoriteOnly && !filters.favorites.has(track.id)) return false
@@ -295,7 +299,7 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   const toolbar = element('div', 'track-library-toolbar')
   const view: MutableLibraryView = {
     filter: initial?.filter ?? 'all',
-    scope: initial?.scope ?? 'all',
+    scope: initial?.scope === 'official' && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit' ? 'all' : initial?.scope ?? 'all',
     environment: initial?.environment ?? 'all',
     ghostDuration: initial?.ghostDuration ?? 'all',
     tags: new Set<TrackTagId>((initial?.tags ?? []).slice(0, 3)),
@@ -333,8 +337,8 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   const scopeControls = element('div', 'track-library-filter')
   scopeControls.setAttribute('role', 'group')
   scopeControls.setAttribute('aria-label', 'Filter circuits')
-  const scopeButtons = new Map<'all' | 'mine' | 'downloaded', HTMLButtonElement>()
-  const addScopeButton = (label: string, scope: 'all' | 'mine' | 'downloaded') => {
+  const scopeButtons = new Map<LibraryScope, HTMLButtonElement>()
+  const addScopeButton = (label: string, scope: LibraryScope) => {
     const control = button(label, `library-filter-${scope}`, () => {
       view.scope = scope
       view.page = 0
@@ -353,6 +357,7 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   })
   addScopeButton('All', 'all')
   scopeButtons.get('all')?.setAttribute('aria-label', 'All circuits')
+  if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') addScopeButton('Official', 'official')
   addScopeButton('My tracks', 'mine')
   addScopeButton('Downloaded', 'downloaded')
   const favorites = button('Favorites', 'library-filter-favorites', () => {
@@ -549,7 +554,9 @@ export function createTrackLibraryModal(
   } else {
     frame.footer.append(
       button('IMPORT', 'import-track-file', () => fileInput.click(), 'button'),
-      button('BACK', 'library-back', actions.close, 'button'),
+      racePicker && actions.discover
+        ? button('DISCOVER', 'library-discover', actions.discover, 'button')
+        : button('BACK', 'library-back', actions.close, 'button'),
     )
   }
   return frame.overlay
