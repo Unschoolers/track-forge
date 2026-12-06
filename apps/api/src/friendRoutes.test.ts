@@ -4,7 +4,7 @@ import { friendsHandler } from './friendRoutes.js'
 import { inboxHandler } from './inboxRoutes.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { listFriends } from './friendService.js'
+import { listFriends, findFriendName } from './friendService.js'
 import { listInbox } from './inboxStore.js'
 import { HttpError } from './http.js'
 
@@ -51,4 +51,16 @@ it.each([['', false, false], ['friends=1&challenges=1', false, false], ['v=2', f
   vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 0 })
   expect((await inboxHandler(request(query), context)).status).toBe(200)
   expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends)
+})
+
+it('distinguishes successful exact-name lookup, unavailable player and infrastructure failure', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('123')
+  const lookup = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action: 'find', name: 'Fwenk' }) } as unknown as HttpRequest
+  vi.mocked(findFriendName).mockResolvedValueOnce('Fwenk').mockRejectedValueOnce(new HttpError(404, 'Player unavailable.')).mockRejectedValueOnce(new Error('Storage failure'))
+  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 200, jsonBody: { name: 'Fwenk' } })
+  expect(findFriendName).toHaveBeenCalledWith(config, '123', 'Fwenk')
+  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 404, jsonBody: { error: 'Player unavailable.' } })
+  expect(await friendsHandler(lookup, context)).toMatchObject({ status: 503, jsonBody: { error: 'Friends unavailable.' } })
 })
