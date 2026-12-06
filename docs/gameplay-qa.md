@@ -71,6 +71,14 @@ Browser tests can advance an unattended race through the normal fixed-step
 simulation. The point-to-point results test uses this for its straight run. Several other tests use it for the countdown before observing real-time
 input, rendering or recovery. The production smoke checks the actual countdown and game bundle.
 
+## Drag steering and visible wheel feedback
+
+The drag layout keeps the visible compact wheel on the selected steering side, including coarse-pointer devices. The wheel and its spokes remain fixed. Only the orange rim dot moves along the circumference relative to the fixed center marker, indicating the signed normalized steering command (±100° visual travel, not physical tire angle). Drag anywhere on the exposed playfield or wheel. Holding a finger preserves the selected angle, including while braking. A normal release returns the command to zero with a speed-dependent rate: `1 + clamp(abs(playerSpeed) / 300, 0, 1)` times the base rate. Initial full-lock return is 180 ms at rest, 120 ms at 150 world units/s, and 90 ms at or above 300 world units/s. The rate follows the authoritative player speed throughout release, without retroactive jumps. A partial angle returns proportionally faster at constant speed. These are initial calibration values, to be tuned on a physical device. Regrabbing during return catches the current angle and retains the drag curve without a jump. Cancellation, pause, focus loss and race reset clear input immediately. Steering buttons and keyboard remain immediate.
+
+The wheel reads the same controller as the race input and reuses existing HUD updates; no extra animation loop or optical lens over the live race canvas. This is a paint-only gameplay control under the menu material contract. Physics, AI tuning and replay format are unchanged; replay samples record the applied input as before.
+
+Component tests use an injected monotonic clock to check holding, release, regrabbing, reset, pedals and wheel feedback on canvas/pad. The existing mobile browser journey also checks wheel visibility and that it follows steering while braking. On a physical phone compare low- and high-speed return, counter-steering and small corrections across all four cars before final calibration.
+
 ## What this does not prove yet
 
 The browser harness does not benchmark an actual Android GPU, confirm the

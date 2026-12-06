@@ -118,7 +118,10 @@ const raceSession = new RaceSession({
   feedback,
   geometry,
 })
-const raceControls = new RaceInputController()
+const raceControls = new RaceInputController(
+  () => performance.now(),
+  () => raceSession.snapshot().state?.vehicles.find(vehicle => vehicle.player)?.speed ?? 0,
+)
 const cloudProgress = createNativeCloudProgress(storage)
 let canApplyPersonalSync = () => false
 const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync()) : undefined

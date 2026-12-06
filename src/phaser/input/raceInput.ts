@@ -7,6 +7,14 @@ export function inputForPedals(input: DriverInput, pedalMode: 'auto' | 'manual' 
   return pedalMode === 'manual' ? input : { ...input, throttle: 1 }
 }
 
+/** Initial calibration: 180 ms at rest, 90 ms at 300 world units/s or faster. */
+export const STEERING_RETURN_MS = 180
+export const STEERING_RETURN_REFERENCE_SPEED = 300
+
+export function steeringReturnMultiplier(speed: number): number {
+  return 1 + clamp(Number.isFinite(speed) ? Math.abs(speed) / STEERING_RETURN_REFERENCE_SPEED : 0, 0, 1)
+}
+
 type PointerState =
   | { readonly role: 'steering'; steering: number }
   | { readonly role: 'button'; readonly direction: -1 | 1 }
@@ -22,6 +30,12 @@ export class RaceInputController implements RaceControlsPort {
   private readonly boostKeys = new Set<string>()
   private boostRequested = false
   private activeSteeringPointer: number | undefined
+  private releasedSteering: { readonly angle: number; readonly at: number; readonly multiplier: number } | undefined
+
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly vehicleSpeed: () => number = () => 0,
+  ) {}
   private readonly resetListeners = new Set<() => void>()
 
   snapshot(): DriverInput {
@@ -31,13 +45,30 @@ export class RaceInputController implements RaceControlsPort {
     return {
       steering: activePointer?.role === 'steering'
         ? activePointer.steering
-        : this.keyboardDirection(),
+        : this.keyboardDirection() || this.returningSteering(),
       throttle: this.throttleKeys.size > 0 ||
         [...this.pointers.values()].some((pointer) => pointer.role === 'throttle') ? 1 : 0,
       braking:
         this.brakeKeys.size > 0 ||
         [...this.pointers.values()].some((pointer) => pointer.role === 'brake'),
     }
+  }
+
+  private returningSteering(): number {
+    const release = this.releasedSteering
+    if (!release) return 0
+    const at = Math.max(release.at, this.now())
+    const elapsed = at - release.at
+    const remaining = Math.max(0, Math.abs(release.angle) - elapsed * release.multiplier / STEERING_RETURN_MS)
+    if (remaining <= 1e-9) {
+      this.releasedSteering = undefined
+      return 0
+    }
+    const angle = Math.sign(release.angle) * remaining
+    // Integrate the previously observed rate before applying the new speed.
+    // Changing speed cannot retroactively change the angle already travelled.
+    this.releasedSteering = { angle, at, multiplier: steeringReturnMultiplier(this.vehicleSpeed()) }
+    return angle
   }
 
   private keyboardDirection(): number {
@@ -50,7 +81,10 @@ export class RaceInputController implements RaceControlsPort {
     if (normalized === 'shift') this.setBoostKeyboard(normalized, pressed)
     if (['arrowleft', 'arrowright', 'a', 'd'].includes(normalized)) {
       this.steeringKeys.delete(normalized)
-      if (pressed) this.steeringKeys.set(normalized, normalized === 'arrowleft' || normalized === 'a' ? -1 : 1)
+      if (pressed) {
+        this.releasedSteering = undefined
+        this.steeringKeys.set(normalized, normalized === 'arrowleft' || normalized === 'a' ? -1 : 1)
+      }
     }
     if ([' ', 'arrowdown', 's'].includes(normalized)) {
       if (pressed) this.brakeKeys.add(normalized)
@@ -93,6 +127,7 @@ export class RaceInputController implements RaceControlsPort {
   }
 
   beginSteeringButton(id: number, direction: -1 | 1): void {
+    this.releasedSteering = undefined
     this.pointers.set(id, { role: 'button', direction })
     this.steeringKeys.set(`pointer:${id}`, direction)
   }
@@ -100,14 +135,19 @@ export class RaceInputController implements RaceControlsPort {
   setSteeringButtonKeyboard(direction: -1 | 1, key: string, pressed: boolean): void {
     const name = `button:${direction}:${key}`
     this.steeringKeys.delete(name)
-    if (pressed) this.steeringKeys.set(name, direction)
+    if (pressed) {
+      this.releasedSteering = undefined
+      this.steeringKeys.set(name, direction)
+    }
   }
 
-  beginSteering(id: number, steering: number): void {
-    this.pointers.set(id, { role: 'steering', steering: clamp(steering, -1, 1) })
-    if (this.activeSteeringPointer === undefined) {
-      this.activeSteeringPointer = id
-    }
+  beginSteering(id: number, steering: number): number {
+    const first = this.activeSteeringPointer === undefined
+    const angle = first && steering === 0 ? this.returningSteering() : clamp(steering, -1, 1)
+    this.releasedSteering = undefined
+    this.pointers.set(id, { role: 'steering', steering: angle })
+    if (first) this.activeSteeringPointer = id
+    return angle
   }
 
   updateSteering(id: number, steering: number): void {
@@ -123,12 +163,17 @@ export class RaceInputController implements RaceControlsPort {
     this.pointers.set(id, { role: 'throttle' })
   }
 
-  endPointer(id: number): void {
+  endPointer(id: number, springReturn = false): void {
+    const released = this.pointers.get(id)
     this.pointers.delete(id)
     this.steeringKeys.delete(`pointer:${id}`)
     if (this.activeSteeringPointer === id) {
       this.activeSteeringPointer = [...this.pointers.entries()]
         .find(([, pointer]) => pointer.role === 'steering')?.[0]
+      if (this.activeSteeringPointer === undefined && springReturn && released?.role === 'steering' &&
+          released.steering !== 0 && this.steeringKeys.size === 0) {
+        this.releasedSteering = { angle: released.steering, at: this.now(), multiplier: steeringReturnMultiplier(this.vehicleSpeed()) }
+      } else this.releasedSteering = undefined
     }
   }
 
@@ -142,6 +187,7 @@ export class RaceInputController implements RaceControlsPort {
   reset(): void {
     this.pointers.clear()
     this.activeSteeringPointer = undefined
+    this.releasedSteering = undefined
     this.steeringKeys.clear()
     this.brakeKeys.clear()
     this.throttleKeys.clear()

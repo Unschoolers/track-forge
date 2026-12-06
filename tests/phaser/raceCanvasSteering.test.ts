@@ -29,7 +29,7 @@ vi.mock('@/phaser/rendering/terrainRenderer', () => ({ buildTerrainPresentation:
 vi.mock('@/phaser/rendering/environmentRenderer', () => ({ GroundTextureRenderer: class { render() {} } }))
 vi.mock('@/phaser/rendering/sceneryRenderer', () => ({ SceneryRenderer: class { render() {} destroy() {} } }))
 
-import { RaceInputController } from '@/phaser/input/raceInput'
+import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
 import { RaceScene } from '@/phaser/scenes/RaceScene'
 import { renderTrees } from '@/phaser/rendering/treeRenderer'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
@@ -201,7 +201,8 @@ describe('race canvas steering', () => {
   })
 
   it.each(['canvas', 'pad'] as const)('backs off immediately after overtravel on the %s while braking', (surface) => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const { session } = recoverySession()
     const { canvas, shutdown } = createScene(controls, session, 1.5)
     const hud = createRaceHud({ preferences: { steeringSensitivity: 1.5 } } as never, session, controls, { pause() {} })
@@ -225,6 +226,8 @@ describe('race canvas steering', () => {
       expect(controls.snapshot().steering).toBeLessThan(0)
       expect(controls.snapshot().steering).toBeGreaterThan(-1)
       target.dispatchEvent(pointer('pointerup', 1))
+      expect(controls.snapshot().steering).toBeLessThan(0)
+      now += STEERING_RETURN_MS
       target.dispatchEvent(pointer('pointerdown', 3, 200))
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
       target.dispatchEvent(pointer('pointermove', 3, 232))
@@ -298,7 +301,8 @@ describe('race canvas steering', () => {
     [340, 'steer-first'], [340, 'brake-first'],
   ] as const)(
     'keeps steering responsive from x=%s while braking (%s)', (x, order) => {
-      const controls = new RaceInputController()
+      let now = 1000
+      const controls = new RaceInputController(() => now)
       const canvas = document.createElement('canvas')
       const brake = document.createElement('button')
       document.body.append(canvas, brake)
@@ -333,6 +337,8 @@ describe('race canvas steering', () => {
         touch(brake, 'pointerdown', 2, 480)
         expect(snapshot().braking).toBe(true)
         touch(canvas, 'pointerup', 1, x + 40)
+        expect(snapshot().steering).toBeGreaterThan(.5)
+        now += STEERING_RETURN_MS
         expect(snapshot()).toMatchObject({ steering: 0, braking: true })
         touch(canvas, 'pointerdown', 3, x + 10)
         touch(canvas, 'pointermove', 3, x + 50)
@@ -340,6 +346,8 @@ describe('race canvas steering', () => {
         expect(snapshot().braking).toBe(true)
         touch(canvas, 'pointerup', 3, x + 50)
         touch(brake, 'pointerup', 2, 480)
+        expect(snapshot().braking).toBe(false)
+        now += STEERING_RETURN_MS
         expect(snapshot()).toMatchObject({ steering: 0, braking: false })
       } finally { pedal.destroy(); steering.destroy() }
     },
@@ -366,7 +374,8 @@ describe('race canvas steering', () => {
   })
 
   it('keeps brake-button touches separate from canvas steering', () => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const session = { snapshot: () => ({ state: { vehicles: [] } }) } as never
     const { canvas, shutdown } = createScene(controls, session)
     const brake = document.createElement('button')
@@ -388,11 +397,57 @@ describe('race canvas steering', () => {
       canvas.dispatchEvent(touch('pointermove', 91, 148))
       expect(controls.snapshot().steering).toBe(1)
       canvas.dispatchEvent(touch('pointerup', 91, 148))
-      expect(controls.snapshot().steering).toBe(0)
+      expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
+      now += STEERING_RETURN_MS
+      expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
     } finally {
       brakeBinding.destroy()
       shutdown()
     }
+  })
+
+  it.each(['canvas', 'pad'] as const)('shows the held and returning wheel angle from %s and catches it on regrab', surface => {
+    let now = 1000
+    const controls = new RaceInputController(() => now)
+    const { session } = recoverySession()
+    const { canvas, shutdown } = createScene(controls, session)
+    const hud = createRaceHud({ preferences: {} } as never, session, controls, { pause() {} })
+    document.body.append(hud.element)
+    try {
+      const pad = hud.element.querySelector<HTMLElement>('[data-race-steering]')
+      const wheel = pad?.querySelector<HTMLElement>('.steering-wheel')
+      const indicator = pad?.querySelector<HTMLElement>('.steering-wheel-indicator')
+      if (!pad || !wheel || !indicator) throw new Error('Missing steering wheel or indicator')
+      expect(indicator.querySelector('.steering-wheel-dot')).not.toBeNull()
+      expect(wheel.querySelector('.steering-wheel-dot')).toBeNull()
+      expect(pad.querySelector('.steering-wheel-center')).not.toBeNull()
+      const target = surface === 'canvas' ? canvas : pad
+      const frame = () => session.advance(1 / 60, controls.snapshot())
+      target.dispatchEvent(pointer('pointerdown', 1, 200))
+      target.dispatchEvent(pointer('pointermove', 1, 248))
+      frame()
+      expect(pad.getAttribute('aria-valuenow')).toBe('1.00')
+      expect(indicator.style.transform).toBe('rotate(100deg)')
+      expect(wheel.style.transform).toBe('')
+      target.dispatchEvent(pointer('pointerup', 1, 248))
+      now += STEERING_RETURN_MS / 2
+      frame()
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
+      expect(indicator.style.transform).toBe('rotate(50deg)')
+      expect(wheel.style.transform).toBe('')
+      target.dispatchEvent(pointer('pointerdown', 2, 300))
+      target.dispatchEvent(pointer('pointermove', 2, 300))
+      expect(controls.snapshot().steering).toBeCloseTo(0.5)
+      now += STEERING_RETURN_MS
+      frame()
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
+      target.dispatchEvent(pointer('pointerup', 2, 300))
+      now += STEERING_RETURN_MS
+      frame()
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
+      expect(indicator.style.transform).toBe('rotate(0deg)')
+      expect(wheel.style.transform).toBe('')
+    } finally { hud.destroy(); shutdown() }
   })
 
   it('ignores keyboard recovery during countdown, pause, and after finish', () => {
@@ -442,7 +497,8 @@ describe('race canvas steering', () => {
   })
 
   it('recovers once on R and cancels a held canvas pointer', () => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const { session } = recoverySession()
     session.advance(3.7, controls.snapshot())
     session.advance(1 / 60, controls.snapshot())
@@ -472,8 +528,10 @@ describe('race canvas steering', () => {
       pad.dispatchEvent(pointer('pointermove', 22, 148))
       expect(controls.snapshot().steering).toBe(1)
       pad.dispatchEvent(pointer('pointerup', 22))
+      now += STEERING_RETURN_MS / 2
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
-      canvas.dispatchEvent(pointer('pointermove', 21, 52))
+      expect(controls.snapshot().steering).toBeCloseTo(0.5)
+      canvas.dispatchEvent(pointer('pointermove', 21, 4))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }))
