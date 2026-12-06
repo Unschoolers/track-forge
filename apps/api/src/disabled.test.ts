@@ -154,7 +154,7 @@ it('advertises private sync without accepting offline inventory imports', async 
   const context = { error: vi.fn() } as unknown as InvocationContext
   for (const userId of ['123', '456']) {
     vi.mocked(gameUser).mockResolvedValue(userId)
-    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true })
+    expect((await handler('inventory')(request, context)).jsonBody).toEqual({ userId, progress: null, trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true })
   }
   expect(initializeProgress).not.toHaveBeenCalled()
 })

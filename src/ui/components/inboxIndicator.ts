@@ -78,14 +78,17 @@ export class InboxIndicator {
   }
 
   private readonly refresh = (): void => {
-    if (!this.active || !this.owner || !this.cloud?.inbox || this.pending ||
+    const cloud = this.cloud
+    const owner = this.owner
+    const epoch = this.epoch
+    if (!this.active || !owner || !cloud?.inbox || this.pending ||
         document.hidden || this.nativePaused || !navigator.onLine || Date.now() - this.last < 300_000) return
-    if (this.cloud.snapshot()?.userId !== this.owner || this.cloud.accountEpoch?.() !== this.epoch) return
+    if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
     this.last = Date.now()
     const request = new AbortController()
     this.pending = request
-    void this.cloud.inbox(undefined, request.signal).then(page => {
-      if (!request.signal.aborted && this.cloud?.snapshot()?.userId === this.owner && this.cloud.accountEpoch?.() === this.epoch) this.setUnread(page.unread)
+    void cloud.inbox(undefined, request.signal).then(page => {
+      if (!request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch) this.setUnread(page.unread)
     }).catch(error => {
       if (!request.signal.aborted) console.error('Inbox indicator refresh failed', error)
     }).finally(() => {

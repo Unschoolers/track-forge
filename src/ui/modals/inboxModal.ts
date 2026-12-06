@@ -42,7 +42,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     list.replaceChildren()
     for (const message of rows.values()) {
       const labels = copy(message)
-      const row = element('article', 'inbox-row')
+      const row = createUiSurface('article', 'inbox-row', 'dense')
       row.dataset.unread = String(message.readAt === null)
       const date = element('time', 'inbox-date', new Date(message.createdAt).toLocaleDateString())
       date.dateTime = new Date(message.createdAt).toISOString()
