@@ -89,8 +89,9 @@ export function renderRaceTrackGeometryBase(
   geometry: TrackGeometry,
   night: boolean,
   environmentId: TrackEnvironmentId = 'grass',
+  snow = false,
 ): RaceTrackVisibility | undefined {
-  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId)
+  const bitmap = createRaceBitmapAtlas(scene, geometry, night, environmentId, snow)
   const withBitmap = (update: UpdateRoadRibbonVisibility): RaceTrackVisibility =>
     bitmap ? Object.assign(update, { bitmap }) : update
   const markingsDepth = bitmap ? ROAD_MARKINGS_DEPTH : WORLD_RENDER_DEPTH.road
