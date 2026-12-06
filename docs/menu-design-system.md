@@ -188,3 +188,7 @@ Play is the default home destination and groups the existing Race, Race Again, C
 ### Results → Garage → rematch
 
 Ordinary solo race results expose Garage instead of Home. Change Track returns through the existing race browser. Garage opens the performance tab on the actual raced car; Save & race again commits all valid builds before restarting the same track, car, mode, laps, difficulty, lighting, weather and grid with the current allocation. Factory allocations clear old tuning overrides. Closing Garage returns to the same results without starting a new race; an unsuccessful save retains the draft and reports the error. Late finish notifications must not dismiss Garage or record another result. Cups, Nearby and unranked practice/Feature Lab retain their existing navigation and rules. The shared action/material components are unchanged.
+
+### Race Setup entry points
+
+Race Setup opened from the Creator workshop or Discover retains its typed entry overlay. Closing it returns to that destination, including the original Discover Home/Nearby origin. Garage and Options (including player name changes) retain this context on save or close. The ordinary race library and editor retain their previous Back behavior. This is ephemeral application navigation state, not a persisted menu stack. Android Back uses the same close-overlay command. Returning to Discover reloads its catalog; restoring query, page and scroll across screens remains a separate improvement.
