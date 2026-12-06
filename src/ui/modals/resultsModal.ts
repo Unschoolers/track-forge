@@ -20,6 +20,7 @@ interface ResultsActions {
   readonly changeTrack?: () => void
   readonly edit: () => void
   readonly home: () => void
+  readonly garage?: (() => void) | undefined
 }
 
 export function createResultsModal(
@@ -218,7 +219,8 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   primary.append(button('CHANGE TRACK', 'change-track', actions.changeTrack ?? actions.home, 'button'))
   secondary.append(
     button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'),
-    button('HOME', 'results-home', actions.home, 'button'),
+    actions.garage ? button('GARAGE', 'results-garage', actions.garage, 'button')
+      : button('HOME', 'results-home', actions.home, 'button'),
   )
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
