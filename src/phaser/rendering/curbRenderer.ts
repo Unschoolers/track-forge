@@ -5,6 +5,7 @@ import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
 import { samplePathBehindStart } from '@/domain/race/raceFactory'
+import { junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
 import { renderToyCurb } from '@/presentation/environments/toyRoadBricks'
 
 export interface CurbSegment {
@@ -78,7 +79,8 @@ export function buildCurbSegments(path: RoadPath): readonly CurbSegment[] {
       color: segments.length % 2 === 0 ? 'red' : 'white',
     })
   }
-  return segments
+  const blocked = junctionMarkingMask(path)
+  return segments.filter(curb => !blocked(curb.start, curb.end, curb.width))
 }
 
 export function buildStartLineTiles(

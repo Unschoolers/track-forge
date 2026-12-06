@@ -11,7 +11,7 @@ import {
   buildStartLineTiles,
 } from '@/phaser/rendering/curbRenderer'
 import { buildEditorGrid } from '@/phaser/rendering/editorRenderer'
-import { buildCrossingPresentation } from '@/phaser/rendering/crossingRenderer'
+import { buildCrossingPresentation, junctionMarkingMask } from '@/phaser/rendering/crossingRenderer'
 import type { TrackPoint } from '@/domain/model'
 import { buildRoadRibbon } from '@/domain/track/trackGeometry'
 import { buildRoadRibbonQuads } from '@/phaser/rendering/roadRibbonRenderer'
@@ -273,11 +273,19 @@ describe('track presentation geometry', () => {
       { x: 120, y: -100, surface: 'street' },
       { x: -120, y: -100, surface: 'street' },
     ]
-    const presentation = buildCrossingPresentation(
-      buildRoadPath(crossingPoints, EMPTY_TERRAIN),
-    )
+    const crossingPath = buildRoadPath(crossingPoints, EMPTY_TERRAIN)
+    const presentation = buildCrossingPresentation(crossingPath)
 
     expect(presentation).toHaveLength(1)
+    const crossing = crossingPath.crossings[0]
+    if (!crossing) throw new Error('Expected junction')
+    const blocked = junctionMarkingMask(crossingPath)
+    const { x, y } = crossing.position
+    expect(blocked({ x: x - 1, y }, { x: x + 1, y }, 2)).toBe(true)
+    // A long segment crossing the junction must be rejected even if neither
+    // endpoint is inside it.
+    expect(blocked({ x: x - 500, y }, { x: x + 500, y }, 2)).toBe(true)
+    expect(blocked({ x: x - 500, y: y + 500 }, { x: x + 500, y: y + 500 }, 2)).toBe(false)
     expect(presentation[0]).toMatchObject({ kind: 'junction' })
     expect(
       presentation[0]?.kind === 'junction'
@@ -300,11 +308,11 @@ describe('track presentation geometry', () => {
         : point,
     )
 
-    expect(
-      buildCrossingPresentation(
-        buildRoadPath(elevatedPoints, EMPTY_TERRAIN),
-      ),
-    ).toEqual([])
+    const elevatedPath = buildRoadPath(elevatedPoints, EMPTY_TERRAIN)
+    expect(buildCrossingPresentation(elevatedPath)).toEqual([])
+    const crossing = elevatedPath.crossings[0]
+    if (!crossing) throw new Error('Expected elevated crossing')
+    expect(junctionMarkingMask(elevatedPath)(crossing.position, crossing.position, 2)).toBe(false)
     expect(
       buildBridgePresentation(
         buildTrackGeometry({
