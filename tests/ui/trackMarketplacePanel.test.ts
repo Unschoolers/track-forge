@@ -116,6 +116,7 @@ it('uses compact icon controls and reveals inline filters only on request', asyn
   expect(refresh.getAttribute('aria-label')).toBe('Refresh circuits')
   expect(refresh.querySelector('svg')).not.toBeNull()
   expect(root.querySelector('[data-action="market-back"]')).toBeNull()
+  await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
   await vi.waitFor(() => expect(filter.disabled).toBe(false))
   filter.click()
   expect(panel?.hidden).toBe(false)
