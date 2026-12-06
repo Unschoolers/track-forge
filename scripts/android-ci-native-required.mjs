@@ -1,17 +1,20 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
+// Offline art tools and their independent workflows are not game runtime inputs.
+const offlineArtPath = /^(?:scripts\/(?:generate-normal-maps|validate-normal-maps|test_normal_maps)\.py|\.github\/workflows\/normal-map-(?:generation|validation)\.yml)$/
+
 // QA code, test fixtures, CI orchestration and documentation do not ship in the application.
 const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
 
 // Only paths known to contain web content, tests, or documentation may skip
 // native verification on PRs. Unknown paths intentionally require it.
 export function requiresNative(paths) {
-  return paths.length === 0 || paths.some((path) => !/^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/.test(path))
+  return paths.length === 0 || paths.some((path) => !offlineArtPath.test(path) && !/^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/.test(path))
 }
 
 export function requiresRelease(paths) {
-  return paths.some(path => !nonProductPath.test(path))
+  return paths.some(path => !offlineArtPath.test(path) && !nonProductPath.test(path))
 }
 
 function changedPaths(baseSha, diff) {
@@ -61,7 +64,7 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
   const release = requiresRelease(paths)
-  return { native: release || paths.some(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path)), release }
+  return { native: release || paths.some(path => !offlineArtPath.test(path) && /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path)), release }
 }
 
 // These scopes replace separate PR workflows. Failed diff detection runs all
