@@ -45,11 +45,11 @@ export function bakeGroundRepeat(environment: TrackEnvironmentId, night: boolean
 
 /** Screen-sized, power-of-two groups of the exact world-aligned repeat.
  * Only cross a band when the repeat would otherwise become too small on screen. */
-export function editorGroundRepeatWindow(view: GroundViewport) {
+export function editorGroundRepeatWindow(view: GroundViewport, repeatSize = GROUND_REPEAT_SIZE) {
   if (![view.centerX, view.centerY, view.width, view.height, view.zoom, view.rotation].every(Number.isFinite) ||
     view.width <= 0 || view.height <= 0 || view.zoom <= 0) return undefined
-  const factor = Math.max(1, 2 ** Math.ceil(Math.log2(MIN_SCREEN_TILE / (GROUND_REPEAT_SIZE * view.zoom))))
-  const size = GROUND_REPEAT_SIZE * factor
+  const factor = Math.max(1, 2 ** Math.ceil(Math.log2(MIN_SCREEN_TILE / (repeatSize * view.zoom))))
+  const size = repeatSize * factor
   const bounds = groundViewportBounds(view)
   const left = Math.floor(bounds.left / size)
   const top = Math.floor(bounds.top / size)
@@ -77,7 +77,7 @@ function bakeMacro(repeat: HTMLCanvasElement, factor: number): HTMLCanvasElement
 
 let nextOverview = 0
 
-/** Editor-only overview pass using ordinary batched images, not a full-screen
+/** World-aligned repeat pass using ordinary batched images, not a full-screen
  * TileSprite shader. Texture preparation happens only on material/band changes;
  * moving within a band only repositions a viewport-bounded sprite pool. */
 export class EditorGroundOverview {
@@ -90,13 +90,13 @@ export class EditorGroundOverview {
 
   constructor(private readonly scene: Phaser.Scene) {}
 
-  render(view: GroundViewport, environment: TrackEnvironmentId, night: boolean, base?: HTMLCanvasElement): void {
-    const window = editorGroundRepeatWindow(view)
+  render(view: GroundViewport, environment: TrackEnvironmentId, night: boolean, base?: HTMLCanvasElement, replacement?: { readonly canvas: HTMLCanvasElement; readonly worldSize: number }): void {
+    const window = editorGroundRepeatWindow(view, replacement?.worldSize)
     if (!window) { this.hide(); return }
-    const material = `${environment}:${night}:${Boolean(base)}`
+    const material = replacement ? `replacement:${night}:${replacement.worldSize}` : `${environment}:${night}:${Boolean(base)}`
     if (material !== this.material) {
       this.destroy()
-      this.repeat = bakeGroundRepeat(environment, night, base)
+      this.repeat = replacement?.canvas ?? bakeGroundRepeat(environment, night, base)
       this.material = material
     }
     if (this.factor !== window.factor) {
