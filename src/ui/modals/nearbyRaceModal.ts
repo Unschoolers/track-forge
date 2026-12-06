@@ -1,3 +1,4 @@
+import { MAX_RACE_LAPS, stepRaceLaps } from '@/domain/race/raceLaps'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
@@ -173,16 +174,20 @@ function renderNearbyHosting({ frame, nearby, snapshot, connections }: NearbyMod
         if (snapshot.configurableLaps != null) {
           const section = element('section', 'setup-section')
           section.append(element('h3', 'setup-label', cup ? 'Cup laps' : 'Laps'))
-          const row = element('div', 'choice-row')
+          const laps = snapshot.configurableLaps
+          const row = element('div', 'setup-lap-stepper')
           row.setAttribute('role', 'group')
           row.setAttribute('aria-label', cup ? 'Cup laps' : 'Race laps')
-          for (const laps of [1, 2, 3] as const) {
-            const selected = snapshot.configurableLaps === laps
-            const choice = button(laps === 1 ? '1 lap' : `${laps} laps`, `nearby-laps-${laps}`,
-              () => nearby.setLaps(laps), `setup-choice${selected ? ' active' : ''}`)
-            choice.setAttribute('aria-pressed', String(selected))
-            row.append(choice)
-          }
+          const fewer = button('−', 'nearby-laps-decrease', () => nearby.setLaps(stepRaceLaps(laps, -1)), 'setup-choice setup-lap-step')
+          fewer.setAttribute('aria-label', 'Fewer laps')
+          fewer.disabled = laps <= 1
+          const more = button('+', 'nearby-laps-increase', () => nearby.setLaps(stepRaceLaps(laps, 1)), 'setup-choice setup-lap-step')
+          more.setAttribute('aria-label', 'More laps')
+          more.disabled = laps >= MAX_RACE_LAPS
+          const value = element('output', 'setup-lap-value', String(laps))
+          value.setAttribute('aria-label', laps === 1 ? '1 lap' : `${laps} laps`)
+          value.setAttribute('aria-live', 'polite')
+          row.append(fewer, value, more)
           section.append(row)
           frame.body.append(section)
         }
