@@ -110,6 +110,21 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('opens Discover from the normal race library and returns there on Back', () => {
+    const { controller } = setup()
+    try {
+      controller.dispatch({ type: 'open-track-library', purpose: 'race' })
+      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'race-library' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
+      controller.dispatch({ type: 'close-overlay' })
+      controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'edit' })
+    } finally { controller.destroy() }
+  })
+
   it('returns Test race to the Creator workshop through Options and Garage', () => {
     const { controller, raceSession } = setup()
     try {

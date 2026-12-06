@@ -40,6 +40,9 @@ export interface ToneSink {
 
 export class BrowserToneSink implements ToneSink {
   private context: AudioContext | undefined
+  private ownsContext = false
+
+  constructor(private readonly getAudio?: () => { context: AudioContext; destination: AudioNode } | undefined) {}
   private output: GainNode | undefined
   private volume = 1
   private engine: OscillatorNode | undefined
@@ -68,7 +71,7 @@ export class BrowserToneSink implements ToneSink {
 
   resume(): void {
     if (this.context && this.context.state !== 'running') {
-      void this.context.resume().catch(() => undefined)
+      void this.context.resume().catch(error => console.error('Could not resume game audio', error))
     }
   }
 
@@ -80,12 +83,19 @@ export class BrowserToneSink implements ToneSink {
   }
 
   unlock(): void {
-    if (this.context || typeof AudioContext === 'undefined') return
-    const context = new AudioContext()
+    if (this.context) return
+    const audio = this.getAudio?.()
+    if (this.getAudio && !audio) {
+      console.error('Phaser Web Audio is unavailable')
+      return
+    }
+    if (!audio && typeof AudioContext === 'undefined') return
+    const context = audio?.context ?? new AudioContext()
+    this.ownsContext = !audio
     this.context = context
     const output = context.createGain()
     output.gain.value = this.volume
-    output.connect(context.destination)
+    output.connect(audio?.destination ?? context.destination)
     this.output = output
     this.resume()
 
@@ -414,7 +424,7 @@ export class BrowserToneSink implements ToneSink {
     this.slip?.stop()
     this.rival?.stop()
     this.output?.disconnect()
-    void this.context?.close()
+    if (this.ownsContext) void this.context?.close()
     this.context = undefined
     this.output = undefined
     this.engine = undefined
