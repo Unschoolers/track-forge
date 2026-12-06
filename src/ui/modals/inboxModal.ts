@@ -1,6 +1,8 @@
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
+import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
+import { formatRaceTime } from '@/ui/format'
 import { racerCardRarity } from '@/domain/progression/racerCards'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
@@ -9,6 +11,9 @@ interface InboxAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
   claim?(id: string, signal: AbortSignal): Promise<void>
+  openChallenge?(id: string, revision: string, signal: AbortSignal): Promise<void>
+  blockChallenge?(id: string, signal: AbortSignal): Promise<void>
+  reportChallenge?(id: string, reason: CommunityReportReason, signal: AbortSignal): Promise<void>
   current(): boolean
   changed(unread: number): void
   navigate(action: InboxAction): void
@@ -19,6 +24,7 @@ function copy(message: InboxMessage): { title: string; description: string; acti
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body }
+    case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
 }
@@ -55,8 +61,9 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (message.readAt === null) heading.append(element('span', 'inbox-unread', 'New'))
       row.append(date, heading, element('p', 'inbox-description', labels.description))
       const actions = element('div', 'inbox-actions')
-      if (labels.action) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       const event = message.event
+      if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
+      if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
       if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
         row.append(element('p', 'inbox-description', event.claimed ? 'Gift claimed · ' + event.sprayCans + ' spray cans' : 'Gift · ' + event.sprayCans + ' spray cans'))
         if (!event.claimed && access.claim) actions.append(button('Claim ' + event.sprayCans + ' spray cans', 'inbox-claim-' + message.id, () => { void claim(message) }))
@@ -68,6 +75,50 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     status.textContent = rows.size ? (unread >= 8 ? '8+ unread' : unread + ' unread') : 'No messages yet.'
     more.hidden = !cursor
     updateControls()
+  }
+
+  function appendSafetyActions(actions: HTMLElement, id: string): void {
+    if (!access.blockChallenge && !access.reportChallenge) return
+    const details = element('details')
+    details.append(element('summary', '', 'Safety options'))
+    if (access.blockChallenge) details.append(button('Block sender', 'inbox-block-' + id, () => { void moderate(id, 'block') }, 'button button-danger'))
+    if (access.reportChallenge) {
+      const reasons = element('select', 'name-input')
+      reasons.setAttribute('aria-label', 'Report reason')
+      for (const [code, label] of COMMUNITY_REPORT_REASONS) {
+        const option = element('option', '', label)
+        option.value = code
+        reasons.append(option)
+      }
+      details.append(reasons, button('Report sender', 'inbox-report-' + id, () => {
+        const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === reasons.value)?.[0]
+        if (reason) void moderate(id, 'report', reason)
+      }))
+    }
+    actions.append(details)
+  }
+
+  async function moderate(id: string, action: 'block' | 'report', reason?: CommunityReportReason): Promise<void> {
+    if (busy || !alive()) return
+    busy = true
+    updateControls()
+    try {
+      if (action === 'block') {
+        if (!access.blockChallenge) throw new Error('Blocking is unavailable.')
+        await access.blockChallenge(id, abort.signal)
+      } else {
+        if (!access.reportChallenge || !reason) throw new Error('Reporting is unavailable.')
+        await access.reportChallenge(id, reason, abort.signal)
+      }
+      if (alive() && action === 'report') status.textContent = 'Report sent.'
+    } catch (error) {
+      if (alive()) {
+        console.error('Challenge safety action failed', error)
+        status.textContent = 'Unable to complete safety action. Retry.'
+      }
+      return
+    } finally { busy = false; updateControls() }
+    if (alive() && action === 'block') await load()
   }
 
   function updateControls(): void {
@@ -145,12 +196,17 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
         access.changed(unread)
         showRows()
       }
-      const action = inboxAction(message.event)
-      if (navigate && alive() && action) access.navigate(action)
+      if (navigate && alive() && message.event.kind === 'track-challenge' && access.openChallenge) {
+        status.textContent = 'Opening challenge…'
+        await access.openChallenge(message.id, message.event.revision, abort.signal)
+      } else {
+        const action = inboxAction(message.event)
+        if (navigate && alive() && action) access.navigate(action)
+      }
     } catch (error) {
       if (alive()) {
         console.error('Inbox acknowledgement failed', error)
-        status.textContent = 'Unable to update message. Refresh to retry.'
+        status.textContent = navigate && message.event.kind === 'track-challenge' ? 'Unable to open challenge. Retry the message.' : 'Unable to update message. Refresh to retry.'
       }
     } finally { busy = false; updateControls() }
   }
