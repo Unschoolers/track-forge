@@ -51,3 +51,9 @@ The shared event catalog is `src/domain/race/weeklyEvents.ts`. Both the game and
 - Keep the classic, curated and automatic regular course pool unchanged unless deliberately designing a versioned new ruleset.
 
 Every registered Cup is automatically available in Feature Lab for placement simulation. New feature types must satisfy the [seasonal contract](admin-dashboard.md#mandatory-seasonal-and-reveal-contracts).
+
+## Owner-only Cup Studio staging
+
+Admin Studio can create a private draft from three exported tracks, an event ID, title, future Monday UTC date, featured car and optional compatible podium skin. The API uses the existing race-readiness validator, validates the compiled schedule, freezes the ordered file bytes, and computes an immutable SHA-256 draft revision. Save requires an explicit confirmation of that exact revision; changes require another preview. Delete requires confirmation. Drafts live in the existing inbox container under the reserved admin-cup-drafts-v1 partition and are accessible only to the configured administrator. No draft is included in production event resolution, and no grants, player records or announcements are written.
+
+This is staging only. Downloading frozen track files allows manual practice through the existing track import and custom Cup UI, but is not proof of completing the exact solo Weekly Cup. Full owner-only in-game testing, test receipts tied to the revision, scheduling/publishing, authoritative remote track resolution, client capability checks, settlement/paint rotation integration and cancellation are subsequent release gates. Do not add a publish endpoint until those are implemented and verified. The initial staging slice does not require a game release. Combined serialized draft size is limited to 1.5 MB to stay within Cosmos item limits. The latest 50 saved drafts are listed.

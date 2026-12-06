@@ -93,3 +93,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-message-preview { padding: .75rem; margin-block: .75rem; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow-wrap: anywhere; }
 .admin-message-preview .admin-kicker { font-size: .7rem; }
 .admin .admin-actions [aria-pressed='true'] { color: var(--tf-accent); }
+
+@media (max-width: 759px) {
+  .admin-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
