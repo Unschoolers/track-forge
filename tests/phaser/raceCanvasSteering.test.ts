@@ -37,6 +37,7 @@ import { RaceSession, type RaceSessionPort } from '@/application/race/raceSessio
 import type { RaceStep } from '@/domain/race/raceEngine'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
+import { buildTrackGeometry } from '@/domain/track/trackGeometry'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import { bindRacePointer } from '@/phaser/input/racePointer'
 
@@ -53,8 +54,10 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
   canvas.width = 2000
   canvas.style.width = '500px'
   document.body.append(canvas)
-  const controller = { snapshot: () => ({ currentTrack: { trees: [] }, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
-  const geometry = { get: () => ({ path: { terrainSurface: {} } }) }
+  const track = { ...createStarterTrack(asTrackId('steering-fixture'), 1), trees: [] }
+  const controller = { snapshot: () => ({ currentTrack: track, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
+  const trackGeometry = buildTrackGeometry(track)
+  const geometry = { get: () => trackGeometry }
   const createGraphics = () => ({ depth: 0, setDepth(depth: number) { this.depth = depth; return this }, setBlendMode() { return this } })
   const camera = {
     width: 320 * pixelRatio,
