@@ -39,6 +39,14 @@ describe('race setup policies', () => {
     expect(prefs.raceLaps).toBe(3)
   })
 
+  it('uses ten laps for circuit races and keeps open routes single-run', () => {
+    for (const raceMode of ['normal', 'ghost', 'boost-practice'] as const) {
+      const preferences = { ...prefs, raceLaps: 10 as const, raceMode }
+      expect(raceSetupFromPreferences(track, preferences, 'day', () => 0).laps).toBe(10)
+      expect(raceSetupFromPreferences({ ...track, routeKind: 'point-to-point' }, preferences, 'day', () => 0).laps).toBe(1)
+    }
+  })
+
   it('snapshots storm weather independently of day/night and retains it on retry', () => {
     const setup = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'thunderstorm')
     expect(setup).toMatchObject({ lighting: 'night', weather: 'thunderstorm' })
