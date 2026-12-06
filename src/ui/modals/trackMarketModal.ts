@@ -39,7 +39,7 @@ function normalizeSearch(value: string): string {
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string) => Promise<void>): HTMLElement {
+  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race') => Promise<void>): HTMLElement {
   const frame = createModalFrame('Discover', 'Community circuits', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -73,7 +73,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const epoch = client.accountEpoch?.()
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === accountId &&
     client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
-  const run = (operation: () => Promise<void>, retainCatalog = false) => {
+  const run = (operation: (refreshCatalog: () => void) => Promise<void>, retainCatalog = false) => {
     if (busy || !current()) return
     busy = true
     status.textContent = 'Connecting…'
@@ -82,12 +82,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (retainCatalog) {
       for (const button of busyButtons) button.setAttribute('aria-disabled', 'true')
     } else render()
-    void operation().catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
+    let redraw = !retainCatalog
+    void operation(() => { redraw = true }).catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
       .finally(() => {
         busy = false
         if (!current()) return
         if (retainCatalog) busyButtons.forEach(button => { if (button.isConnected) button.removeAttribute('aria-disabled') })
-        else render()
+        if (redraw) render()
       })
   }
   const load = async (next?: string) => {
@@ -389,6 +390,32 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     pageLabel.textContent = 'Page ' + (pageIndex + 1)
     renderCards()
   }
+  function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
+    const action = createMenuAction(intent === 'race' ? 'Race' : 'Save to library',
+      (intent === 'race' ? 'market-race-' : 'market-download-') + item.trackId, () => run(async refreshCatalog => {
+        const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
+        if (!current()) throw new Error('Download cancelled because the account or screen changed.')
+        if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
+        if (downloaded.revision !== item.revision) {
+          await load()
+          pageIndex = 0
+          pageStarts = [undefined]
+          frame.body.scrollTop = 0
+          refreshCatalog()
+          status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
+          return
+        }
+        if (intent === 'race') {
+          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race')
+        } else {
+          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
+          if (current()) status.textContent = 'Imported a read-only copy to your library.'
+        }
+      }, true), intent === 'race' ? 'primary' : 'secondary')
+    action.disabled = busy
+    action.setAttribute('aria-label', (intent === 'race' ? 'Race ' : 'Save to library: ') + item.name)
+    return action
+  }
   function renderCards(): void {
     list.replaceChildren()
     for (const item of items) {
@@ -434,16 +461,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
       if (!item.isOwner) {
         actions.append(votes)
-        const download = createMenuAction('Download', 'market-download-' + item.trackId, () => run(async () => {
-          const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
-          if (!current()) throw new Error('Download cancelled because the account or screen changed.')
-          if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
-          await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode)
-          if (!current()) return
-          status.textContent = 'Imported a read-only copy to your library.'
-        }, true))
-        download.disabled = busy
-        actions.append(download)
+        actions.prepend(importAction(item, 'race'), importAction(item, 'save'))
         if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) actions.append(safetyControls(item))
       } else {
         actions.append(element('span', 'market-owned-label', 'Published by you · Score ' + item.score))

@@ -359,16 +359,22 @@ export class AppController {
   }
 
   /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string): Promise<void> {
+  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race'): Promise<void> {
     if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
     const cloud = this.dependencies.cloudProgress
     const sameAccount = (): boolean => {
       const account = cloud?.snapshot()
       return Boolean(account?.userId === owner && account.trackBackupsAllowed && cloud?.accountEpoch?.() === epoch)
     }
-    const result = await this.importSharedTrack(content, () => !this.destroyed && sameAccount() && isCurrent(), undefined, shortCode)
+    const origin = this.state.overlay
+    const race = intent === 'race'
+    const active = () => !this.destroyed && sameAccount() && isCurrent() &&
+      (!race || (this.state.mode === 'home' && origin.type === 'track-market' && this.state.overlay === origin))
+    const result = await this.importSharedTrack(content, active, undefined, shortCode, race)
     if (!result.ok) throw new Error(result.message)
-    if (!this.destroyed && sameAccount() && isCurrent()) this.update({ ...this.state, ...this.librarySnapshot() })
+    if (!active()) return
+    if (race) this.selectTrackForRace(result.track.id)
+    else this.update({ ...this.state, ...this.librarySnapshot() })
   }
 
   async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
@@ -427,11 +433,11 @@ export class AppController {
   }
 
   private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
-    onStart?: () => void, trustedShortCode?: string): Promise<TrackMutationResult> {
+    onStart?: () => void, trustedShortCode?: string, race = false): Promise<TrackMutationResult> {
     await this.waitForImportAvailability()
     if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -446,10 +452,20 @@ export class AppController {
       }
       if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
+      if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
       return await this.library.importShared(track, trustedShortCode)
     } finally {
       finishPersistence()
     }
+  }
+
+  private prepareMarketplaceRace(track: Track, shortCode?: string): Persistence<TrackMutationResult> {
+    if (!track.signedSource) return { ok: false, message: 'A community race requires a signed track.' }
+    const path = this.dependencies.geometry.get(track).path
+    const validation = validateTrack(track, path.totalLength, path)
+    if (!validation.ready) return { ok: false, message: validation.message }
+    const existing = this.library.findMarketplaceCopy(track, shortCode)
+    return existing ? { ok: true, track: existing } : this.library.importShared(track, shortCode)
   }
 
   private importTrack(content: string, keepUi: boolean | (() => boolean) = false): Promise<void> {

@@ -74,6 +74,14 @@ export class TrackLibraryService {
     }
   }
 
+  /** Reuse only the exact verified publication payload; new revisions keep independent records. */
+  findMarketplaceCopy(source: Track, shortCode?: string): Track | undefined {
+    if (!source.signedSource) return undefined
+    return this.dependencies.trackStore.list().find(track => isSharedTrack(track) &&
+      track.shortCode === shortCode && track.signedSource === source.signedSource &&
+      track.signedChallengeSource === source.signedChallengeSource)
+  }
+
   importShared(source: Track, trustedShortCode?: string): Persistence<TrackMutationResult> {
     // The read-only original gets a separate library entry and race records.
     const now = this.dependencies.now()

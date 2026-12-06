@@ -174,6 +174,39 @@ it('normalizes a displayed code search with a leading hash and lowercase letters
   await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', 'A0Z19', {}))
 })
 
+it('offers Race as the primary circuit action and keeps a separate save-only action', async () => {
+  const { root, cloud, importCopy } = browse()
+  const race = 'market-race-' + other.trackId
+  await vi.waitFor(() => expect(control(root, race).disabled).toBe(false))
+  expect(control(root, race).textContent).toBe('Race')
+  expect(control(root, race).classList.contains('tf-menu-action--primary')).toBe(true)
+  expect(control(root, 'market-download-' + other.trackId).textContent).toBe('Save to library')
+  expect(root.querySelector('[data-action="market-race-' + mine.trackId + '"]')).toBeNull()
+  control(root, race).click()
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledWith('downloaded', '123', undefined, expect.any(Function), 'A0Z19', 'race'))
+  expect(cloud.downloadPublicTrack).toHaveBeenCalledOnce()
+})
+
+it.each(['market-race-', 'market-download-'])('refreshes a changed publication before accepting %s', async prefix => {
+  const { root, cloud, importCopy } = browse()
+  const action = prefix + other.trackId
+  await vi.waitFor(() => expect(control(root, action).disabled).toBe(false))
+  const updated = { ...other, revision: 'd'.repeat(64), name: 'Updated Beach', ghostTime: 80 }
+  cloud.downloadPublicTrack.mockResolvedValue({ ...updated, content: 'updated content' })
+  cloud.listPublicTracks.mockResolvedValue({ items: [mine, updated] })
+  control(root, action).click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Circuit updated. Review the refreshed listing'))
+  await vi.waitFor(() => expect(root.textContent).toContain('Updated Beach'))
+  expect(root.textContent).toContain('01:20.000')
+  expect(importCopy).not.toHaveBeenCalled()
+  expect(cloud.listPublicTracks).toHaveBeenCalledTimes(2)
+  expect(control(root, action).disabled).toBe(false)
+  expect(control(root, action).hasAttribute('aria-disabled')).toBe(false)
+  control(root, action).click()
+  await vi.waitFor(() => expect(importCopy).toHaveBeenCalledOnce())
+  expect(importCopy.mock.calls[0]).toContain('updated content')
+})
+
 it('downloads through the existing import path and ignores a late response after close', async () => {
   const { root, cloud, importCopy } = browse()
   const download = 'market-download-' + other.trackId
