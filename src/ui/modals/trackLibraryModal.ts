@@ -338,17 +338,18 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   scopeControls.setAttribute('role', 'group')
   scopeControls.setAttribute('aria-label', 'Filter circuits')
   const scopeButtons = new Map<LibraryScope, HTMLButtonElement>()
-  const addScopeButton = (label: string, scope: LibraryScope) => {
+  const addScopeButton = (label: string, scope: LibraryScope, parent = scopeControls) => {
     const control = button(label, `library-filter-${scope}`, () => {
       view.scope = scope
       view.page = 0
       if (scope === 'all') view.filter = 'all'
       updateScopeButtons()
       updateFavoriteButton()
+      updateDiscoveryToggle()
       onChange()
     }, 'track-library-filter-button')
     scopeButtons.set(scope, control)
-    scopeControls.append(control)
+    parent.append(control)
   }
   const updateScopeButtons = () => scopeButtons.forEach((control, scope) => {
     const selected = view.scope === scope
@@ -357,7 +358,6 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   })
   addScopeButton('All', 'all')
   scopeButtons.get('all')?.setAttribute('aria-label', 'All circuits')
-  if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') addScopeButton('Official', 'official')
   addScopeButton('My tracks', 'mine')
   addScopeButton('Downloaded', 'downloaded')
   const favorites = button('Favorites', 'library-filter-favorites', () => {
@@ -384,7 +384,7 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
   }, 'track-library-search-toggle track-library-discovery-toggle')
   discoveryToggle.setAttribute('aria-controls', discovery.id)
   const updateDiscoveryToggle = () => {
-    const active = Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
+    const active = Number(view.scope === 'official') + Number(view.environment !== 'all') + Number(view.ghostDuration !== 'all') + view.tags.size
     discoveryToggle.setAttribute('aria-expanded', String(!discovery.hidden))
     discoveryToggle.setAttribute('aria-label', active ? `More filters (${active} active)` : 'More filters')
     discoveryToggle.title = discoveryToggle.getAttribute('aria-label') ?? 'More filters'
@@ -394,6 +394,11 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
     view.page = 0
     updateDiscoveryToggle()
     onChange()
+  }
+  if (state.overlay.type === 'track-library' && state.overlay.purpose === 'race') {
+    addScopeButton('Official circuits', 'official', discovery)
+    updateScopeButtons()
+    updateDiscoveryToggle()
   }
   toolbar.append(scopeControls, count, discoveryToggle, searchToggle, search, discovery)
 
