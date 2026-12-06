@@ -4,11 +4,10 @@ import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { GROUND_TILE_SIZE, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
-import { getEnvironmentBitmapArt } from '@/presentation/environments/meadowBitmapArt'
+import { getEnvironmentBitmapArt, getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { applyMaterial } from '@/presentation/surfaceMaterial'
-import { getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
 
 export type GroundTextureManager = Pick<Phaser.Textures.TextureManager, 'exists' | 'addCanvas'>
 
