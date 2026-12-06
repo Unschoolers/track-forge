@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { INBOX_RETENTION_MS, type InboxEvent } from '../../../src/domain/progression/inbox.js'
+import { INBOX_RETENTION_MS, announcementId, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
@@ -15,9 +15,7 @@ export type Announcement = {
   state: 'sending' | 'sent' | 'retracted'; title: string; body: string; sprayCans: number; audience: number; delivered: number
   recipients?: string[]; _etag?: string
 }
-export function announcementId(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
-}
+export { announcementId }
 export function announcementCopy(title: unknown, body: unknown, sprayCans: unknown) {
   if (typeof title !== 'string' || typeof body !== 'string' || !title.trim() || !body.trim() || title.trim().length > 100 || body.trim().length > 1000) throw new HttpError(400, 'Enter a title (100 characters) and message (1000 characters).')
   if (typeof sprayCans !== 'number' || !Number.isInteger(sprayCans) || sprayCans < 0 || sprayCans > 100) throw new HttpError(400, 'Attach between 0 and 100 spray cans.')
@@ -54,7 +52,7 @@ async function createDraft(config: ApiConfig, id: string, title: string, body: s
   const recipients = await activePlayerIds(config, now)
   if (recipients.length > MAX_AUDIENCE) throw new HttpError(409, 'Audience exceeds the current broadcast capacity. No announcement was sent.')
   const row: Announcement = { id, userId: partition, kind: 'admin-announcement', createdAt: now, expiresAt: now + INBOX_RETENTION_MS,
-    ttl: INBOX_RETENTION_MS / 1000, state: 'sending', title, body, sprayCans, recipients, audience: recipients.length, delivered: 0 }
+    ttl: 86400, state: 'sending', title, body, sprayCans, recipients, audience: recipients.length, delivered: 0 }
   try { await withCosmosRetry(() => store(config).items.create(row)) }
   catch (error) { if (!isConflictError(error)) throw error }
   const saved = await get(config, id)
@@ -83,6 +81,7 @@ export async function sendAnnouncement(config: ApiConfig, id: string, title: str
   if (row.state === 'retracted' || row.expiresAt <= now) throw new HttpError(409, 'Announcement has been retracted or expired.')
   if (row.title !== title || row.body !== body || row.sprayCans !== sprayCans) throw new HttpError(409, 'Announcement ID already belongs to different content.')
   if (row.state === 'sent') return publicAnnouncement(row)
+  if (now >= row.createdAt + 86_400_000) throw new HttpError(409, 'Incomplete announcement expired. Start a new one.')
   if (!row.recipients || row.recipients.length > MAX_AUDIENCE) throw new Error('Invalid announcement audience.')
   const batch = row.recipients.slice(0, BATCH)
   let delivered = row.delivered
@@ -92,7 +91,7 @@ export async function sendAnnouncement(config: ApiConfig, id: string, title: str
   }
   const remaining = row.recipients.slice(batch.length)
   const { _etag, recipients: _recipients, ...old } = row
-  const next: Announcement = { ...old, delivered, ttl: ttl(row.expiresAt, now), state: remaining.length ? 'sending' : 'sent', ...(remaining.length ? { recipients: remaining } : {}) }
+  const next: Announcement = { ...old, delivered, ttl: remaining.length ? Math.max(1, Math.ceil((row.createdAt + 86_400_000 - now) / 1000)) : ttl(row.expiresAt, now), state: remaining.length ? 'sending' : 'sent', ...(remaining.length ? { recipients: remaining } : {}) }
   try { await withCosmosRetry(() => address(config, id).replace(next, { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } })) }
   catch (error) {
     if (!isPreconditionFailedError(error)) throw error
