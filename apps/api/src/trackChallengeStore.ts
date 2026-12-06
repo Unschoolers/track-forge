@@ -24,10 +24,6 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
   event: TrackChallengeEvent; payload: CompressedContent }
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 
-export function trackChallengesEnabled(): boolean {
-  return process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
-}
-
 function messageId(sourceId: string, createdAt: number): string {
   return String(createdAt).padStart(13, '0') + ':' + digest(JSON.stringify(['track-challenge', sourceId]))
 }
