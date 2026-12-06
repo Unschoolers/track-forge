@@ -22,6 +22,7 @@ function* prepareRacePresentation(
   environmentId: TrackEnvironmentId,
   night: boolean,
   ground: GroundPreparation | undefined,
+  snow: boolean,
 ): Generator<void, void, void> {
   if (ground) {
     const { textures, width, height } = ground
@@ -45,7 +46,7 @@ function* prepareRacePresentation(
   const lamps = yield* prepareLampPosts(geometry)
   if (night) buildLampLights(lamps)
   if (ground?.atlasTextures) {
-    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId)) {
+    for (const progress of prepareRaceAtlas(ground.atlasTextures, geometry, night, environmentId, snow)) {
       void progress
       yield
     }
@@ -81,9 +82,10 @@ export class RacePresentationPreparation {
     environmentId: TrackEnvironmentId,
     night: boolean,
     ground?: GroundPreparation,
+    snow = false,
   ): () => void {
     this.cancel()
-    const work = prepareRacePresentation(geometry, environmentId, night, ground)
+    const work = prepareRacePresentation(geometry, environmentId, night, ground, snow)
     this.work = work
     this.scheduleSlice()
     return () => {
