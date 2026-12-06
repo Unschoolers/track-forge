@@ -15,6 +15,7 @@ export function createHomeScreen(
     readonly edit: () => void
     readonly race: () => void
     readonly raceAgain: () => void
+    readonly discover?: (() => void) | undefined
     readonly nearby?: (() => void) | undefined
     readonly garage?: () => void
     readonly quests?: () => void
@@ -71,10 +72,9 @@ export function createHomeScreen(
 
   const primaryDock = createMenuDock('Race')
   primaryDock.classList.add('home-primary-dock')
-  primaryDock.append(createMenuAction('Race', 'race', actions.race, 'primary'))
   if (state.raceAgainTrackName) {
     const label = `Race again · ${state.raceAgainTrackName}`
-    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain)
+    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, 'primary')
     raceAgain.setAttribute('aria-label', label)
     raceAgain.replaceChildren(
       element('span', 'home-race-again-label', 'Race again'),
@@ -82,9 +82,11 @@ export function createHomeScreen(
     )
     primaryDock.append(raceAgain)
   }
+  primaryDock.append(createMenuAction('Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
 
   const navigationDock = element('nav', 'home-navigation')
   navigationDock.setAttribute('aria-label', 'Main menu')
+  if (actions.discover) navigationDock.append(createMenuAction('Discover', 'discover', actions.discover))
   if (actions.nearby) navigationDock.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
   if (actions.cup) navigationDock.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
   navigationDock.append(createMenuAction('Track editor', 'editor', actions.edit))

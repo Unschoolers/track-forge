@@ -44,25 +44,29 @@ describe('home screen', () => {
     const raceAgain = vi.fn()
     const edit = vi.fn()
     const nearby = vi.fn()
+    const discover = vi.fn()
     const cup = vi.fn()
     const options = vi.fn()
     const updates = vi.fn()
-    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, cup, options, updates })
+    const screen = createHomeScreen(state, { race, raceAgain, edit, nearby, discover, cup, options, updates })
 
     expect(screen.classList.contains('tf-menu')).toBe(true)
-    expect(screen.querySelector('[aria-label="Race"] [data-action="race"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
+    expect(screen.querySelector('[aria-label="Race"] [data-action="race"]')?.classList.contains('tf-menu-action--secondary')).toBe(true)
+    expect(screen.querySelector('[aria-label="Race"] [data-action="race-again"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
+    expect(screen.querySelector('[aria-label="Race"] > button:first-child')?.getAttribute('data-action')).toBe('race-again')
     const raceAgainAction = screen.querySelector('[aria-label="Race"] [data-action="race-again"]')
     expect(raceAgainAction?.getAttribute('aria-label')).toBe('Race again · City Sprint')
     expect(raceAgainAction?.querySelector('.home-race-again-label')?.textContent).toBe('Race again')
     expect(raceAgainAction?.querySelector('.home-race-again-track')?.textContent).toBe('City Sprint')
     const navigation = screen.querySelector('nav[aria-label="Main menu"]')
-    expect(navigation?.querySelectorAll(':scope > button')).toHaveLength(5)
+    expect(navigation?.querySelectorAll(':scope > button')).toHaveLength(6)
+    expect(navigation?.querySelector('[data-action="discover"]')?.textContent).toBe('Discover')
     expect(navigation?.querySelector('[data-action="nearby"]')?.textContent).toBe('Multiplayer')
     expect(navigation?.closest('[data-material]')).toBeNull()
     expect(screen.querySelectorAll('.tf-menu-dock')).toHaveLength(1)
     expect(screen.textContent).toContain(track.name)
 
-    for (const [action, callback] of Object.entries({ race, 'race-again': raceAgain, editor: edit, nearby, 'arcade-cup': cup, options, 'open-updates': updates })) {
+    for (const [action, callback] of Object.entries({ race, 'race-again': raceAgain, editor: edit, nearby, discover, 'arcade-cup': cup, options, 'open-updates': updates })) {
       screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
       expect(callback).toHaveBeenCalledOnce()
     }
@@ -106,6 +110,8 @@ describe('home screen', () => {
   it('omits optional routes when their actions are unavailable', () => {
     const screen = createHomeScreen({ ...state, raceAgainTrackName: undefined }, { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() })
     expect(screen.querySelector('[data-action="race-again"]')).toBeNull()
+    expect(screen.querySelector('[data-action="race"]')?.classList.contains('tf-menu-action--primary')).toBe(true)
+    expect(screen.querySelector('[data-action="discover"]')).toBeNull()
     expect(screen.querySelector('[data-action="nearby"]')).toBeNull()
     expect(screen.querySelector('[data-action="arcade-cup"]')).toBeNull()
     expect(screen.querySelector('[data-action="open-updates"]')).toBeNull()

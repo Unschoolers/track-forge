@@ -672,8 +672,12 @@ case 'leave-nearby':
     private dispatchNearbySharing(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-track-market':
-              if (this.state.mode === 'home' && this.state.overlay.type === 'nearby' && (!this.dependencies.nearby || this.dependencies.nearby.snapshot().phase === 'idle')) {
-                this.update({ ...this.state, overlay: { type: 'track-market' }, ...this.librarySnapshot(), notice: null })
+              if (this.state.mode === 'home' && (!this.dependencies.nearby || this.dependencies.nearby.snapshot().phase === 'idle')) {
+                const origin = this.state.overlay.type
+                if (origin === 'none' || origin === 'nearby') {
+                  const overlay = origin === 'none' ? { type: 'track-market' as const, returnTo: 'home' as const } : { type: 'track-market' as const }
+                  this.update({ ...this.state, overlay, ...this.librarySnapshot(), notice: null })
+                }
               }
               break
       case 'open-track-publication': {
@@ -1450,7 +1454,7 @@ case 'select-track-for-race':
       return true
     }
     if (overlay.type === 'track-market') {
-      this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
+      this.update({ ...this.state, overlay: { type: overlay.returnTo === 'home' ? 'none' : 'nearby' }, notice: null })
       return true
     }
     if (overlay.type === 'track-publication') {

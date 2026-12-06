@@ -339,6 +339,22 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
+  it('opens Discover directly from home and returns to its actual origin', () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }) } as unknown as CloudProgressPort
+    const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+      controller.dispatch({ type: 'open-nearby' })
+      controller.dispatch({ type: 'open-track-market' })
+      expect(controller.snapshot().overlay.type).toBe('track-market')
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+    } finally { controller.destroy() }
+  })
+
   it('holds the shared import gate during parsing so concurrent native imports cannot overlap or lose the waiter', async () => {
     const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 7 } as unknown as CloudProgressPort
     let nextId = 0
