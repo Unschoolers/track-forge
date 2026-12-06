@@ -1,7 +1,7 @@
 {
-  "sheets": 22,
-  "png_bytes": 4296704,
-  "rgba_bytes": 14254592,
+  "sheets": 23,
+  "png_bytes": 4401570,
+  "rgba_bytes": 15303168,
   "maps": [
     {
       "source": "environments/meadow/ground.webp",
@@ -674,6 +674,114 @@
           "opaque_pixels": 23901,
           "tilt_p50_deg": 7.88,
           "tilt_p95_deg": 10.85
+        }
+      ]
+    },
+    {
+      "source": "weather/snow-piles.webp",
+      "size": [
+        512,
+        512
+      ],
+      "png_bytes": 104866,
+      "rgba_bytes": 1048576,
+      "max_unit_error": 0.00603,
+      "cells": [
+        {
+          "index": 0,
+          "opaque_pixels": 4475,
+          "tilt_p50_deg": 19.1,
+          "tilt_p95_deg": 35.67
+        },
+        {
+          "index": 1,
+          "opaque_pixels": 1443,
+          "tilt_p50_deg": 26.93,
+          "tilt_p95_deg": 37.15
+        },
+        {
+          "index": 2,
+          "opaque_pixels": 4870,
+          "tilt_p50_deg": 17.75,
+          "tilt_p95_deg": 34.9
+        },
+        {
+          "index": 3,
+          "opaque_pixels": 2627,
+          "tilt_p50_deg": 25.93,
+          "tilt_p95_deg": 36.89
+        },
+        {
+          "index": 4,
+          "opaque_pixels": 5876,
+          "tilt_p50_deg": 13.57,
+          "tilt_p95_deg": 33.34
+        },
+        {
+          "index": 5,
+          "opaque_pixels": 3027,
+          "tilt_p50_deg": 23.94,
+          "tilt_p95_deg": 36.34
+        },
+        {
+          "index": 6,
+          "opaque_pixels": 2471,
+          "tilt_p50_deg": 26.71,
+          "tilt_p95_deg": 36.46
+        },
+        {
+          "index": 7,
+          "opaque_pixels": 4999,
+          "tilt_p50_deg": 16.96,
+          "tilt_p95_deg": 34.92
+        },
+        {
+          "index": 8,
+          "opaque_pixels": 1766,
+          "tilt_p50_deg": 28.12,
+          "tilt_p95_deg": 36.76
+        },
+        {
+          "index": 9,
+          "opaque_pixels": 5269,
+          "tilt_p50_deg": 16.16,
+          "tilt_p95_deg": 34.9
+        },
+        {
+          "index": 10,
+          "opaque_pixels": 1689,
+          "tilt_p50_deg": 26.93,
+          "tilt_p95_deg": 36.54
+        },
+        {
+          "index": 11,
+          "opaque_pixels": 2680,
+          "tilt_p50_deg": 25.59,
+          "tilt_p95_deg": 36.07
+        },
+        {
+          "index": 12,
+          "opaque_pixels": 2245,
+          "tilt_p50_deg": 25.74,
+          "tilt_p95_deg": 36.38
+        },
+        {
+          "index": 13,
+          "opaque_pixels": 4717,
+          "tilt_p50_deg": 20.44,
+          "tilt_p95_deg": 34.9
+        },
+        {
+          "index": 14,
+          "opaque_pixels": 2357,
+          "tilt_p50_deg": 23.61,
+          "tilt_p95_deg": 36.11
+        },
+        {
+          "index": 15,
+          "opaque_pixels": 1963,
+          "tilt_p50_deg": 26.36,
+          "tilt_p95_deg": 35.66
         }
       ]
     }
