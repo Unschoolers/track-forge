@@ -50,6 +50,8 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
   let audience: number | undefined
   let busy = false
   let draftId: string | undefined
+  let editing: Announcement | undefined
+  const composerHeading = element('h2', '', 'New announcement')
   const refresh = button('Refresh', 'admin-announcements-refresh', () => { void load() }, 'tf-menu-action')
   const send = button('Send announcement', 'admin-announcements-send', () => { void start() }, 'tf-menu-action tf-menu-action--primary')
   send.disabled = true
@@ -58,17 +60,21 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     node.append(field)
     return node
   }
-  compose.append(element('h2', '', 'New announcement'), audienceLabel,
+  const cancelEdit = button('Cancel edit', 'admin-announcement-cancel-edit', () => { resetComposer(); setBusy(false) }, 'tf-menu-action')
+  cancelEdit.hidden = true
+  compose.append(composerHeading, audienceLabel,
     label('Title', title), label('Message', body), label('Spray cans per player (optional)', cans),
     element('p', 'admin-muted', 'Players receive random cans using the normal rarity rules. Gifts must be claimed in their inbox.'),
-    send, status)
+    send, cancelEdit, status)
   panel.append(compose, refresh, element('h2', '', 'Sent announcements'), history)
 
   function setBusy(value: boolean) {
     busy = value
-    send.disabled = value || (!draftId && (audience === undefined || audience === 0))
+    send.disabled = value || (!editing && !draftId && (audience === undefined || audience === 0))
+    cancelEdit.disabled = value
     refresh.disabled = value
-    title.disabled = body.disabled = cans.disabled = value || Boolean(draftId)
+    title.disabled = body.disabled = value || Boolean(draftId)
+    cans.disabled = value || Boolean(draftId) || Boolean(editing)
     for (const control of history.querySelectorAll('button')) control.disabled = value
   }
   function showRows(items: Announcement[]) {
@@ -80,6 +86,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
         element('p', 'admin-muted', new Date(item.createdAt).toLocaleString() + ' · ' + item.delivered + '/' + item.audience + ' delivered'),
         element('p', 'admin-muted', item.sprayCans + ' spray cans per player · ' + item.state))
       if (item.state === 'sending') row.append(button('Resume sending', 'admin-announcement-resume', () => { void publish(item) }, 'tf-menu-action'))
+      if (item.state === 'sent') row.append(button('Edit title / message', 'admin-announcement-edit', () => beginEdit(item), 'tf-menu-action'))
       row.append(button('Delete for everyone', 'admin-announcement-delete', () => { void retract(item) }, 'tf-menu-action button-danger'))
       history.append(row)
     }
@@ -99,6 +106,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
     finally { setBusy(false) }
   }
   async function start() {
+    if (editing) { await saveEdit(editing); return }
     if (busy || !current() || audience === undefined || !title.value.trim() || !body.value.trim() || !cans.value.trim() || !cans.checkValidity()) {
       status.textContent = 'Enter a title, message and valid attachment quantity.'
       return
@@ -130,6 +138,42 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       if (current()) status.textContent = (error instanceof Error ? error.message : 'Send failed.') + ' Refresh or resume the same announcement; do not create a duplicate.'
     } finally { setBusy(false) }
   }
+  function resetComposer() {
+    editing = undefined
+    composerHeading.textContent = 'New announcement'
+    send.textContent = 'Send announcement'
+    cancelEdit.hidden = true
+    title.value = body.value = ''
+    cans.value = '0'
+  }
+  function beginEdit(item: Announcement) {
+    if (busy || !current()) return
+    if (draftId) { status.textContent = 'Finish or delete the pending broadcast before editing.'; return }
+    if ((editing || title.value.trim() || body.value.trim()) && !window.confirm('Replace your unsaved draft?')) return
+    editing = item
+    title.value = item.title
+    body.value = item.body
+    cans.value = String(item.sprayCans)
+    composerHeading.textContent = 'Edit sent announcement'
+    send.textContent = 'Save changes'
+    cancelEdit.hidden = false
+    status.textContent = 'Only the text changes. Recipients and gifts stay unchanged.'
+    setBusy(false)
+    title.focus()
+  }
+  async function saveEdit(item: Announcement) {
+    if (busy || !current()) return
+    if (!title.value.trim() || !body.value.trim()) { status.textContent = 'Enter a title and message.'; return }
+    setBusy(true)
+    try {
+      decodeRow(await request({ action: 'edit', id: item.id, title: title.value.trim(), body: body.value.trim(), previousTitle: item.title, previousBody: item.body }))
+      if (!current()) return
+      resetComposer()
+      status.textContent = 'Announcement updated for everyone.'
+      await update()
+    } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Edit failed.' }
+    finally { setBusy(false) }
+  }
   async function retract(item: Announcement) {
     if (busy || !current() || !window.confirm('Delete this announcement for all recipients? Unclaimed gifts disappear. Already claimed cans stay in inventories.')) return
     setBusy(true)
@@ -137,6 +181,7 @@ export function createAnnouncementPanel(request: AdminRequest, current: () => bo
       await request({ action: 'retract', id: item.id })
       if (!current()) return
       if (draftId === item.id) draftId = undefined
+      if (editing?.id === item.id) resetComposer()
       status.textContent = 'Announcement deleted.'
       await update()
     } catch (error) { if (current()) status.textContent = error instanceof Error ? error.message : 'Delete failed.' }
