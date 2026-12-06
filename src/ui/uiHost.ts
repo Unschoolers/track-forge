@@ -568,13 +568,17 @@ export class DomUiHost implements UiHost {
     this.captureNearbyLobbyView(state, lobbyTrack)
   }
 
-  private captureTrackLibraryView(state: AppSnapshot): void {
-    const returningThroughSetup = state.mode === 'home' && (
+  private returningThroughRaceSetup(state: AppSnapshot): boolean {
+    return state.mode === 'home' && (
       state.overlay.type === 'race-setup' ||
       ((state.overlay.type === 'options' || state.overlay.type === 'garage') && state.overlay.returnTo === 'race-setup') ||
       (state.overlay.type === 'player-name' && state.overlay.returnTo?.returnTo === 'race-setup') ||
       (state.overlay.type === 'track-library' && this.previousOverlayType === 'race-setup')
     )
+  }
+
+  private captureTrackLibraryView(state: AppSnapshot): void {
+    const returningThroughSetup = this.returningThroughRaceSetup(state)
     const returningThroughShare = ((state.overlay.type === 'track-share' || state.overlay.type === 'track-publication') && state.overlay.returnTo.type === 'track-library') ||
       (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
       (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'track-publication' || this.previousOverlayType === 'nearby'))
