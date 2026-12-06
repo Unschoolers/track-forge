@@ -3,6 +3,7 @@ import { accountDeletionEnabled } from './accountDeletionStore.js'
 import './deviceSessionRoutes.js'
 import './playerNameRoutes.js'
 import './recordRoutes.js'
+import { rankedSubmissionEnabled } from './publicRankedRoutes.js'
 import './cupLeaderboardRoutes.js'
 import './rewardRoutes.js'
 import './inboxRoutes.js'
@@ -80,7 +81,7 @@ export function handler(action: Action) {
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
         ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),
-        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
+        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
