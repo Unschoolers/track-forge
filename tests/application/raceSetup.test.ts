@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { Preferences } from '@/application/ports/storage'
-import { raceSetupFromPreferences, withFreshStartGrid } from '@/application/race/raceSetup'
+import { raceSetupFromPreferences, retuneRaceSetup, withFreshStartGrid } from '@/application/race/raceSetup'
 
 const track = createStarterTrack(asTrackId('race-setup'), 1)
 const prefs: Preferences = {
@@ -13,6 +13,14 @@ const prefs: Preferences = {
 }
 
 describe('race setup policies', () => {
+  it('changes only the actual race car tuning and removes a stale override after a factory reset', () => {
+    const original = raceSetupFromPreferences(track, prefs, 'night', () => 0, 'snowstorm')
+    const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
+    const tuned = retuneRaceSetup(original, { ...prefs, car: 'red', playerBuilds: builds })
+    expect(tuned).toEqual({ ...original, playerTuning: createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation: builds.green }) })
+    expect(retuneRaceSetup(tuned, { ...prefs, playerBuilds: DEFAULT_PLAYER_BUILDS })).toEqual(original)
+  })
+
   it('applies a changed allocation to ranked solo modes and snapshots the selected car', () => {
     const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
     const changed = { ...prefs, playerBuilds: builds }

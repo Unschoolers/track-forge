@@ -1,7 +1,7 @@
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { Preferences } from '@/application/ports/storage'
-import type { RaceSetup } from '@/application/race/raceSession'
+import type { RaceSetup, RaceSessionSnapshot } from '@/application/race/raceSession'
 import { randomGridPositions } from '@/domain/race/startGrid'
 import { DRIFT_BOOST_V1_RULES } from '@/domain/race/driftBoost'
 import type { LightingMode, Track } from '@/domain/model'
@@ -38,4 +38,18 @@ export function raceSetupFromPreferences(
     ...(weather !== DEFAULT_WEATHER ? { weather } : {}),
     ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),
   }, random)
+}
+
+/** Only completed ordinary solo sessions can enter the post-race tuning loop. */
+export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): boolean {
+  return Boolean(race?.track && race.setup && race.result && !race.result.featureLab &&
+    !race.setup.previewSkin && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
+}
+
+/** Retry the exact same event, replacing only the player's tuning. Factory resets remove the old override. */
+export function retuneRaceSetup(setup: RaceSetup, preferences: Preferences): RaceSetup {
+  const next = { ...setup }
+  delete next.playerTuning
+  const tuning = playerTuningForBuild(setup.car, preferences.playerBuilds?.[setup.car])
+  return tuning ? { ...next, playerTuning: tuning } : next
 }

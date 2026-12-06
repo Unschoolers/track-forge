@@ -40,7 +40,7 @@ import {
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { gridPositionsForPlayer } from '@/domain/race/startGrid'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
-import { raceSetupFromPreferences, withFreshStartGrid } from '@/application/race/raceSetup'
+import { garageRematchAvailable, raceSetupFromPreferences, retuneRaceSetup, withFreshStartGrid } from '@/application/race/raceSetup'
 import {
   TrackLibraryService,
   type TrackMutationResult,
@@ -294,6 +294,7 @@ export class AppController {
 
   private isRaceResultAlreadyPresented(): boolean {
     return this.state.overlay.type === 'results' ||
+      (this.state.overlay.type === 'garage' && this.state.overlay.returnTo === 'results') ||
       (this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results')
   }
 
@@ -518,6 +519,10 @@ export class AppController {
     private dispatchGarage(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-garage':
+        if (command.returnTo === 'results') {
+          this.openResultsGarage()
+          break
+        }
         if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
             (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
           this.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo }, notice: null })
@@ -527,11 +532,19 @@ export class AppController {
 case 'save-player-builds': {
         const overlay = this.state.overlay
         if (overlay.type !== 'garage') break
+        if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
+          this.update({ ...this.state, notice: 'The previous race is no longer available.' })
+          break
+        }
         const builds = createPlayerBuilds(command.builds)
         const preferences = { ...this.state.preferences, playerBuilds: builds }
         if (!this.dependencies.preferencesStore.save(preferences)) {
           this.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },
             notice: 'Garage builds could not be saved. Try again.' })
+          break
+        }
+        if (overlay.returnTo === 'results') {
+          this.startGarageRematch(preferences)
           break
         }
         this.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
@@ -565,6 +578,25 @@ case 'select-cloud-outfit':
         return false
     }
     return true
+  }
+
+  private openResultsGarage(): void {
+    if (this.state.mode !== 'race' || this.state.overlay.type !== 'results' || this.state.cup || this.beforeNearbyTrack !== undefined) return
+    const race = this.dependencies.raceSession.snapshot()
+    if (!garageRematchAvailable(race) || !race.setup) return
+    this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'results', car: race.setup.car }, notice: null })
+    this.refreshCloudGameplay()
+  }
+
+  private startGarageRematch(preferences: Preferences): void {
+    const race = this.dependencies.raceSession.snapshot()
+    if (!race.track || !race.setup) {
+      this.update({ ...this.state, preferences, notice: 'The previous race is no longer available.' })
+      return
+    }
+    this.dependencies.raceSession.start(race.track, retuneRaceSetup(race.setup, preferences))
+    this.rememberRace()
+    this.update({ ...this.state, preferences, paused: false, newTimeMedal: null, overlay: { type: 'none' }, notice: null })
   }
 
   private dispatchQuests(command: AppCommand): boolean {
@@ -1445,7 +1477,7 @@ case 'select-track-for-race':
 
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'garage') {
-      const next = overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
+      const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
       this.update({ ...this.state, overlay: next, notice: null })
       return true
     }

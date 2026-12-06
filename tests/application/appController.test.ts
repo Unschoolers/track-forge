@@ -5,7 +5,7 @@ import { CloudHttpError } from '@/application/progression/cloudHttp'
 import { CloudProgressClient, type CloudProgressPort, type CupMutationResult } from '@/application/progression/cloudProgress'
 import { createPaintInventory, selectCarPaint, paintTotal } from '@/domain/progression/carPaint'
 import { weeklyCup } from '@/domain/race/cupLeaderboard'
-import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/playerStatAllocation'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, createSoloWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
@@ -110,6 +110,31 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
 }
 
 describe('AppController', () => {
+  it('opens tuning for the previous race and only rematches after successfully saving the updated build', () => {
+    const { controller, raceSession, preferencesStore } = setup(undefined, true)
+    try {
+      controller.dispatch({ type: 'start-race' })
+      const before = raceSession.snapshot().setup!
+      raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
+      raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
+      expect(controller.snapshot().overlay.type).toBe('results')
+      controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'results', car: before.car })
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay.type).toBe('results')
+      controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+      const builds = { ...DEFAULT_PLAYER_BUILDS, [before.car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[before.car], 'braking', 'handling') }
+      vi.mocked(preferencesStore.save).mockReturnValueOnce(false)
+      controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
+      expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'results', draft: builds })
+      expect(raceSession.snapshot().result).not.toBeNull()
+      controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' }, preferences: { playerBuilds: builds } })
+      expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v2', allocation: builds[before.car] } })
+      expect(raceSession.snapshot().result).toBeNull()
+    } finally { controller.destroy() }
+  })
+
   it('creates a draft without persisting and asks for name and tags only at the first save', () => {
     const { controller, trackStore } = setup()
     controller.dispatch({ type: 'open-track-library', purpose: 'edit' })

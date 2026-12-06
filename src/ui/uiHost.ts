@@ -55,6 +55,7 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { createQuestToast, createToast } from '@/ui/toast'
 import type { RaceSessionPort } from '@/application/race/raceSession'
+import { garageRematchAvailable } from '@/application/race/raceSetup'
 import type { RaceControlsPort } from '@/application/ports/input'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
 import { updateStandings } from '@/ui/components/scoreboard'
@@ -768,7 +769,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor)
+    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, overlay.returnTo === 'results')
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay
@@ -954,6 +955,8 @@ export class DomUiHost implements UiHost {
       changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
       edit: () => this.controller.dispatch({ type: 'open-editor' }),
       home: () => this.controller.dispatch({ type: 'go-home' }),
+      garage: !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
+        ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {

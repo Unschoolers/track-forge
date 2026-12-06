@@ -10,6 +10,19 @@ import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 describe('garage modal', () => {
+  it('offers Save & race again in the post-race Garage and retains allocation validation', () => {
+    const save = vi.fn()
+    const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save }, null, undefined, false, undefined, true)
+    const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+    expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
+    expect(control('garage-save').textContent).toBe('Save & race again')
+    control('garage-minus-braking').click()
+    expect(control('garage-save').disabled).toBe(true)
+    control('garage-plus-speed').click()
+    control('garage-save').click()
+    expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 10, braking: 6 } }, 'red')
+  })
+
   it('lets the player choose a neon color and saves it on Done', () => {
     const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
