@@ -9,8 +9,6 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { HttpError } from './http.js'
 import { readProgress } from './repository.js'
 
-export const inboxEnabled = () => process.env.TRACKFORGE_INBOX_ENABLED === 'true'
-
 type Event = { event: InboxEvent; createdAt: number; sourceId: string }
 type StoredMessage = InboxMessage & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
 
