@@ -1148,6 +1148,11 @@ case 'select-track-for-race':
 
   private dispatchNavigation(command: AppCommand): boolean {
     switch (command.type) {
+      case 'open-inbox':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
+          this.update({ ...this.state, overlay: { type: 'inbox' }, notice: null })
+        }
+        break
       case 'open-app-exit':
               if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
                 this.update({ ...this.state, overlay: { type: 'app-exit' }, notice: null })
