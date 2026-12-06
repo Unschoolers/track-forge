@@ -9,7 +9,7 @@ import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
 import { registeredPlayerName } from './playerNames.js'
-import { challengeFriend, friendsEnabled, requireAcceptedFriend } from './friendService.js'
+import { challengeFriend, requireAcceptedFriend } from './friendService.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { prepareTrackChallenge } from './trackChallengeContent.js'
@@ -25,7 +25,7 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 
 export function trackChallengesEnabled(): boolean {
-  return friendsEnabled() && process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
+  return process.env.TRACKFORGE_TRACK_CHALLENGES_ENABLED === 'true'
 }
 
 function messageId(sourceId: string, createdAt: number): string {
