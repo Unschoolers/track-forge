@@ -155,6 +155,10 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
     const hint = await page.locator('.touch-steer-hint').boundingBox()
     expect(wheelBounds).not.toBeNull()
     expect(hint).not.toBeNull()
+    expect(wheelBounds.width).toBeGreaterThanOrEqual(120)
+    expect(wheelBounds.height).toBeCloseTo(wheelBounds.width)
+    expect(wheelBounds.x).toBeGreaterThanOrEqual(canvas.x)
+    expect(wheelBounds.x + wheelBounds.width).toBeLessThanOrEqual(canvas.x + canvas.width)
     expect(wheelBounds.y + wheelBounds.height + 32).toBeLessThan(hint.y)
     await expect(wheel).toHaveCSS('pointer-events', 'none')
     const y = canvas.y + canvas.height * 0.52
