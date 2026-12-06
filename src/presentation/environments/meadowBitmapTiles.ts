@@ -4,7 +4,7 @@ import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from './groundTexture'
 import { buildRoadRibbonQuads, type RoadRibbonQuad } from './roadRibbonQuads'
-import { createArtCanvas, getEnvironmentBitmapArt, getSnowDepositArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
+import { createArtCanvas, getEnvironmentBitmapArt, getSnowMaterialArt, type EnvironmentBitmapArt } from './meadowBitmapArt'
 import { buildTerrainComponents, mapTerrainComponent, tileTerrainComponent, type TerrainTriangle } from '@/phaser/rendering/terrainTopology'
 import { buildTerrainPresentation, type RegionalTerrainMeshCache } from '@/phaser/rendering/terrainMesh'
 import { paintHarborOilSlicks } from './harborOilSlicks'
@@ -555,7 +555,7 @@ function paintHillSnow(context: CanvasRenderingContext2D, tile: GroundTile, nigh
   try {
     context.globalAlpha *= opacity
     applyMaterial(context, 'snow', { x: tile.x * TILE, y: tile.y * TILE, width: TILE, height: TILE }, {
-      night, surface: 'ground', snowImage: getSnowDepositArt(), seed: Math.imul(tile.x, 73856093) ^ Math.imul(tile.y, 19349663),
+      night, surface: 'ground', ...getSnowMaterialArt(), seed: Math.imul(tile.x, 73856093) ^ Math.imul(tile.y, 19349663),
     })
   } finally { context.restore() }
 }
