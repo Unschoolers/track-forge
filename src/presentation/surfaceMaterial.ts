@@ -23,6 +23,7 @@ export interface MaterialOptions {
   readonly seed?: number
   readonly snowTransform?: SnowDepositTransform
   readonly snowImage?: CanvasImageSource
+  readonly snowLitImage?: (rotation: number, surface: MaterialOptions['surface']) => CanvasImageSource
 }
 
 export interface MaterialPatch {
@@ -195,7 +196,9 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     context.rotate(patch.angle)
     context.globalAlpha *= patch.opacity * (options.night ? .7 : 1) * (ground ? 1 : road ? .85 : 1)
     const radius = Math.sqrt(patch.radiusX * patch.radiusY) * (road ? .85 : 1)
-    context.drawImage(options.snowImage, x, y, cellSize, cellSize, -radius, -radius, radius * 2, radius * 2)
+    const image = !options.night && options.snowLitImage
+      ? options.snowLitImage(patch.angle + (transform?.angle ?? 0), options.surface) : options.snowImage
+    context.drawImage(image, x, y, cellSize, cellSize, -radius, -radius, radius * 2, radius * 2)
     context.restore()
   }
 }
