@@ -149,11 +149,12 @@ export function createRaceSetupModal(
   }, 'tf-menu-action')
   rankedEntry.append(element('h3', 'setup-label', 'Global competition'), rankedHint, rankedStart)
   rankedEntry.hidden = true
-  frame.body.append(rankedEntry)
   function syncRankedEntry(): void {
     const available = Boolean(state.rankedSetupAvailable && actions.startRanked)
     const issuing = state.rankedRun?.kind === 'issuing'
     rankedEntry.hidden = !available
+    if (available && !rankedEntry.parentElement) frame.body.append(rankedEntry)
+    if (!available) rankedEntry.remove()
     rankedStart.disabled = !available || issuing
     start.disabled = available && issuing
     rankedHint.textContent = issuing ? 'Requesting a ranked session…'
