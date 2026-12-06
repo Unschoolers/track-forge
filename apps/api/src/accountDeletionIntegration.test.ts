@@ -78,7 +78,8 @@ function setup() {
       query: (spec: { query: string; parameters: { name: string; value: unknown }[] }, options: { partitionKey?: string; maxItemCount?: number } = {}) => {
         const params = Object.fromEntries(spec.parameters.map(p => [p.name, p.value]))
         let items = [...rows[name].values()].filter(row => !options.partitionKey || row[fields[name]] === options.partitionKey)
-        if (spec.query.includes('c.nextAttempt')) items = items.filter(row => row.kind === params['@kind'] && Number(row.nextAttempt) <= Number(params['@now']))
+        if (spec.query.includes('ARRAY_CONTAINS(c.members, @member)')) items = items.filter(row => row.kind === 'announcement-audience' && Array.isArray(row.members) && row.members.includes(params['@member']))
+        else if (spec.query.includes('c.nextAttempt')) items = items.filter(row => row.kind === params['@kind'] && Number(row.nextAttempt) <= Number(params['@now']))
           .sort((a, b) => Number(a.nextAttempt) - Number(b.nextAttempt)).slice(0, 4)
         else if (spec.query.includes('NOT IS_DEFINED')) items = items.filter(row => row.kind === params['@kind'] && (row.userId === undefined || row.userId === params['@user']))
         else if (params['@registry']) items = items.filter(row => row.userId === params['@registry'] && row.owner === params['@user'])
