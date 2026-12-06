@@ -13,6 +13,11 @@ describe('last race storage', () => {
     const race = { trackId: asTrackId('saved'), course: 'v2:123', setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2, mode: 'ghost' as const, lighting: 'night' as const } }
     expect(store.save(race)).toBe(true)
     expect(store.load()).toEqual(race)
+    const longRace = { ...race, setup: { ...race.setup, laps: 10 } }
+    expect(store.save(longRace)).toBe(true)
+    expect(store.load()).toEqual(longRace)
+    data.set(STORAGE_KEYS.lastRace, JSON.stringify({ ...race, setup: { ...race.setup, laps: 11 } }))
+    expect(store.load()).toBeNull()
     data.set(STORAGE_KEYS.lastRace, '{broken')
     expect(store.load()).toBeNull()
   })
