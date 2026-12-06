@@ -42,14 +42,15 @@
 .home-header-actions > .tf-menu-action { min-height: 44px; padding: .4rem .65rem; font-size: .78rem; }
 .home-header-actions [data-action='open-updates'] { color: #ffd1b6; }
 .home-quest-shortcut { position: relative; flex: none; }
-.home-quest-shortcut .tf-menu-icon-action {
+.home-header-actions .tf-menu-icon-action {
   width: 48px;
   height: 48px;
   padding: 0;
   border-radius: 50%;
   color: var(--tf-ink);
 }
-.home-quest-shortcut svg { width: 24px; height: 24px; }
+.home-header-actions .tf-menu-icon-action svg { width: 24px; height: 24px; }
+.home-cup-resume { display: grid; gap: .15rem; min-height: 48px; }
 .home-quest-badge {
   position: absolute;
   z-index: 3;
@@ -138,13 +139,6 @@
 .home-race-again-label { font-size: .9rem; }
 .home-race-again-track { font-size: .74rem; font-weight: 500; color: inherit; }
 .home-play { display: grid; gap: .4rem; min-width: 0; }
-.home-section-title {
-  margin: 0;
-  font: 750 .78rem/1.3 var(--home-mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: #e5ebf0;
-}
 .home-play-modes,
 .home-navigation {
   display: grid;

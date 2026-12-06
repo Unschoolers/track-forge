@@ -79,18 +79,24 @@ describe('home screen', () => {
     }
   })
 
-  it('promotes a saved Cup without hiding Race or Race Again', () => {
+  it('names unfinished Cups and keeps racing primary; completed Cups do not offer Resume', () => {
     const resumeCup = vi.fn()
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), resumeCup }
-    const screen = createHomeScreen({ ...state, cupProgress: { checkpoint: createCup(), bestPlacement: null, lineup: [track.id] } }, actions)
-    const primary = screen.querySelectorAll<HTMLButtonElement>('.tf-menu-action--primary')
-    expect(primary).toHaveLength(1)
-    expect(primary[0]?.dataset.action).toBe('resume-cup')
-    primary[0]?.click()
+    const checkpoint = createCup()
+    const render = (cup: typeof checkpoint) => createHomeScreen({ ...state, cupProgress: { checkpoint: cup, bestPlacement: null } }, actions)
+    const screen = render(checkpoint)
+    expect(screen.querySelector('[data-action="resume-cup"]')?.getAttribute('aria-label')).toBe('Resume Classic Cup · 0/4 races complete')
+    expect(screen.querySelector('.tf-menu-action--primary')?.getAttribute('data-action')).toBe('race-again')
+    screen.querySelector<HTMLButtonElement>('[data-action="resume-cup"]')?.click()
     expect(resumeCup).toHaveBeenCalledOnce()
-    expect(screen.querySelector('[data-action="race"]')).not.toBeNull()
-    expect(screen.querySelector('[data-action="race-again"]')).not.toBeNull()
+    const complete = { ...checkpoint, index: 3, rounds: [[], [], [], []] }
+    expect(render(complete).querySelector('[data-action="resume-cup"]')).toBeNull()
+    expect(render(createCup('blue', 'normal', [track.id])).querySelector('[data-action="resume-cup"]')?.getAttribute('aria-label')).toContain('Custom Cup')
     expect(createHomeScreen(state, actions).querySelector('[data-action="resume-cup"]')).toBeNull()
+    expect(screen.querySelector('.home-section-title')).toBeNull()
+    expect(screen.querySelector('[data-action="options"]')?.textContent).toBe('')
+    expect(screen.querySelector('[data-action="options"] svg')).not.toBeNull()
+    expect(screen.querySelector('[data-action="options"]')?.getAttribute('aria-label')).toBe('Options')
   })
 
   it('shows a header trophy only for available quests and marks unredeemed daily or weekly rewards', () => {

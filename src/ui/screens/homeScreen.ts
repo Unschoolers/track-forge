@@ -1,6 +1,6 @@
 import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
-import { cupTrackIds, cupRoundCount } from '@/application/race/circuitCup'
+import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
 import { OFFICIAL_CIRCUITS, OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { AppSnapshot } from '@/application/appState'
@@ -56,7 +56,7 @@ export function createHomeScreen(
   if (actions.quests && state.quests) {
     shortcuts.append(createQuestShortcut(pendingQuestRewards(state.quests.ledger), actions.quests))
   }
-  shortcuts.append(createMenuAction('Options', 'options', actions.options))
+  shortcuts.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
   if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
   header.append(shortcuts)
 
@@ -84,13 +84,9 @@ export function createHomeScreen(
 function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
   const primaryDock = createMenuDock('Race')
   primaryDock.classList.add('home-primary-dock')
-  const resume = state.cupProgress?.checkpoint ? actions.resumeCup : undefined
-  if (resume) {
-    primaryDock.append(createMenuAction('Resume Cup', 'resume-cup', resume, 'primary'))
-  }
   if (state.raceAgainTrackName) {
     const label = `Race again · ${state.raceAgainTrackName}`
-    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, resume ? 'secondary' : 'primary')
+    const raceAgain = createMenuAction(label, 'race-again', actions.raceAgain, 'primary')
     raceAgain.setAttribute('aria-label', label)
     raceAgain.replaceChildren(
       element('span', 'home-race-again-label', 'Race again'),
@@ -98,16 +94,26 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
     )
     primaryDock.append(raceAgain)
   }
-  primaryDock.append(createMenuAction('Race', 'race', actions.race, resume || state.raceAgainTrackName ? 'secondary' : 'primary'))
+  primaryDock.append(createMenuAction('Race', 'race', actions.race, state.raceAgainTrackName ? 'secondary' : 'primary'))
 
   // Layout-only grouping of compact controls. The individual actions own their lenses.
   const play = createUiSurface('section', 'home-play', 'dense')
   play.setAttribute('aria-label', 'Play')
-  play.append(element('h2', 'home-section-title', 'Play'), primaryDock)
+  play.append(primaryDock)
   const modes = element('div', 'home-play-modes')
   if (actions.cup) modes.append(createMenuAction('Cup', 'arcade-cup', actions.cup))
   if (actions.nearby) modes.append(createMenuAction('Multiplayer', 'nearby', actions.nearby))
   if (modes.childElementCount) play.append(modes)
+  const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
+  if (checkpoint && actions.resumeCup) {
+    const name = cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)
+    const progress = `${checkpoint.rounds.length}/${cupRoundCount(checkpoint)} races complete`
+    const resume = createMenuAction(`Resume ${name} · ${progress}`, 'resume-cup', actions.resumeCup)
+    resume.classList.add('home-cup-resume')
+    resume.setAttribute('aria-label', `Resume ${name} · ${progress}`)
+    resume.replaceChildren(element('span', '', `Resume ${name}`), element('span', 'home-race-again-track', progress))
+    play.append(resume)
+  }
 
   const navigationDock = element('nav', 'home-navigation')
   navigationDock.setAttribute('aria-label', 'Main menu')
@@ -119,28 +125,26 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
 
 function appendHomeProgress(details: HTMLElement, state: AppSnapshot): void {
   if (state.cupProgress?.bestPlacement) details.append(element('p', 'home-track-progress', `Best Cup placement: ${state.cupProgress.bestPlacement}`))
-  const checkpoint = state.cupProgress?.checkpoint
+  const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
   if (checkpoint) {
     const nextIndex = Math.min(checkpoint.index + (checkpoint.rounds.length > checkpoint.index ? 1 : 0), cupRoundCount(checkpoint) - 1)
     const id = cupTrackIds(checkpoint)[nextIndex]
     const next = [...state.tracks, ...OFFICIAL_COURSES.map(({ track: course }) => course)].find(candidate => candidate.id === id)
-    details.append(element('p', 'home-track-progress', checkpoint.rounds.length === cupRoundCount(checkpoint) ? 'Cup standings ready' : `Next Cup round: ${next?.name ?? 'Track unavailable'}`))
+    details.append(element('p', 'home-track-progress', `Next ${cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)} round: ${next?.name ?? 'Track unavailable'}`))
   } else {
     const circuit = OFFICIAL_CIRCUITS.map(({ track: course }) => ({ track: course, next: nextMedalTarget(course, timeMedal(course, state.scoresByTrack[course.id] ?? [])) })).find(({ next: target }) => target)
     if (circuit?.next) details.append(element('p', 'home-track-progress', `Next target: ${circuit.track.name} · ${circuit.next.tier.toUpperCase()} ${formatRaceTime(circuit.next.time)}`))
   }
 }
 
-function createQuestShortcut(ready: number, open: () => void): HTMLElement {
-  const shortcut = element('div', 'home-quest-shortcut')
-  const action = createMenuAction('Quests', 'quests', open)
+function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string, viewBox = '0 0 24 24'): HTMLButtonElement {
+  const action = createMenuAction(label, actionId, invoke)
   action.classList.add('tf-menu-icon-action')
-  const label = ready > 0 ? `Quests · ${ready} reward${ready === 1 ? '' : 's'} ready to redeem` : 'Quests'
   action.setAttribute('aria-label', label)
   action.title = label
   const ns = 'http://www.w3.org/2000/svg'
   const icon = document.createElementNS(ns, 'svg')
-  icon.setAttribute('viewBox', '0 0 24 24')
+  icon.setAttribute('viewBox', viewBox)
   icon.setAttribute('aria-hidden', 'true')
   icon.setAttribute('fill', 'none')
   icon.setAttribute('stroke', 'currentColor')
@@ -148,9 +152,16 @@ function createQuestShortcut(ready: number, open: () => void): HTMLElement {
   icon.setAttribute('stroke-linecap', 'round')
   icon.setAttribute('stroke-linejoin', 'round')
   const path = document.createElementNS(ns, 'path')
-  path.setAttribute('d', 'M8 21h8 M12 17v4 M7 4h10v7a5 5 0 0 1-10 0V4Z M7 6H3v2a4 4 0 0 0 4 4 M17 6h4v2a4 4 0 0 1-4 4')
+  path.setAttribute('d', iconPath)
   icon.append(path)
   action.replaceChildren(icon)
+  return action
+}
+
+function createQuestShortcut(ready: number, open: () => void): HTMLElement {
+  const shortcut = element('div', 'home-quest-shortcut')
+  const label = ready > 0 ? `Quests · ${ready} reward${ready === 1 ? '' : 's'} ready to redeem` : 'Quests'
+  const action = createHeaderIcon(label, 'quests', open, 'M8 21h8 M12 17v4 M7 4h10v7a5 5 0 0 1-10 0V4Z M7 6H3v2a4 4 0 0 0 4 4 M17 6h4v2a4 4 0 0 1-4 4')
   shortcut.append(action)
   if (ready > 0) {
     const badge = element('span', 'home-quest-badge', '!')
