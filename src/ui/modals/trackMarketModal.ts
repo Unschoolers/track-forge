@@ -1,3 +1,4 @@
+import type { Friend } from '@/domain/progression/friends'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, PublicTrackFilters, PublicTrackListing, PublicTrackSort, PublicTrackVote } from '@/application/progression/cloudProgress'
@@ -40,7 +41,7 @@ function normalizeSearch(value: string): string {
 }
 
 export function createTrackMarketModal(client: CloudProgressPort | undefined, close: () => void,
-  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication) => Promise<void>): HTMLElement {
+  importCopy: (content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication) => Promise<void>, challengeCreator?: (friend: Friend) => void): HTMLElement {
   const frame = createModalFrame('Discover', 'Community circuits', close,
     'track-library-modal track-market-modal')
   const owner = client?.snapshot()?.userId
@@ -68,6 +69,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   let pageStarts: (string | undefined)[] = [undefined]
   let safetyItem: string | undefined
   let reportKind: CommunityReportKind | undefined
+  let moderationExpanded = false
+  let creatorFriend: Friend | null | undefined
+  const canUseFriends = () => marketClient.snapshot()?.friendsAllowed === true && Boolean(marketClient.creatorFriend && marketClient.actOnFriend)
   let blockedCreators: readonly BlockedCreator[] | undefined
   const blockedPanel = createUiSurface('section', 'market-safety-panel')
   blockedPanel.setAttribute('aria-label', 'Blocked creators')
@@ -300,20 +304,67 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     safety.append(element('summary', 'market-community-summary', 'Community safety'), manageBlocked, blockedPanel)
     frame.body.append(safety)
   }
+  function creatorActions(item: PublicTrackListing, group: HTMLElement): void {
+    if (canUseFriends()) {
+      const friend = creatorFriend
+      const label = friend === undefined ? 'Check friendship' : friend === null ? 'Add friend' :
+        friend.state === 'incoming' ? 'Accept request' : friend.state === 'outgoing' ? 'Request sent' : 'Already friends'
+      const action = createMenuAction(label, 'market-friend-' + item.trackId, () => run(async () => {
+        if (friend?.state === 'incoming') await marketClient.actOnFriend!(friend.id, 'accept')
+        creatorFriend = await marketClient.creatorFriend!(item.trackId, friend === null)
+        status.textContent = creatorFriend?.state === 'outgoing' ? 'Friend request sent.' : ''
+      }))
+      action.disabled = busy || friend?.state === 'outgoing' || friend?.state === 'accepted'
+      group.append(action)
+      if (friend?.state === 'accepted' && marketClient.snapshot()?.trackChallengesAllowed) {
+        const challenge = createMenuAction('Challenge creator', 'market-challenge-' + item.trackId, () => {
+          if (!busy && current()) challengeCreator?.(friend)
+        })
+        challenge.disabled = busy || !challengeCreator
+        group.append(challenge)
+        if (!challengeCreator) group.append(element('p', 'modal-subtitle', 'Select a circuit with your saved ghost to send a challenge.'))
+      }
+    }
+    if (!creator) {
+      const more = createMenuAction('More circuits by creator', 'market-more-creator-' + item.trackId, () => changeCreator(item))
+      more.disabled = busy
+      group.append(more)
+    }
+  }
   function safetyControls(item: PublicTrackListing): HTMLElement {
     const group = element('div', 'market-safety-actions')
     const expanded = safetyItem === item.trackId
-    const toggle = iconAction('Report or block', 'more', 'market-safety-' + item.trackId, () => {
+    const toggle = iconAction('Creator actions', 'more', 'market-safety-' + item.trackId, () => {
       safetyItem = expanded ? undefined : item.trackId
       reportKind = undefined
+      moderationExpanded = false
+      creatorFriend = undefined
       render()
       list.querySelector<HTMLElement>('[data-action="market-safety-' + item.trackId + '"]')?.focus()
+      if (!expanded && canUseFriends()) run(async refreshCatalog => {
+        creatorFriend = await marketClient.creatorFriend!(item.trackId)
+        status.textContent = ''
+        refreshCatalog()
+      }, true)
     }, 'market-card-more')
     toggle.disabled = busy
     toggle.setAttribute('aria-expanded', String(expanded))
     group.append(toggle)
     group.classList.toggle('expanded', expanded)
     if (!expanded) return group
+    creatorActions(item, group)
+    if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
+      const moderation = createMenuAction('Report or block', 'market-moderation-' + item.trackId, () => {
+        moderationExpanded = !moderationExpanded
+        reportKind = undefined
+        render()
+        list.querySelector<HTMLElement>('[data-action="market-moderation-' + item.trackId + '"]')?.focus()
+      })
+      moderation.disabled = busy
+      moderation.setAttribute('aria-expanded', String(moderationExpanded))
+      group.append(moderation)
+    }
+    if (!moderationExpanded) return group
     if (marketClient.reportPublicTrack) {
       for (const kind of ['track', 'creator'] as const) {
         const choose = createMenuAction(kind === 'track' ? 'Report track' : 'Report creator', 'market-report-' + kind + '-' + item.trackId, () => {
@@ -493,7 +544,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
       if (!item.isOwner) {
         actions.append(importAction(item, 'race'), importAction(item, 'save'), votes)
-        if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
+        if (canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
           row.classList.add('market-card-with-safety')
           actions.append(safetyControls(item))
         }
