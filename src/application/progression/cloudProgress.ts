@@ -871,6 +871,10 @@ export class CloudProgressClient implements CloudProgressPort {
         this.advanceGeneration()
         throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
       }
+      // Ranked session conflicts belong to the proof protocol, not inventory.
+      // Preserve typed HTTP and decoding failures so callers can distinguish
+      // a retryable claim conflict from a malformed server response.
+      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/')) throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
