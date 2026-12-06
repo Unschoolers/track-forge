@@ -15,6 +15,24 @@ describe('shared surface weathering', () => {
     expect(() => applyMaterial(context, 'snow', { x: 0, y: 0, width: 10, height: 10 }, { night: false, surface: 'road' })).toThrow('Snow deposit artwork is not loaded')
   })
 
+  it('selects rotated normal-lit artwork only for daytime deposits', () => {
+    const drawImage = vi.fn()
+    const context = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn(), createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })), fillRect: vi.fn(), drawImage, globalAlpha: 1 } as unknown as CanvasRenderingContext2D
+    const snowImage = {} as CanvasImageSource
+    const lit = {} as CanvasImageSource
+    const snowLitImage = vi.fn((_angle: number, _surface: string) => lit)
+    const area = { x: 0, y: 0, width: 256, height: 256 }
+    const options = { night: false, surface: 'ground' as const, snowImage, snowLitImage }
+    applyMaterial(context, 'snow', area, options)
+    expect(snowLitImage.mock.calls).toEqual(groundSnowDetail(area, options).map(patch => [patch.angle, 'ground']))
+    expect(drawImage.mock.calls.every(call => call[0] === lit)).toBe(true)
+    snowLitImage.mockClear()
+    drawImage.mockClear()
+    applyMaterial(context, 'snow', area, { ...options, night: true })
+    expect(snowLitImage).not.toHaveBeenCalled()
+    expect(drawImage.mock.calls.every(call => call[0] === snowImage)).toBe(true)
+  })
+
   it('bakes compact contact shadows beneath full-strength authored ground artwork', () => {
     const alphas: number[] = []
     const stack: number[] = []
