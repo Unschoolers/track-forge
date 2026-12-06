@@ -161,7 +161,7 @@ describe('race canvas steering', () => {
       expect(camera.width / camera.zoom).toBe(320)
       expect(camera.height / camera.zoom).toBe(180)
       canvas.dispatchEvent(pointer('pointerdown', 1, 100))
-      canvas.dispatchEvent(pointer('pointermove', 1, 148))
+      canvas.dispatchEvent(pointer('pointermove', 1, 196))
       expect(controls.snapshot().steering).toBe(1)
     } finally {
       shutdown()
@@ -220,9 +220,9 @@ describe('race canvas steering', () => {
       expect(controls.snapshot().steering).toBeGreaterThan(0)
       expect(controls.snapshot().steering).toBeLessThan(1)
       expect(controls.snapshot().braking).toBe(true)
-      target.dispatchEvent(pointer('pointermove', 1, 180))
+      target.dispatchEvent(pointer('pointermove', 1, 140))
       expect(controls.snapshot()).toMatchObject({ steering: -1, braking: true })
-      target.dispatchEvent(pointer('pointermove', 1, 200))
+      target.dispatchEvent(pointer('pointermove', 1, 160))
       expect(controls.snapshot().steering).toBeLessThan(0)
       expect(controls.snapshot().steering).toBeGreaterThan(-1)
       target.dispatchEvent(pointer('pointerup', 1))
@@ -230,7 +230,7 @@ describe('race canvas steering', () => {
       now += STEERING_RETURN_MS
       target.dispatchEvent(pointer('pointerdown', 3, 200))
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
-      target.dispatchEvent(pointer('pointermove', 3, 232))
+      target.dispatchEvent(pointer('pointermove', 3, 264))
       expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
     } finally {
       hud.destroy()
@@ -252,7 +252,7 @@ describe('race canvas steering', () => {
         const steering = surface === 'canvas' ? canvas : pad
 
         steering.dispatchEvent(pointer('pointerdown', 1, 200))
-        steering.dispatchEvent(pointer('pointermove', 1, 248))
+        steering.dispatchEvent(pointer('pointermove', 1, 296))
         expect(controls.snapshot()).toMatchObject({ steering: 1, braking: false })
         brake.dispatchEvent(pointer('pointerdown', 2, 480))
         expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
@@ -263,9 +263,9 @@ describe('race canvas steering', () => {
 
         // The browser batches an overshoot and the first counter-steer into
         // one move. Its final position alone is still beyond the old lock.
-        const reversal = pointer('pointermove', 1, 280)
+        const reversal = pointer('pointermove', 1, 360)
         Object.defineProperty(reversal, 'getCoalescedEvents', {
-          value: () => [pointer('pointermove', 1, 350), pointer('pointermove', 1, 280)],
+          value: () => [pointer('pointermove', 1, 500), pointer('pointermove', 1, 360)],
         })
         steering.dispatchEvent(reversal)
         expect(controls.snapshot().steering).toBeLessThan(0)
@@ -286,7 +286,7 @@ describe('race canvas steering', () => {
       const binding = bindRacePointer(brake, 'brake', controls)
       try {
         canvas.dispatchEvent(pointer('pointerdown', 201, 100))
-        canvas.dispatchEvent(pointer('pointermove', 201, 148))
+        canvas.dispatchEvent(pointer('pointermove', 201, 196))
         brake.dispatchEvent(pointer('pointerdown', 202, 480))
         brake.dispatchEvent(pointer(eventType, 202, 480))
         expect(controls.snapshot()).toMatchObject({ steering: 1, braking: false })
@@ -317,11 +317,11 @@ describe('race canvas steering', () => {
       try {
         if (order === 'brake-first') touch(brake, 'pointerdown', 2, 480)
         touch(canvas, 'pointerdown', 1, x)
-        touch(canvas, 'pointermove', 1, x + 40)
+        touch(canvas, 'pointermove', 1, x + 80)
         if (order === 'steer-first') touch(brake, 'pointerdown', 2, 480)
         expect(snapshot().steering).toBeGreaterThan(.5)
         expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointermove', 1, x - 40)
+        touch(canvas, 'pointermove', 1, x - 80)
         expect(snapshot().steering).toBeLessThan(-.5)
         expect(snapshot().braking).toBe(true)
         // The brake finger slides onto the canvas and releases without
@@ -332,19 +332,19 @@ describe('race canvas steering', () => {
         touch(canvas, 'pointerup', 2, 480)
         expect(snapshot().braking).toBe(false)
         expect(snapshot().steering).toBeLessThan(-.5)
-        touch(canvas, 'pointermove', 1, x + 40)
+        touch(canvas, 'pointermove', 1, x + 80)
         expect(snapshot().steering).toBeGreaterThan(.5)
         touch(brake, 'pointerdown', 2, 480)
         expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointerup', 1, x + 40)
+        touch(canvas, 'pointerup', 1, x + 80)
         expect(snapshot().steering).toBeGreaterThan(.5)
         now += STEERING_RETURN_MS
         expect(snapshot()).toMatchObject({ steering: 0, braking: true })
         touch(canvas, 'pointerdown', 3, x + 10)
-        touch(canvas, 'pointermove', 3, x + 50)
+        touch(canvas, 'pointermove', 3, x + 90)
         expect(snapshot().steering).toBeGreaterThan(.5)
         expect(snapshot().braking).toBe(true)
-        touch(canvas, 'pointerup', 3, x + 50)
+        touch(canvas, 'pointerup', 3, x + 90)
         touch(brake, 'pointerup', 2, 480)
         expect(snapshot().braking).toBe(false)
         now += STEERING_RETURN_MS
@@ -359,17 +359,17 @@ describe('race canvas steering', () => {
 
     canvas.dispatchEvent(pointer('pointerdown', 21, 930))
     expect(controls.snapshot().steering).toBe(0)
-    canvas.dispatchEvent(pointer('pointermove', 21, 978))
+    canvas.dispatchEvent(pointer('pointermove', 21, 1026))
     expect(controls.snapshot().steering).toBe(1)
     canvas.dispatchEvent(pointer('lostpointercapture', 21))
     expect(controls.snapshot().steering).toBe(0)
     canvas.dispatchEvent(pointer('pointerdown', 22, 500))
-    canvas.dispatchEvent(pointer('pointermove', 22, 452))
+    canvas.dispatchEvent(pointer('pointermove', 22, 404))
     expect(controls.snapshot().steering).toBe(-1)
     shutdown()
     expect(controls.snapshot().steering).toBe(0)
     canvas.dispatchEvent(pointer('pointerdown', 23, 500))
-    canvas.dispatchEvent(pointer('pointermove', 23, 548))
+    canvas.dispatchEvent(pointer('pointermove', 23, 596))
     expect(controls.snapshot().steering).toBe(0)
   })
 
@@ -394,9 +394,9 @@ describe('race canvas steering', () => {
       brake.dispatchEvent(touch('pointermove', 90, 400))
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
       canvas.dispatchEvent(touch('pointerdown', 91, 100))
-      canvas.dispatchEvent(touch('pointermove', 91, 148))
+      canvas.dispatchEvent(touch('pointermove', 91, 196))
       expect(controls.snapshot().steering).toBe(1)
-      canvas.dispatchEvent(touch('pointerup', 91, 148))
+      canvas.dispatchEvent(touch('pointerup', 91, 196))
       expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
       now += STEERING_RETURN_MS
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: true })
@@ -424,7 +424,7 @@ describe('race canvas steering', () => {
       const target = surface === 'canvas' ? canvas : pad
       const frame = () => session.advance(1 / 60, controls.snapshot())
       target.dispatchEvent(pointer('pointerdown', 1, 200))
-      target.dispatchEvent(pointer('pointermove', 1, 248))
+      target.dispatchEvent(pointer('pointermove', 1, 296))
       frame()
       expect(pad.getAttribute('aria-valuenow')).toBe('1.00')
       expect(indicator.style.transform).toBe('rotate(100deg)')
@@ -510,9 +510,9 @@ describe('race canvas steering', () => {
       const brake = hud.element.querySelector<HTMLElement>('[data-action="brake"]')
       if (!pad || !brake) throw new Error('Missing race controls')
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
-      canvas.dispatchEvent(pointer('pointermove', 21, 148))
+      canvas.dispatchEvent(pointer('pointermove', 21, 196))
       pad.dispatchEvent(pointer('pointerdown', 22, 100))
-      pad.dispatchEvent(pointer('pointermove', 22, 148))
+      pad.dispatchEvent(pointer('pointermove', 22, 196))
       brake.dispatchEvent(pointer('pointerdown', 23))
       controls.setKeyboard(' ', true)
       const before = session.snapshot()
@@ -522,16 +522,16 @@ describe('race canvas steering', () => {
       expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
       expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
       expect(brake.classList.contains('pressed')).toBe(false)
-      canvas.dispatchEvent(pointer('pointermove', 21, 52))
+      canvas.dispatchEvent(pointer('pointermove', 21, 4))
       expect(controls.snapshot().steering).toBe(0)
       pad.dispatchEvent(pointer('pointerdown', 22, 100))
-      pad.dispatchEvent(pointer('pointermove', 22, 148))
+      pad.dispatchEvent(pointer('pointermove', 22, 196))
       expect(controls.snapshot().steering).toBe(1)
       pad.dispatchEvent(pointer('pointerup', 22))
       now += STEERING_RETURN_MS / 2
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
       expect(controls.snapshot().steering).toBeCloseTo(0.5)
-      canvas.dispatchEvent(pointer('pointermove', 21, 4))
+      canvas.dispatchEvent(pointer('pointermove', 21, -92))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }))
