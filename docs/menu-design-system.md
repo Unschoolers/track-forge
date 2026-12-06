@@ -176,3 +176,7 @@ Race Setup and Nearby default to a static route overview with start and resolved
 ## Visual acceptance gate
 
 New or materially changed destinations need a captured visual review at 320px portrait and short landscape, including empty, loading, error and populated states. Verify hierarchy, navigation discoverability, native controls, safe areas and touch targets. A passing material checker or a successful browser smoke test alone is not visual design approval.
+
+### Player hub migration — first slice
+
+Home exposes Discover directly when cloud progress is available. The same marketplace modal and signed import service serve both Discover and the existing Nearby shortcut. Closing Discover (including Android Back) returns to its entry point; it must never open an unrelated lobby. Race Again is the sole primary action when the previous race is available; Race is primary otherwise. Existing Race, Cup, editor, Garage and Nearby routes remain intact. This slice does not introduce community rankings, online dependencies for local racing, or a new routing framework. Validate narrow component and navigation contracts plus 320px portrait and short landscape captures before approving the visual change.
