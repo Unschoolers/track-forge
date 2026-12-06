@@ -1,12 +1,14 @@
 import type { Vector2 } from '@/domain/model'
 import type { RaceVehicle } from '@/domain/race/raceState'
+import { TIRE_TRAIL_PROFILES, type TireMaterial } from './tireTrailMaterials'
 
-export type TrackVehicle = Pick<RaceVehicle, 'id' | 'x' | 'y' | 'angle' | 'speed' | 'slip' | 'braking' | 'grounded' | 'structureRunId' | 'finishedAt' | 'currentSurface'>
+export type TrackVehicle = Pick<RaceVehicle, 'id' | 'x' | 'y' | 'angle' | 'speed' | 'slip' | 'braking' | 'grounded' | 'structureRunId' | 'finishedAt' | 'currentSurface'> & Partial<Pick<RaceVehicle, 'pathIndex'>>
 export interface SnowTrailSegment {
   readonly from: Vector2
   readonly to: Vector2
   readonly width: number
   readonly strength: number
+  readonly material?: TireMaterial
 }
 
 const MIN_SPACING = 3
@@ -21,9 +23,9 @@ export function rearSnowWheels(vehicle: TrackVehicle): readonly Vector2[] {
 
 /** Keeps only the last contact of each wheel, not the complete trail history. */
 export class SnowTrailSampler {
-  private readonly previous = new Map<string, Vector2>()
+  private readonly previous = new Map<string, { point: Vector2; material: TireMaterial }>()
 
-  sample(vehicle: TrackVehicle, accepts: (point: Vector2, vehicle: TrackVehicle) => boolean, dt: number): readonly SnowTrailSegment[] {
+  sample(vehicle: TrackVehicle, accepts: (point: Vector2, vehicle: TrackVehicle) => boolean | TireMaterial | undefined, dt: number): readonly SnowTrailSegment[] {
     if (!vehicle.grounded || vehicle.structureRunId !== null || vehicle.finishedAt !== null || vehicle.speed < 15) {
       this.forget(vehicle.id)
       return []
@@ -33,20 +35,28 @@ export class SnowTrailSampler {
     const strength = .24 + drift * .15 + (vehicle.braking ? .10 : 0)
     return rearSnowWheels(vehicle).flatMap((point, index) => {
       const key = vehicle.id + ':' + index
-      const last = this.previous.get(key)
-      if (!accepts(point, vehicle)) {
+      const previous = this.previous.get(key)
+      const selected = accepts(point, vehicle)
+      const material = selected === true ? 'snow' : selected
+      if (!material) {
         this.previous.delete(key)
         return []
       }
-      if (!last) { this.previous.set(key, point); return [] }
+      if (!previous || previous.material !== material) { this.previous.set(key, { point, material }); return [] }
+      const last = previous.point
       const distance = Math.hypot(point.x - last.x, point.y - last.y)
       if (distance < MIN_SPACING) return []
-      this.previous.set(key, point)
+      this.previous.set(key, { point, material })
       // Never connect a recovery/teleport or a lost surface contact.
       if (distance > Math.min(MAX_LINK_DISTANCE, Math.max(24, vehicle.speed * dt + 20))) return []
       const middle = { x: (point.x + last.x) / 2, y: (point.y + last.y) / 2 }
-      if (!accepts(last, vehicle) || !accepts(middle, vehicle)) return []
-      return [{ from: last, to: point, width, strength }]
+      const same = (position: Vector2) => {
+        const result = accepts(position, vehicle)
+        return (result === true ? 'snow' : result) === material
+      }
+      if (!same(last) || !same(middle)) return []
+      const profile = TIRE_TRAIL_PROFILES[material]
+      return [{ from: last, to: point, width: width * profile.width, strength: strength * profile.strength, material }]
     })
   }
 
