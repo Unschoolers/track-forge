@@ -53,3 +53,24 @@ it('uses the same GPU brush and pooled framebuffer for carpet and sand', () => {
   expect(texture.clear).toHaveBeenCalledTimes(2)
   expect(manager.createCanvas).not.toHaveBeenCalled()
 })
+
+
+it('passes the selected material through the Canvas fallback rather than using snow colors', () => {
+  const colors: string[] = []
+  const context = {
+    save: vi.fn(), restore: vi.fn(), setTransform: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
+    set strokeStyle(color: string) { colors.push(color) },
+  }
+  const texture = { context, refresh: vi.fn() }
+  const manager = { createCanvas: vi.fn(() => texture), remove: vi.fn() }
+  const scene = { game: { renderer: { type: 1 } }, textures: manager } as unknown as Phaser.Scene
+  const surface = createSnowTrackSurface(scene, 'carpet', 128, 256, { x: 0, y: 0 }, false, TIRE_TRAIL_PROFILES.carpet)
+  surface.paint(segment)
+  surface.flush()
+  expect(colors).toEqual(['rgba(110,150,216,0.12)', 'rgba(24,60,132,0.45)'])
+  expect(context.stroke).toHaveBeenCalledTimes(2)
+  expect(texture.refresh).toHaveBeenCalledOnce()
+  surface.release()
+  expect(manager.remove).toHaveBeenCalledWith('carpet')
+})
