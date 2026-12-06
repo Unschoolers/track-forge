@@ -235,3 +235,26 @@ describe('Consolidated frontend QA selection', () => {
     expect(workflow).not.toContain('npm run qa:optimize -- --workers 2 --trials 14')
   })
 })
+
+describe('Standalone admin release isolation', () => {
+  const paths = ['src/ui/admin/main.ts', 'src/ui/admin/admin.css', 'apps/admin/index.html',
+    'apps/admin/vite.config.ts', '.github/workflows/admin-pages.yml', 'tests/ui/adminAnnouncementPanel.test.ts']
+  const diff = (...files: string[]) => () => files.join('\0') + '\0'
+  it('does not publish or compile native games for admin-only changes', () => {
+    expect(requiresRelease(paths)).toBe(false)
+    expect(requiresNative(paths)).toBe(false)
+    for (const event of ['push', 'pull_request']) {
+      expect(buildPolicy(event, baseSha, diff(...paths))).toEqual({ native: false, android: false, windows: false, release: false })
+    }
+    expect(qaScope('pull_request', baseSha, diff(...paths))).toEqual({ lanes: false, mobile: false, physics: false })
+    expect(onlyNonProductChanges({ status: 'ahead', files: paths.map(filename => ({ filename, status: 'modified' })) })).toBe(true)
+  })
+  it('still releases mixed changes, including shared UI and admin-to-game renames', () => {
+    for (const shared of ['src/ui/components/racerReveal.ts', 'src/styles/tokens.css', 'src/main.ts', 'package-lock.json']) {
+      expect(buildPolicy('push', baseSha, diff(...paths, shared)).release).toBe(true)
+    }
+    expect(onlyNonProductChanges({ status: 'ahead', files: [
+      { filename: 'src/ui/admin/main.ts', previous_filename: 'src/ui/game.ts', status: 'renamed' },
+    ] })).toBe(false)
+  })
+})

@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
+// The standalone admin site is deployed independently of the game.
+const adminOnlyPath = /^(?:apps\/admin\/|src\/ui\/admin\/|\.github\/workflows\/admin-pages\.yml$)/
+
 // QA code, test fixtures, CI orchestration and documentation do not ship in the application.
 const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
 
@@ -15,6 +18,7 @@ export function nativeScope(paths) {
   let android = paths.length === 0
   let windows = android
   for (const path of paths) {
+    if (adminOnlyPath.test(path)) continue
     if (androidPath.test(path)) android = true
     else if (windowsPath.test(path)) windows = true
     else if (sharedBridge.test(path) || !webOnly.test(path)) android = windows = true
@@ -28,7 +32,7 @@ export function requiresNative(paths) {
 }
 
 export function requiresRelease(paths) {
-  return paths.some(path => !nonProductPath.test(path))
+  return paths.some(path => !adminOnlyPath.test(path) && !nonProductPath.test(path))
 }
 
 function changedPaths(baseSha, diff) {
@@ -84,7 +88,7 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
   const release = requiresRelease(paths)
-  const nativePaths = paths.filter(path => /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path))
+  const nativePaths = paths.filter(path => !adminOnlyPath.test(path) && /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path))
   const { android, windows } = release ? { android: true, windows: true }
     : nativePaths.length ? nativeScope(nativePaths) : { android: false, windows: false }
   return { native: android || windows, android, windows, release }
@@ -106,7 +110,7 @@ export function qaScope(eventName, baseSha, diff = execFileSync) {
   const cloudOnly = /^(?:src\/application\/progression\/(?:cloudProgress|cloudActivityQueue|personalSync|startupCloudSync)\.ts|src\/infrastructure\/auth\/[^/]+\.ts)$/
   return {
     lanes: paths.some(path => workflow.test(path) || common.test(path) || /^(?:src\/domain\/|qa\/lanes\/|tests\/domain\/ai[^/]*\.test\.ts$)/.test(path)),
-    mobile: paths.some(path => workflow.test(path) || common.test(path) || /^(?:src\/|qa\/|index\.html$|playwright\.(?:mobile|production)\.config\.mjs$)/.test(path)),
+    mobile: paths.some(path => !adminOnlyPath.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/|qa\/|index\.html$|playwright\.(?:mobile|production)\.config\.mjs$)/.test(path))),
     physics: paths.some(path => !cloudOnly.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/(?:domain|application|infrastructure|adapters)\/|qa\/(?:lanes|optimization|race-analysis)\/|tests\/(?:fixtures|domain)\/|tsconfig[^/]*\.json$)/.test(path))),
   }
 }
