@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage } from '../../../src/domain/progression/inbox.js'
+import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { decodePaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
-import { racerCardRarity, type RacerCardAward } from '../../../src/domain/progression/racerCards.js'
+import type { RacerCardAward } from '../../../src/domain/progression/racerCards.js'
 import { weeklyCup, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
@@ -11,8 +11,8 @@ import { readProgress } from './repository.js'
 
 export const inboxEnabled = () => process.env.TRACKFORGE_INBOX_ENABLED === 'true'
 
-type Event = Pick<InboxMessage, 'kind' | 'title' | 'body' | 'createdAt'> & { sourceId: string }
-type StoredMessage = InboxMessage & { userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
+type Event = { event: InboxEvent; createdAt: number; sourceId: string }
+type StoredMessage = InboxMessage & { kind: 'inbox-message'; userId: string; schemaVersion: 1; expiresAt: number; ttl: number; _etag?: string }
 
 function ttl(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / 1000))
@@ -21,25 +21,23 @@ function ttl(expiresAt: number, now: number): number {
 export function messageFor(userId: string, event: Event, now: number): StoredMessage | null {
   const expiresAt = event.createdAt + INBOX_RETENTION_MS
   if (event.createdAt > now || expiresAt <= now) return null
-  const hash = createHash('sha256').update(JSON.stringify([event.kind, event.sourceId])).digest('hex')
+  const hash = createHash('sha256').update(JSON.stringify([event.event.kind, event.sourceId])).digest('hex')
   const id = String(event.createdAt).padStart(13, '0') + ':' + hash
-  const message = decodeInboxMessage({ id, kind: event.kind, title: event.title, body: event.body, createdAt: event.createdAt, readAt: null })
+  const message = decodeInboxMessage({ id, event: event.event, createdAt: event.createdAt, readAt: null })
   if (!message) throw new Error('Invalid automated inbox event.')
-  return { ...message, userId, schemaVersion: 1, expiresAt, ttl: ttl(expiresAt, now) }
+  return { ...message, kind: 'inbox-message', userId, schemaVersion: 1, expiresAt, ttl: ttl(expiresAt, now) }
 }
 
 export function questEvent(raw: unknown): Event | null {
   const receipt = decodePaintTransaction(raw)
   if (!receipt || receipt.type !== 'quest-reward') return null
   const amount = Object.values(receipt.delta).reduce((sum, count) => sum + count, 0)
-  return { kind: 'quest-reward', sourceId: receipt.id, createdAt: receipt.timestamp,
-    title: 'Quest reward received', body: `${amount} paint can${amount === 1 ? '' : 's'} added to your garage.` }
+  return { event: { kind: 'quest-reward', receiptId: receipt.id, paintCans: amount }, sourceId: receipt.id, createdAt: receipt.timestamp }
 }
 
 export function cupEvent(award: RacerCardAward): Event {
-  return { kind: 'cup-result', sourceId: String(award.week),
-    createdAt: weeklyCup(award.week).endsAt + PODIUM_SETTLEMENT_GRACE_MS,
-    title: 'Weekly Cup results', body: `You finished #${award.rank} of ${award.entrants} and earned a ${racerCardRarity(award.rank, award.entrants)} racer card.` }
+  return { event: { kind: 'cup-result', week: award.week, car: award.car, rank: award.rank, entrants: award.entrants },
+    sourceId: String(award.week), createdAt: weeklyCup(award.week).endsAt + PODIUM_SETTLEMENT_GRACE_MS }
 }
 
 /** Reconcile from durable committed sources, not best-effort writes after a grant.
@@ -84,8 +82,8 @@ export async function listInbox(config: ApiConfig, userId: string, now: number, 
       query: 'SELECT TOP 21 * FROM c WHERE c.expiresAt > @now' + (before ? ' AND c.id < @before' : '') + ' ORDER BY c.id DESC',
       parameters: [...parameters, ...(before ? [{ name: '@before', value: before }] : [])],
     }, { partitionKey: userId, maxItemCount: 21 }).fetchAll()),
-    withCosmosRetry(() => inbox.items.query<string>({
-      query: 'SELECT TOP 8 VALUE c.id FROM c WHERE c.expiresAt > @now AND IS_NULL(c.readAt)',
+    withCosmosRetry(() => inbox.items.query<{ id: string }>({
+      query: 'SELECT TOP 8 c.id FROM c WHERE c.expiresAt > @now AND IS_NULL(c.readAt)',
       parameters,
     }, { partitionKey: userId, maxItemCount: 8 }).fetchAll()),
   ])
