@@ -1,5 +1,5 @@
 import type Phaser from 'phaser'
-import { getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
+import { getSnowMaterialArt } from '@/presentation/environments/meadowBitmapArt'
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { applyMaterial, type SnowDepositTransform } from '@/presentation/surfaceMaterial'
 import { createRainRandom } from '@/presentation/raceWeather'
@@ -79,7 +79,7 @@ function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, 
     for (const [index] of atlas.kinds.entries()) {
       applyMaterial(context, material, {
         x: index % atlas.columns * size, y: slot * height + Math.floor(index / atlas.columns) * size, width: size, height: size,
-      }, { night, surface: 'prop', ...(material === 'snow' ? { snowTransform: snowSceneryTransform(slot, index), snowImage: getSnowDepositArt() } : {}) })
+      }, { night, surface: 'prop', ...(material === 'snow' ? { snowTransform: snowSceneryTransform(slot, index), ...getSnowMaterialArt() } : {}) })
     }
   }
   return canvas
