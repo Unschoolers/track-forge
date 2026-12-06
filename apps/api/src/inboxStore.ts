@@ -137,9 +137,10 @@ export async function claimInboxGift(config: ApiConfig, userId: string, id: stri
   const announcement = await liveAnnouncement(config, row.broadcastId, now)
   if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(409, 'Gift no longer available.')
   const count = announcement.sprayCans
-  await changeProgressWithReceipt(config, userId, current => {
+  const result = await changeProgressWithReceipt(config, userId, current => {
     if (current.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Inventory limit reached.')
     const inventory = addRandomCans(current.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32, featuredPaintCar(periodIds(now).weekly))
     return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
   }, { type: 'inbox-gift', sourceId }, now)
+  if (result.transaction?.type !== 'inbox-gift' || result.transaction.sourceId !== sourceId) throw new Error('Gift receipt was not committed.')
 }
