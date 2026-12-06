@@ -14,7 +14,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { DomUiHost } from '@/ui/uiHost'
-import { RaceInputController } from '@/phaser/input/raceInput'
+import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
 const track = createStarterTrack(asTrackId('race-flow'), 1)
@@ -278,7 +278,7 @@ describe('race UI flow', () => {
     session.advance(1 / 60, controls.snapshot())
     const { root } = setup(controls, session)
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
     const brake = requiredElement(root, '[data-action="brake"]')
     const recover = requiredElement(root, 'button[data-action="recover"]') as HTMLButtonElement
     const canvas = document.createElement('canvas')
@@ -307,7 +307,7 @@ describe('race UI flow', () => {
     expect(recover.disabled).toBe(true)
     expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
     expect(pad.getAttribute('aria-valuenow')).toBe('0.00')
-    expect(knob.style.transform).toBe('translateX(0px)')
+    expect(indicator.style.transform).toBe('rotate(0deg)')
     expect(brake.classList.contains('pressed')).toBe(false)
 
     canvas.dispatchEvent(pointer('pointermove', 21, 752))
@@ -683,17 +683,18 @@ describe('race UI flow', () => {
 
     expect(controls.beginSteering).toHaveBeenCalledWith(7, 0)
     expect(controls.updateSteering).toHaveBeenCalledWith(7, -1)
-    expect(controls.endPointer).toHaveBeenCalledWith(7)
+    expect(controls.endPointer).toHaveBeenCalledWith(7, false)
     expect(controls.beginBrake).toHaveBeenCalledWith(8)
-    expect(controls.endPointer).toHaveBeenCalledWith(8)
+    expect(controls.endPointer).toHaveBeenCalledWith(8, false)
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'pause-race' })
   })
 
-  it('steers relative to touchdown with a dead zone and visible knob feedback', () => {
-    const controls = new RaceInputController()
-    const { root } = setup(controls)
+  it('steers relative to touchdown with a dead zone and visible marker feedback', () => {
+    let now = 1000
+    const controls = new RaceInputController(() => now)
+    const { root, updateRace } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
 
     pad.dispatchEvent(pointer('pointerdown', 1, 150))
     expect(controls.snapshot().steering).toBe(0)
@@ -705,21 +706,28 @@ describe('race UI flow', () => {
     expect(controls.snapshot().steering).toBeLessThan(0.4)
     pad.dispatchEvent(pointer('pointermove', 1, 198))
     expect(controls.snapshot().steering).toBe(1)
-    expect(knob.style.transform).toBe('translateX(48px)')
+    expect(indicator.style.transform).toBe('rotate(100deg)')
     expect(pad.getAttribute('aria-valuenow')).toBe('1.00')
     pad.dispatchEvent(pointer('pointermove', 1, 102))
     expect(controls.snapshot().steering).toBe(-1)
-    expect(knob.style.transform).toBe('translateX(-48px)')
+    expect(indicator.style.transform).toBe('rotate(-100deg)')
     pad.dispatchEvent(pointer('pointerup', 1))
+    expect(controls.snapshot().steering).toBe(-1)
+    now += STEERING_RETURN_MS / 2
+    updateRace(raceSnapshot())
+    expect(controls.snapshot().steering).toBe(-0.5)
+    expect(indicator.style.transform).toBe('rotate(-50deg)')
+    now += STEERING_RETURN_MS / 2
+    updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
-    expect(knob.style.transform).toBe('translateX(0px)')
+    expect(indicator.style.transform).toBe('rotate(0deg)')
   })
 
   it('hands off overlapping steering touches and brakes only on the brake button', () => {
     const controls = new RaceInputController()
     const { root } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
     const brake = requiredElement(root, '[data-action="brake"]')
 
     pad.dispatchEvent(pointer('pointerdown', 1, 120))
@@ -727,7 +735,7 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointerdown', 2, 200))
     pad.dispatchEvent(pointer('pointermove', 2, 152))
     expect(controls.snapshot()).toMatchObject({ steering: 1, braking: false })
-    expect(knob.style.transform).toBe('translateX(48px)')
+    expect(indicator.style.transform).toBe('rotate(100deg)')
     brake.dispatchEvent(pointer('pointerdown', 3))
     brake.dispatchEvent(pointer('pointerdown', 4))
     expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
@@ -736,7 +744,7 @@ describe('race UI flow', () => {
     expect(brake.classList.contains('pressed')).toBe(true)
     pad.dispatchEvent(pointer('lostpointercapture', 1))
     expect(controls.snapshot()).toMatchObject({ steering: -1, braking: true })
-    expect(knob.style.transform).toBe('translateX(-48px)')
+    expect(indicator.style.transform).toBe('rotate(-100deg)')
     brake.dispatchEvent(pointer('lostpointercapture', 4))
     pad.dispatchEvent(pointer('lostpointercapture', 2))
     expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
@@ -765,7 +773,8 @@ describe('race UI flow', () => {
   })
 
   it('uses window events if capture fails and releases outside the pad', () => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const { root } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperty(pad, 'setPointerCapture', { value: () => { throw new Error('capture unavailable') } })
@@ -773,6 +782,8 @@ describe('race UI flow', () => {
     window.dispatchEvent(pointer('pointermove', 11, 348))
     expect(controls.snapshot().steering).toBe(1)
     window.dispatchEvent(pointer('pointerup', 11))
+    expect(controls.snapshot().steering).toBe(1)
+    now += STEERING_RETURN_MS
     expect(controls.snapshot().steering).toBe(0)
   })
 
@@ -780,18 +791,19 @@ describe('race UI flow', () => {
     const controls = new RaceInputController()
     const { root } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
     window.dispatchEvent(pointer('pointermove', 11, 348))
     const leave = pointer('pointerout', 11)
     Object.defineProperty(leave, 'relatedTarget', { value: null })
     window.dispatchEvent(leave)
     expect(controls.snapshot().steering).toBe(0)
-    expect(knob.style.transform).toBe('translateX(0px)')
+    expect(indicator.style.transform).toBe('rotate(0deg)')
   })
 
   it('keeps a captured steering pointer active when it leaves the viewport', () => {
-    const controls = new RaceInputController()
+    let now = 1000
+    const controls = new RaceInputController(() => now)
     const { root } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperties(pad, {
@@ -806,14 +818,17 @@ describe('race UI flow', () => {
     window.dispatchEvent(leave)
     expect(controls.snapshot().steering).toBe(1)
     window.dispatchEvent(pointer('pointerup', 11))
+    expect(controls.snapshot().steering).toBe(1)
+    now += STEERING_RETURN_MS
     expect(controls.snapshot().steering).toBe(0)
   })
 
   it('clears feedback even when capture release races pointer removal', () => {
-    const controls = new RaceInputController()
-    const { root } = setup(controls)
+    let now = 1000
+    const controls = new RaceInputController(() => now)
+    const { root, updateRace } = setup(controls)
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
     Object.defineProperties(pad, {
       setPointerCapture: { value: () => undefined },
       hasPointerCapture: { value: () => true },
@@ -822,8 +837,12 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
     pad.dispatchEvent(pointer('pointermove', 11, 348))
     pad.dispatchEvent(pointer('pointerup', 11))
+    expect(controls.snapshot().steering).toBe(1)
+    expect(indicator.style.transform).toBe('rotate(100deg)')
+    now += STEERING_RETURN_MS
+    updateRace(raceSnapshot())
     expect(controls.snapshot().steering).toBe(0)
-    expect(knob.style.transform).toBe('translateX(0px)')
+    expect(indicator.style.transform).toBe('rotate(0deg)')
   })
 
   it('releases steering and braking when the document becomes hidden', () => {
@@ -847,7 +866,7 @@ describe('race UI flow', () => {
     document.body.append(canvas)
     bindings.push(bindRacePointer(canvas, 'steering', controls))
     const pad = requiredElement(root, '[data-race-steering]')
-    const knob = requiredElement(pad, '.steering-thumb')
+    const indicator = requiredElement(pad, '.steering-wheel-indicator')
     const brake = requiredElement(root, '[data-action="brake"]')
 
     canvas.dispatchEvent(pointer('pointerdown', 21, 800))
@@ -857,11 +876,11 @@ describe('race UI flow', () => {
     expect(controls.snapshot()).toMatchObject({ steering: 1, braking: false })
     brake.dispatchEvent(pointer('pointerdown', 23))
     expect(controls.snapshot()).toMatchObject({ steering: 1, braking: true })
-    expect(knob.style.transform).toBe('translateX(48px)')
+    expect(indicator.style.transform).toBe('rotate(100deg)')
     canvas.dispatchEvent(pointer('pointerup', 21))
     updateRace(raceSnapshot())
     expect(controls.snapshot()).toMatchObject({ steering: -1, braking: true })
-    expect(knob.style.transform).toBe('translateX(-48px)')
+    expect(indicator.style.transform).toBe('rotate(-100deg)')
     brake.dispatchEvent(pointer('pointerup', 23))
     pad.dispatchEvent(pointer('pointercancel', 22))
     expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
