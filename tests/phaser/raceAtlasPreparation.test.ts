@@ -13,6 +13,8 @@ vi.mock('@/presentation/environments/meadowBitmapTiles', () => ({
   }),
 }))
 
+vi.mock('@/presentation/environments/meadowBitmapArt', () => ({ prepareSnowLighting: function* () { yield 1 } }))
+
 function fixture() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
   const texture = { has: () => true } as unknown as Phaser.Textures.Texture
