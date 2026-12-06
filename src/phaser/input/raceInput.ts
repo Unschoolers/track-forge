@@ -7,8 +7,13 @@ export function inputForPedals(input: DriverInput, pedalMode: 'auto' | 'manual' 
   return pedalMode === 'manual' ? input : { ...input, throttle: 1 }
 }
 
-/** Starting calibration: full lock to neutral in 180 ms, at constant speed. */
+/** Initial calibration: 180 ms at rest, 90 ms at 300 world units/s or faster. */
 export const STEERING_RETURN_MS = 180
+export const STEERING_RETURN_REFERENCE_SPEED = 300
+
+export function steeringReturnMultiplier(speed: number): number {
+  return 1 + clamp(Number.isFinite(speed) ? Math.abs(speed) / STEERING_RETURN_REFERENCE_SPEED : 0, 0, 1)
+}
 
 type PointerState =
   | { readonly role: 'steering'; steering: number }
@@ -25,9 +30,12 @@ export class RaceInputController implements RaceControlsPort {
   private readonly boostKeys = new Set<string>()
   private boostRequested = false
   private activeSteeringPointer: number | undefined
-  private releasedSteering: { readonly angle: number; readonly at: number } | undefined
+  private releasedSteering: { readonly angle: number; readonly at: number; readonly multiplier: number } | undefined
 
-  constructor(private readonly now: () => number = () => performance.now()) {}
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly vehicleSpeed: () => number = () => 0,
+  ) {}
   private readonly resetListeners = new Set<() => void>()
 
   snapshot(): DriverInput {
@@ -49,9 +57,18 @@ export class RaceInputController implements RaceControlsPort {
   private returningSteering(): number {
     const release = this.releasedSteering
     if (!release) return 0
-    const elapsed = Math.max(0, this.now() - release.at)
-    const remaining = Math.max(0, Math.abs(release.angle) - elapsed / STEERING_RETURN_MS)
-    return remaining === 0 ? 0 : Math.sign(release.angle) * remaining
+    const at = Math.max(release.at, this.now())
+    const elapsed = at - release.at
+    const remaining = Math.max(0, Math.abs(release.angle) - elapsed * release.multiplier / STEERING_RETURN_MS)
+    if (remaining <= 1e-9) {
+      this.releasedSteering = undefined
+      return 0
+    }
+    const angle = Math.sign(release.angle) * remaining
+    // Integrate the previously observed rate before applying the new speed.
+    // Changing speed cannot retroactively change the angle already travelled.
+    this.releasedSteering = { angle, at, multiplier: steeringReturnMultiplier(this.vehicleSpeed()) }
+    return angle
   }
 
   private keyboardDirection(): number {
@@ -155,7 +172,7 @@ export class RaceInputController implements RaceControlsPort {
         .find(([, pointer]) => pointer.role === 'steering')?.[0]
       if (this.activeSteeringPointer === undefined && springReturn && released?.role === 'steering' &&
           released.steering !== 0 && this.steeringKeys.size === 0) {
-        this.releasedSteering = { angle: released.steering, at: this.now() }
+        this.releasedSteering = { angle: released.steering, at: this.now(), multiplier: steeringReturnMultiplier(this.vehicleSpeed()) }
       } else this.releasedSteering = undefined
     }
   }
