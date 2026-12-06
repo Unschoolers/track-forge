@@ -191,13 +191,13 @@ jobs:
           fi
           status=$(curl --silent --show-error --max-time 60 -X POST -H "x-functions-key: $key" -o "$RUNNER_TEMP/item-probe.json" -w '%{http_code}' "$endpoint")
           session_flag=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='TRACKFORGE_SESSIONS_ENABLED'].value | [0]" -o tsv --only-show-errors)
-          expected='["players","tracks","records","ghosts"]'
-          if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions"]'; fi
+          expected='["players","tracks","records","ghosts","inbox"]'
+          if [[ "$session_flag" == true ]]; then expected='["players","tracks","records","ghosts","sessions","inbox"]'; fi
           if [[ "$status" != 200 ]] || ! jq -e --argjson expected "$expected" '.cosmos == "ok" and .itemLifecycle == "ok" and .containers == $expected' "$RUNNER_TEMP/item-probe.json" >/dev/null; then
             echo "::error::Synthetic Cosmos item lifecycle failed (HTTP $status); inspect protected function logs for cleanup status."
             exit 1
           fi
-          echo "Synthetic create/read/replace/delete succeeded in players, tracks, records and ghosts; no actual player records accessed."
+          echo "Synthetic create/read/replace/delete succeeded in players, tracks, records, ghosts and inbox; no actual player records accessed."
       - name: Verify device session rollout contract
         env:
           APP_URL: ${{ steps.publish.outputs.app-url }}
