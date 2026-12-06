@@ -1,0 +1,116 @@
+import { createHash } from 'node:crypto'
+import { isCarId, type CarId } from '../../../src/domain/carId.js'
+import { WEEKLY_EVENTS, compileWeeklyEvents, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
+import { VEHICLE_SKINS, type VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
+import type { ApiConfig } from './config.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
+import { HttpError } from './http.js'
+import { validatePublication } from './publicationValidation.js'
+
+const partition = 'admin-cup-drafts-v1'
+export const MAX_CUP_DRAFT_BYTES = 1_500_000
+const DAY = 86400000
+const hash = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
+const validRevision = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+
+interface DraftTrack { readonly content: string; readonly revision: string; readonly name: string }
+export interface CupDraft {
+  readonly id: string
+  readonly userId: typeof partition
+  readonly kind: 'admin-cup-draft'
+  readonly state: 'draft'
+  readonly definition: WeeklyEventDefinition
+  readonly tracks: readonly DraftTrack[]
+  readonly createdAt: number
+  readonly ttl: -1
+}
+type Validator = typeof validatePublication
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Invalid Cup draft.')
+  return value as Record<string, unknown>
+}
+function reward(value: unknown, car: CarId) {
+  if (value === undefined) return undefined
+  const row = object(value)
+  if (typeof row.skinId !== 'string' || !Object.hasOwn(VEHICLE_SKINS, row.skinId) ||
+      VEHICLE_SKINS[row.skinId as VehicleSkinId].car !== car ||
+      typeof row.topRank !== 'number' || !Number.isSafeInteger(row.topRank) || row.topRank < 1 || row.topRank > 3)
+    throw new HttpError(400, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
+  return { skinId: row.skinId as VehicleSkinId, topRank: row.topRank }
+}
+async function prepareTracks(value: unknown, validate: Validator): Promise<DraftTrack[]> {
+  if (!Array.isArray(value) || value.length !== 3 || value.some(item => typeof item !== 'string' || !item.length))
+    throw new HttpError(400, 'Upload exactly three Track Forge exports.')
+  const tracks: DraftTrack[] = []
+  for (const content of value as string[]) {
+    const result = await validate(content)
+    if (!result.valid) throw new HttpError(400, 'Round ' + (tracks.length + 1) + ': ' + result.reason)
+    tracks.push({ content, revision: hash(content), name: result.name })
+  }
+  if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(400, 'Choose three distinct track snapshots.')
+  return tracks
+}
+export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication): Promise<CupDraft> {
+  const body = object(input)
+  if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, 'Cup draft exceeds the combined 1.5 MB upload limit.')
+  const { title, date, car, eventId } = body
+  if (typeof title !== 'string' || !title.trim() || title.trim().length > 80 || typeof eventId !== 'string' ||
+      !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
+    throw new HttpError(400, 'Enter a title, unique event ID, Monday UTC date and featured car.')
+  const startsAt = Date.parse(date + 'T00:00:00Z')
+  if (!Number.isFinite(startsAt) || startsAt <= now || startsAt > now + 366 * DAY) throw new HttpError(400, 'Choose a future Monday within one year.')
+  const extraReward = reward(body.extraReward, car)
+  // Reject occupied dates and IDs before expensive track validation.
+  const candidate = { id: eventId, title: title.trim(), date, car, kind: 'special' as const,
+    trackIds: ['official-draft-one', 'official-draft-two', 'official-draft-three'] as const,
+    ...(extraReward ? { extraReward } : {}) }
+  try { compileWeeklyEvents([...WEEKLY_EVENTS, candidate]) }
+  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
+  const tracks = await prepareTracks(body.tracks, validate)
+  const trackIds = tracks.map(track => 'official-event-' + track.revision)
+  const [first, second, third] = trackIds
+  if (!first || !second || !third) throw new Error('Missing validated tracks.')
+  const definition: WeeklyEventDefinition = { ...candidate, trackIds: [first, second, third] }
+  const id = hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
+  const draft: CupDraft = { id, userId: partition, kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: now, ttl: -1 }
+  if (Buffer.byteLength(JSON.stringify(draft), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, 'Cup draft exceeds the storage limit.')
+  return draft
+}
+export function draftSummary(draft: CupDraft) {
+  return { id: draft.id, state: draft.state, definition: draft.definition, createdAt: draft.createdAt,
+    tracks: draft.tracks.map(({ name, revision }) => ({ name, revision })) }
+}
+const container = (config: ApiConfig) => cosmosContainer(config, 'inbox')
+export async function listCupDrafts(config: ApiConfig) {
+  const { resources } = await withCosmosRetry(() => container(config).items.query<ReturnType<typeof draftSummary>>({
+    query: 'SELECT TOP 50 c.id, c.state, c.definition, c.createdAt, ARRAY(SELECT VALUE {name:t.name,revision:t.revision} FROM t IN c.tracks) AS tracks FROM c WHERE c.kind = "admin-cup-draft" ORDER BY c.createdAt DESC',
+  }, { partitionKey: partition }).fetchAll())
+  return resources
+}
+export async function readCupDraft(config: ApiConfig, id: unknown): Promise<CupDraft> {
+  if (!validRevision(id)) throw new HttpError(400, 'Invalid draft revision.')
+  try {
+    const { resource } = await withCosmosRetry(() => container(config).item(id, partition).read<CupDraft>())
+    if (resource && resource.id === id && resource.userId === partition && resource.kind === 'admin-cup-draft' && resource.state === 'draft') return resource
+    if (resource) throw new Error('Invalid stored Cup draft.')
+  } catch (error) { if (!isNotFoundError(error)) throw error }
+  throw new HttpError(404, 'Cup draft not found.')
+}
+/** Confirmation binds the exact server-validated definition and ordered track bytes. */
+export async function saveCupDraft(config: ApiConfig, draft: CupDraft, confirmed: unknown) {
+  if (confirmed !== draft.id) throw new HttpError(409, 'Draft changed. Review and confirm the new preview.')
+  try { await withCosmosRetry(() => container(config).items.create(draft)) }
+  catch (error) {
+    if (!isConflictError(error)) throw error
+    const existing = await readCupDraft(config, draft.id)
+    return draftSummary(existing)
+  }
+  return draftSummary(draft)
+}
+export async function deleteCupDraft(config: ApiConfig, id: unknown, confirmed: unknown) {
+  if (!validRevision(id) || confirmed !== id) throw new HttpError(409, 'Confirm the exact draft revision before deletion.')
+  await readCupDraft(config, id)
+  try { await container(config).item(id, partition).delete() }
+  catch (error) { if (!isNotFoundError(error)) throw error }
+}

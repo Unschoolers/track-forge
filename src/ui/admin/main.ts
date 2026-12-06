@@ -3,6 +3,7 @@ import '@/styles/menu-system.css'
 import './admin.css'
 import '@/styles/racer-preview.css'
 import { createAnnouncementPanel } from './announcementPanel'
+import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
@@ -48,6 +49,7 @@ const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring
 const destinations = [
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
+  { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
   { id: 'announcements', label: 'Notifications', action: 'admin-notifications' },
 ] as const
 const navigation = createUiSurface('nav', 'admin-navigation')
@@ -75,9 +77,10 @@ let authBusy = false
 let rememberWarning = ''
 let queue: ModerationQueue | undefined
 let showMonitoring = false
-let tab: 'moderation' | 'lab' | 'announcements' = 'moderation'
+let tab: 'moderation' | 'lab' | 'announcements' | 'cups' = 'moderation'
 let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
+let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let busy = false
 let epoch = 0
 function render(): void {
@@ -104,6 +107,10 @@ function render(): void {
   }
   list.replaceChildren()
   if (!authenticated) return
+  if (tab === 'cups') {
+    if (cupPanel) list.append(cupPanel.element)
+    return
+  }
   if (tab === 'announcements') {
     if (announcementPanel) list.append(announcementPanel.element)
     return
@@ -120,6 +127,7 @@ function resetDashboard(message: string): void {
   queue = undefined
   seasonalEvents = undefined
   announcementPanel = undefined
+  cupPanel = undefined
   tab = 'moderation'
   busy = false
   refresh.disabled = false
@@ -193,6 +201,10 @@ async function switchTab(next: typeof tab): Promise<void> {
   tab = next
   status.textContent = ''
   layout.content.scrollTop = 0
+  if (tab === 'cups' && !cupPanel) {
+    const session = epoch
+    cupPanel = createCupDraftPanel(body => request(body, 'cup-drafts'), () => session === epoch && authenticated && !authBusy && tab === 'cups')
+  }
   if (tab === 'announcements' && !announcementPanel) {
     const session = epoch
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
@@ -200,7 +212,7 @@ async function switchTab(next: typeof tab): Promise<void> {
   render()
   await refreshTab()
 }
-function refreshTab(): Promise<void> { return tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
+function refreshTab(): Promise<void> { return tab === 'cups' ? cupPanel?.refresh() ?? Promise.resolve() : tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
 async function loadLab(): Promise<void> {
   if (busy || authBusy || !authenticated) return
   busy = true
@@ -299,6 +311,7 @@ async function startDashboard(): Promise<void> {
   queue = undefined
   seasonalEvents = undefined
   announcementPanel = undefined
+  cupPanel = undefined
   tab = 'moderation'
   authBusy = false
   render()

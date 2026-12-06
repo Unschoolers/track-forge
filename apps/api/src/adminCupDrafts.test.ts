@@ -1,0 +1,42 @@
+import { expect, it, vi } from 'vitest'
+import { prepareCupDraft, draftSummary, saveCupDraft, deleteCupDraft } from './adminCupDrafts.js'
+import { cosmosContainer } from './cloudCosmos.js'
+import type { ApiConfig } from './config.js'
+import type { validatePublication } from './publicationValidation.js'
+
+vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
+const now = Date.UTC(2026, 11, 6)
+const config = {} as ApiConfig
+const input = { title: 'Winter Test', eventId: 'winter-test', date: '2026-12-21', car: 'green', tracks: ['one', 'two', 'three'] }
+const validate = vi.fn<typeof validatePublication>(async content => ({
+  valid: true, track: { id: content, name: content }, name: content, routeKind: 'circuit',
+  signatureVerified: false, signedReply: false, creatorGhostVerified: false, revision: content, publishable: false,
+}))
+it('freezes the exact ordered files and event settings in the draft revision', async () => {
+  const first = await prepareCupDraft(input, now, validate)
+  expect(first.state).toBe('draft')
+  expect(first.tracks.map(track => track.content)).toEqual(input.tracks)
+  expect((await prepareCupDraft(input, now + 1, validate)).id).toBe(first.id)
+  expect((await prepareCupDraft({ ...input, tracks: ['two', 'one', 'three'] }, now, validate)).id).not.toBe(first.id)
+  expect((await prepareCupDraft({ ...input, title: 'Changed' }, now, validate)).id).not.toBe(first.id)
+  expect(draftSummary(first).tracks[0]).not.toHaveProperty('content')
+})
+it('rejects past dates, occupied weeks, duplicate tracks, unsupported rewards and invalid geometry', async () => {
+  for (const patch of [{ date: '2026-12-07' }, { date: '2026-12-22' }, { date: '2026-11-30' },
+    { tracks: ['one', 'one', 'three'] }, { extraReward: { skinId: 'yellow:vintage', topRank: 1 } }]) {
+    await expect(prepareCupDraft({ ...input, ...patch }, now, validate)).rejects.toMatchObject({ status: 400 })
+  }
+  const invalid: typeof validatePublication = async () => ({ valid: false, reason: 'Missing checkpoint', revision: '', publishable: false })
+  await expect(prepareCupDraft(input, now, invalid)).rejects.toThrow('Missing checkpoint')
+})
+it('does not write or delete without exact revision confirmation', async () => {
+  const draft = await prepareCupDraft(input, now, validate)
+  vi.mocked(cosmosContainer).mockClear()
+  await expect(saveCupDraft(config, draft, 'wrong')).rejects.toMatchObject({ status: 409 })
+  await expect(deleteCupDraft(config, draft.id, 'wrong')).rejects.toMatchObject({ status: 409 })
+  expect(cosmosContainer).not.toHaveBeenCalled()
+  const create = vi.fn().mockResolvedValue({})
+  vi.mocked(cosmosContainer).mockReturnValue({ items: { create } } as unknown as ReturnType<typeof cosmosContainer>)
+  await saveCupDraft(config, draft, draft.id)
+  expect(create).toHaveBeenCalledWith(draft)
+})
