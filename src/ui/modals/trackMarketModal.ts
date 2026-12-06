@@ -73,7 +73,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   const epoch = client.accountEpoch?.()
   const current = () => frame.overlay.isConnected && client.snapshot()?.userId === accountId &&
     client.snapshot()?.trackBackupsAllowed === true && client.accountEpoch?.() === epoch
-  const run = (operation: () => Promise<void>, retainCatalog = false) => {
+  const run = (operation: (refreshCatalog: () => void) => Promise<void>, retainCatalog = false) => {
     if (busy || !current()) return
     busy = true
     status.textContent = 'Connecting…'
@@ -82,12 +82,13 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     if (retainCatalog) {
       for (const button of busyButtons) button.setAttribute('aria-disabled', 'true')
     } else render()
-    void operation().catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
+    let redraw = !retainCatalog
+    void operation(() => { redraw = true }).catch((error: unknown) => { if (current()) status.textContent = errorMessage(error) })
       .finally(() => {
         busy = false
         if (!current()) return
         if (retainCatalog) busyButtons.forEach(button => { if (button.isConnected) button.removeAttribute('aria-disabled') })
-        else render()
+        if (redraw) render()
       })
   }
   const load = async (next?: string) => {
@@ -391,10 +392,19 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
   }
   function importAction(item: PublicTrackListing, intent: 'race' | 'save'): HTMLButtonElement {
     const action = createMenuAction(intent === 'race' ? 'Race' : 'Save to library',
-      (intent === 'race' ? 'market-race-' : 'market-download-') + item.trackId, () => run(async () => {
+      (intent === 'race' ? 'market-race-' : 'market-download-') + item.trackId, () => run(async refreshCatalog => {
         const downloaded = await marketClient.downloadPublicTrack!(item.trackId)
         if (!current()) throw new Error('Download cancelled because the account or screen changed.')
         if (downloaded.isOwner) throw new Error('You cannot download your own publication.')
+        if (downloaded.revision !== item.revision) {
+          await load()
+          pageIndex = 0
+          pageStarts = [undefined]
+          frame.body.scrollTop = 0
+          refreshCatalog()
+          status.textContent = 'Circuit updated. Review the refreshed listing before trying again.'
+          return
+        }
         if (intent === 'race') {
           await importCopy(downloaded.content, accountId, epoch, current, downloaded.shortCode, 'race')
         } else {

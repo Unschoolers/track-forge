@@ -397,6 +397,84 @@ describe('AppController', () => {
     } finally { controller.destroy() }
   })
 
+  it('rejects a signed but incomplete community circuit before writing it', async () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      const source = createStarterTrack(asTrackId('incomplete-market-race'), 1)
+      const content = await nearbyTestSigner()({ ...source, recoveryCheckpoints: [], autoCheckpoints: false })
+      await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Add a checkpoint')
+      expect(trackStore.save).not.toHaveBeenCalled()
+      expect(controller.snapshot().overlay.type).toBe('track-market')
+    } finally { controller.destroy() }
+  })
+
+  it('keeps Discover open on a failed race import and permits retry', async () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-storage-failure'), 1))
+      trackStore.save.mockReturnValueOnce(false)
+      await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Shared track could not be saved')
+      expect(controller.snapshot().overlay.type).toBe('track-market')
+      expect(trackStore.find(asTrackId('created'))).toBeUndefined()
+      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+      expect(controller.snapshot().overlay.type).toBe('race-setup')
+      expect(trackStore.save).toHaveBeenCalledTimes(2)
+    } finally { controller.destroy() }
+  })
+
+  it('does not launch a community race when the account changes during persistence', async () => {
+    let owner = 'market-owner'
+    let epoch = 4
+    const cloud = { snapshot: () => ({ userId: owner, trackBackupsAllowed: true }), accountEpoch: () => epoch } as unknown as CloudProgressPort
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-account-change'), 1))
+      let finish!: (ok: boolean) => void
+      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+        finish = ok => { if (ok) trackStore.tracks.set(track.id, track); resolve(ok) }
+      }))
+      const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+      owner = 'another-owner'
+      epoch++
+      finish(true)
+      await pending
+      expect(controller.snapshot().overlay.type).toBe('track-market')
+      expect(controller.snapshot().currentTrack?.id).not.toBe(asTrackId('created'))
+    } finally { controller.destroy() }
+  })
+
+  it('reuses a save-only marketplace copy but preserves new signed revisions separately', async () => {
+    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+    let nextId = 0
+    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, {
+      createTrackId: () => asTrackId('market-copy-' + ++nextId),
+    })
+    try {
+      controller.dispatch({ type: 'open-track-market' })
+      const sign = nearbyTestSigner()
+      const source = createStarterTrack(asTrackId('market-revisions'), 1)
+      const first = await sign(source)
+      await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19')
+      await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19', 'race')
+      expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-1'))
+      expect(trackStore.save).toHaveBeenCalledOnce()
+      controller.dispatch({ type: 'close-overlay' })
+      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
+      const updated = await sign({ ...source, name: 'Updated community circuit' })
+      await controller.importMarketplaceTrack(updated, 'market-owner', 4, () => true, 'A0Z19', 'race')
+      expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-2'))
+      expect(trackStore.save).toHaveBeenCalledTimes(2)
+      expect(trackStore.find(asTrackId('market-copy-1'))?.signedSource).toBe(first)
+      expect(trackStore.find(asTrackId('market-copy-2'))?.signedSource).toBe(updated)
+    } finally { controller.destroy() }
+  })
+
   it('waits for marketplace persistence and rejects an account switch before the write starts', async () => {
     const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
     const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
