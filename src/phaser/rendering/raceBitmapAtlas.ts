@@ -1,6 +1,7 @@
 import type Phaser from 'phaser'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
+import { prepareSnowLighting } from '@/presentation/environments/meadowBitmapArt'
 import { createRaceBitmapLayers, type BakeableBitmapTiles } from '@/presentation/environments/meadowBitmapTiles'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, type GroundTile, type GroundViewport, type WorldBounds } from '@/presentation/environments/groundTexture'
 import { BRIDGE_APPROACH_BITMAP_DEPTH, BRIDGE_DECK_BITMAP_DEPTH, ROAD_BITMAP_DEPTH, type MeadowBitmapRenderer } from './meadowBitmapRenderer'
@@ -181,6 +182,8 @@ function releaseAtlas(job: AtlasJob): void {
 }
 
 function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
+  const lightingFraction = job.snow && !job.night ? .1 : 0
+  if (lightingFraction) for (const progress of prepareSnowLighting()) yield progress * lightingFraction
   const sources = createRaceBitmapLayers(job.geometry, job.night, job.environment, job.snow)
   if (!sources) return false
   const entries: AtlasEntry[] = []
@@ -205,7 +208,7 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
       const x = (i % page.columns) * plan.stride + GUTTER
       const y = Math.floor(i / page.columns) * plan.stride + GUTTER
       drawTile(context, entry.source.bake(entry.tile, plan.resolution), x, y, plan.resolution)
-      yield ++completed / total
+      yield lightingFraction + (1 - lightingFraction) * ++completed / total
     }
     const key = `${prefix}:${pageIndex}`
     const texture = job.textures.addCanvas(key, canvas)
@@ -216,7 +219,7 @@ function* bakeAtlas(job: AtlasJob): Generator<number, boolean, void> {
       job.frames.push({ layer: entry.layer, tile: entry.tile, texture: key, frame: String(i) })
     }
     offset += page.count
-    yield ++completed / total
+    yield lightingFraction + (1 - lightingFraction) * ++completed / total
   }
   return true
 }
