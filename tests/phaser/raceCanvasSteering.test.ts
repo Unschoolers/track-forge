@@ -447,15 +447,15 @@ describe('race canvas steering', () => {
       target.dispatchEvent(pointer('pointerup', 1, 248))
       now += STEERING_RETURN_MS / 2
       frame()
-      expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
-      expect(indicator.style.transform).toBe('rotate(50deg)')
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.41')
+      expect(indicator.style.transform).toBe('rotate(41.42deg)')
       expect(wheel.style.transform).toBe('')
       target.dispatchEvent(pointer('pointerdown', 2, 300))
       target.dispatchEvent(pointer('pointermove', 2, 300))
-      expect(controls.snapshot().steering).toBeCloseTo(0.5)
+      expect(controls.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
       now += STEERING_RETURN_MS
       frame()
-      expect(pad.getAttribute('aria-valuenow')).toBe('0.50')
+      expect(pad.getAttribute('aria-valuenow')).toBe('0.41')
       target.dispatchEvent(pointer('pointerup', 2, 300))
       now += STEERING_RETURN_MS
       frame()
@@ -545,7 +545,7 @@ describe('race canvas steering', () => {
       pad.dispatchEvent(pointer('pointerup', 22))
       now += STEERING_RETURN_MS / 2
       canvas.dispatchEvent(pointer('pointerdown', 21, 100))
-      expect(controls.snapshot().steering).toBeCloseTo(0.5)
+      expect(controls.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
       canvas.dispatchEvent(pointer('pointermove', 21, -92))
       expect(controls.snapshot().steering).toBe(-1)
       const recovered = session.snapshot()
