@@ -81,3 +81,15 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin-navigation .tf-menu-action, .admin-category .tf-menu-action { font-size: .72rem; }
   .admin-brand > strong { font-size: 1rem; }
 }
+
+.admin-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.admin-section-heading h2 { font-size: 1.1rem; }
+.admin-report-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin-block: .65rem; }
+.admin-report-metrics strong { font-size: 1.2rem; }
+.admin-priority { font-size: .78rem; font-weight: 650; color: var(--tf-muted); }
+.admin-priority[data-priority='urgent'] { color: #ffadb3; }
+.admin-priority[data-priority='review'] { color: var(--tf-accent); }
+.admin-row-actions { margin-top: .5rem; border-top: 1px solid var(--color-line); }
+.admin-message-preview { padding: .75rem; margin-block: .75rem; background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.admin-message-preview .admin-kicker { font-size: .7rem; }
+.admin .admin-actions [aria-pressed='true'] { color: var(--tf-accent); }

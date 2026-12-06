@@ -20,3 +20,26 @@ describe('admin announcement composer', () => {
     expect(request).toHaveBeenCalledWith({ action: 'retract', id: item.id })
   })
 })
+
+it('keeps the composer closed by default and previews message and gift without sending', async () => {
+  const request = vi.fn().mockResolvedValue({ audience: 5, items: [] })
+  const panel = createAnnouncementPanel(request, () => true)
+  await panel.refresh()
+  const compose = panel.element.querySelector<HTMLElement>('.admin-case')
+  expect(compose?.hidden).toBe(true)
+  panel.element.querySelector<HTMLButtonElement>('[data-action="admin-announcements-new"]')?.click()
+  expect(compose?.hidden).toBe(false)
+  const title = compose?.querySelector<HTMLInputElement>('input:not([type="number"])')
+  const body = compose?.querySelector<HTMLTextAreaElement>('textarea')
+  const cans = compose?.querySelector<HTMLInputElement>('input[type="number"]')
+  if (!title || !body || !cans) throw new Error('Missing composer fields')
+  title.value = 'Race weekend'
+  body.value = 'Enjoy the Cup!'
+  cans.value = '2'
+  for (const field of [title, body, cans]) field.dispatchEvent(new Event('input'))
+  const preview = compose?.querySelector('.admin-message-preview')
+  expect(preview?.textContent).toContain('Race weekend')
+  expect(preview?.textContent).toContain('Enjoy the Cup!')
+  expect(preview?.textContent).toContain('2 random spray cans')
+  expect(request).toHaveBeenCalledTimes(1)
+})

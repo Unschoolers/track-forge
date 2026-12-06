@@ -147,7 +147,8 @@ function paintBoostPreview(feature: SeasonalFeature<'paint-boost'>): HTMLElement
       const rows = table.createTBody()
       CAR_PALETTE[car].forEach((paint, index) => {
         const rate = paintDropRate(car, paint, featured)
-        const rarity = PAINT_RARITIES[index] ?? ''
+        const rarity = PAINT_RARITIES[index]
+        if (rate === undefined || rarity === undefined) throw new Error('Invalid paint preview definition: ' + paint)
         const row = rows.insertRow()
         const bar = element('progress')
         bar.max = 100
