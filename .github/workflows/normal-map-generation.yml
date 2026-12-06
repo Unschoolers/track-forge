@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: normal-map-generation
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   generate:
@@ -24,8 +24,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref_name }}
+          fetch-depth: 0
       - name: Install offline generator dependency
-        run: python3 -m pip install Pillow==12.2.0 numpy==2.2.6
+        timeout-minutes: 3
+        run: python3 -m pip install --disable-pip-version-check --timeout 20 --retries 2 Pillow==12.2.0 numpy==2.2.6
       - name: Test and generate
         run: |
           python3 -m unittest discover -s scripts -p 'test_normal_maps.py'
@@ -33,13 +35,25 @@ jobs:
           test "$(find src/assets/normal-maps -type f -name '*.png' | wc -l)" -eq 23
           du -sh src/assets/normal-maps
           python3 scripts/validate-normal-maps.py --output docs/normal-map-review
+      - name: Preserve generated maps for review and recovery
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: generated-normal-maps
+          path: |
+            src/assets/normal-maps/
+            docs/normal-map-review/
+          retention-days: 7
+          if-no-files-found: error
       - name: Commit candidate assets to feature branch
         run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add src/assets/normal-maps docs/normal-map-review
           if git diff --cached --quiet; then
             echo "Candidate assets already current"
           else
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Regenerate and validate refined normal maps'
-            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' pull --rebase origin "$GITHUB_REF_NAME"
+            git commit -m 'Regenerate and validate refined normal maps'
+            git fetch origin "$GITHUB_REF_NAME"
+            git rebase FETCH_HEAD
             git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
           fi
