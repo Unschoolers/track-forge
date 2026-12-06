@@ -4,19 +4,20 @@ import type { RaceVehicle } from '@/domain/race/raceState'
 import type { Vector2 } from '@/domain/model'
 import type { TrackGeometry } from '@/domain/track/trackGeometry'
 import { SNOW_TRACK_CHUNK_SIZE as SIZE, SnowTrailSampler, snowTrailChunks, type SnowTrailSegment, type TrackVehicle } from '@/presentation/snowTrails'
+import { TIRE_TRAIL_PROFILES, tireMaterial, type TireMaterial, type TireTrailProfile } from '@/presentation/tireTrailMaterials'
+import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { WORLD_RENDER_DEPTH } from './renderLayers'
 import { createSnowTrackSurface, type SnowTrackSurface } from './snowTrackSurface'
 
 const CHUNK_LIMIT = 48
 const UPLOAD_INTERVAL = 1 / 15
 const UPLOAD_BUDGET = 4
-const FADE_INTERVAL = 4
-const EXPIRE_SECONDS = 48
 let nextRenderer = 0
 
 interface Chunk {
   readonly surface: SnowTrackSurface
   readonly image: Phaser.GameObjects.Image
+  readonly profile: TireTrailProfile
   touched: number
   faded: number
 }
@@ -33,7 +34,7 @@ export class SnowTrackRenderer {
   private clock = 0
   private uploadCarry = 0
 
-  constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, private readonly night: boolean, private readonly roadCoverage: (point: Vector2) => number) {
+  constructor(private readonly scene: Phaser.Scene, private readonly geometry: TrackGeometry, quality: GraphicsQuality, private readonly night: boolean, private readonly roadCoverage: ((point: Vector2) => number) | undefined, private readonly environment: TrackEnvironmentId = 'grass', private readonly wet = false) {
     this.pixels = quality === 'high' ? SIZE : SIZE / 2
   }
 
@@ -55,21 +56,24 @@ export class SnowTrackRenderer {
     }
   }
 
-  private readonly accepts = (point: Vector2, vehicle: TrackVehicle): boolean =>
-    this.geometry.path.terrainSurface.materialAt(point) !== 'water' &&
-    (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18)
+  private readonly accepts = (point: Vector2, vehicle: TrackVehicle): TireMaterial | undefined => {
+    if (this.geometry.path.terrainSurface.materialAt(point) === 'water') return undefined
+    if (this.roadCoverage && (vehicle.currentSurface === 'grass' || this.roadCoverage(point) > .18)) return 'snow'
+    return tireMaterial(this.environment, vehicle.currentSurface, this.wet, Math.abs(vehicle.slip) >= 20 || vehicle.braking)
+  }
 
   private paint(segment: SnowTrailSegment): void {
+    const material = segment.material ?? 'snow'
     for (const cell of snowTrailChunks(segment)) {
-      const key = this.prefix + ':' + cell.x + ':' + cell.y
-      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell)
+      const key = this.prefix + ':' + material + ':' + cell.x + ':' + cell.y
+      const chunk = this.chunks.get(key) ?? this.createChunk(key, cell, TIRE_TRAIL_PROFILES[material])
       chunk.surface.paint(segment)
       chunk.touched = this.clock
       this.dirty.add(key)
     }
   }
 
-  private createChunk(key: string, cell: Vector2): Chunk {
+  private createChunk(key: string, cell: Vector2, profile: TireTrailProfile): Chunk {
     if (this.chunks.size >= CHUNK_LIMIT) {
       let oldest: string | undefined
       let time = Infinity
@@ -79,20 +83,20 @@ export class SnowTrackRenderer {
       if (oldest !== undefined) this.release(oldest)
     }
     const origin = { x: cell.x * SIZE, y: cell.y * SIZE }
-    const surface = createSnowTrackSurface(this.scene, key, this.pixels, SIZE, origin, this.night)
+    const surface = createSnowTrackSurface(this.scene, key, this.pixels, SIZE, origin, this.night, profile)
     const image = this.scene.add.image(origin.x, origin.y, surface.key).setOrigin(0)
       .setDisplaySize(SIZE, SIZE).setDepth(WORLD_RENDER_DEPTH.road + .45).setVisible(false)
-    const chunk = { surface, image, touched: this.clock, faded: this.clock }
+    const chunk = { surface, image, profile, touched: this.clock, faded: this.clock }
     this.chunks.set(key, chunk)
     return chunk
   }
 
   private flush(): void {
-    // Spread snowfall erasure over the same bounded upload budget.
+    // Spread material erasure over the same bounded upload budget.
     let fades = 0
     for (const [key, chunk] of this.chunks) {
-      if (this.clock - chunk.touched >= EXPIRE_SECONDS) { this.release(key); continue }
-      if (fades >= 2 || this.clock - chunk.faded < FADE_INTERVAL) continue
+      if (this.clock - chunk.touched >= chunk.profile.expiry) { this.release(key); continue }
+      if (fades >= 2 || this.clock - chunk.faded < chunk.profile.fadeInterval) continue
       chunk.surface.fade()
       chunk.faded = this.clock
       this.dirty.add(key)
