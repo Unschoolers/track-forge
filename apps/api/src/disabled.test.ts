@@ -41,7 +41,7 @@ it('uses the same operational switch for sign-in and inventory', async () => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.mocked(getConfig).mockReturnValue({ cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'client' })
   vi.mocked(gameUser).mockResolvedValue('123')
-  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true })
+  expect((await sessionHandler(request, context)).jsonBody).toEqual({ userId: '123', progress: null, authOnly: true, inventoryEnabled: true, inboxAllowed: true })
   expect(initializeProgress).not.toHaveBeenCalled()
   expect(readProgress).not.toHaveBeenCalled()
 })
