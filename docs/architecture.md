@@ -44,6 +44,8 @@ src/main.ts (composition root: dependencies, lifecycle, capabilities)
 
 **Startup/Android:** `boot.ts` loads `main.ts` lazily; native Android integrates Capacitor and plugins. Android signing/version identity is a deployment contract; see the repository README and workflow before touching it.
 
+**Audio:** Phaser's Web Audio manager owns the shared AudioContext and master output. The procedural engine/effects adapter connects its synth graph to that output; the soundtrack adapter loads and decodes only requested songs and plays them through Phaser sound instances. The soundtrack controller retains at most two decoded songs during a crossfade and saves the outgoing playhead before releasing its cache entry. Do not use HTML media elements for music: they may take Android audio focus from other apps. Music and effects retain independent volume controls. Real-device Spotify coexistence must be checked on Android; browser tests alone cannot prove OS audio focus behavior.
+
 ## Shared invariants to protect
 
 - **One ruleset:** all races use the same Arcade physics, AI, collisions (none) and recovery. Auto-accelerate and manual pedals are local input preferences, not race categories. Existing Arcade scores, ghost replays and last-race setup migrate to the single-ruleset storage formats; track storage is unchanged. Explicit Simulation records are excluded from the new race categories.

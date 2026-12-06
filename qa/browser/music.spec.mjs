@@ -6,25 +6,67 @@ const raceTrack = /\/cityscape-race(?:-[^/]+)?\.mp3$/
 
 async function observeMusic(page) {
   await page.addInitScript(() => {
+    const encoded = new WeakMap()
+    const decoded = new WeakMap()
+    const sources = []
+    let htmlPlays = 0
+    const fetchAsset = window.fetch
+    window.fetch = async (...args) => {
+      const response = await fetchAsset(...args)
+      if (!/\.mp3$/.test(new URL(response.url).pathname)) return response
+      const read = response.arrayBuffer.bind(response)
+      response.arrayBuffer = async () => {
+        const bytes = await read()
+        encoded.set(bytes, new URL(response.url).pathname)
+        return bytes
+      }
+      return response
+    }
+    const decode = AudioContext.prototype.decodeAudioData
+    AudioContext.prototype.decodeAudioData = async function (bytes, ...args) {
+      const src = encoded.get(bytes)
+      const buffer = await decode.call(this, bytes, ...args)
+      if (src) decoded.set(buffer, src)
+      return buffer
+    }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, ...args) {
+      const src = decoded.get(this.buffer)
+      const result = start.call(this, when, offset, ...args)
+      if (src) {
+        sources.push({ node: this, src, offset, at: Math.max(when, this.context.currentTime), end: Infinity })
+      }
+      return result
+    }
+    const stop = AudioBufferSourceNode.prototype.stop
+    AudioBufferSourceNode.prototype.stop = function (when = 0) {
+      const result = stop.call(this, when)
+      const source = sources.findLast(entry => entry.node === this)
+      if (source) source.end = Math.max(when, this.context.currentTime)
+      return result
+    }
     const play = HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play = function () {
-      window.trackForgeMusicPlays ??= []
-      window.trackForgeMusicPlays.push(this)
+      htmlPlays++
       return play.call(this)
+    }
+    window.trackForgeMusicSnapshot = () => {
+      const started = sources.filter(source => source.at <= source.node.context.currentTime)
+      const last = started.at(-1)
+      const active = started.filter(source => source.end > source.node.context.currentTime)
+      const selected = active.at(-1) ?? last
+      return selected && {
+        src: selected.src,
+        time: selected.offset + Math.max(0, Math.min(selected.end, selected.node.context.currentTime) - selected.at),
+        paused: !active.length,
+        plays: started.length,
+        playing: [...new Set(active.map(source => source.src))],
+        htmlPlays,
+      }
     }
   })
 
-  return () => page.evaluate(() => {
-    const plays = window.trackForgeMusicPlays ?? []
-    const audio = plays.at(-1)
-    return audio && {
-      src: new URL(audio.src).pathname,
-      time: audio.currentTime,
-      paused: audio.paused,
-      plays: plays.length,
-      playing: [...new Set(plays)].filter((deck) => !deck.paused).map((deck) => new URL(deck.src).pathname),
-    }
-  })
+  return () => page.evaluate(() => window.trackForgeMusicSnapshot())
 }
 
 test('onboarding persists identity and bundled music survives race, pause and foreground', async ({ page }) => {
@@ -47,7 +89,7 @@ test('onboarding persists identity and bundled music survives race, pause and fo
   }))
   expect(identity.name).toBe('CurveMaker')
   expect(identity.id).toMatch(/^[a-zA-Z0-9_-]{8,64}$/)
-  await expect.poll(music).toMatchObject({ src: expect.stringMatching(menuTrack), paused: false })
+  await expect.poll(music).toMatchObject({ src: expect.stringMatching(menuTrack), paused: false, htmlPlays: 0 })
   await page.getByRole('button', { name: 'OPTIONS' }).tap()
   await expect.poll(async () => (await music())?.time).toBeGreaterThan(0)
 

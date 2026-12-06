@@ -48,6 +48,7 @@ import {
 } from '@/infrastructure/feedback/webAudioAdapter'
 import { HapticsAdapter } from '@/infrastructure/feedback/hapticsAdapter'
 import { BrowserMusicPlayer } from '@/infrastructure/feedback/musicPlayer'
+import { PhaserMusicBackend } from '@/infrastructure/feedback/phaserMusicBackend'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
@@ -93,14 +94,14 @@ const initialPreferences = new BrowserPreferencesRepository(storage)
 if (!trackStore.isInRecoveryMode() && !(await migrateTrackCreatorCredits(storage, trackStore, initialPreferences)).ok) {
   console.error('Track creator migration could not be persisted. It will be retried on the next launch.')
 }
-const toneSink = new BrowserToneSink()
+const toneSink = new BrowserToneSink(() => sceneHost.webAudio)
 const music = new BrowserMusicPlayer<'menu' | TrackEnvironmentId>({
   menu: menuMusic,
   grass: grassMusic,
   cityscape: cityMusic,
   desert: desertMusic,
   'kids-room': kidsRoomMusic,
-}, () => toneSink.audioContext)
+}, new PhaserMusicBackend(() => sceneHost.webAudio))
 const feedback = new FeedbackRouter({
   audio: new WebAudioAdapter(() => toneSink, true),
   haptics: new HapticsAdapter(
@@ -466,9 +467,9 @@ window.addEventListener(
     window.removeEventListener('offline', onConnectivityChanged)
     stopSceneSync()
     controller.destroy()
-    application.destroy()
     music.destroy()
     feedback.destroy()
+    application.destroy()
     longTaskObserver?.disconnect()
   },
   { once: true },
