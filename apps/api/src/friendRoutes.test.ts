@@ -14,7 +14,6 @@ vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./friendService.js', () => ({ listFriends: vi.fn(), findFriendName: vi.fn(), requestFriend: vi.fn(), actOnFriend: vi.fn() }))
 vi.mock('./inboxStore.js', () => ({ listInbox: vi.fn(), markInboxRead: vi.fn(), claimInboxGift: vi.fn() }))
 vi.mock('./playerPresence.js', () => ({ notePlayerConnection: vi.fn() }))
-vi.mock('./trackChallengeStore.js', () => ({ trackChallengesEnabled: () => false }))
 
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -43,12 +42,13 @@ it('keeps cloud maintenance and authentication checks', async () => {
   expect(listFriends).not.toHaveBeenCalled()
 })
 
-it.each([['', false], ['friends=1', false], ['v=2', false], ['v=2&friends=1', true]])('only projects friend requests for compatible clients: %s', async (query, includeFriends) => {
+it.each([['', false, false], ['friends=1&challenges=1', false, false], ['v=2', false, false], ['v=2&friends=1', true, false], ['v=2&challenges=1', false, true], ['v=2&friends=1&challenges=1', true, true]])('only projects social events for compatible clients: %s', async (query, includeFriends, includeChallenges) => {
   vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   vi.stubEnv('TRACKFORGE_FRIENDS_ENABLED', 'false')
+  vi.stubEnv('TRACKFORGE_TRACK_CHALLENGES_ENABLED', 'false')
   vi.mocked(getConfig).mockReturnValue(config)
   vi.mocked(gameUser).mockResolvedValue('123')
   vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 0 })
   expect((await inboxHandler(request(query), context)).status).toBe(200)
-  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', false, includeFriends)
+  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends)
 })
