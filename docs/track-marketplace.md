@@ -57,3 +57,7 @@ pagination; local results are paged to keep large libraries responsive.
 Discovery metadata is independent of physics and existing score or ghost keys.
 A Save As copy is a new track and must not inherit the source publication code.
 The existing publication and account deletion rules continue to apply.
+
+## Creator workshop
+
+The editable track library is the Creator workshop. Owned race-ready cards keep Edit as their main action and add a visible Test race shortcut when no saved ghost time is known, Publish track when a ghost time is available, or Manage publication when a server-reserved short code exists. A code does not prove that a track is currently published, and a local ghost time does not by itself prove that the signed export is valid. The existing publication dialog loads authoritative status, verifies the current revision and ghost and requires explicit consent. Imported originals, seeded tracks and incomplete tracks do not receive these shortcuts; existing View, Edit, sharing and overflow management remain. Test race opens the normal race setup; it does not force a mode or skip validation. The card owns the single visibility-limited glass lens; the next-step control is a native painted foreground button. No catalog requests or extra ghost loads are made for this hint.

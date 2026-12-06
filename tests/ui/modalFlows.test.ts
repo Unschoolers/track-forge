@@ -855,6 +855,40 @@ it('exposes contextual publication without embedding marketplace browsing in the
   expect(publish).toHaveBeenCalledWith(personal)
 })
 
+it('guides owned raceable tracks toward testing or managing publication without changing the edit action', () => {
+  const untested = { ...ready, id: asTrackId('untested'), origin: 'local' as const }
+  const timed = { ...ready, id: asTrackId('timed'), origin: 'local' as const }
+  const coded = { ...ready, id: asTrackId('coded'), origin: 'local' as const, shortCode: 'AB12C' }
+  const shared = { ...ready, id: asTrackId('shared'), origin: 'imported' as const }
+  const seeded = { ...ready, id: asTrackId('system-starter-circuit'), origin: 'seeded' as const }
+  const publish = vi.fn()
+  const selectForRace = vi.fn()
+  const selectForEdit = vi.fn()
+  const actions = {
+    share: vi.fn(), publish, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit, selectForRace, toggleFavorite: vi.fn(), delete: vi.fn(),
+    ghostTime: (track: typeof ready) => track.id === timed.id ? 42 : undefined,
+  }
+  const tracks = [untested, timed, coded, incomplete, shared, seeded]
+  const modal = createTrackLibraryModal({ ...state({ type: 'track-library', purpose: 'edit' }), tracks }, actions, new TrackGeometryService())
+  expect(modal.querySelector('.modal-title')?.textContent).toBe('Creator workshop')
+  const next = (id: string) => modal.querySelector<HTMLButtonElement>(`[data-action="creator-next-${id}"]`)
+  expect(next('untested')?.textContent).toBe('Test race')
+  next('untested')?.click()
+  expect(selectForRace).toHaveBeenCalledWith(untested.id)
+  expect(next('timed')?.textContent).toBe('Publish track')
+  next('timed')?.click()
+  expect(publish).toHaveBeenCalledWith(timed)
+  expect(next('coded')?.textContent).toBe('Manage publication')
+  next('coded')?.click()
+  expect(publish).toHaveBeenCalledWith(coded)
+  for (const track of [incomplete, shared, seeded]) expect(next(track.id)).toBeNull()
+  modal.querySelector<HTMLButtonElement>('[data-action="select-edit-timed"]')?.click()
+  expect(selectForEdit).toHaveBeenCalledWith(timed.id)
+  const race = createTrackLibraryModal({ ...state({ type: 'track-library', purpose: 'race' }), tracks }, actions, new TrackGeometryService())
+  expect(race.querySelector('.creator-next-action')).toBeNull()
+})
+
 it('searches verified short codes and filters own tracks by tags', () => {
   const tagged = { ...ready, id: asTrackId('coded-track'), origin: 'local' as const, shortCode: 'AB12C', tags: ['technical', 'bridges'] as const }
   const other = { ...ready, id: asTrackId('other-track'), origin: 'local' as const, name: 'Other route' }

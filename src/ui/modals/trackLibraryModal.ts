@@ -243,7 +243,26 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   card.append(select, createFavoriteButton(track, context))
   const menu = createTrackCardMenu(track, official, context)
   if (menu) card.append(menu)
+  appendCreatorNextStep(card, track, official, validation, ghostTime, context)
   return card
+}
+
+/** The card lens remains the sole optical surface; the next action is a native control. */
+function appendCreatorNextStep(card: HTMLElement, track: Track, official: boolean,
+  validation: ReturnType<typeof validateTrack>, ghostTime: number | undefined, context: TrackCardContext): void {
+  if (context.race || official || isSeededTrack(track) || isSharedTrack(track) || !validation.ready) return
+
+  const publish = context.actions.publish
+  const hasTime = ghostTime !== undefined && Number.isFinite(ghostTime) && ghostTime > 0
+  const managePublication = Boolean(publish && (hasTime || track.shortCode))
+  const label = managePublication ? track.shortCode ? 'Manage publication' : 'Publish track' : 'Test race'
+  const next = button(label, `creator-next-${track.id}`, () => {
+    if (managePublication && publish) publish(track)
+    else context.actions.selectForRace(track.id)
+  }, 'button creator-next-action')
+  next.setAttribute('aria-label', `${label} · ${track.name}`)
+  card.classList.add('creator-track-card')
+  card.append(next)
 }
 
 function appendTrackStatus(copy: HTMLElement, select: HTMLButtonElement, track: Track, official: boolean,
@@ -443,11 +462,11 @@ export function createTrackLibraryModal(
   const cupSelection = state.overlay.purpose === 'cup'
   const choosingNearby = nearbySelection || nearbyHosting
   const frame = createModalFrame(
-    cupSelection ? 'Add Cup track' : nearbyHosting ? 'Choose a track to host' : nearbySelection ? 'Choose the next track' : race ? 'Choose a track' : 'Track garage',
+    cupSelection ? 'Add Cup track' : nearbyHosting ? 'Choose a track to host' : nearbySelection ? 'Choose the next track' : race ? 'Choose a track' : 'Creator workshop',
     cupSelection ? 'Choose a track to add to your Cup.' : nearbyHosting ? 'Select a circuit to open your nearby room.'
       : nearbySelection ? 'Pick a track for everyone in the room.'
         : race ? 'Choose a circuit to race.'
-          : 'Tap a track to open it. Star your favorites.',
+          : 'Build a circuit, set a creator time, then publish it.',
     actions.close,
     'track-library-modal',
   )
