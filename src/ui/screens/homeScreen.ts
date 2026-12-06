@@ -17,6 +17,7 @@ interface HomeActions {
   readonly nearby?: (() => void) | undefined
   readonly garage?: () => void
   readonly inbox?: (() => void) | undefined
+  readonly friends?: (() => void) | undefined
   readonly unreadInbox?: number
   readonly quests?: () => void
   readonly cup?: () => void
@@ -68,6 +69,7 @@ export function createHomeScreen(
     updateInboxShortcut(shortcut, actions.unreadInbox ?? 0)
     shortcuts.append(shortcut)
   }
+  if (actions.friends) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8'))
   shortcuts.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
   if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
   header.append(shortcuts)
