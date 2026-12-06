@@ -24,7 +24,7 @@ function* prepareRacePresentation(
   ground: GroundPreparation | undefined,
   snow: boolean,
 ): Generator<void, void, void> {
-  if (ground) {
+  if (ground && !snow) {
     const { textures, width, height } = ground
     // RaceScene starts with the camera at its default scroll and zoom.
     const tiles = visibleGroundTilesForViewport({

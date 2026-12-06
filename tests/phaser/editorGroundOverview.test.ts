@@ -55,6 +55,25 @@ describe('editor ground repeat', () => {
     expect(editorGroundRepeatWindow({ ...view, zoom: 0 })).toBeUndefined()
   })
 
+  it('registers opaque snow directly instead of composing grass and overlays', () => {
+    const snow = document.createElement('canvas')
+    snow.width = snow.height = 1024
+    const sprite = { setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(),
+      setPosition: vi.fn().mockReturnThis(), setDisplaySize: vi.fn().mockReturnThis(),
+      setVisible: vi.fn().mockReturnThis(), destroy: vi.fn() }
+    const textures = { addCanvas: vi.fn(() => ({})), exists: vi.fn(() => false), remove: vi.fn() }
+    const scene = { textures, add: { image: vi.fn(() => sprite) } }
+    const renderer = new EditorGroundOverview(scene as unknown as Phaser.Scene)
+    const calls = vi.mocked(getEnvironmentTileImage).mock.calls.length
+    renderer.render({ ...view, zoom: 1 }, 'grass', false, undefined, { canvas: snow, worldSize: SNOW_REPEAT_WORLD_SIZE })
+    expect(textures.addCanvas).toHaveBeenCalledExactlyOnceWith(expect.any(String), snow)
+    expect(getEnvironmentTileImage).toHaveBeenCalledTimes(calls)
+    expect(sprite.setDisplaySize).toHaveBeenCalledWith(512, 512)
+    renderer.render({ ...view, zoom: 1 }, 'desert', false, undefined, { canvas: snow, worldSize: SNOW_REPEAT_WORLD_SIZE })
+    expect(textures.addCanvas).toHaveBeenCalledTimes(1)
+    renderer.destroy()
+  })
+
   it('composites base and overlays once per material and reuses ordinary images within a zoom band', () => {
     const context = { drawImage: vi.fn(), createPattern: vi.fn(() => ({})), fillRect: vi.fn() }
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')

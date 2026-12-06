@@ -87,7 +87,6 @@ export class GroundTextureRenderer {
       image.setTexture(textureKey)
       image.setPosition(tile.x * GROUND_TILE_SIZE - GRASS_TILE_PADDING, tile.y * GROUND_TILE_SIZE - GRASS_TILE_PADDING)
       image.setVisible(true)
-
     })
     for (let i = tiles.length; i < this.images.length; i++) this.images[i]?.setVisible(false)
     for (let i = base ? tiles.length : 0; i < this.baseImages.length; i++) this.baseImages[i]?.setVisible(false)
