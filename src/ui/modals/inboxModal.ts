@@ -24,6 +24,7 @@ function copy(message: InboxMessage): { title: string; description: string; acti
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body }
+    case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Accept or decline in Friends.', action: 'View friend request' }
     case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
