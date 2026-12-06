@@ -4,7 +4,7 @@ import { EditorGroundOverview } from './editorGroundOverview'
 import { GRASS_TILE_PADDING } from '@/presentation/environments/grassTileImage'
 import { GROUND_TILE_SIZE, type GroundViewport, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { getEnvironmentTileImage } from '@/presentation/environments/environmentTileImage'
-import { getEnvironmentBitmapArt, getSnowDepositArt } from '@/presentation/environments/meadowBitmapArt'
+import { getEnvironmentBitmapArt, getSnowMaterialArt } from '@/presentation/environments/meadowBitmapArt'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { applyMaterial } from '@/presentation/surfaceMaterial'
@@ -89,7 +89,7 @@ export class GroundTextureRenderer {
         if (!this.scene.textures.exists(snowKey)) {
           const texture = this.scene.textures.createCanvas(snowKey, GROUND_TILE_SIZE, GROUND_TILE_SIZE)
           if (!texture) throw new Error('Could not create snow ground texture')
-          applyMaterial(texture.context, 'snow', { x: 0, y: 0, width: GROUND_TILE_SIZE, height: GROUND_TILE_SIZE }, { night, surface: 'ground', snowImage: getSnowDepositArt(), seed: 0x61c88647 + tile.variant })
+          applyMaterial(texture.context, 'snow', { x: 0, y: 0, width: GROUND_TILE_SIZE, height: GROUND_TILE_SIZE }, { night, surface: 'ground', ...getSnowMaterialArt(), seed: 0x61c88647 + tile.variant })
           texture.refresh()
         }
         let snow = this.snowImages[index]
