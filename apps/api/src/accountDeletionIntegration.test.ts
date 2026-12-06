@@ -42,7 +42,7 @@ function request(token: string | undefined, body: unknown, urlOrigin?: string, m
 }
 
 type Item = Record<string, unknown> & { id: string; _etag?: string }
-const fields = { players: 'userId', tracks: 'trackId', records: 'leaderboardId', ghosts: 'ghostId', sessions: 'id' } as const
+const fields = { players: 'userId', tracks: 'trackId', records: 'leaderboardId', ghosts: 'ghostId', sessions: 'id', inbox: 'userId' } as const
 type Name = keyof typeof fields
 
 function setup() {
@@ -56,7 +56,7 @@ function setup() {
   vi.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({
     certs: { key: key.publicKey.export({ type: 'spki', format: 'pem' }).toString() }, format: 'PEM',
   } as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>)
-  const rows = { players: new Map(), tracks: new Map(), records: new Map(), ghosts: new Map(), sessions: new Map() } as Record<Name, Map<string, Item>>
+  const rows = { players: new Map(), tracks: new Map(), records: new Map(), ghosts: new Map(), sessions: new Map(), inbox: new Map() } as Record<Name, Map<string, Item>>
   let revision = 0
   const mapKey = (partition: unknown, id: string) => partition + ':' + id
   const seed = (name: Name, row: Item) => {
