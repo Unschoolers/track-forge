@@ -150,6 +150,36 @@ describe('RaceInputController', () => {
     expect(input.snapshot()).toMatchObject({ steering: 0, braking: true })
   })
 
+  it.each([[0, 180], [150, 120], [300, 90], [450, 90]])('returns from full lock at speed %s in %s ms', (speed, duration) => {
+    let now = 1000
+    const input = new RaceInputController(() => now, () => speed)
+    input.beginSteering(1, 1)
+    now += 500
+    expect(input.snapshot().steering).toBe(1)
+    input.endPointer(1, true)
+    now += duration / 2
+    expect(input.snapshot().steering).toBeCloseTo(0.5)
+    now += duration / 2
+    expect(input.snapshot().steering).toBe(0)
+  })
+
+  it('changes the spring rate continuously without jumping when vehicle speed changes', () => {
+    let now = 1000
+    let speed = 0
+    const input = new RaceInputController(() => now, () => speed)
+    input.beginSteering(1, -1)
+    input.endPointer(1, true)
+    now += 45
+    speed = 300
+    expect(input.snapshot().steering).toBeCloseTo(-0.75)
+    now += 45
+    expect(input.snapshot().steering).toBeCloseTo(-0.25)
+    speed = 0
+    expect(input.snapshot().steering).toBeCloseTo(-0.25)
+    now += 45
+    expect(input.snapshot().steering).toBe(0)
+  })
+
   it('catches the returning angle and never restores a stale spring after reset or keyboard input', () => {
     let now = 1000
     const input = new RaceInputController(() => now)
