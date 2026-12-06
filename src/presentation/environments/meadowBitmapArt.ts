@@ -1,6 +1,7 @@
 import type { SurfaceId } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { CITY_TERRAIN_ART, DESERT_TERRAIN_ART, KIDS_ROOM_TERRAIN_ART, MEADOW_TERRAIN_ART, type BitmapTerrainPalette } from './bitmapTerrainPalette'
+import snowUrl from '@/assets/weather/snow-piles.webp?url&no-inline'
 import materialsUrl from '@/assets/environments/meadow/materials.webp?url&no-inline'
 import patchesUrl from '@/assets/environments/meadow/patches.webp?url&no-inline'
 import meadowGroundUrl from '@/assets/environments/meadow/ground.webp?url&no-inline'
@@ -44,6 +45,12 @@ let desertArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | und
 let cityArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | undefined
 let kidsArtwork: Readonly<Record<'day' | 'night', EnvironmentBitmapArt>> | undefined
 let loading: Promise<void> | undefined
+let snowArtwork: HTMLImageElement | undefined
+
+export function getSnowDepositArt(): HTMLImageElement {
+  if (!snowArtwork) throw new Error('Snow deposit artwork is not loaded')
+  return snowArtwork
+}
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -121,9 +128,11 @@ export function loadEnvironmentBitmapArt(): Promise<void> {
     loadImage(materialsUrl), loadImage(patchesUrl),
     loadImage(meadowGroundUrl), loadImage(desertGroundUrl), loadImage(cityGroundUrl), loadImage(kidsGroundUrl),
     loadImage(meadowRoadUrl), loadImage(desertRoadUrl), loadImage(cityRoadUrl), loadImage(kidsRoadUrl),
-    loadImage(meadowPolishUrl), loadImage(desertPolishUrl), loadImage(cityPolishUrl), loadImage(kidsPolishUrl),
+    loadImage(meadowPolishUrl), loadImage(desertPolishUrl), loadImage(cityPolishUrl), loadImage(kidsPolishUrl), loadImage(snowUrl),
   ]).then(([materials, patches, meadowGround, desertGround, cityGround, kidsGround,
-    meadowRoad, desertRoad, cityRoad, kidsRoad, meadowPolish, desertPolish, cityPolish, kidsPolish]) => {
+    meadowRoad, desertRoad, cityRoad, kidsRoad, meadowPolish, desertPolish, cityPolish, kidsPolish, snow]) => {
+    if (snow.naturalWidth !== 512 || snow.naturalHeight !== 512) throw new Error('Unexpected snow atlas dimensions')
+    snowArtwork = snow
     for (const [name, image] of [['Meadow', meadowGround], ['Desert', desertGround], ['Cityscape', cityGround], ['Kids’ Room', kidsGround]] as const) {
       if (image.naturalWidth !== GROUND_ART_SIZE || image.naturalHeight !== GROUND_ART_SIZE) {
         throw new Error(`Unexpected ${name} ground artwork dimensions`)
