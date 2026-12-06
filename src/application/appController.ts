@@ -385,6 +385,25 @@ export class AppController {
     } else this.update({ ...this.state, ...this.librarySnapshot() })
   }
 
+  /** Only open the exact signed ghost from the current authenticated inbox. */
+  async importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+    const cloud = this.dependencies.cloudProgress
+    const origin = this.state.overlay
+    const active = () => !this.destroyed && isCurrent() && this.state.mode === 'home' &&
+      origin.type === 'inbox' && this.state.overlay === origin &&
+      cloud?.snapshot()?.userId === owner && cloud.snapshot()?.trackChallengesAllowed === true && cloud.accountEpoch?.() === epoch
+    if (!active()) throw new Error('Inbox account or screen changed.')
+    const result = await this.importSharedTrack(content, active, undefined, undefined, true, true)
+    if (!result.ok) throw new Error(result.message)
+    if (!active()) return
+    const challenge = result.track.creatorChallenge
+    if (!challenge) throw new Error('Saved challenge ghost unavailable.')
+    const preferences: Preferences = { ...this.state.preferences, raceMode: 'ghost', raceLaps: challenge.laps }
+    if (!this.dependencies.preferencesStore.save(preferences)) throw new Error('Race preferences could not be saved.')
+    this.rankedCandidate = undefined
+    this.selectSoloRaceTrack(result.track, preferences)
+  }
+
   async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
     if (!isTrackShortCode(shortCode)) return
     await this.waitForImportAvailability()
@@ -441,11 +460,11 @@ export class AppController {
   }
 
   private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
-    onStart?: () => void, trustedShortCode?: string, race = false): Promise<TrackMutationResult> {
+    onStart?: () => void, trustedShortCode?: string, race = false, requireGhost = false): Promise<TrackMutationResult> {
     await this.waitForImportAvailability()
     if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race, requireGhost)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -460,6 +479,7 @@ export class AppController {
       }
       if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
+      if (requireGhost && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
       if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
       return await this.library.importShared(track, trustedShortCode)
     } finally {
@@ -1478,11 +1498,12 @@ case 'select-track-for-race':
     })
   }
 
-  private selectSoloRaceTrack(track: Track): void {
+  private selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
     this.editorSession.discardPendingSave()
     this.update({
       ...this.state,
       overlay: raceSetupFromSelection(this.state.overlay),
+      preferences,
       currentTrack: track,
       ...this.librarySnapshot(),
       editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
