@@ -19,7 +19,7 @@ import { CupFlow } from '@/application/race/cupFlow'
 import { normalizeEditorSceneryChoice } from '@/application/appState'
 import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race/raceRecords'
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
-import { decideTrackSelection, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
+import { decideTrackSelection, raceSetupFromSelection, retainRaceSetupReturn, restoreRaceSetup, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { DEFAULT_CUP_TRACK_IDS, completedCupSubmission, recordCupResult, retryCupRace, type CircuitCup } from '@/application/race/circuitCup'
 import type {
@@ -541,7 +541,7 @@ export class AppController {
         }
         if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
             (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
-          this.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo }, notice: null })
+          this.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
           this.refreshCloudGameplay()
         }
         break
@@ -564,7 +564,7 @@ case 'save-player-builds': {
           break
         }
         this.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
-          ? { type: 'race-setup' } : { type: 'none' }, notice: 'Garage builds saved.' })
+          ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
         break
       }
 case 'select-car-paint':
@@ -1158,7 +1158,7 @@ case 'select-track-for-race':
               break
       case 'open-player-name':
               if (this.state.overlay.type === 'options') {
-                this.update({ ...this.state, overlay: { type: 'player-name', returnTo: { type: 'options', returnTo: this.state.overlay.returnTo } }, notice: null })
+                this.update({ ...this.state, overlay: { type: 'player-name', returnTo: this.state.overlay }, notice: null })
               } else if (this.state.mode === 'home' && !this.state.preferences.displayName) {
                 this.update({ ...this.state, overlay: { type: 'player-name' }, notice: null })
               }
@@ -1172,6 +1172,7 @@ case 'select-track-for-race':
                 overlay: {
                   type: 'options',
                   returnTo: command.returnTo,
+                  ...retainRaceSetupReturn(this.state.overlay, command.returnTo),
                   ...(command.tab ? { tab: command.tab } : {}),
                 },
                 notice: null,
@@ -1405,7 +1406,7 @@ case 'select-track-for-race':
     this.editorSession.discardPendingSave()
     this.update({
       ...this.state,
-      overlay: { type: 'race-setup' },
+      overlay: raceSetupFromSelection(this.state.overlay),
       currentTrack: track,
       ...this.librarySnapshot(),
       editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
@@ -1493,7 +1494,7 @@ case 'select-track-for-race':
 
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'garage') {
-      const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
+      const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
       this.update({ ...this.state, overlay: next, notice: null })
       return true
     }
@@ -1592,14 +1593,14 @@ case 'select-track-for-race':
     if (overlay.type === 'race-setup') {
       this.update({
         ...this.state,
-        overlay: this.state.mode === 'editor' ? { type: 'none' } : { type: 'track-library', purpose: 'race' },
+        overlay: this.state.mode === 'editor' ? { type: 'none' } : overlay.returnTo ?? { type: 'track-library', purpose: 'race' },
         notice: null,
       })
       return true
     }
     if (overlay.type !== 'options') return false
     this.cloudError = null
-    const next = overlay.returnTo === 'race-setup' ? { type: 'race-setup' as const } : overlay.returnTo === 'race' ? { type: 'pause' as const } : overlay.returnTo === 'editor' ? { type: 'editor-menu' as const } : { type: 'none' as const }
+    const next = overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'race' ? { type: 'pause' as const } : overlay.returnTo === 'editor' ? { type: 'editor-menu' as const } : { type: 'none' as const }
     this.update({ ...this.state, ...(this.state.mode === 'home' && this.dependencies.personalSync ? this.librarySnapshot() : {}), overlay: next, notice: null })
     return true
   }
