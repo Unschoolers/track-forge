@@ -156,7 +156,7 @@ function verifySnowBase(snowImage) {
 
 export async function verifyStormRendering() {
   const snowImage = new Image()
-  snowImage.src = '/src/assets/weather/snow-deposits.png'
+  snowImage.src = '/src/assets/weather/snow-piles.webp'
   await snowImage.decode()
   const parent = document.createElement('div')
   document.body.append(parent)
