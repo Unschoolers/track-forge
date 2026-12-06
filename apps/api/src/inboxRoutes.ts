@@ -7,7 +7,6 @@ import { claimInboxGift, listInbox, markInboxRead } from './inboxStore.js'
 
 import { notePlayerConnection } from './playerPresence.js'
 import { trackChallengesEnabled } from './trackChallengeStore.js'
-import { friendsEnabled } from './friendService.js'
 
 export async function inboxHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
@@ -22,7 +21,7 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
       const before = request.query.get('before') ?? undefined
       if (before !== undefined && !inboxId(before)) throw new HttpError(400, 'Invalid inbox cursor.')
       if (!before) await notePlayerConnection(config, owner, now)
-      return response(200, await listInbox(config, owner, now, before, request.query.get('v') === '2', request.query.get('v') === '2' && request.query.get('challenges') === '1' && trackChallengesEnabled(), request.query.get('friends') === '1' && friendsEnabled()), origin)
+      return response(200, await listInbox(config, owner, now, before, request.query.get('v') === '2', request.query.get('v') === '2' && request.query.get('challenges') === '1' && trackChallengesEnabled(), request.query.get('v') === '2' && request.query.get('friends') === '1'), origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 1024)

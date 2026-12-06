@@ -13,7 +13,6 @@ import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafe
 import { readProgress } from './repository.js'
 
 const DAY = 86_400_000
-export const friendsEnabled = () => process.env.TRACKFORGE_FRIENDS_ENABLED === 'true'
 
 async function available(config: ApiConfig, owner: string, peer: string): Promise<boolean> {
   if (owner === peer) return false

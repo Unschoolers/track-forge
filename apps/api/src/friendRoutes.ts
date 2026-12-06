@@ -2,7 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { friendAction, relationshipId } from '../../../src/domain/progression/friends.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { actOnFriend, findFriendName, friendsEnabled, listFriends, requestFriend } from './friendService.js'
+import { actOnFriend, findFriendName, listFriends, requestFriend } from './friendService.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 
 export async function friendsHandler(request: HttpRequest, context: InvocationContext) {
@@ -10,7 +10,7 @@ export async function friendsHandler(request: HttpRequest, context: InvocationCo
   try {
     origin = allowedOrigin(request)
     if (request.method === 'OPTIONS') return response(204, undefined, origin)
-    if (process.env.TRACKFORGE_ENABLED !== 'true' || !friendsEnabled()) return response(503, { error: 'Friends unavailable.' }, origin)
+    if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Friends unavailable.' }, origin)
     const config = getConfig()
     const owner = await gameUser(request, config.googleClientId)
     const now = Date.now()
