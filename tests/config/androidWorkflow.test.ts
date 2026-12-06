@@ -58,6 +58,16 @@ describe('Main release eligibility', () => {
     expect(requiresRelease(['.github/workflows/build.yml', 'scripts/android-ci-native-required.mjs'])).toBe(false)
   })
 
+  it('keeps offline normal-map generation independent of game releases and native compilation', () => {
+    const paths = ['scripts/generate-normal-maps.py', 'scripts/validate-normal-maps.py', 'scripts/test_normal_maps.py',
+      '.github/workflows/normal-map-generation.yml', '.github/workflows/normal-map-validation.yml']
+    expect(buildPolicy('push', baseSha, diffOf(paths))).toEqual({ native: false, release: false })
+    expect(buildPolicy('pull_request', baseSha, diffOf(paths))).toEqual({ native: false, release: false })
+    expect(buildPolicy('push', baseSha, diffOf([...paths, 'src/assets/normal-maps/weather/snow-piles.png'])))
+      .toEqual({ native: true, release: true })
+    expect(requiresRelease(['scripts/generate-normal-maps.py.backup'])).toBe(true)
+  })
+
   it('runs native tests without publishing when only native tests change', () => {
     expect(buildPolicy('push', baseSha, diffOf(['android/app/src/test/a.java', 'src-tauri/tests/a.rs'])))
       .toEqual({ native: true, release: false })
