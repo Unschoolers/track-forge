@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import { HttpError } from './http.js'
+import { ReplayProofRejected } from './replayErrors.js'
 import type { RaceProofSession, verifyRaceProof } from './replayVerification.js'
 import { MAX_TRACK_BYTES, MAX_TRACK_CHARS } from './trackBackup.js'
 import { MAX_REPLAY_BYTES } from './replayContract.js'
@@ -12,6 +13,7 @@ export type ReplayWorkerRequest = {
   readonly receivedAt: number
 }
 export type VerifiedProof = Awaited<ReturnType<typeof verifyRaceProof>>
+export type ReplayWorkerReply = { readonly kind: 'verified'; readonly result: VerifiedProof } | { readonly kind: 'rejected'; readonly reason: string }
 export const REPLAY_WORKER_TIMEOUT_MS = 10_000
 const MAX_WORKERS = 2
 
@@ -41,7 +43,11 @@ async function runReplayWorker(request: ReplayWorkerRequest): Promise<VerifiedPr
   try {
     return await new Promise<VerifiedProof>((resolve, reject) => {
       timer = setTimeout(() => reject(new HttpError(503, 'Race verification timed out.')), REPLAY_WORKER_TIMEOUT_MS)
-      worker.once('message', (result: VerifiedProof) => resolve(result))
+      worker.once('message', (reply: ReplayWorkerReply) => {
+        if (reply.kind === 'verified') resolve(reply.result)
+        else if (reply.kind === 'rejected') reject(new ReplayProofRejected(reply.reason))
+        else reject(new Error('Invalid replay worker response.'))
+      })
       worker.once('error', reject)
       worker.once('exit', () => reject(new Error('Race verifier exited before returning a result.')))
     })

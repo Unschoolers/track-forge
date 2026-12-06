@@ -144,6 +144,15 @@ export class RaceProofSessions {
     })
   }
 
+  async requireActive(userId: string, sessionId: string, leaseId: string, now: number): Promise<void> {
+    await this.change(userId, now, ledger => {
+      const submission = ledger.entries.find(entry => entry.session.sessionId === sessionId)?.submission
+      if (!submission || submission.leaseId !== leaseId || submission.receipt || submission.rejected ||
+          now < submission.receivedAt || now >= submission.leaseUntil) throw new HttpError(409, 'Race verification claim is no longer active.')
+      return { result: undefined }
+    })
+  }
+
   /** Called only by the trusted worker after a verified record commit, or a
    * definitive proof rejection. A stale worker cannot finalize a newer claim. */
   async finish(userId: string, sessionId: string, leaseId: string, now: number,
