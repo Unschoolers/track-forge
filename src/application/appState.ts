@@ -1,3 +1,4 @@
+import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
 import type { PaintChoice, PaintReward } from '@/domain/progression/carPaint'
@@ -150,6 +151,7 @@ export type AppCommand =
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'open-inbox' }
+  | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
