@@ -229,6 +229,20 @@ describe('Ghost Race setup', () => {
     expect(createResultsModal({ ...result, outcome: 'water', playerTime: null }, actions)
       .querySelector('[data-action="share-challenge-result"]')).toBeNull()
   })
+  it('replaces Home with Garage only when the tuning route is available', () => {
+    const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+      playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
+    const garage = vi.fn()
+    const home = vi.fn()
+    const actions = { retry() {}, edit() {}, home, garage }
+    const modal = createResultsModal(result, actions)
+    expect(modal.querySelector('[data-action="results-home"]')).toBeNull()
+    modal.querySelector<HTMLButtonElement>('[data-action="results-garage"]')?.click()
+    expect(garage).toHaveBeenCalledOnce()
+    expect(home).not.toHaveBeenCalled()
+    expect(modal.querySelector('[data-action="change-track"]')).not.toBeNull()
+    expect(createResultsModal(result, { retry() {}, edit() {}, home }).querySelector('[data-action="results-home"]')).not.toBeNull()
+  })
   it('promotes exactly one available next action without hiding retry', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
