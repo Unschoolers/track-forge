@@ -4,26 +4,28 @@ import { cupTrackIds, cupRoundCount } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
 import { OFFICIAL_CIRCUITS, OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { AppSnapshot } from '@/application/appState'
-import { element } from '@/ui/dom'
+import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
 import { formatRaceTime } from '@/ui/format'
 
+interface HomeActions {
+  readonly edit: () => void
+  readonly race: () => void
+  readonly raceAgain: () => void
+  readonly discover?: (() => void) | undefined
+  readonly nearby?: (() => void) | undefined
+  readonly garage?: () => void
+  readonly quests?: () => void
+  readonly cup?: () => void
+  readonly resumeCup?: () => void
+  readonly options: () => void
+  readonly updates?: (() => void) | undefined
+}
+
 export function createHomeScreen(
   state: AppSnapshot,
-  actions: {
-    readonly edit: () => void
-    readonly race: () => void
-    readonly raceAgain: () => void
-    readonly discover?: (() => void) | undefined
-    readonly nearby?: (() => void) | undefined
-    readonly garage?: () => void
-    readonly quests?: () => void
-    readonly cup?: () => void
-    readonly resumeCup?: () => void
-    readonly options: () => void
-    readonly updates?: (() => void) | undefined
-  },
+  actions: HomeActions,
 ): HTMLElement {
   const { root: screen, media, header, content, actions: footer } = createMenuLayout('static')
   screen.classList.add('screen', 'home-screen')
@@ -75,6 +77,11 @@ export function createHomeScreen(
   appendHomeProgress(details, state)
   content.append(details)
 
+  appendHomeNavigation(footer, state, actions)
+  return screen
+}
+
+function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: HomeActions): void {
   const primaryDock = createMenuDock('Race')
   primaryDock.classList.add('home-primary-dock')
   const resume = state.cupProgress?.checkpoint ? actions.resumeCup : undefined
@@ -93,7 +100,8 @@ export function createHomeScreen(
   }
   primaryDock.append(createMenuAction('Race', 'race', actions.race, resume || state.raceAgainTrackName ? 'secondary' : 'primary'))
 
-  const play = element('section', 'home-play')
+  // Layout-only grouping of compact controls. The individual actions own their lenses.
+  const play = createUiSurface('section', 'home-play', 'dense')
   play.setAttribute('aria-label', 'Play')
   play.append(element('h2', 'home-section-title', 'Play'), primaryDock)
   const modes = element('div', 'home-play-modes')
@@ -107,7 +115,6 @@ export function createHomeScreen(
   navigationDock.append(createMenuAction('Create', 'editor', actions.edit))
   if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
   footer.append(play, navigationDock)
-  return screen
 }
 
 function appendHomeProgress(details: HTMLElement, state: AppSnapshot): void {
