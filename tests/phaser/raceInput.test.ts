@@ -46,13 +46,15 @@ describe('RaceInputController', () => {
     expect(input.snapshot()).toEqual({ steering: 0, throttle: 0, braking: false })
   })
 
-  it('provides fine center steering while retaining full lock after a 48px drag', () => {
+  it('provides fine center steering while retaining full lock after a 96px drag', () => {
     expect(steeringFromDrag(0)).toBe(0)
     expect(steeringFromDrag(3)).toBe(0)
-    expect(steeringFromDrag(24)).toBeGreaterThan(0.25)
-    expect(steeringFromDrag(24)).toBeLessThan(0.4)
-    expect(steeringFromDrag(-24)).toBeCloseTo(-steeringFromDrag(24))
-    expect(steeringFromDrag(48)).toBe(1)
+    expect(steeringFromDrag(24)).toBeLessThan(0.12)
+    expect(steeringFromDrag(48)).toBeGreaterThan(0.25)
+    expect(steeringFromDrag(48)).toBeLessThan(0.4)
+    expect(steeringFromDrag(-48)).toBeCloseTo(-steeringFromDrag(48))
+    expect(steeringFromDrag(96)).toBe(1)
+    expect(steeringFromDrag(48)).toBeLessThan(0.5)
     expect(steeringFromDrag(-200)).toBe(-1)
     expect(steeringFromDrag(Number.NaN)).toBe(0)
   })
