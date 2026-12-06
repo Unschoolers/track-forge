@@ -14,6 +14,7 @@ interface InboxAccess {
   openChallenge?(id: string, revision: string, signal: AbortSignal): Promise<void>
   blockChallenge?(id: string, signal: AbortSignal): Promise<void>
   reportChallenge?(id: string, reason: CommunityReportReason, signal: AbortSignal): Promise<void>
+  resolveFriend?(id: string, action: 'accept' | 'decline' | 'block', signal: AbortSignal): Promise<void>
   current(): boolean
   changed(unread: number): void
   navigate(action: InboxAction): void
@@ -24,7 +25,7 @@ function copy(message: InboxMessage): { title: string; description: string; acti
   switch (event.kind) {
     case 'cup-result': return { title: 'Weekly Cup results', description: `You finished #${event.rank} of ${event.entrants} and earned a ${racerCardRarity(event.rank, event.entrants)} racer card.`, action: 'View racer cards' }
     case 'admin-announcement': return { title: event.title, description: event.body }
-    case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Accept or decline in Friends.', action: 'View friend request' }
+    case 'friend-request': return { title: event.sender + ' wants to be your friend', description: 'Become friends to share track challenges.', action: 'View friend request' }
     case 'track-challenge': return { title: event.sender + ' challenged you!', description: 'Try to beat my score! · ' + event.trackName + ' · Target ' + formatRaceTime(event.targetTime), action: 'Race challenge' }
     case 'quest-reward': return { title: 'Quest reward received', description: `${event.paintCans} paint can${event.paintCans === 1 ? '' : 's'} added to your garage.`, action: 'Open Garage' }
   }
@@ -65,6 +66,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       const event = message.event
       if (labels.action && (event.kind !== 'track-challenge' || access.openChallenge)) actions.append(button(labels.action, 'inbox-open-' + message.id, () => { void open(message, true) }))
       if (event.kind === 'track-challenge') appendSafetyActions(actions, message.id)
+      if (event.kind === 'friend-request') appendFriendActions(actions, event.relationshipId)
       if (event.kind === 'admin-announcement' && event.sprayCans > 0) {
         row.append(element('p', 'inbox-description', event.claimed ? 'Gift claimed · ' + event.sprayCans + ' spray cans' : 'Gift · ' + event.sprayCans + ' spray cans'))
         if (!event.claimed && access.claim) actions.append(button('Claim ' + event.sprayCans + ' spray cans', 'inbox-claim-' + message.id, () => { void claim(message) }))
@@ -76,6 +78,33 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     status.textContent = rows.size ? (unread >= 8 ? '8+ unread' : unread + ' unread') : 'No messages yet.'
     more.hidden = !cursor
     updateControls()
+  }
+
+  function appendFriendActions(actions: HTMLElement, id: string): void {
+    if (!access.resolveFriend) return
+    actions.append(
+      button('Accept', 'inbox-friend-accept-' + id, () => { void resolveFriend(id, 'accept') }, 'button button-primary'),
+      button('Decline', 'inbox-friend-decline-' + id, () => { void resolveFriend(id, 'decline') }),
+      button('Block', 'inbox-friend-block-' + id, () => { void resolveFriend(id, 'block') }, 'button button-danger'),
+    )
+  }
+
+  async function resolveFriend(id: string, action: 'accept' | 'decline' | 'block'): Promise<void> {
+    if (busy || !alive() || !access.resolveFriend) return
+    busy = true
+    updateControls()
+    try {
+      await access.resolveFriend(id, action, abort.signal)
+      if (!alive()) return
+      const page = await access.list(undefined, abort.signal)
+      if (!alive()) return
+      applyPage(page)
+    } catch (error) {
+      if (alive()) {
+        console.error('Friend request resolution failed', error)
+        status.textContent = 'Unable to update friend request. Refresh and retry.'
+      }
+    } finally { busy = false; updateControls() }
   }
 
   function appendSafetyActions(actions: HTMLElement, id: string): void {
