@@ -15,7 +15,7 @@ export function selectRaceMode(page, mode) {
 export async function selectRaceLaps(page, laps) {
   const value = page.locator('[data-race-laps]')
   await expect(value).toBeVisible()
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 10; i++) {
     const current = Number(await value.getAttribute('data-race-laps'))
     if (current === laps) return
     await page.locator(current < laps ? '[data-action="laps-increase"]' : '[data-action="laps-decrease"]').click()
