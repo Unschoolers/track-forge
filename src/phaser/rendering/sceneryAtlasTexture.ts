@@ -41,7 +41,7 @@ export function snowSceneryTransform(slot: number, index: number): SnowDepositTr
 export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, night: boolean, material: SurfaceWeathering = 'none'): string {
   const key = `trackforge-scenery-atlas-${atlas.id}-${night ? 'night' : 'day'}${material === 'none' ? '' : '-' + material}`
   if (scene.textures.exists(key)) return key
-  const source = material === 'none' ? atlas.source : weatheredAtlas(scene, atlas, material, night)
+  const source = material === 'none' ? atlas.source : weatheredAtlas(atlas, material, night)
   const texture = 'naturalWidth' in source
     ? scene.textures.addImage(key, source)
     : scene.textures.addCanvas(key, source)
@@ -63,7 +63,7 @@ export function registerSceneryAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSou
   return key
 }
 
-function weatheredAtlas(scene: Phaser.Scene, atlas: SceneryAtlasSource, material: SurfaceWeathering, night: boolean): HTMLCanvasElement {
+function weatheredAtlas(atlas: SceneryAtlasSource, material: SurfaceWeathering, night: boolean): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   const size = SCENERY_SPRITE_SIZE
   const height = Math.ceil(atlas.kinds.length / atlas.columns) * size
