@@ -1,3 +1,4 @@
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createPlayerTuning, resolvePlayerTuning, type PlayerTuning } from '@/domain/race/playerTuning'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -397,7 +398,7 @@ export class RaceSession implements RaceSessionPort {
     const store = this.dependencies.ghostStore
     if (!store) return []
     if (store.availableSetups) return store.availableSetups(track)
-    const laps = track.routeKind === 'point-to-point' ? [1] : [1, 2, 3]
+    const laps = track.routeKind === 'point-to-point' ? [1] : RACE_LAP_COUNTS
     return CAR_IDS.flatMap(car => laps.flatMap(laps =>
       store.load(track, { car, laps }) ? [{ car, laps }] : []))
   }
