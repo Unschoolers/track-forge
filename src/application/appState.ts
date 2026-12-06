@@ -59,6 +59,7 @@ export type OptionsOverlay = {
 
 export type AppOverlay =
   | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
+  | { readonly type: 'inbox' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
@@ -148,6 +149,7 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
+  | { readonly type: 'open-inbox' }
   | { readonly type: 'open-quests' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
