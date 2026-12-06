@@ -149,7 +149,7 @@ export class PhaserSceneHost implements SceneHost {
     )
   }
 
-  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void): Promise<void> {
+  async prepareStartupRace(track: Track, lighting: LightingMode, report: (progress: number) => void, snow = false): Promise<void> {
     const game = this.game
     if (!game?.isRunning) throw new Error('Phaser must be ready before race atlas preparation')
     const nextPaint = () => new Promise<void>(resolve => {
@@ -157,7 +157,7 @@ export class PhaserSceneHost implements SceneHost {
     })
     report(0)
     await nextPaint()
-    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId))
+    const work = prepareRaceAtlas(game.textures, this.geometry.get(track), lighting === 'night', normalizeTrackEnvironmentId(track.environmentId), snow)
     let deadline = performance.now() + 8
     for (const progress of work) {
       report(progress)
