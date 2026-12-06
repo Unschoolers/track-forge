@@ -86,19 +86,19 @@
 .hud-value { font-size: clamp(1rem, 4vw, 1.35rem); line-height: 1.2; }
 .race-controls { --steer-button-size: 64px; --pedal-size: 6.875rem; }
 .race-controls[data-size='large'] { --steer-button-size: 72px; --pedal-size: 7.5rem; }
-.steering-pad { position: relative; width: 4.75rem; height: 4.75rem; margin: 0 .4rem; border: 1px solid var(--color-line); border-radius: 50%; background: rgb(20 26 36 / 72%); touch-action: none; }
+.steering-pad { position: relative; font-size: 1rem; width: 4.75em; height: 4.75em; margin: 0 .4rem; border: 1px solid var(--color-line); border-radius: 50%; background: rgb(20 26 36 / 72%); touch-action: none; }
 .steering-buttons { display: none; }
 .race-controls[data-layout='buttons'] .steering-buttons { display: flex; }
 .steer-button { flex: none; width: var(--steer-button-size); height: var(--steer-button-size); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: rgb(20 26 36 / 82%); color: var(--color-text); font-size: 1.4rem; touch-action: none; }
 .steer-button.pressed { background: var(--color-accent); color: white; }
-.steering-wheel, .steering-wheel-indicator { position: absolute; inset: .48rem; pointer-events: none; }
+.steering-wheel, .steering-wheel-indicator { position: absolute; inset: .48em; pointer-events: none; }
 .steering-wheel-indicator { transform: rotate(0deg); }
-.steering-thumb { position: absolute; inset: 0; border: .28rem solid rgb(218 227 238 / 85%); border-radius: 50%; box-shadow: 0 .15rem .4rem #0008; }
-.steering-wheel-spokes { position: absolute; top: 44%; left: 7%; right: 7%; height: .24rem; border-radius: .2rem; background: rgb(218 227 238 / 85%); }
-.steering-wheel-spokes::after { content: ''; position: absolute; top: .1rem; left: 50%; width: .24rem; height: 1.55rem; translate: -50% 0; border-radius: .2rem; background: inherit; }
+.steering-thumb { position: absolute; inset: 0; border: .28em solid rgb(218 227 238 / 85%); border-radius: 50%; box-shadow: 0 .15em .4em #0008; }
+.steering-wheel-spokes { position: absolute; top: 44%; left: 7%; right: 7%; height: .24em; border-radius: .2em; background: rgb(218 227 238 / 85%); }
+.steering-wheel-spokes::after { content: ''; position: absolute; top: .1em; left: 50%; width: .24em; height: 1.55em; translate: -50% 0; border-radius: .2em; background: inherit; }
 .steering-wheel-hub { position: absolute; inset: 35%; border-radius: 50%; background: #788496; border: 1px solid rgb(218 227 238 / 85%); }
-.steering-wheel-dot { position: absolute; top: -.11rem; left: 50%; width: .52rem; height: .52rem; translate: -50% 0; border-radius: 50%; background: #ff922e; border: 1px solid #ffce9e; box-shadow: 0 0 .35rem #ff922e88; }
-.steering-wheel-center { position: absolute; top: -.3rem; left: 50%; width: .42rem; height: .42rem; translate: -50% 0; background: var(--color-text); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
+.steering-wheel-dot { position: absolute; top: -.11em; left: 50%; width: .52em; height: .52em; translate: -50% 0; border-radius: 50%; background: #ff922e; border: 1px solid #ffce9e; box-shadow: 0 0 .35em #ff922e88; }
+.steering-wheel-center { position: absolute; top: -.3em; left: 50%; width: .42em; height: .42em; translate: -50% 0; background: var(--color-text); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; }
 .brake-button, .throttle-button { width: var(--fitted-pedal-size, var(--pedal-size)); height: var(--fitted-pedal-size, var(--pedal-size)); border-radius: 50%; background: #39242a; color: #ff9aac; touch-action: none; transition: background-color 120ms ease, color 120ms ease, scale 120ms ease; }
 .boost-button { width: calc(var(--fitted-pedal-size, var(--pedal-size)) * .72); min-height: 44px; border-radius: 999px; border-color: #ffd45c99; background: #4a3c18; color: #ffe391; font-size: .75rem; touch-action: none; }
 .boost-button:disabled { opacity: .55; }
@@ -312,8 +312,13 @@
 @media (pointer: coarse) {
   /* The wheel is feedback, not the thumb's target. Keep the drag hint low. */
   #ui-root .race-controls[data-layout='drag'] .steering-pad {
+    font-size: min(2rem, 8vh, 9cqi);
     transform: translateY(calc(-1 * clamp(3rem, 15vh, 5.5rem)));
     pointer-events: none;
+  }
+  /* Reserve both pedal targets in manual mode, including on narrow screens. */
+  #ui-root .race-controls[data-layout='drag']:has(.race-pedals.manual) .steering-pad {
+    font-size: min(2rem, 8vh, 9cqi, calc((100cqi - 2 * var(--pedal-size) - var(--race-control-gap) - .8rem) / 4.75));
   }
   .touch-steer-hint {
     display: flex;
