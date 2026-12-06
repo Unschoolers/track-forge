@@ -8,6 +8,7 @@ type LoadHistory = (before?: number, signal?: AbortSignal) => Promise<PaintHisto
 function transactionLabel(tx: PaintTransaction): string {
   if (tx.type === 'opening-balance') return tx.legacyImported ? 'Opening balance · legacy import' : 'Opening balance'
   if (tx.type === 'paint-purchase') return 'Paint unlocked'
+  if (tx.type === 'inbox-gift') return 'Track Forge gift'
   const parts = tx.sourceId.split(':')
   return (parts[1] === 'weekly' ? 'Weekly' : 'Daily') + ' mission · ' + (parts[3] ?? 'reward')
 }
