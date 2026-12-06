@@ -147,12 +147,13 @@ describe('RaceInputController', () => {
     input.endPointer(1, true)
     expect(input.snapshot().steering).toBe(angle)
     now += STEERING_RETURN_MS / 2
-    expect(input.snapshot()).toMatchObject({ steering: angle * 0.5, braking: true })
+    expect(input.snapshot().steering).toBeCloseTo(angle * (Math.SQRT2 - 1))
+    expect(input.snapshot().braking).toBe(true)
     now += STEERING_RETURN_MS / 2
     expect(input.snapshot()).toMatchObject({ steering: 0, braking: true })
   })
 
-  it.each([[0, 180], [150, 120], [300, 90], [450, 90]])('returns from full lock at speed %s in %s ms', (speed, duration) => {
+  it.each([[0, 540], [150, 360], [300, 270], [450, 270]])('returns from full lock at speed %s in %s ms', (speed, duration) => {
     let now = 1000
     const input = new RaceInputController(() => now, () => speed)
     input.beginSteering(1, 1)
@@ -160,9 +161,28 @@ describe('RaceInputController', () => {
     expect(input.snapshot().steering).toBe(1)
     input.endPointer(1, true)
     now += duration / 2
-    expect(input.snapshot().steering).toBeCloseTo(0.5)
+    expect(input.snapshot().steering).toBeCloseTo(Math.SQRT2 - 1)
     now += duration / 2
     expect(input.snapshot().steering).toBe(0)
+  })
+
+  it('slows toward center without depending on snapshot frequency', () => {
+    let now = 0
+    const frequent = new RaceInputController(() => now)
+    const sparse = new RaceInputController(() => now)
+    for (const input of [frequent, sparse]) {
+      input.beginSteering(1, 1)
+      input.endPointer(1, true)
+    }
+    now = 135
+    const first = frequent.snapshot().steering
+    now = 270
+    const second = frequent.snapshot().steering
+    expect(1 - first).toBeGreaterThan(first - second)
+    expect(second).toBeCloseTo(sparse.snapshot().steering, 10)
+    now = 540
+    expect(frequent.snapshot().steering).toBe(0)
+    expect(sparse.snapshot().steering).toBe(0)
   })
 
   it('changes the spring rate continuously without jumping when vehicle speed changes', () => {
@@ -171,14 +191,14 @@ describe('RaceInputController', () => {
     const input = new RaceInputController(() => now, () => speed)
     input.beginSteering(1, -1)
     input.endPointer(1, true)
-    now += 45
+    now += 135
     speed = 300
-    expect(input.snapshot().steering).toBeCloseTo(-0.75)
-    now += 45
-    expect(input.snapshot().steering).toBeCloseTo(-0.25)
+    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.75)
+    now += 135
+    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.25)
     speed = 0
-    expect(input.snapshot().steering).toBeCloseTo(-0.25)
-    now += 45
+    expect(input.snapshot().steering).toBeCloseTo(1 - 2 ** 0.25)
+    now += 135
     expect(input.snapshot().steering).toBe(0)
   })
 
@@ -188,9 +208,9 @@ describe('RaceInputController', () => {
     input.beginSteering(1, -1)
     input.endPointer(1, true)
     now += STEERING_RETURN_MS / 2
-    expect(input.beginSteering(2, 0)).toBe(-0.5)
+    expect(input.beginSteering(2, 0)).toBeCloseTo(1 - Math.SQRT2)
     now += STEERING_RETURN_MS
-    expect(input.snapshot().steering).toBe(-0.5)
+    expect(input.snapshot().steering).toBeCloseTo(1 - Math.SQRT2)
     input.endPointer(2, true)
     input.setKeyboard('d', true)
     expect(input.snapshot().steering).toBe(1)
