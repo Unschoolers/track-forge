@@ -127,7 +127,6 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       if (!alive()) return
       if (message.event.kind === 'admin-announcement') rows.set(message.id, { ...message, readAt: message.readAt ?? Date.now(), event: { ...message.event, claimed: true } })
       showRows()
-      status.textContent = 'Gift claimed. Spray cans added to your garage.'
     } catch (error) {
       if (alive()) {
         console.error('Inbox gift claim failed', error)
