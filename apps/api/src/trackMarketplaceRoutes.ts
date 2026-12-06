@@ -97,8 +97,12 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const duration = request.query.get('duration') ?? undefined
   if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
   const environment = request.query.get('environment') ?? undefined
-  return response(200, await marketplace.list(userId, cursor, sort, search,
-    { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }), origin)
+  const filters = { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
+  const creatorOf = request.query.get('creatorOf')
+  const page = creatorOf !== null
+    ? await marketplace.listByCreator(userId, creatorOf, cursor, sort, search, filters)
+    : await marketplace.list(userId, cursor, sort, search, filters)
+  return response(200, page, origin)
 }
 
 async function castTrackVote(request: HttpRequest, origin: string | undefined, marketplace: MarketplaceService, userId: string) {
