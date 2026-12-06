@@ -1,19 +1,16 @@
-import { createHash } from 'node:crypto'
 import { INBOX_RETENTION_MS, announcementId, type InboxEvent } from '../../../src/domain/progression/inbox.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
 import { activePlayerIds } from './playerPresence.js'
-import { requireAccountNotDeleting } from './accountDeletionStore.js'
+import { ANNOUNCEMENT_PARTITION, eligibleSnapshots, snapshotAudience } from './announcementAudience.js'
 
-const partition = 'admin-announcements-v1'
-const BATCH = 50
-const MAX_AUDIENCE = 10000
+const partition = ANNOUNCEMENT_PARTITION
 export type Announcement = {
   id: string; userId: typeof partition; kind: 'admin-announcement'; createdAt: number; expiresAt: number; ttl: number
   state: 'sending' | 'sent' | 'retracted'; title: string; body: string; sprayCans: number; audience: number; delivered: number
-  recipients?: string[]; _etag?: string
+  snapshotId: string; _etag?: string
 }
 export { announcementId }
 export function announcementCopy(title: unknown, body: unknown, sprayCans: unknown) {
@@ -41,69 +38,46 @@ export async function listAnnouncements(config: ApiConfig, now: number) {
   }, { partitionKey: partition }).fetchAll())
   return result.resources.map(publicAnnouncement)
 }
-export async function activeAnnouncements(config: ApiConfig, now: number): Promise<Map<string, Extract<InboxEvent, { kind: 'admin-announcement' }>>> {
-  const result = await withCosmosRetry(() => store(config).items.query<Pick<Announcement, 'id' | 'title' | 'body' | 'sprayCans'>>({
-    query: 'SELECT c.id,c.title,c.body,c.sprayCans FROM c WHERE c.kind = "admin-announcement" AND c.state = "sent" AND c.expiresAt > @now',
-    parameters: [{ name: '@now', value: now }],
+export async function activeAnnouncements(config: ApiConfig, userId: string, now: number): Promise<Announcement[]> {
+  const eligible = await eligibleSnapshots(config, userId, now)
+  if (!eligible.size) return []
+  const result = await withCosmosRetry(() => store(config).items.query<Announcement>({
+    query: 'SELECT * FROM c WHERE c.kind = "admin-announcement" AND c.state = "sent" AND c.expiresAt > @now AND ARRAY_CONTAINS(@snapshots, c.snapshotId)',
+    parameters: [{ name: '@now', value: now }, { name: '@snapshots', value: [...eligible] }],
   }, { partitionKey: partition }).fetchAll())
-  return new Map(result.resources.map(row => [row.id, { kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false }] as const))
+  return result.resources.filter(row => eligible.has(row.snapshotId) && row.createdAt <= now)
 }
-async function createDraft(config: ApiConfig, id: string, title: string, body: string, sprayCans: number, now: number): Promise<Announcement> {
-  const recipients = await activePlayerIds(config, now)
-  if (recipients.length > MAX_AUDIENCE) throw new HttpError(409, 'Audience exceeds the current broadcast capacity. No announcement was sent.')
-  const row: Announcement = { id, userId: partition, kind: 'admin-announcement', createdAt: now, expiresAt: now + INBOX_RETENTION_MS,
-    ttl: 86400, state: 'sending', title, body, sprayCans, recipients, audience: recipients.length, delivered: 0 }
-  try { await withCosmosRetry(() => store(config).items.create(row)) }
-  catch (error) { if (!isConflictError(error)) throw error }
-  const saved = await get(config, id)
-  if (!saved) throw new Error('Announcement draft unavailable.')
-  return saved
+export function announcementEvent(row: Announcement): Extract<InboxEvent, { kind: 'admin-announcement' }> {
+  return { kind: 'admin-announcement', announcementId: row.id, title: row.title, body: row.body, sprayCans: row.sprayCans, claimed: false }
 }
 export async function liveAnnouncement(config: ApiConfig, id: string, now: number): Promise<Announcement | undefined> {
   const row = await get(config, id)
   return row?.state === 'sent' && row.expiresAt > now ? row : undefined
 }
-export function recipientMessage(row: Announcement, userId: string, now: number) {
-  const id = String(row.createdAt).padStart(13, '0') + ':' + createHash('sha256').update(JSON.stringify(['admin-announcement', row.id])).digest('hex')
-  return { id, userId, kind: 'inbox-message', schemaVersion: 1, createdAt: row.createdAt, expiresAt: row.expiresAt,
-    ttl: ttl(row.expiresAt, now), readAt: null, broadcastId: row.id }
-}
-async function deliver(config: ApiConfig, row: Announcement, owner: string, now: number): Promise<boolean> {
-  try { await requireAccountNotDeleting(config, owner) }
-  catch (error) { if (error instanceof HttpError && error.status === 410) return false; throw error }
-  try { await withCosmosRetry(() => store(config).items.create(recipientMessage(row, owner, now))) }
-  catch (error) { if (!isConflictError(error)) throw error }
-  return true
-}
-/** A frozen audience and conditional checkpoints make retry safe. No recipient sees a partially sent broadcast. */
+
+/** Publish one shared record only after the immutable audience snapshot is complete. */
 export async function sendAnnouncement(config: ApiConfig, id: string, title: string, body: string, sprayCans: number, now: number) {
-  const row = await get(config, id) ?? await createDraft(config, id, title, body, sprayCans, now)
-  if (row.state === 'retracted' || row.expiresAt <= now) throw new HttpError(409, 'Announcement has been retracted or expired.')
+  let row = await get(config, id)
+  if (!row) {
+    const recipients = await activePlayerIds(config, now)
+    const snapshotId = await snapshotAudience(config, recipients, now)
+    const draft: Announcement = { id, userId: partition, kind: 'admin-announcement', createdAt: now,
+      expiresAt: now + INBOX_RETENTION_MS, ttl: INBOX_RETENTION_MS / 1000, state: 'sent',
+      title, body, sprayCans, snapshotId, audience: recipients.length, delivered: 0 }
+    try { await withCosmosRetry(() => store(config).items.create(draft)) }
+    catch (error) { if (!isConflictError(error)) throw error }
+    row = await get(config, id)
+    if (!row) throw new Error('Published announcement unavailable.')
+  }
+  if (row.state !== 'sent' || row.expiresAt <= now) throw new HttpError(409, 'Announcement unavailable.')
   if (row.title !== title || row.body !== body || row.sprayCans !== sprayCans) throw new HttpError(409, 'Announcement ID already belongs to different content.')
-  if (row.state === 'sent') return publicAnnouncement(row)
-  if (now >= row.createdAt + 86_400_000) throw new HttpError(409, 'Incomplete announcement expired. Start a new one.')
-  if (!row.recipients || row.recipients.length > MAX_AUDIENCE) throw new Error('Invalid announcement audience.')
-  const batch = row.recipients.slice(0, BATCH)
-  let delivered = row.delivered
-  for (let i = 0; i < batch.length; i += 5) {
-    const outcomes = await Promise.all(batch.slice(i, i + 5).map(owner => deliver(config, row, owner, now)))
-    delivered += outcomes.filter(Boolean).length
-  }
-  const remaining = row.recipients.slice(batch.length)
-  const { _etag, recipients: _recipients, ...old } = row
-  const next: Announcement = { ...old, delivered, ttl: remaining.length ? Math.max(1, Math.ceil((row.createdAt + 86_400_000 - now) / 1000)) : ttl(row.expiresAt, now), state: remaining.length ? 'sending' : 'sent', ...(remaining.length ? { recipients: remaining } : {}) }
-  try { await withCosmosRetry(() => address(config, id).replace(next, { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } })) }
-  catch (error) {
-    if (!isPreconditionFailedError(error)) throw error
-    throw new HttpError(409, 'Announcement changed. Refresh before retrying.')
-  }
-  return publicAnnouncement(next)
+  return publicAnnouncement(row)
 }
 export async function retractAnnouncement(config: ApiConfig, id: string, now: number): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await get(config, id)
     if (!row || row.state === 'retracted') return
-    const { _etag, recipients: _recipients, ...old } = row
+    const { _etag, ...old } = row
     try {
       await withCosmosRetry(() => address(config, id).replace({ ...old, state: 'retracted', title: '', body: '', ttl: ttl(row.expiresAt, now) },
         { accessCondition: { type: 'IfMatch', condition: _etag ?? '' } }))
