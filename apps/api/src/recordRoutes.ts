@@ -1,3 +1,4 @@
+import './publicRankedRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
