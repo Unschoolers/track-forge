@@ -1,5 +1,6 @@
 import type { SurfaceWeathering } from '@/domain/race/weather'
 import { createRainRandom } from './raceWeather'
+import { WORLD_LIGHTING } from '@/phaser/rendering/lighting'
 
 export interface MaterialArea {
   readonly x: number
@@ -116,6 +117,47 @@ export function groundSnowDetail(area: MaterialArea, options: MaterialOptions): 
   })
 }
 
+/** Compact contact footprint, offset away from the same sun as the terrain.
+ * The support stays well inside the rotated stamp's seam-safe bounds. */
+export function snowContactShadow(patch: MaterialPatch, night: boolean, road = false) {
+  const radius = Math.sqrt(patch.radiusX * patch.radiusY) * (road ? .85 : 1)
+  const direction = WORLD_LIGHTING.sunShadowDirection
+  return {
+    x: patch.x + radius * .24 * direction.x,
+    y: patch.y + radius * .24 * direction.y,
+    radiusX: radius * .83,
+    radiusY: radius * .60,
+    angle: Math.atan2(direction.y, direction.x),
+    opacity: patch.opacity * (night ? .24 : .47) * (road ? .7 : 1),
+  }
+}
+
+function paintContactShadow(context: CanvasRenderingContext2D, patch: MaterialPatch, night: boolean, road: boolean): void {
+  const shadow = snowContactShadow(patch, night, road)
+  context.save()
+  context.translate(shadow.x, shadow.y)
+  context.rotate(shadow.angle)
+  context.scale(shadow.radiusX, shadow.radiusY)
+  const gradient = context.createRadialGradient(0, 0, .08, 0, 0, 1)
+  const color = night ? '18,28,42' : '43,54,66'
+  gradient.addColorStop(0, 'rgba(' + color + ',' + shadow.opacity + ')')
+  gradient.addColorStop(.62, 'rgba(' + color + ',' + shadow.opacity * .68 + ')')
+  gradient.addColorStop(1, 'rgba(' + color + ',0)')
+  context.fillStyle = gradient
+  context.fillRect(-1, -1, 2, 2)
+  context.restore()
+}
+
+/** Road contact shadows are appearance-only: call after sampling snow alpha,
+ * under the existing artwork, within the same road mask clip. */
+export function paintRoadSnowContactShadows(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
+  context.save()
+  try {
+    context.globalCompositeOperation = 'destination-over'
+    for (const patch of materialPatches(area, options)) paintContactShadow(context, patch, options.night, true)
+  } finally { context.restore() }
+}
+
 type MaterialPainter = (context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions) => void
 
 function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions): void {
@@ -135,12 +177,13 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
   const road = options.surface === 'road'
   const patches = ground ? groundSnowDetail(area, options) : materialPatches(area, options)
   if (ground) {
-    // Uniform undercoat only: the authored artwork supplies all snow relief.
+    // Neutral continuous undercoat, with localized shadows beneath the artwork.
     context.fillStyle = options.night ? 'rgba(145,166,184,.80)' : 'rgba(238,242,245,.80)'
     context.fillRect(area.x, area.y, area.width, area.height)
   }
   for (const patch of patches) {
-    if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
+    if (ground) paintContactShadow(context, patch, options.night, false)
+    else if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
     else if (road) paintSnowBase(context, patch, options.night, .10, .85, .85)
   }
   for (const [index, patch] of patches.entries()) {
