@@ -118,6 +118,9 @@ export class AppController {
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
   private cloudBusy = false
+  private nameRegistrationKey: string | undefined
+  private nameRegistrationPending = false
+  private nameRegistrationFailed = false
   private readonly presentedRacerCards = new Set<string>()
   private startupFollowupPending = false
   private followupOwner: string | undefined
@@ -1731,6 +1734,55 @@ case 'select-track-for-race':
     return creatorId && displayName ? { id: creatorId, name: displayName } : undefined
   }
 
+  /** One claim per connected account/name; retry transient failures on the next
+   * foreground/online follow-up, not on every UI render. */
+  private registerLocalPlayerName(): void {
+    const cloud = this.dependencies.cloudProgress
+    const account = cloud?.snapshot()
+    const name = normalizeDisplayName(this.state.preferences.displayName)
+    if (!cloud?.ensurePlayerName || !account || !name || this.nameRegistrationPending ||
+        this.cloudBusy || this.persistencePending || !this.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
+    const epoch = cloud.accountEpoch?.()
+    const key = JSON.stringify([account.userId, epoch, name])
+    if (this.nameRegistrationKey === key) return
+    this.nameRegistrationKey = key
+    this.nameRegistrationPending = true
+    this.nameRegistrationFailed = false
+    const current = () => !this.destroyed && cloud.snapshot()?.userId === account.userId &&
+      cloud.accountEpoch?.() === epoch && this.state.preferences.displayName === name
+    const applicable = () => current() && this.canRunAutomaticSync() && !this.persistencePending && !this.cloudBusy
+    void cloud.ensurePlayerName(name).then(accepted => {
+      if (!applicable()) {
+        this.nameRegistrationKey = undefined
+        return
+      }
+      if (accepted !== name) this.persistPlayerName(accepted, true, current)
+    }, (error: unknown) => {
+      if (!applicable()) {
+        this.nameRegistrationKey = undefined
+        return
+      }
+      const failure = error instanceof CloudHttpError ? error : undefined
+      if (failure?.status === 409 || failure?.status === 400) {
+        this.update({ ...this.state, overlay: { type: 'player-name', draft: name },
+          notice: failure.status === 409 ? 'That player name is already taken. Choose another to let friends find you.' :
+            'Choose a valid player name to let friends find you.' })
+      } else {
+        this.nameRegistrationFailed = true
+        console.error('Automatic player name registration failed', error)
+        this.update({ ...this.state, notice: 'Could not register your player name. Retry when connected.' })
+      }
+    }).finally(() => {
+      this.nameRegistrationPending = false
+      if (!this.nameRegistrationKey && !this.destroyed) queueMicrotask(() => this.registerLocalPlayerName())
+    })
+  }
+
+  private retryPlayerNameRegistration(): void {
+    if (this.nameRegistrationFailed) this.nameRegistrationKey = undefined
+    this.nameRegistrationFailed = false
+  }
+
   private setPlayerName(value: string): void {
     const name = normalizeDisplayName(value)
     if (!name) {
@@ -1766,17 +1818,20 @@ case 'select-track-for-race':
     this.persistPlayerName(name)
   }
 
-  private persistPlayerName(name: string): void {
+  private persistPlayerName(name: string, quiet = false, current: () => boolean = () => true): void {
     const id = this.state.preferences.creatorId ?? this.pendingCreatorId ??
       (this.dependencies.createCreatorId ?? (() => crypto.randomUUID()))()
     this.pendingCreatorId = id
     this.completePersistence(this.library.recredit({ id, name }), result => {
+      if (!current()) return
       if (!result.ok) {
+        if (quiet) this.nameRegistrationFailed = true
         this.update({ ...this.state, notice: 'Could not update track credits. Try again.' })
         return
       }
       const preferences = { ...this.state.preferences, displayName: name, creatorId: id }
       if (!this.dependencies.preferencesStore.save(preferences)) {
+        if (quiet) this.nameRegistrationFailed = true
         this.update({ ...this.state, notice: 'Could not save your player name. Try again.' })
         return
       }
@@ -1792,7 +1847,7 @@ case 'select-track-for-race':
         tracks,
         currentTrack,
         overlay: this.state.overlay.type === 'player-name' ? this.state.overlay.returnTo ?? { type: 'none' } : this.state.overlay,
-        notice: result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
+        notice: quiet ? null : result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
       })
     })
   }
@@ -1817,6 +1872,7 @@ case 'select-track-for-race':
   /** Offline gameplay remains available; only the reward economy is disabled. */
   connectivityChanged(syncAllowed = true): void {
     if (this.destroyed) return
+    if (syncAllowed && (this.dependencies.isOnline?.() ?? true)) this.retryPlayerNameRegistration()
     this.update({ ...this.state,
       ...(!this.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
     if (!(this.dependencies.isOnline?.() ?? true)) this.pauseAutomaticSync()
@@ -2193,7 +2249,9 @@ case 'select-track-for-race':
 
   /** Called after entry and on foreground/online changes; requests coalesce by owner. */
   requestStartupFollowup(): void {
+    this.retryPlayerNameRegistration()
     this.queueAutomaticSync(true)
+    this.registerLocalPlayerName()
   }
 
   private queueAutomaticSync(reuseFresh: boolean): void {
@@ -2549,6 +2607,9 @@ case 'select-track-for-race':
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: state })
+    if (state.mode === 'home' && state.overlay.type === 'none' && this.dependencies.cloudProgress?.ensurePlayerName) {
+      queueMicrotask(() => this.registerLocalPlayerName())
+    }
     if (this.startupFollowupPending && state.mode === 'home' && state.overlay.type === 'none') {
       queueMicrotask(() => this.drainStartupFollowup())
     } else if (enteringHome && this.shouldRequestStartupFollowup()) {

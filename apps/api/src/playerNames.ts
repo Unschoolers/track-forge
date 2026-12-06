@@ -116,8 +116,11 @@ export async function reservePlayerName(config: ApiConfig, owner: string, raw: u
   throw new HttpError(409, 'Player name changed. Retry with your chosen name.')
 }
 
-/** Legacy clients can claim once, but never overwrite an account's registered name by publishing a time. */
-export async function cupPlayerName(config: ApiConfig, owner: string, proposed: unknown): Promise<string> {
+/** Automatic registration claims once and never renames an existing account. */
+export async function ensureRegisteredPlayerName(config: ApiConfig, owner: string, proposed: unknown): Promise<string> {
   const existing = await registeredPlayerName(config, owner)
   return existing ?? reservePlayerName(config, owner, proposed, false)
 }
+
+/** Legacy Cup submissions share the same claim-only contract. */
+export const cupPlayerName = ensureRegisteredPlayerName

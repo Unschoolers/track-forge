@@ -195,6 +195,7 @@ export interface CloudProgressPort {
   unblockPublicCreator?(creatorKey: string): Promise<void>
   requestAccountDeletion?(): Promise<void>
   reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
+  ensurePlayerName?(name: string, signal?: AbortSignal): Promise<string>
   submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
   reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
   cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
@@ -837,7 +838,15 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   reservePlayerName(name: string, signal?: AbortSignal): Promise<string> {
-    return this.accountRequest('profile/name', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    return this.writePlayerName('profile/name', name, signal)
+  }
+
+  ensurePlayerName(name: string, signal?: AbortSignal): Promise<string> {
+    return this.writePlayerName('profile/name/ensure', name, signal)
+  }
+
+  private writePlayerName(path: string, name: string, signal?: AbortSignal): Promise<string> {
+    return this.accountRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }) }, async response => {
       const value: unknown = await response.json()
       const accepted = object(value) && normalizeDisplayName(value.name)
@@ -972,7 +981,7 @@ export class CloudProgressClient implements CloudProgressPort {
       // Ranked session conflicts belong to the proof protocol, not inventory.
       // Preserve typed HTTP and decoding failures so callers can distinguish
       // a retryable claim conflict from a malformed server response.
-      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/')) throw error
+      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path === 'profile/name/ensure' || path === 'profile/name') throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })

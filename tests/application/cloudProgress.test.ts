@@ -658,3 +658,17 @@ it('forgets a deleted cloud account when its remembered device session cannot re
   expect(remembered.clear).toHaveBeenCalledOnce()
   expect(google.clearCredentialState).toHaveBeenCalledOnce()
 })
+
+it('uses a separate claim-only route for automatic names and preserves conflict status', async () => {
+  const transport = vi.fn<typeof fetch>(async () => reply())
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(Response.json({ name: 'Fwenk' }))
+  await expect(client.ensurePlayerName('Old Device')).resolves.toBe('Fwenk')
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/profile/name/ensure',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Old Device' }) }))
+  transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+  await expect(client.ensurePlayerName('Taken')).rejects.toMatchObject({ status: 409 })
+  transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+  await expect(client.reservePlayerName('Taken')).rejects.toMatchObject({ status: 409 })
+})
