@@ -6,6 +6,7 @@ import { deletionJobId, ownsCupRecord } from './accountDeletionContract.js'
 import { ANNOUNCEMENT_PARTITION, audienceMember, type AudienceChunk } from './announcementAudience.js'
 import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
+import { purgeFriendStep } from './friendRepository.js'
 
 export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
 type Row = { id: string; _etag: string; kind?: string; userId?: string; owner?: string; trackId?: string; leaderboardId?: string; ghostId?: string; code?: string; ownerTrackId?: string }
@@ -13,7 +14,7 @@ const projection = 'SELECT c.id,c._etag,c.kind,c.userId,c.owner,c.trackId,c.lead
 const MAX_WORK = 32
 const PAGE_SIZE = 12
 // The numeric positions are persisted in active deletion jobs.
-const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience, purgeSentChallenges] as const
+const sweep = [purgeSessions, purgeLegacyCup, purgeRecords, purgeTracks, purgePersonalGhosts, purgeNameRegistry, purgePlayerData, purgeInbox, purgeAnnouncementAudience, purgeSentChallenges, purgeFriends] as const
 const CUP_STAGE = 1
 const RECORD_STAGE = 2
 
@@ -277,6 +278,14 @@ async function purgeSentChallenges(context: PurgeContext): Promise<boolean> {
       throw new Error('Invalid sent challenge.')
     await deleteOwned(inbox, row, row.userId)
   })
+}
+
+async function purgeFriends(context: PurgeContext): Promise<boolean> {
+  while (context.budget.used + 4 <= MAX_WORK) {
+    context.budget.used += 4
+    if (await purgeFriendStep(context.players, context.userId)) return true
+  }
+  return false
 }
 
 /** Trusted only for the authenticated job owner. Each page read and owner item consumes a work unit. */
