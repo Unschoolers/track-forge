@@ -6,7 +6,6 @@ import './recordRoutes.js'
 import './cupLeaderboardRoutes.js'
 import './rewardRoutes.js'
 import './inboxRoutes.js'
-import { inboxEnabled } from './inboxStore.js'
 import './personalSync.js'
 import './trackRoutes.js'
 import './trackMarketplaceRoutes.js'
@@ -80,7 +79,7 @@ export function handler(action: Action) {
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
         ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),
-        trackBackupsAllowed: true, personalRecordsAllowed: true, ...(inboxEnabled() ? { inboxAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
+        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
@@ -106,7 +105,7 @@ export async function sessionHandler(request: HttpRequest, context: InvocationCo
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
     return response(200, { userId, progress: null, authOnly: true,
-      inventoryEnabled: true, ...(inboxEnabled() ? { inboxAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
+      inventoryEnabled: true, inboxAllowed: true, ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}), ...(process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? { deviceSessionsEnabled: true } : {}) }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track Forge authentication failed', error instanceof Error ? error.name : 'Unknown error')
