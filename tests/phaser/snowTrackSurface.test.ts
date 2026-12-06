@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
+import { TIRE_TRAIL_PROFILES } from '@/presentation/tireTrailMaterials'
 import { createSnowTrackSurface } from '@/phaser/rendering/snowTrackSurface'
 
 vi.mock('phaser', () => ({ default: { WEBGL: 2, BlendModes: { ERASE: 17 } } }))
@@ -34,4 +35,21 @@ describe('GPU snow track surfaces', () => {
     expect(manager.remove).not.toHaveBeenCalled()
     reused.release()
   })
+})
+
+it('uses the same GPU brush and pooled framebuffer for carpet and sand', () => {
+  const texture = { key: 'gpu', width: 256, height: 256, clear: vi.fn(), stamp: vi.fn(), render: vi.fn(), setSize: vi.fn() }
+  const manager = { exists: vi.fn(() => true), addDynamicTexture: vi.fn(() => texture), createCanvas: vi.fn(), remove: vi.fn() }
+  const scene = { game: { renderer: { type: 2 } }, textures: manager } as unknown as Phaser.Scene
+  for (const material of ['carpet', 'sand'] as const) {
+    const profile = TIRE_TRAIL_PROFILES[material]
+    const surface = createSnowTrackSurface(scene, material, 256, 256, { x: 0, y: 0 }, false, profile)
+    surface.paint(segment)
+    surface.flush()
+    expect(texture.stamp).toHaveBeenLastCalledWith('trackforge-snow-trail-brush-v1', '__BASE', 20, 20, expect.objectContaining({ tint: profile.center, alpha: .45 }))
+    surface.release()
+  }
+  expect(manager.addDynamicTexture).toHaveBeenCalledOnce()
+  expect(texture.clear).toHaveBeenCalledTimes(2)
+  expect(manager.createCanvas).not.toHaveBeenCalled()
 })
