@@ -168,6 +168,21 @@ describe('race canvas steering', () => {
     }
   })
 
+  it.each([[0.75, 128], [1, 96], [1.5, 64]] as const)('allows precise corrections and full lock at sensitivity %s', (sensitivity, fullLock) => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    const { canvas, shutdown } = createScene(controls, session, sensitivity)
+    try {
+      canvas.dispatchEvent(pointer('pointerdown', 1, 200))
+      canvas.dispatchEvent(pointer('pointermove', 1, 216))
+      expect(controls.snapshot().steering).toBeLessThan(0.12)
+      canvas.dispatchEvent(pointer('pointermove', 1, 200 + fullLock))
+      expect(controls.snapshot().steering).toBe(1)
+      canvas.dispatchEvent(pointer('pointermove', 1, 200 - fullLock))
+      expect(controls.snapshot().steering).toBe(-1)
+    } finally { shutdown() }
+  })
+
   it('renders static trees once per race, even when the camera moves and zooms', () => {
     vi.mocked(renderTrees).mockClear()
     const controls = new RaceInputController()
