@@ -11,18 +11,20 @@ import { createHighScores, createStandings } from '@/ui/components/scoreboard'
 import { createModalFrame, type ModalFrame } from '@/ui/modals/modalFrame'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 
+interface ResultsActions {
+  readonly retry: () => void
+  readonly raceBestGhost?: (() => void) | undefined
+  readonly shareChallengeResult?: (() => void) | undefined
+  readonly exportRace?: (() => void) | undefined
+  readonly diagnosticsOpened?: (() => void) | undefined
+  readonly changeTrack?: () => void
+  readonly edit: () => void
+  readonly home: () => void
+}
+
 export function createResultsModal(
   result: RaceResult,
-  actions: {
-    readonly retry: () => void
-    readonly raceBestGhost?: (() => void) | undefined
-    readonly shareChallengeResult?: (() => void) | undefined
-    readonly exportRace?: (() => void) | undefined
-    readonly diagnosticsOpened?: (() => void) | undefined
-    readonly changeTrack?: () => void
-    readonly edit: () => void
-    readonly home: () => void
-  },
+  actions: ResultsActions,
   cupAction?: { readonly cup: CircuitCup; readonly next: () => void },
   newTimeMedal?: TimeMedal | null,
   playerName?: string,
@@ -191,18 +193,28 @@ export function createResultsModal(
     )
     return frame.overlay
   }
+  appendRaceActions(frame, result, actions)
+  return frame.overlay
+}
+
+function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
-  primary.append(button('RETRY', 'retry-race', actions.retry, 'button button-primary'))
-  const shareChallengeResult = result.outcome === 'finished' && result.playerTime !== null
+  const shareChallengeResult = result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
     ? actions.shareChallengeResult : undefined
-  if (shareChallengeResult) {
-    primary.append(button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, 'button'))
-  }
+  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
+  const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
+  const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
+  const share = shareChallengeResult
+    ? button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, emphasis('share')) : undefined
+  const ghost = actions.raceBestGhost
+    ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
   const secondary = element('div', 'results-secondary')
-  if (actions.raceBestGhost) (shareChallengeResult ? secondary : primary).append(
-    button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, 'button'),
-  )
+  if (nextAction === 'share' && share) primary.append(share, retry)
+  else if (nextAction === 'ghost' && ghost) primary.append(ghost, retry)
+  else primary.append(retry)
+  if (share && nextAction !== 'share') primary.append(share)
+  if (ghost && nextAction !== 'ghost') (share ? secondary : primary).append(ghost)
   primary.append(button('CHANGE TRACK', 'change-track', actions.changeTrack ?? actions.home, 'button'))
   secondary.append(
     button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'),
@@ -210,7 +222,17 @@ export function createResultsModal(
   )
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
-  return frame.overlay
+}
+
+type NextRaceAction = 'retry' | 'share' | 'ghost'
+
+/** Only recommend actions that this completed run can actually support. */
+function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean): NextRaceAction {
+  if (result.outcome !== 'finished' || result.playerTime === null || result.featureLab || result.mode === 'boost-practice') return 'retry'
+  if (result.ghostTime !== undefined) {
+    return canShare && result.ghostTime - result.playerTime >= 0.0005 ? 'share' : 'retry'
+  }
+  return canRaceGhost && result.newRecord ? 'ghost' : 'retry'
 }
 
 function createFinishTime(time: number): HTMLElement {
