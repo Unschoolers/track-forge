@@ -107,3 +107,7 @@ The test remains available locally as `npm run qa:mobile -- race-performance`.
 To run it in a CI environment, set `TRACKFORGE_PERFORMANCE_QA=1` before the
 same command. Continue recording physical Android results through
 [race-performance.md](race-performance.md); CI host FPS is not an Android target.
+
+## Configurable race length
+
+Casual circuit races support one through ten laps using the shared `raceLaps.ts` contract. Preferences, race-again shortcuts, local ghosts, signed creator challenges and Nearby race preparation preserve the selected lap count. Point-to-point races remain single runs, and official solo Cups and ranked races retain their prescribed lengths. The Nearby wire representation is unchanged; both peers need the updated client for lengths above the previous receiver limit of five. Older clients may also reject shared creator ghosts above three laps. Keep ghost frame and storage budgets unchanged; long ghost recordings use the existing compaction policy. Verify ten-lap selection, persistence, ghost discovery/sharing, Nearby Cup propagation and rejection of invalid lap counts.
