@@ -136,8 +136,11 @@ export function createRaceHud(
   steeringThumb.setAttribute('aria-hidden', 'true')
   const wheel = element('span', 'steering-wheel')
   wheel.setAttribute('aria-hidden', 'true')
-  wheel.append(steeringThumb, element('span', 'steering-wheel-spokes'), element('span', 'steering-wheel-hub'), element('span', 'steering-wheel-dot'))
-  steering.append(element('span', 'steering-wheel-center'), wheel)
+  wheel.append(steeringThumb, element('span', 'steering-wheel-spokes'), element('span', 'steering-wheel-hub'))
+  const indicator = element('span', 'steering-wheel-indicator')
+  indicator.setAttribute('aria-hidden', 'true')
+  indicator.append(element('span', 'steering-wheel-dot'))
+  steering.append(element('span', 'steering-wheel-center'), wheel, indicator)
   const brake = button('BRAKE', 'brake', () => undefined, 'brake-button')
   brake.setAttribute('aria-label', 'Brake')
   const boostControl = element('div', 'race-boost-control')
@@ -200,8 +203,8 @@ export function createRaceHud(
   const updateControls = (): void => {
     const input = controls.snapshot()
     setAttributeIfChanged(steering, 'aria-valuenow', input.steering.toFixed(2))
-    const wheelTransform = `rotate(${(input.steering * 100).toFixed(2)}deg)`
-    if (wheel.style.transform !== wheelTransform) wheel.style.transform = wheelTransform
+    const indicatorTransform = `rotate(${(input.steering * 100).toFixed(2)}deg)`
+    if (indicator.style.transform !== indicatorTransform) indicator.style.transform = indicatorTransform
     setPressedIfChanged(left, input.steering < 0)
     setPressedIfChanged(right, input.steering > 0)
     setPressedIfChanged(brake, input.braking)
