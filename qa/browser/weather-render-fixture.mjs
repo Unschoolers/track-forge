@@ -3,6 +3,7 @@
 import Phaser from 'phaser'
 import { wetRoadFragment } from '../../src/phaser/rendering/wetRoadShader.ts'
 import { FallingPrecipitation } from '../../src/phaser/rendering/fallingRain.ts'
+import { SnowNormalLighting } from '../../src/presentation/snowNormalLighting.ts'
 import { applyMaterial } from '../../src/presentation/surfaceMaterial.ts'
 import { PuddleSpray, WheelMaterialSpray } from '../../src/phaser/rendering/puddleSpray.ts'
 import { buildTrackGeometry } from '../../src/domain/track/trackGeometry.ts'
@@ -102,7 +103,7 @@ function verifySurfaceMaterials(snowImage) {
 
 // Use a completely transparent atlas to isolate the procedural base. A
 // stamp-only implementation cannot pass these pixel-coverage assertions.
-function verifySnowBase(snowImage) {
+function verifySnowBase(snowImage, lighting) {
   const empty = document.createElement('canvas')
   empty.width = snowImage.naturalWidth
   empty.height = snowImage.naturalHeight
@@ -136,7 +137,7 @@ function verifySnowBase(snowImage) {
   let texturedGroundPixels = 256 * 256
   for (let variant = 0; variant < 8; variant++) {
     context.clearRect(0, 0, 256, 256)
-    applyMaterial(context, 'snow', area, { night: false, surface: 'ground', snowImage, seed: 0x61c88647 + variant })
+    applyMaterial(context, 'snow', area, { night: false, surface: 'ground', snowImage, snowLitImage: (angle, surface) => lighting.image(angle, surface), seed: 0x61c88647 + variant })
     const pixels = context.getImageData(0, 0, 256, 256).data
     const edge = []
     let covered = 0
@@ -154,10 +155,31 @@ function verifySnowBase(snowImage) {
   return { propSnow, propTransparent, groundSnow, actualGroundSnow, texturedGroundPixels, snowEdgesMatch: new Set(edges).size === 1 }
 }
 
+function verifySnowNormals(snowImage, lighting) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const context = canvas.getContext('2d')
+  context.drawImage(snowImage, 0, 0)
+  const diffuse = context.getImageData(0, 0, 512, 512).data
+  const pixels = image => image.getContext('2d').getImageData(0, 0, 512, 512).data
+  const lit = pixels(lighting.image(0, 'ground'))
+  const opposite = pixels(lighting.image(Math.PI, 'ground'))
+  let alphaMismatch = 0
+  let directionalPixels = 0
+  for (let i = 0; i < diffuse.length; i += 4) {
+    if (diffuse[i + 3] !== lit[i + 3] || diffuse[i + 3] !== opposite[i + 3]) alphaMismatch++
+    if (diffuse[i + 3] > 128 && Math.abs(lit[i] - opposite[i]) > 8) directionalPixels++
+  }
+  return { snowNormalAlphaMismatch: alphaMismatch, snowNormalDirectionalPixels: directionalPixels }
+}
+
 export async function verifyStormRendering() {
   const snowImage = new Image()
   snowImage.src = '/src/assets/weather/snow-piles.webp'
-  await snowImage.decode()
+  const normalImage = new Image()
+  normalImage.src = '/src/assets/normal-maps/weather/snow-piles.png'
+  await Promise.all([snowImage.decode(), normalImage.decode()])
+  const lighting = new SnowNormalLighting(snowImage, normalImage)
   const parent = document.createElement('div')
   document.body.append(parent)
   let game
@@ -193,7 +215,8 @@ export async function verifyStormRendering() {
                     maskRoad: sample(gl, 180, 160),
                     ...verifyNativeRain(this),
                     ...verifySurfaceMaterials(snowImage),
-                    ...verifySnowBase(snowImage),
+                    ...verifySnowBase(snowImage, lighting),
+                    ...verifySnowNormals(snowImage, lighting),
                   }
                   resolve(result)
                 } catch (error) { reject(error) }
