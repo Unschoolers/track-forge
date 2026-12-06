@@ -335,6 +335,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     const group = element('div', 'market-safety-actions')
     const expanded = safetyItem === item.trackId
     const toggle = iconAction('Creator actions', 'more', 'market-safety-' + item.trackId, () => {
+      if (busy || !current()) return
       safetyItem = expanded ? undefined : item.trackId
       reportKind = undefined
       moderationExpanded = false
@@ -355,6 +356,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     creatorActions(item, group)
     if (marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
       const moderation = createMenuAction('Report or block', 'market-moderation-' + item.trackId, () => {
+        if (busy || !current()) return
         moderationExpanded = !moderationExpanded
         reportKind = undefined
         render()
@@ -544,7 +546,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
       if (!item.isOwner) {
         actions.append(importAction(item, 'race'), importAction(item, 'save'), votes)
-        if (canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
+        if (!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
           row.classList.add('market-card-with-safety')
           actions.append(safetyControls(item))
         }
