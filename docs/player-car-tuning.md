@@ -76,4 +76,8 @@ Normal, ghost and time-trial races use the selected build and share existing ran
 
 ## Garage navigation
 
-Cars, Appearance and Racers are the three primary sections. Paint inventory and transaction history are secondary views of Appearance, not competing top-level tabs. Returning from the inventory restores the Appearance controls; unfinished performance allocations remain intact across all sections. Post-race Save & race again retains its existing tuning behavior.
+Tune, Appearance and Racers are the three primary sections. Paint inventory and transaction history are secondary views of Appearance, not competing top-level tabs. Returning from the inventory restores the Appearance controls; unfinished performance allocations remain intact across all sections. Post-race Save & race again retains its existing tuning behavior.
+
+### Tune-first layout
+
+The car selector is sufficient vehicle identification in Tune. Large painted/stock vehicle artwork is created only on Appearance and removed on leaving it; Racers retains its own card artwork. Tune shows the selected chassis role, the actual count of unassigned points, compact meter/control rows and a visible explanation when incomplete allocations prevent saving. Ready cars omit redundant status text; incomplete and edited drafts retain visible badges and accessible state. Reset build still resets only the selected chassis. The persistent header contains three compact tabs and Close. Portrait uses one full-width tuning panel; wide landscape places the selector beside the panel, with a single scrollable body and persistent save/reset footer. Existing allocation, appearance, racer, and rematch behavior remains authoritative. Device verification is required on narrow portrait and short landscape.
