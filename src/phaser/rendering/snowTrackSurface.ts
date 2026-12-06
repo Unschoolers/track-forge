@@ -132,5 +132,5 @@ function canvasSurface(manager: Phaser.Textures.TextureManager, key: string, pix
 export function createSnowTrackSurface(scene: Phaser.Scene, key: string, pixels: number, size: number, origin: Vector2, night: boolean, profile: TireTrailProfile = TIRE_TRAIL_PROFILES.snow): SnowTrackSurface {
   return scene.game.renderer.type === Phaser.WEBGL
     ? gpuSurface(scene.textures, pixels, size, origin, night, profile)
-    : canvasSurface(scene.textures, key, pixels, size, origin, night)
+    : canvasSurface(scene.textures, key, pixels, size, origin, night, profile)
 }
