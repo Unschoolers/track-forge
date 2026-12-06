@@ -1,12 +1,19 @@
+import { isCarId, type CarId } from '../carId.js'
+import { isWeeklyCupId } from '../race/cupLeaderboard.js'
+
 export const INBOX_RETENTION_MS = 90 * 86_400_000
 export const INBOX_PAGE_SIZE = 20
-export type InboxKind = 'cup-result' | 'quest-reward' | 'record-beaten' | 'track-milestone' | 'season-event'
+
+export type InboxEvent =
+  | { readonly kind: 'cup-result'; readonly week: number; readonly car: CarId; readonly rank: number; readonly entrants: number }
+  | { readonly kind: 'quest-reward'; readonly receiptId: string; readonly paintCans: number }
+
+export type InboxAction = { readonly kind: 'view-racer-cards'; readonly week: number; readonly car: CarId }
+  | { readonly kind: 'view-garage' }
 
 export interface InboxMessage {
   readonly id: string
-  readonly kind: InboxKind
-  readonly title: string
-  readonly body: string
+  readonly event: InboxEvent
   readonly createdAt: number
   readonly readAt: number | null
 }
@@ -18,6 +25,13 @@ export interface InboxPage {
   readonly nextBefore?: string
 }
 
+export function inboxAction(event: InboxEvent): InboxAction {
+  switch (event.kind) {
+    case 'cup-result': return { kind: 'view-racer-cards', week: event.week, car: event.car }
+    case 'quest-reward': return { kind: 'view-garage' }
+  }
+}
+
 export function inboxId(value: unknown): value is string {
   return typeof value === 'string' && /^\d{13}:[a-f0-9]{64}$/.test(value)
 }
@@ -26,16 +40,31 @@ function timestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 9_999_999_999_999
 }
 
+function positive(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+export function decodeInboxEvent(value: unknown): InboxEvent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  if (v.kind === 'cup-result' && isWeeklyCupId(v.week) && isCarId(v.car) &&
+      positive(v.rank) && positive(v.entrants) && v.rank <= v.entrants) {
+    return { kind: v.kind, week: v.week, car: v.car, rank: v.rank, entrants: v.entrants }
+  }
+  if (v.kind === 'quest-reward' && typeof v.receiptId === 'string' &&
+      /^paint:quest:[a-zA-Z0-9:_-]{1,180}$/.test(v.receiptId) && positive(v.paintCans)) {
+    return { kind: v.kind, receiptId: v.receiptId, paintCans: v.paintCans }
+  }
+  return null
+}
+
 export function decodeInboxMessage(value: unknown): InboxMessage | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
-  if (!inboxId(v.id) || !timestamp(v.createdAt) || Number(v.id.slice(0, 13)) !== v.createdAt ||
-      (v.readAt !== null && (!timestamp(v.readAt) || v.readAt < v.createdAt)) ||
-      (v.kind !== 'cup-result' && v.kind !== 'quest-reward' && v.kind !== 'record-beaten' &&
-       v.kind !== 'track-milestone' && v.kind !== 'season-event') ||
-      typeof v.title !== 'string' || !v.title.trim() || v.title.length > 100 ||
-      typeof v.body !== 'string' || !v.body.trim() || v.body.length > 1000) return null
-  return { id: v.id, kind: v.kind, title: v.title, body: v.body, createdAt: v.createdAt, readAt: v.readAt }
+  const event = decodeInboxEvent(v.event)
+  if (!event || !inboxId(v.id) || !timestamp(v.createdAt) || Number(v.id.slice(0, 13)) !== v.createdAt ||
+      (v.readAt !== null && (!timestamp(v.readAt) || v.readAt < v.createdAt))) return null
+  return { id: v.id, event, createdAt: v.createdAt, readAt: v.readAt }
 }
 
 export function decodeInboxPage(value: unknown): InboxPage | null {
