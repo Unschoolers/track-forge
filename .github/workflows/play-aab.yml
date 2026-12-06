@@ -6,8 +6,11 @@ on:
       - '.github/workflows/play-aab.yml'
       - 'android/**'
       - 'scripts/sign-play-bundle.sh'
-      - 'src/main.ts'
-      - 'src/ui/modals/optionsModal.ts'
+      - 'capacitor.config.*'
+      - 'vite.config.ts'
+      - 'scripts/android-build-policy.mjs'
+      - 'src/application/updates/**'
+      - 'src/infrastructure/updates/**'
       - 'package*.json'
   workflow_dispatch:
     inputs:

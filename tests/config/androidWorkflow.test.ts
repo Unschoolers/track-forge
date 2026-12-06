@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { buildPolicy, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope } from '../../scripts/android-ci-native-required.mjs'
+import { buildPolicy, nativeScope, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope } from '../../scripts/android-ci-native-required.mjs'
 
 const baseSha = 'a'.repeat(40)
 
@@ -40,40 +40,68 @@ describe('Android CI selection', () => {
   })
 })
 
+describe('Independent native targets', () => {
+  it.each([
+    ['android/app/build.gradle', true, false],
+    ['capacitor.config.json', true, false],
+    ['src/infrastructure/multiplayer/androidNearby.ts', true, false],
+    ['src-tauri/src/main.rs', false, true],
+    ['src/infrastructure/updates/windowsPortableUpdate.ts', false, true],
+    ['src/infrastructure/multiplayer/lanNearby.ts', true, true],
+    ['package-lock.json', true, true],
+    ['vite.config.ts', true, true],
+    ['unknown/path', true, true],
+    ['src/main.ts', false, false],
+    ['qa/browser/music.spec.mjs', false, false],
+  ] as const)('scopes %s to Android=%s and Windows=%s', (path, android, windows) => {
+    expect(nativeScope([path])).toEqual({ android, windows })
+    expect(buildPolicy('pull_request', baseSha, () => path + '\0'))
+      .toEqual({ native: android || windows, android, windows, release: false })
+  })
+
+  it('combines platform changes and keeps native-test-only pushes platform-specific', () => {
+    expect(nativeScope(['android/app/build.gradle', 'src-tauri/Cargo.toml'])).toEqual({ android: true, windows: true })
+    expect(buildPolicy('push', baseSha, () => 'android/app/src/test/a.java\0'))
+      .toEqual({ native: true, android: true, windows: false, release: false })
+    expect(buildPolicy('push', baseSha, () => 'src-tauri/tests/a.rs\0'))
+      .toEqual({ native: true, android: false, windows: true, release: false })
+  })
+})
+
 describe('Main release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
     'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
   const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
 
   it('verifies test/docs-only and empty main pushes without releasing', () => {
-    expect(buildPolicy('push', baseSha, diffOf(testPaths))).toEqual({ native: false, release: false })
-    expect(buildPolicy('push', baseSha, diffOf([]))).toEqual({ native: false, release: false })
+    expect(buildPolicy('push', baseSha, diffOf(testPaths))).toEqual({ native: false, android: false, windows: false, release: false })
+    expect(buildPolicy('push', baseSha, diffOf([]))).toEqual({ native: false, android: false, windows: false, release: false })
     expect(requiresRelease(testPaths)).toBe(false)
   })
 
   it('verifies CI changes without publishing a new game version', () => {
     expect(buildPolicy('push', baseSha, diffOf([...testPaths, '.github/workflows/build.yml',
       'scripts/android-ci-native-required.mjs'])))
-      .toEqual({ native: true, release: false })
+      .toEqual({ native: true, android: true, windows: true, release: false })
     expect(requiresRelease(['.github/workflows/build.yml', 'scripts/android-ci-native-required.mjs'])).toBe(false)
   })
 
   it('runs native tests without publishing when only native tests change', () => {
     expect(buildPolicy('push', baseSha, diffOf(['android/app/src/test/a.java', 'src-tauri/tests/a.rs'])))
-      .toEqual({ native: true, release: false })
+      .toEqual({ native: true, android: true, windows: true, release: false })
   })
 
   it.each(['src/ui/game.ts', 'public/icon.png', 'package-lock.json', 'android/app/build.gradle',
     'src-tauri/src/main.rs', 'scripts/android-build-policy.mjs', 'unknown/new-file'])(
     'releases product or packaging changes alongside tests: %s', path => {
-      expect(buildPolicy('push', baseSha, diffOf([...testPaths, path]))).toEqual({ native: true, release: true })
+      expect(buildPolicy('push', baseSha, diffOf([...testPaths, path]))).toEqual({ native: true, android: true, windows: true, release: true })
     })
 
   it('does not release a PR, including an unknown or failing diff, and permits explicit manual builds', () => {
-    expect(buildPolicy('pull_request', baseSha, diffOf(['src/game.ts']))).toEqual({ native: false, release: false })
+    expect(buildPolicy('pull_request', baseSha, diffOf(['src/game.ts']))).toEqual({ native: false, android: false, windows: false, release: false })
     expect(buildPolicy('pull_request', baseSha, () => { throw new Error('missing base') }))
-      .toEqual({ native: true, release: false })
-    expect(buildPolicy('workflow_dispatch', '')).toEqual({ native: true, release: true })
+      .toEqual({ native: true, android: true, windows: true, release: false })
+    expect(buildPolicy('workflow_dispatch', '')).toEqual({ native: true, android: true, windows: true, release: true })
   })
 
   it('allows an in-flight verified release to remain latest after test-only commits', () => {
@@ -116,7 +144,8 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
   expect(workflow).toContain('group: android-release-main')
   expect(workflow).toContain('github.event.pull_request.base.sha || github.event.before')
-  expect(workflow).toContain("if: needs.web-build.outputs.native != 'false'")
+  expect(workflow).toContain("if: needs.web-build.outputs.android == 'true'")
+  expect(workflow).toContain("if: needs.web-build.outputs.windows == 'true'")
   expect(workflow).toContain('artifact-ids: ${{ needs.web-build.outputs.web_artifact_id }}')
   expect(workflow).toContain('./gradlew testDebugUnitTest assembleDebug')
   expect(workflow).toContain('Nearby LAN multiplayer supports Windows and Android')
@@ -137,6 +166,23 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('index("trackforge-preview.apk") != null')
   expect(workflow).not.toContain('inputs.auth_preview')
   expect(workflow).toContain('actions/upload-artifact@')
+})
+
+it('keeps preview APK builds and Windows artifact publication release-only', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
+  for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
+    'Upload unsigned preview for isolated signing', 'Upload portable Windows executable']) {
+    expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
+  }
+  expect(workflow).toContain("- name: Build legacy update channel web assets\n        if: steps.changes.outputs.release == 'true'")
+  const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
+  expect(play).not.toContain("'src/main.ts'")
+  expect(play).not.toContain("'src/ui/modals/optionsModal.ts'")
+  expect(play).toContain("'android/**'")
+  expect(play).toContain("'capacitor.config.*'")
+  expect(play).toContain("'package*.json'")
+  expect(play).toContain("'vite.config.ts'")
 })
 
 it('provisions the stable API 37.0 SDK package and checks the installed platform', () => {
@@ -173,9 +219,9 @@ describe('Consolidated frontend QA selection', () => {
 
   it('does not publish or compile native clients for API-only changes', () => {
     const diff = () => 'apps/api/src/index.ts\0'
-    expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, release: false })
-    expect(buildPolicy('pull_request', baseSha, diff)).toEqual({ native: false, release: false })
-    expect(buildPolicy('push', baseSha, () => 'apps/api/src/index.ts\0src/main.ts\0')).toEqual({ native: true, release: true })
+    expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
+    expect(buildPolicy('pull_request', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
+    expect(buildPolicy('push', baseSha, () => 'apps/api/src/index.ts\0src/main.ts\0')).toEqual({ native: true, android: true, windows: true, release: true })
   })
 
   it('preserves deterministic AI, lane, browser and matched physics jobs', () => {

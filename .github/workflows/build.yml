@@ -19,7 +19,8 @@ jobs:
   web-build:
     runs-on: ubuntu-latest
     outputs:
-      native: ${{ steps.changes.outputs.native }}
+      android: ${{ steps.changes.outputs.android }}
+      windows: ${{ steps.changes.outputs.windows }}
       lanes: ${{ steps.changes.outputs.lanes }}
       mobile: ${{ steps.changes.outputs.mobile }}
       physics: ${{ steps.changes.outputs.physics }}
@@ -34,7 +35,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - name: Determine whether native verification is required
+      - name: Determine platform verification and release scope
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -42,8 +43,12 @@ jobs:
         run: |
           # Multi-commit main pushes can exceed the shallow checkout. Retrieve
           # the exact previous revision before deciding whether to publish.
-          if [[ "$EVENT_NAME" == push && "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] && ! git cat-file -e "$BASE_SHA^{commit}"; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]] && ! git cat-file -e "$BASE_SHA^{commit}"; then
+            if [[ "$EVENT_NAME" == push ]]; then
+              git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            elif ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              echo '::warning::PR base unavailable; policy will run all verification.'
+            fi
           fi
           node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"
       - run: npm ci
@@ -59,7 +64,7 @@ jobs:
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
-        if: steps.changes.outputs.native != 'false'
+        if: steps.changes.outputs.android == 'true' || steps.changes.outputs.windows == 'true'
         id: web-artifact
         with:
           name: web-build-${{ github.run_id }}-${{ github.run_attempt }}
@@ -71,14 +76,14 @@ jobs:
       # Keep the separate preview update channel for existing installations.
       # Both channels now use the same production cloud capabilities.
       - name: Build legacy update channel web assets
-        if: steps.changes.outputs.native != 'false'
+        if: steps.changes.outputs.release == 'true'
         run: npx vite build --outDir dist-preview
         env:
           VITE_TRACKFORGE_UPDATE_CHANNEL: preview
           VITE_TRACKFORGE_BUILD_RUN: ${{ steps.version.outputs.TRACKFORGE_BUILD_RUN }}
           VITE_TRACKFORGE_BUILD_ATTEMPT: ${{ steps.version.outputs.TRACKFORGE_BUILD_ATTEMPT }}
       - uses: actions/upload-artifact@v7.0.2
-        if: steps.changes.outputs.native != 'false'
+        if: steps.changes.outputs.release == 'true'
         id: preview-web-artifact
         with:
           name: preview-web-build-${{ github.run_id }}-${{ github.run_attempt }}
@@ -138,7 +143,7 @@ jobs:
 
   android:
     needs: web-build
-    if: needs.web-build.outputs.native != 'false'
+    if: needs.web-build.outputs.android == 'true'
     runs-on: ubuntu-latest
     outputs:
       apk_artifact_id: ${{ steps.apk.outputs.artifact-id }}
@@ -211,11 +216,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - uses: actions/download-artifact@v8.0.2
+        if: needs.web-build.outputs.release == 'true'
         with:
           artifact-ids: ${{ needs.web-build.outputs.preview_web_artifact_id }}
           path: dist-preview
           merge-multiple: true
       - name: Assemble separate unsigned cloud account preview APK
+        if: needs.web-build.outputs.release == 'true'
         env:
           TRACKFORGE_UPDATE_CHANNEL: preview
         run: |
@@ -225,6 +232,7 @@ jobs:
           cd android
           ./gradlew assembleDebug --build-cache
       - name: Verify unsigned preview APK metadata
+        if: needs.web-build.outputs.release == 'true'
         run: |
           shopt -s nullglob
           apks=(android/app/build/outputs/apk/debug/*.apk)
@@ -240,6 +248,7 @@ jobs:
             exit 1
           fi
       - name: Upload unsigned preview for isolated signing
+        if: needs.web-build.outputs.release == 'true'
         id: preview-apk
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -254,7 +263,7 @@ jobs:
 
   windows:
     needs: web-build
-    if: needs.web-build.outputs.native != 'false'
+    if: needs.web-build.outputs.windows == 'true'
     runs-on: windows-latest
     env:
       # Installed application OAuth credentials are public client configuration, not server secrets.
@@ -285,8 +294,9 @@ jobs:
           if ((Get-Item $exe).Length -lt 1MB) { throw "Windows executable is unexpectedly small" }
           $magic = Get-Content -Path $exe -AsByteStream -TotalCount 2
           if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw "Windows executable is not a PE file" }
-          Copy-Item $exe TrackForge.exe
+          if ('${{ needs.web-build.outputs.release }}' -eq 'true') { Copy-Item $exe TrackForge.exe }
       - name: Upload portable Windows executable
+        if: needs.web-build.outputs.release == 'true'
         id: exe
         uses: actions/upload-artifact@v7.0.2
         with:

@@ -38,7 +38,7 @@ APK builds and their signing flow are unchanged.
    version codes testers currently have installed. Enter the visible version
    name (e.g. `2.0.2506`). Rerunning with the same code can rebuild an artifact
    but cannot re-use a code already uploaded to Play.
-3. Relevant pull requests also compile and validate an unsigned bundle; they never run signing or upload an artifact. The manual build job receives no signing credentials. It validates the bundle and
+3. PRs affecting Android, dependencies, Capacitor, build configuration or update packaging also compile and validate an unsigned bundle; ordinary frontend entry-point and Options edits no longer trigger this extra build. PRs never run signing or upload an artifact. The manual build job receives no signing credentials. It validates the bundle and
    the base manifest's package, version and lack of APK-installer permission.
    The protected signing job verifies the upload certificate and signs/verifies
    the AAB separately. Download `trackforge-play.aab` from the signed run
