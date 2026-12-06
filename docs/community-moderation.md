@@ -9,7 +9,7 @@ download and unpublish. Existing publications stay readable and reportable.
 
 ## Player controls
 
-On a marketplace item owned by another player, **Report or block** opens
+On a marketplace item owned by another player, open **Creator actions**, then **Report or block** to access
 **Report track**, **Report creator** and **Block creator**. Reports are limited
 to a fixed list of reasons and the specific viewed revision. The server derives
 the target from the publication, not from a caller-supplied identity. A duplicate
