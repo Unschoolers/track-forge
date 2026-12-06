@@ -64,6 +64,18 @@ function publication(savedGhost: CreatorGhostChallenge | undefined, ready = true
   return { root, cloud }
 }
 
+it('browses a creator by publication identity rather than their display name', async () => {
+  const { root, cloud } = browse()
+  cloud.listPublicTracks.mockImplementation(async (_cursor, _sort, _search, filters) => ({ items: filters?.creatorOf ? [other] : [mine, other] }))
+  await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
+  control(root, 'market-creator-' + other.trackId).click()
+  await vi.waitFor(() => expect(cloud.listPublicTracks).toHaveBeenLastCalledWith(undefined, 'top', '', { creatorOf: other.trackId }))
+  await vi.waitFor(() => expect(root.querySelectorAll('.market-card')).toHaveLength(1))
+  expect(root.textContent).toContain('Circuits by Alex')
+  control(root, 'market-clear-creator').click()
+  await vi.waitFor(() => expect(root.querySelectorAll('.market-card')).toHaveLength(2))
+})
+
 it('automatically browses public tracks and shows author and votes instead of publishing controls', async () => {
   const { root, cloud } = browse()
   await vi.waitFor(() => expect(root.textContent).toContain('Beach'))
