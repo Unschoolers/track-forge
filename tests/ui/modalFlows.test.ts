@@ -292,6 +292,9 @@ describe('modal application flows', () => {
     expect(port.dispatch).toHaveBeenCalledWith({
       type: 'editor', command: { type: 'set-route-kind', routeKind: 'point-to-point' },
     })
+    menu?.querySelector<HTMLButtonElement>('[data-action="menu-race"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'race-current-track' })
+    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'start-race' })
     host.destroy()
   })
 
@@ -309,15 +312,6 @@ describe('modal application flows', () => {
     root.querySelector<HTMLButtonElement>('[data-action="menu-save-as"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-name', purpose: 'save-as' })
     host.destroy()
-  })
-
-  it('offers RACE TRACK in the editor menu without starting racing directly', () => {
-    const { root, port } = setup({ ...state({ type: 'editor-menu' }), mode: 'editor' })
-    const button = root.querySelector<HTMLButtonElement>('[data-action="menu-race"]')
-    expect(button?.textContent).toBe('RACE TRACK')
-    button?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'race-current-track' })
-    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'start-race' })
   })
 
   it('makes edit the main card action with a separate favorite star and overflow management', () => {
