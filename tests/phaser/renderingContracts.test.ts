@@ -29,6 +29,22 @@ import { WORLD_RENDER_DEPTH } from '@/phaser/rendering/renderLayers'
 import { ROAD_BITMAP_DEPTH, ROAD_MARKINGS_DEPTH } from '@/phaser/rendering/meadowBitmapRenderer'
 import { renderRoadTransitions, renderRecoveryCheckpoints } from '@/phaser/rendering/trackCues'
 
+function shadowRace(id: string) {
+  const track = createStarterTrack(asTrackId(id), 1)
+  const path = buildRoadPath(track.points, track.terrain)
+  const vehicle = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 3 }).vehicles[0]
+  if (!vehicle) throw new Error('Missing vehicle fixture')
+  return { path, vehicle }
+}
+
+function hillSurface() {
+  const terrain = paintTerrain(EMPTY_TERRAIN, Array.from({ length: 100 }, (_, index) => ({
+    column: index % 10,
+    row: Math.floor(index / 10),
+  })), 'hill')
+  return compileTerrainSurface(terrain, [])
+}
+
 describe('race rendering contracts', () => {
   it('keeps terrain, structures, vehicles, lamps, effects, and night ordered', () => {
     const orderedDepths = [
@@ -131,15 +147,7 @@ describe('race rendering contracts', () => {
   })
 
   it('separates and softens a vehicle shadow as airborne clearance increases', () => {
-    const track = createStarterTrack(asTrackId('shadow'), 1)
-    const path = buildRoadPath(track.points, track.terrain)
-    const vehicle = createRace({
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    }).vehicles[0]
-    if (!vehicle) throw new Error('Missing vehicle fixture')
+    const { path, vehicle } = shadowRace('shadow')
 
     const terrainSurface = path.terrainSurface
     const ground = projectVehicleShadow(
@@ -207,25 +215,9 @@ describe('race rendering contracts', () => {
   })
 
   it('projects hill shadows from clearance above the local terrain', () => {
-    const track = createStarterTrack(asTrackId('hill-shadow'), 1)
-    const path = buildRoadPath(track.points, track.terrain)
-    const vehicle = createRace({
-      path,
-      playerCar: 'blue',
-      difficulty: 'normal',
-      laps: 3,
-    }).vehicles[0]
-    if (!vehicle) throw new Error('Missing vehicle fixture')
+    const { vehicle } = shadowRace('hill-shadow')
 
-    const terrain = paintTerrain(
-      EMPTY_TERRAIN,
-      Array.from({ length: 100 }, (_, index) => ({
-        column: index % 10,
-        row: Math.floor(index / 10),
-      })),
-      'hill',
-    )
-    const terrainSurface = compileTerrainSurface(terrain, [])
+    const terrainSurface = hillSurface()
     const position = { x: 160, y: 160 }
     const grounded = projectVehicleShadow(
       { ...vehicle, ...position, z: 24 },
@@ -257,15 +249,7 @@ describe('race rendering contracts', () => {
   })
 
   it('projects absolute structure height onto the local receiving terrain', () => {
-    const terrain = paintTerrain(
-      EMPTY_TERRAIN,
-      Array.from({ length: 100 }, (_, index) => ({
-        column: index % 10,
-        row: Math.floor(index / 10),
-      })),
-      'hill',
-    )
-    const terrainSurface = compileTerrainSurface(terrain, [])
+    const terrainSurface = hillSurface()
     const position = { x: 160, y: 160 }
     const projection = projectSunShadowOntoTerrain(
       position,
