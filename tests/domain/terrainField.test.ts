@@ -143,6 +143,12 @@ describe('terrain field', () => {
       terrain,
     )
     expect(paintTerrain(terrain, [], 'ground')).toBe(terrain)
+    const large = normalizeTerrain({ cells: Array.from({ length: 1000 }, (_, index) => ({
+      column: index % 100, row: Math.floor(index / 100), kind: 'hill',
+    })) })
+    const empty = planTerrainPaint(large, [], 'water')
+    expect(empty).toEqual({ ok: true, terrain: large, changedCells: [] })
+    if (empty.ok) expect(empty.terrain).toBe(large)
   })
 
   it('paints level two, replaces terrain levels, and canonicalizes a return to level one', () => {
@@ -208,6 +214,9 @@ describe('terrain field', () => {
       ok: false,
       reason: 'coordinate-bounds',
     })
+    expect(terrain.cells[0]?.kind).toBe('hill')
+    expect(planTerrainPaint(terrain, [{ column: Number.NaN, row: 0 }], 'water'))
+      .toEqual({ ok: false, reason: 'coordinate-bounds' })
     expect(terrain.cells[0]?.kind).toBe('hill')
   })
 

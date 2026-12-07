@@ -7,7 +7,8 @@ import { runLaneCheck } from '../../qa/lanes/simulation'
 
 // Cover every car on every official course at Hard pace. Exercise all three
 // difficulties on a balanced pair of car specs per course instead of running
-// the entire 6 x 4 x 3 integration matrix for a single global median.
+// a full course x car x difficulty matrix for a single global median.
+// Reuse the Blue Normal lap for the official Arcade time-window contract.
 const courses = OFFICIAL_CIRCUITS.map(({ track }, index) => ({
   name: track.name,
   path: prepareLanePath(track),
@@ -38,12 +39,15 @@ function finishTime(
   return finish
 }
 
-it.each(courses)('$name: every car finishes at Hard, representative cars keep difficulty order', (course) => {
+it.each(courses)('$name: clean Arcade lap, every car finishes at Hard, representative difficulty order', (course) => {
+  const arcade = finishTime(course, 'blue', 'normal')
+  expect(arcade, `${course.name} / Blue Arcade`).toBeGreaterThanOrEqual(20)
+  expect(arcade, `${course.name} / Blue Arcade`).toBeLessThanOrEqual(40)
   for (const car of CAR_IDS) {
     const hard = finishTime(course, car, 'hard')
     if (!course.representativeCars.includes(car)) continue
 
-    const normal = finishTime(course, car, 'normal')
+    const normal = car === 'blue' ? arcade : finishTime(course, car, 'normal')
     const easy = finishTime(course, car, 'easy')
     // Simple layouts can yield nearly identical times across difficulties.
     // Only fail a meaningful inversion; the tight-course tests protect

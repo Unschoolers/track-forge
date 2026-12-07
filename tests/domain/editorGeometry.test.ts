@@ -12,6 +12,11 @@ import {
 } from '@/domain/editor/editorGeometry'
 import type { TrackPoint } from '@/domain/model'
 
+const segment = [
+  { x: 0, y: 0, surface: 'street' as const, id: 'start' },
+  { x: 100, y: 0, surface: 'street' as const, id: 'end' },
+]
+
 describe('editor geometry', () => {
   it('simplifies a noisy straight gesture and normalizes long spacing', () => {
     const noisy: readonly TrackPoint[] = Array.from(
@@ -116,6 +121,23 @@ describe('editor geometry', () => {
     expect(nearestControlPoint(points, { x: 40, y: 40 }, 2)).toBe(-1)
   })
 
+  it('rejects non-finite pointer coordinates rather than adding invisible corrupt points', () => {
+    for (const x of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(planPointInsertion(segment, 0, { x, y: 0 })).toBeNull()
+      expect(planPointInsertion(segment, 0, { x: 10, y: x })).toBeNull()
+    }
+  })
+
+  it('rejects arithmetic overflow even when all six input coordinates are finite', () => {
+    const extreme = [
+      { ...segment[0]!, x: -1e308 },
+      { ...segment[1]!, x: -1e308, y: 100 },
+    ]
+    // Subtracting opposite finite extremes produces Infinity; multiplying
+    // that by a zero-width x-axis produces NaN (Infinity * 0).
+    expect(planPointInsertion(extreme, 0, { x: 1e308, y: 50 })).toBeNull()
+  })
+
   it('projects a new handle onto a segment and inherits its road properties without reusing IDs', () => {
     const points: readonly TrackPoint[] = [
       { id: 'a', x: 0, y: 0, surface: 'dirt', structure: 'overpass', curve: 'corner' },
@@ -128,6 +150,14 @@ describe('editor geometry', () => {
     expect(planPointInsertion(points, 0, { x: 0, y: 0 })?.point.x).toBe(20)
     expect(planPointInsertion(points, 0, { x: 200, y: 0 })?.point.x).toBe(180)
     expect(planPointInsertion(points, 1, { x: 65, y: 0 })).toBeNull()
+    expect(planPointInsertion(points, -1, { x: 65, y: 0 })).toBeNull()
+    expect(planPointInsertion(segment, 0, { x: -1_000, y: 100 })?.point.x).toBeCloseTo(10)
+    expect(planPointInsertion(segment, 0, { x: 1_000, y: 100 })?.point.x).toBeCloseTo(90)
+    expect(planPointInsertion(segment, 0, { x: 50, y: 100 })).toMatchObject({
+      index: 1, point: { x: 50, y: 0, surface: 'street', tension: 0.5 },
+    })
+    expect(segment[0]?.id).toBe('start')
+    expect(segment[1]?.id).toBe('end')
     expect(planPointInsertion([points[0]!, points[0]!], 0, { x: 0, y: 0 })).toBeNull()
   })
 
