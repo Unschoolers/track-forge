@@ -26,8 +26,8 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
     const body = await readBody(request, 1024)
     if (!inboxId(body.id) || (body.action === undefined ? Object.keys(body).length !== 1 : body.action !== 'claim' || Object.keys(body).length !== 2)) throw new HttpError(400, 'Invalid message ID.')
     if (body.action === 'claim') {
-      await claimInboxGift(config, owner, body.id, now)
-      return response(200, { claimed: true }, origin)
+      const transaction = await claimInboxGift(config, owner, body.id, now)
+      return response(200, { claimed: true, transaction }, origin)
     }
     await markInboxRead(config, owner, body.id, now)
     return response(200, { read: true }, origin)
