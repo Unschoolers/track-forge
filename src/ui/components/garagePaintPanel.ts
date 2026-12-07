@@ -8,12 +8,18 @@ import { element } from '@/ui/dom'
 const SYNCING = 'Synchronizing cloud inventory…'
 
 export function createGaragePaintPanel(car: CarId, snapshot: QuestSnapshot | undefined,
-  select: ((car: CarId, paint: PaintChoice) => void) | undefined, collectionAction?: HTMLButtonElement): HTMLElement {
+  select: ((car: CarId, paint: PaintChoice) => void) | undefined, collectionAction?: HTMLButtonElement, historyAction?: HTMLButtonElement): HTMLElement {
   const content = element('div', 'garage-paint-choices')
   const heading = element('div', 'garage-paint-heading')
   heading.append(element('strong', undefined, 'Paint finish'))
   if (collectionAction) heading.append(collectionAction)
   content.append(heading)
+  if (historyAction) {
+    const navigation = element('nav', 'garage-collection-toolbar')
+    navigation.setAttribute('aria-label', 'Paint history navigation')
+    navigation.append(historyAction)
+    content.append(navigation)
+  }
   if (!snapshot || !select) {
     content.append(element('p', 'modal-subtitle', 'Paint inventory is unavailable on this device.'))
     return content
