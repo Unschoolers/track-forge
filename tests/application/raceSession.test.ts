@@ -792,16 +792,6 @@ describe('RaceSession', () => {
     expect(listener).toHaveBeenCalled()
   })
 
-  it('does not compare a modern result with an unclassified legacy time', () => {
-    const { store, scores } = createScoreStore()
-    scores.push({ time: 1, car: 'blue', difficulty: 'normal', recordedAt: 1 })
-    const step = finishFirstVehicle
-    const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
-    runToFirstTick(session)
-    expect(session.snapshot().result?.newRecord).toBe(true)
-    expect(session.snapshot().result?.highScores.map((score) => score.time)).toEqual([12.5])
-  })
-
   it('reports the previous best from the exact category before recording', () => {
     const { store, scores } = createScoreStore()
     scores.push({ time: 20, car: setup.car, difficulty: setup.difficulty, recordedAt: 1, category: raceCategory(track, setup) })
@@ -822,8 +812,9 @@ describe('RaceSession', () => {
     expect(feedback.handle).toHaveBeenCalledWith(expect.objectContaining({ type: 'finish', newRecord: false }))
   })
 
-  it('publishes terminal results and records a player finish exactly once', () => {
-    const { store } = createScoreStore()
+  it('publishes and records a finish exactly once without comparing unclassified legacy times', () => {
+    const { store, scores } = createScoreStore()
+    scores.push({ time: 1, car: 'blue', difficulty: 'normal', recordedAt: 1 })
     const step: RaceStep = (state) => ({
       state: {
         ...state,
@@ -864,6 +855,8 @@ describe('RaceSession', () => {
       newRecord: true,
       highScores: [{ time: 12.5 }],
     })
+    expect(session.snapshot().result?.highScores.map(score => score.time)).toEqual([12.5])
+    expect(session.snapshot().result?.previousBestTime).toBeUndefined()
     expect(feedback.handle).toHaveBeenCalledWith({
       type: 'finish',
       place: 1,
