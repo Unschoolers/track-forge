@@ -19,8 +19,10 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
     if (request.method === 'GET') {
       const before = request.query.get('before') ?? undefined
       if (before !== undefined && !inboxId(before)) throw new HttpError(400, 'Invalid inbox cursor.')
+      const unreadOnly = request.query.get('unreadOnly') === '1'
+      if (unreadOnly && before !== undefined) throw new HttpError(400, 'Unread count does not support pagination.')
       if (!before) await notePlayerConnection(config, owner, now)
-      return response(200, await listInbox(config, owner, now, before, request.query.get('v') === '2', request.query.get('v') === '2' && request.query.get('challenges') === '1', request.query.get('v') === '2' && request.query.get('friends') === '1'), origin)
+      return response(200, await listInbox(config, owner, now, before, request.query.get('v') === '2', request.query.get('v') === '2' && request.query.get('challenges') === '1', request.query.get('v') === '2' && request.query.get('friends') === '1', ...(unreadOnly ? [true] as const : [])), origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 1024)
