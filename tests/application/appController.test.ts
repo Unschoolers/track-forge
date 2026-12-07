@@ -9,7 +9,7 @@ import { DEFAULT_PLAYER_BUILDS, transferPlayerStatPoint } from '@/domain/race/pl
 import { courseIdentity } from '@/application/race/raceRecords'
 import { BrowserCupRepository } from '@/infrastructure/storage/cupRepository'
 import { CURATED_CUP_TRACK_IDS, DEFAULT_CUP_TRACK_IDS, createCup, createWeeklyCup, createSoloWeeklyCup, completedCupSubmission, recordCupResult, advanceCup, CUP_CIRCUITS } from '@/application/race/circuitCup'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   CupStore,
   Persistence,
@@ -109,77 +109,103 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   }
 }
 
+function memoryCupStore() {
+  const values = new Map<string, string>()
+  return new BrowserCupRepository({
+    get: key => values.get(key) ?? null,
+    set: (key, value) => { values.set(key, value); return true },
+    remove: key => values.delete(key),
+  })
+}
+
+function cupWinningStandings() {
+  return [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+}
+
+function setupMarketplace() {
+  const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+  return { ...setup(undefined, false, undefined, undefined, undefined, undefined, cloud), cloud }
+}
+
+function deferTrackSave(trackStore: TrackMemory) {
+  let finish: ((saved: boolean) => void) | undefined
+  trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+    finish = saved => { if (saved) trackStore.tracks.set(track.id, track); resolve(saved) }
+  }))
+  return (saved: boolean) => {
+    if (!finish) throw new Error('Expected a pending track save')
+    finish(saved)
+  }
+}
+
 describe('AppController', () => {
   it('opens Discover from the normal race library and returns there on Back', () => {
     const { controller } = setup()
-    try {
-      controller.dispatch({ type: 'open-track-library', purpose: 'race' })
-      controller.dispatch({ type: 'open-track-market' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'race-library' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
-      controller.dispatch({ type: 'open-track-market' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'edit' })
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-library', purpose: 'race' })
+    controller.dispatch({ type: 'open-track-market' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'race-library' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    controller.dispatch({ type: 'open-track-market' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'edit' })
   })
 
   it('returns Test race to the Creator workshop through Options and Garage', () => {
     const { controller, raceSession } = setup()
-    try {
-      const origin = { type: 'track-library', purpose: 'edit' }
-      const raceSetup = { type: 'race-setup', returnTo: origin }
-      controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
-      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
-      expect(controller.snapshot().overlay).toEqual(raceSetup)
-      controller.dispatch({ type: 'open-options', returnTo: 'race-setup' })
-      controller.dispatch({ type: 'open-player-name' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toMatchObject({ type: 'options', raceSetupReturn: origin })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual(raceSetup)
-      controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual(raceSetup)
-      controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
-      controller.dispatch({ type: 'save-player-builds', car: 'blue', builds: DEFAULT_PLAYER_BUILDS })
-      expect(controller.snapshot().overlay).toEqual(raceSetup)
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual(origin)
-      expect(raceSession.start).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-track-library', purpose: 'race' })
-      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
-      expect(controller.snapshot().overlay).toEqual({ type: 'race-setup' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    const origin = { type: 'track-library', purpose: 'edit' }
+    const raceSetup = { type: 'race-setup', returnTo: origin }
+    controller.dispatch({ type: 'open-track-library', purpose: 'edit' })
+    controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+    expect(controller.snapshot().overlay).toEqual(raceSetup)
+    controller.dispatch({ type: 'open-options', returnTo: 'race-setup' })
+    controller.dispatch({ type: 'open-player-name' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'options', raceSetupReturn: origin })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(raceSetup)
+    controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(raceSetup)
+    controller.dispatch({ type: 'open-garage', returnTo: 'race-setup' })
+    controller.dispatch({ type: 'save-player-builds', car: 'blue', builds: DEFAULT_PLAYER_BUILDS })
+    expect(controller.snapshot().overlay).toEqual(raceSetup)
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual(origin)
+    expect(raceSession.start).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'open-track-library', purpose: 'race' })
+    controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+    expect(controller.snapshot().overlay).toEqual({ type: 'race-setup' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose: 'race' })
   })
 
   it('opens tuning for the previous race and only rematches after successfully saving the updated build', () => {
     const { controller, raceSession, preferencesStore } = setup(undefined, true)
-    try {
-      controller.dispatch({ type: 'start-race' })
-      const before = raceSession.snapshot().setup!
-      raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
-      raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
-      expect(controller.snapshot().overlay.type).toBe('results')
-      controller.dispatch({ type: 'open-garage', returnTo: 'results' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'results', car: before.car })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay.type).toBe('results')
-      controller.dispatch({ type: 'open-garage', returnTo: 'results' })
-      const builds = { ...DEFAULT_PLAYER_BUILDS, [before.car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[before.car], 'braking', 'handling') }
-      vi.mocked(preferencesStore.save).mockReturnValueOnce(false)
-      controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
-      expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'results', draft: builds })
-      expect(raceSession.snapshot().result).not.toBeNull()
-      controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
-      expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' }, preferences: { playerBuilds: builds } })
-      expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v2', allocation: builds[before.car] } })
-      expect(raceSession.snapshot().result).toBeNull()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'start-race' })
+    const before = raceSession.snapshot().setup!
+    raceSession.advance(3.7, { steering: 0, throttle: 1, braking: false })
+    raceSession.advance(0.02, { steering: 0, throttle: 1, braking: false })
+    expect(controller.snapshot().overlay.type).toBe('results')
+    controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'garage', returnTo: 'results', car: before.car })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay.type).toBe('results')
+    controller.dispatch({ type: 'open-garage', returnTo: 'results' })
+    const builds = { ...DEFAULT_PLAYER_BUILDS, [before.car]: transferPlayerStatPoint(DEFAULT_PLAYER_BUILDS[before.car], 'braking', 'handling') }
+    vi.mocked(preferencesStore.save).mockReturnValueOnce(false)
+    controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
+    expect(controller.snapshot().overlay).toMatchObject({ type: 'garage', returnTo: 'results', draft: builds })
+    expect(raceSession.snapshot().result).not.toBeNull()
+    controller.dispatch({ type: 'save-player-builds', builds, car: before.car })
+    expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' }, preferences: { playerBuilds: builds } })
+    expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v2', allocation: builds[before.car] } })
+    expect(raceSession.snapshot().result).toBeNull()
   })
 
   it('creates a draft without persisting and asks for name and tags only at the first save', () => {
@@ -255,37 +281,35 @@ describe('AppController', () => {
     const save = vi.fn(() => true)
     const quests = new QuestService({ load: () => newQuestLedger(500), save })
     const { controller, preferencesStore } = setup(undefined, false, undefined, undefined, undefined, quests)
-    try {
-      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-      expect(controller.snapshot().overlay.type).toBe('garage')
-      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-      controller.dispatch({ type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'red' })
-      expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ playerBuilds: DEFAULT_PLAYER_BUILDS }))
-      controller.dispatch({ type: 'open-quests' })
-      expect(controller.snapshot().overlay.type).toBe('none')
-      expect(controller.snapshot().quests).toBeUndefined()
-      expect(save).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    expect(controller.snapshot().overlay.type).toBe('garage')
+    controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+    controller.dispatch({ type: 'save-player-builds', builds: DEFAULT_PLAYER_BUILDS, car: 'red' })
+    expect(preferencesStore.save).toHaveBeenCalledWith(expect.objectContaining({ playerBuilds: DEFAULT_PLAYER_BUILDS }))
+    controller.dispatch({ type: 'open-quests' })
+    expect(controller.snapshot().overlay.type).toBe('none')
+    expect(controller.snapshot().quests).toBeUndefined()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('does not record missions or redeem rewards during offline races', () => {
     const save = vi.fn(() => true)
     const quests = new QuestService({ load: () => newQuestLedger(500), save })
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests)
-    try {
-      controller.dispatch({ type: 'start-race' })
-      const input = { steering: 0, throttle: 1, braking: false }
-      raceSession.advance(3.7, input)
-      raceSession.advance(0.02, input)
-      expect(controller.snapshot().overlay.type).toBe('results')
-      expect(controller.snapshot().quests).toBeUndefined()
-      expect(controller.snapshot().questCompletion).toBeUndefined()
-      controller.dispatch({ type: 'go-home' })
-      controller.dispatch({ type: 'open-quests' })
-      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'finish' } })
-      expect(controller.snapshot().overlay.type).toBe('none')
-      expect(save).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'start-race' })
+    const input = { steering: 0, throttle: 1, braking: false }
+    raceSession.advance(3.7, input)
+    raceSession.advance(0.02, input)
+    expect(controller.snapshot().overlay.type).toBe('results')
+    expect(controller.snapshot().quests).toBeUndefined()
+    expect(controller.snapshot().questCompletion).toBeUndefined()
+    controller.dispatch({ type: 'go-home' })
+    controller.dispatch({ type: 'open-quests' })
+    controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'finish' } })
+    expect(controller.snapshot().overlay.type).toBe('none')
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('keeps scenery rotation previews out of the draft and history until a single commit', () => {
@@ -385,94 +409,82 @@ describe('AppController', () => {
     const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true, rankedRacingAllowed: allowed }),
       accountEpoch: () => 4, issueRankedRace, submitRankedRace } as unknown as CloudProgressPort
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
-      expect(controller.snapshot().rankedSetupAvailable).toBe(false)
-      controller.dispatch({ type: 'start-ranked-race' })
-      expect(issueRankedRace).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'close-overlay' })
-      allowed = true
-      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
-      expect(controller.snapshot().rankedSetupAvailable).toBe(true)
-      controller.dispatch({ type: 'start-ranked-race' })
-      await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, rankedRun: { kind: 'running' } }))
-      expect(raceSession.snapshot().setup).toMatchObject({ car: 'blue', laps: 1, mode: 'time-trial', difficulty: 'normal' })
-      expect(raceSession.proofCaptureResult?.()).toEqual({ status: 'recording' })
-      expect(issueRankedRace).toHaveBeenCalledOnce()
-      controller.dispatch({ type: 'restart-race' })
-      expect(controller.snapshot().rankedRun).toBeUndefined()
-      expect(raceSession.proofCaptureResult?.()).toBeNull()
-      expect(submitRankedRace).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
+    expect(controller.snapshot().rankedSetupAvailable).toBe(false)
+    controller.dispatch({ type: 'start-ranked-race' })
+    expect(issueRankedRace).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    allowed = true
+    await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race', publication)
+    expect(controller.snapshot().rankedSetupAvailable).toBe(true)
+    controller.dispatch({ type: 'start-ranked-race' })
+    await vi.waitFor(() => expect(controller.snapshot()).toMatchObject({ mode: 'race', overlay: { type: 'none' }, rankedRun: { kind: 'running' } }))
+    expect(raceSession.snapshot().setup).toMatchObject({ car: 'blue', laps: 1, mode: 'time-trial', difficulty: 'normal' })
+    expect(raceSession.proofCaptureResult?.()).toEqual({ status: 'recording' })
+    expect(issueRankedRace).toHaveBeenCalledOnce()
+    controller.dispatch({ type: 'restart-race' })
+    expect(controller.snapshot().rankedRun).toBeUndefined()
+    expect(raceSession.proofCaptureResult?.()).toBeNull()
+    expect(submitRankedRace).not.toHaveBeenCalled()
   })
 
   it('races a signed community circuit directly and reuses the same read-only revision', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const source = { ...createStarterTrack(asTrackId('market-race-source'), 1), name: 'Community race' }
-      const content = await nearbyTestSigner()(source)
-      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'race-setup' },
-        currentTrack: { id: asTrackId('created'), origin: 'imported', signedSource: content, shortCode: 'A0Z19' } })
-      expect(trackStore.save).toHaveBeenCalledOnce()
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
-      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      expect(controller.snapshot()).toMatchObject({ overlay: { type: 'race-setup' }, currentTrack: { id: asTrackId('created') } })
-      expect(trackStore.save).toHaveBeenCalledOnce()
-    } finally { controller.destroy() }
+    const { controller, trackStore } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const source = { ...createStarterTrack(asTrackId('market-race-source'), 1), name: 'Community race' }
+    const content = await nearbyTestSigner()(source)
+    await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'race-setup' },
+      currentTrack: { id: asTrackId('created'), origin: 'imported', signedSource: content, shortCode: 'A0Z19' } })
+    expect(trackStore.save).toHaveBeenCalledOnce()
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
+    await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    expect(controller.snapshot()).toMatchObject({ overlay: { type: 'race-setup' }, currentTrack: { id: asTrackId('created') } })
+    expect(trackStore.save).toHaveBeenCalledOnce()
   })
 
   it('does not navigate into a community race after the marketplace closes during a save', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const content = await nearbyTestSigner()(createStarterTrack(asTrackId('late-market-race'), 1))
-      let saved!: (ok: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        saved = ok => { if (ok) trackStore.tracks.set(track.id, track); resolve(ok) }
-      }))
-      const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
-      controller.dispatch({ type: 'close-overlay' })
-      saved(true)
-      await pending
-      expect(controller.snapshot().overlay).toEqual({ type: 'none' })
-      expect(controller.snapshot().currentTrack?.id).not.toBe(asTrackId('created'))
-    } finally { controller.destroy() }
+    const { controller, trackStore } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const content = await nearbyTestSigner()(createStarterTrack(asTrackId('late-market-race'), 1))
+    const saved = deferTrackSave(trackStore)
+    const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    controller.dispatch({ type: 'close-overlay' })
+    saved(true)
+    await pending
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    expect(controller.snapshot().currentTrack?.id).not.toBe(asTrackId('created'))
   })
 
   it('rejects a signed but incomplete community circuit before writing it', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const source = createStarterTrack(asTrackId('incomplete-market-race'), 1)
-      const content = await nearbyTestSigner()({ ...source, recoveryCheckpoints: [], autoCheckpoints: false })
-      await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Add a checkpoint')
-      expect(trackStore.save).not.toHaveBeenCalled()
-      expect(controller.snapshot().overlay.type).toBe('track-market')
-    } finally { controller.destroy() }
+    const { controller, trackStore } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const source = createStarterTrack(asTrackId('incomplete-market-race'), 1)
+    const content = await nearbyTestSigner()({ ...source, recoveryCheckpoints: [], autoCheckpoints: false })
+    await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Add a checkpoint')
+    expect(trackStore.save).not.toHaveBeenCalled()
+    expect(controller.snapshot().overlay.type).toBe('track-market')
   })
 
   it('keeps Discover open on a failed race import and permits retry', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-storage-failure'), 1))
-      trackStore.save.mockReturnValueOnce(false)
-      await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Shared track could not be saved')
-      expect(controller.snapshot().overlay.type).toBe('track-market')
-      expect(trackStore.find(asTrackId('created'))).toBeUndefined()
-      await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      expect(controller.snapshot().overlay.type).toBe('race-setup')
-      expect(trackStore.save).toHaveBeenCalledTimes(2)
-    } finally { controller.destroy() }
+    const { controller, trackStore } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-storage-failure'), 1))
+    trackStore.save.mockReturnValueOnce(false)
+    await expect(controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')).rejects.toThrow('Shared track could not be saved')
+    expect(controller.snapshot().overlay.type).toBe('track-market')
+    expect(trackStore.find(asTrackId('created'))).toBeUndefined()
+    await controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    expect(controller.snapshot().overlay.type).toBe('race-setup')
+    expect(trackStore.save).toHaveBeenCalledTimes(2)
   })
 
   it('does not launch a community race when the account changes during persistence', async () => {
@@ -480,22 +492,18 @@ describe('AppController', () => {
     let epoch = 4
     const cloud = { snapshot: () => ({ userId: owner, trackBackupsAllowed: true }), accountEpoch: () => epoch } as unknown as CloudProgressPort
     const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-account-change'), 1))
-      let finish!: (ok: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        finish = ok => { if (ok) trackStore.tracks.set(track.id, track); resolve(ok) }
-      }))
-      const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
-      owner = 'another-owner'
-      epoch++
-      finish(true)
-      await pending
-      expect(controller.snapshot().overlay.type).toBe('track-market')
-      expect(controller.snapshot().currentTrack?.id).not.toBe(asTrackId('created'))
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-account-change'), 1))
+    const finish = deferTrackSave(trackStore)
+    const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    owner = 'another-owner'
+    epoch++
+    finish(true)
+    await pending
+    expect(controller.snapshot().overlay.type).toBe('track-market')
+    expect(controller.snapshot().currentTrack?.id).not.toBe(asTrackId('created'))
   })
 
   it('reuses a save-only marketplace copy but preserves new signed revisions separately', async () => {
@@ -504,78 +512,71 @@ describe('AppController', () => {
     const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud, undefined, undefined, {
       createTrackId: () => asTrackId('market-copy-' + ++nextId),
     })
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      const sign = nearbyTestSigner()
-      const source = createStarterTrack(asTrackId('market-revisions'), 1)
-      const first = await sign(source)
-      await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19')
-      await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-1'))
-      expect(trackStore.save).toHaveBeenCalledOnce()
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
-      const updated = await sign({ ...source, name: 'Updated community circuit' })
-      await controller.importMarketplaceTrack(updated, 'market-owner', 4, () => true, 'A0Z19', 'race')
-      expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-2'))
-      expect(trackStore.save).toHaveBeenCalledTimes(2)
-      expect(trackStore.find(asTrackId('market-copy-1'))?.signedSource).toBe(first)
-      expect(trackStore.find(asTrackId('market-copy-2'))?.signedSource).toBe(updated)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    const sign = nearbyTestSigner()
+    const source = createStarterTrack(asTrackId('market-revisions'), 1)
+    const first = await sign(source)
+    await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19')
+    await controller.importMarketplaceTrack(first, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-1'))
+    expect(trackStore.save).toHaveBeenCalledOnce()
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
+    const updated = await sign({ ...source, name: 'Updated community circuit' })
+    await controller.importMarketplaceTrack(updated, 'market-owner', 4, () => true, 'A0Z19', 'race')
+    expect(controller.snapshot().currentTrack?.id).toBe(asTrackId('market-copy-2'))
+    expect(trackStore.save).toHaveBeenCalledTimes(2)
+    expect(trackStore.find(asTrackId('market-copy-1'))?.signedSource).toBe(first)
+    expect(trackStore.find(asTrackId('market-copy-2'))?.signedSource).toBe(updated)
   })
 
   it('waits for marketplace persistence and rejects an account switch before the write starts', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-nearby' })
-      controller.dispatch({ type: 'open-track-market' })
-      const source = { ...createStarterTrack(asTrackId('market-source'), 1), name: 'Market Shared' }
-      const content = await nearbyTestSigner()(source)
-      let saved!: (value: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        saved = value => { if (value) trackStore.tracks.set(track.id, track); resolve(value) }
-      }))
-      let settled = false
-      let mountedView = true
-      const mounted = () => mountedView
-      const write = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted).then(() => { settled = true })
-      await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
-      expect(settled).toBe(false)
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
-      mountedView = false
-      saved(true)
-      await write
-      expect(settled).toBe(true)
-      expect(trackStore.list()).toContainEqual(expect.objectContaining({ origin: 'imported', name: 'Market Shared', signedSource: content }))
-      expect(controller.snapshot().tracks).not.toContainEqual(expect.objectContaining({ name: 'Market Shared' }))
+    const { controller, trackStore, cloud } = setupMarketplace()
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-nearby' })
+    controller.dispatch({ type: 'open-track-market' })
+    const source = { ...createStarterTrack(asTrackId('market-source'), 1), name: 'Market Shared' }
+    const content = await nearbyTestSigner()(source)
+    const saved = deferTrackSave(trackStore)
+    let settled = false
+    let mountedView = true
+    const mounted = () => mountedView
+    const write = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted).then(() => { settled = true })
+    await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
+    expect(settled).toBe(false)
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
+    mountedView = false
+    saved(true)
+    await write
+    expect(settled).toBe(true)
+    expect(trackStore.list()).toContainEqual(expect.objectContaining({ origin: 'imported', name: 'Market Shared', signedSource: content }))
+    expect(controller.snapshot().tracks).not.toContainEqual(expect.objectContaining({ name: 'Market Shared' }))
 
-      const mutableCloud = cloud as CloudProgressPort & { snapshot: () => { userId: string; trackBackupsAllowed: boolean } }
-      let userId = 'market-owner'
-      mountedView = true
-      vi.spyOn(mutableCloud, 'snapshot').mockImplementation(() => ({ userId, trackBackupsAllowed: true }))
-      const second = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted)
-      userId = 'another-owner'
-      await expect(second).rejects.toThrow('Account or marketplace view changed')
-      expect(trackStore.save).toHaveBeenCalledOnce()
-    } finally { controller.destroy() }
+    const mutableCloud = cloud as CloudProgressPort & { snapshot: () => { userId: string; trackBackupsAllowed: boolean } }
+    let userId = 'market-owner'
+    mountedView = true
+    vi.spyOn(mutableCloud, 'snapshot').mockImplementation(() => ({ userId, trackBackupsAllowed: true }))
+    const second = controller.importMarketplaceTrack(content, 'market-owner', 4, mounted)
+    userId = 'another-owner'
+    await expect(second).rejects.toThrow('Account or marketplace view changed')
+    expect(trackStore.save).toHaveBeenCalledOnce()
   })
 
   it('opens Discover directly from home and returns to its actual origin', () => {
     const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }) } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-track-market' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'none' })
-      controller.dispatch({ type: 'open-nearby' })
-      controller.dispatch({ type: 'open-track-market' })
-      expect(controller.snapshot().overlay.type).toBe('track-market')
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-track-market' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'track-market', returnTo: 'home' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'none' })
+    controller.dispatch({ type: 'open-nearby' })
+    controller.dispatch({ type: 'open-track-market' })
+    expect(controller.snapshot().overlay.type).toBe('track-market')
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'nearby' })
   })
 
   it('holds the shared import gate during parsing so concurrent native imports cannot overlap or lose the waiter', async () => {
@@ -593,10 +594,7 @@ describe('AppController', () => {
       const nativeContent = await sign({ ...createStarterTrack(asTrackId('native-parser-source'), 1), name: 'Native Parse' })
       let finishParse!: (result: Awaited<ReturnType<typeof trackImport.parseSharedTrackImport>>) => void
       parse.mockImplementationOnce(() => new Promise(resolve => { finishParse = resolve }))
-      let finishWrite!: (saved: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        finishWrite = saved => { if (saved) trackStore.tracks.set(track.id, track); resolve(saved) }
-      }))
+      const finishWrite = deferTrackSave(trackStore)
       let marketMounted = true
       const marketplace = controller.importMarketplaceTrack(marketContent, 'market-owner', 7, () => marketMounted)
       const native = controller.importIncomingTrack(nativeContent)
@@ -1181,8 +1179,7 @@ describe('AppController', () => {
   })
 
   it('resumes unfinished and scored checkpoints and restores final standings without a race', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: (key) => values.delete(key) })
+    const store = memoryCupStore()
     const first = setup(undefined, false, store)
     first.controller.dispatch({ type: 'open-cup' })
     first.controller.dispatch({ type: 'start-cup' })
@@ -1190,7 +1187,7 @@ describe('AppController', () => {
     const resumed = setup(undefined, false, store)
     resumed.controller.dispatch({ type: 'resume-cup' })
     expect(resumed.raceSession.start).toHaveBeenCalledWith(CUP_CIRCUITS[0]?.track, expect.objectContaining({ car: 'blue', difficulty: 'normal' }))
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const afterScore = setup(undefined, false, store)
@@ -1207,28 +1204,25 @@ describe('AppController', () => {
   })
 
   it('keeps a completed Cup local when the player declines to publish', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const store = memoryCupStore()
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn()
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'resume-cup' })
-      controller.dispatch({ type: 'next-cup-race', localOnly: true })
-      expect(publish).not.toHaveBeenCalled()
-      expect(store.load()).toMatchObject({ checkpoint: null, lastCompleted: cup, pendingPublications: [cup] })
-      expect(controller.snapshot().overlay.type).toBe('none')
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'resume-cup' })
+    controller.dispatch({ type: 'next-cup-race', localOnly: true })
+    expect(publish).not.toHaveBeenCalled()
+    expect(store.load()).toMatchObject({ checkpoint: null, lastCompleted: cup, pendingPublications: [cup] })
+    expect(controller.snapshot().overlay.type).toBe('none')
   })
 
   it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const store = memoryCupStore()
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
@@ -1240,27 +1234,26 @@ describe('AppController', () => {
     })
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'resume-cup' })
-      expect(publish).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'next-cup-race' })
-      controller.dispatch({ type: 'next-cup-race' })
-      expect(publish).toHaveBeenCalledTimes(1)
-      expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
-      await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
-      expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
-      expect(store.load().pendingPublications).toHaveLength(outcome === 'success' ? 0 : 1)
-      expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
-      expect(controller.snapshot().notice).toContain(outcome === 'success' ? 'Cup published' : 'Publication not confirmed')
-      if (outcome === 'failure') {
-        publish.mockResolvedValueOnce({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } })
-        controller.dispatch({ type: 'open-cup' })
-        controller.dispatch({ type: 'cup-navigate', view: 'completed' })
-        controller.dispatch({ type: 'cup-publish-completed' })
-        await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
-        expect(publish).toHaveBeenCalledTimes(2)
-      }
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'resume-cup' })
+    expect(publish).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'next-cup-race' })
+    controller.dispatch({ type: 'next-cup-race' })
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
+    await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
+    expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })
+    expect(store.load().pendingPublications).toHaveLength(outcome === 'success' ? 0 : 1)
+    expect(Boolean(store.load().lastCompletedPublished)).toBe(outcome === 'success')
+    expect(controller.snapshot().notice).toContain(outcome === 'success' ? 'Cup published' : 'Publication not confirmed')
+    if (outcome === 'failure') {
+      publish.mockResolvedValueOnce({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } })
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+      controller.dispatch({ type: 'cup-publish-completed' })
+      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+      expect(publish).toHaveBeenCalledTimes(2)
+    }
   })
 
   it.each([
@@ -1272,8 +1265,7 @@ describe('AppController', () => {
     const standings = [{ id: 'player', car: solo ? weeklyCup(week).car : 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
     let cup = recordCupResult(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true } }))
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
@@ -1291,11 +1283,10 @@ describe('AppController', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 1))
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createWeeklyCup('blue', 'normal', week, '111'), standings, Date.now())
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings, Date.now())
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn()
     const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
@@ -1310,8 +1301,7 @@ describe('AppController', () => {
   })
 
   it('preserves multiple pending Cups across reloads and retries only the chosen result', async () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const finish = (ids: readonly string[], time: number) => {
       let cup = createCup('blue', 'normal', ids, '111')
       const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: time, lap: 1 }]
@@ -1329,22 +1319,20 @@ describe('AppController', () => {
     const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
-      controller.dispatch({ type: 'cup-publish-completed', index: 0 })
-      await vi.waitFor(() => expect(store.load().pendingPublications).toEqual([second]))
-      expect(publish).toHaveBeenCalledWith(completedCupSubmission(first), 'Player', expect.any(AbortSignal))
-      expect(store.load().lastCompleted).toEqual(second)
-      expect(store.load().lastCompletedPublished).toBeUndefined()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+    controller.dispatch({ type: 'cup-publish-completed', index: 0 })
+    await vi.waitFor(() => expect(store.load().pendingPublications).toEqual([second]))
+    expect(publish).toHaveBeenCalledWith(completedCupSubmission(first), 'Player', expect.any(AbortSignal))
+    expect(store.load().lastCompleted).toEqual(second)
+    expect(store.load().lastCompletedPublished).toBeUndefined()
   })
 
   it('keeps a full closed-week archive from blocking a new account\'s Cup finish after UTC rollover', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 7))
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const standingsFor = (seconds: number) => [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: seconds, lap: 1 }]
     const closedWeek = Date.UTC(2026, 10, 30) / 86400000
     const closed: ReturnType<typeof recordCupResult>[] = []
@@ -1382,7 +1370,7 @@ describe('AppController', () => {
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null,
       set: (key, value) => { if (failSave) return false; values.set(key, value); return true },
       remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
     for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standings)
     store.save({ checkpoint: cup, bestPlacement: null })
@@ -1390,14 +1378,13 @@ describe('AppController', () => {
     const publish = vi.fn()
     const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'resume-cup' })
-      controller.dispatch({ type: 'next-cup-race' })
-      expect(publish).not.toHaveBeenCalled()
-      expect(store.load().checkpoint).toEqual(cup)
-      expect(controller.snapshot().cupProgress?.checkpoint).toEqual(cup)
-      expect(controller.snapshot().notice).toContain('could not be saved')
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'resume-cup' })
+    controller.dispatch({ type: 'next-cup-race' })
+    expect(publish).not.toHaveBeenCalled()
+    expect(store.load().checkpoint).toEqual(cup)
+    expect(controller.snapshot().cupProgress?.checkpoint).toEqual(cup)
+    expect(controller.snapshot().notice).toContain('could not be saved')
   })
 
   it('retains a pending result when the server accepts it but the local confirmation write fails', async () => {
@@ -1412,45 +1399,42 @@ describe('AppController', () => {
       remove: key => values.delete(key),
     })
     let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, store, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'resume-cup' })
-      controller.dispatch({ type: 'next-cup-race' })
-      await vi.waitFor(() => expect(controller.snapshot().notice).toContain('local confirmation could not be saved'))
-      expect(store.load().pendingPublications).toEqual([cup])
-      expect(controller.snapshot().cupProgress?.pendingPublications).toEqual([cup])
-      expect(controller.snapshot().cupProgress?.lastCompletedPublished).toBe(false)
-      failConfirmation = false
-      controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'cup-navigate', view: 'completed' })
-      controller.dispatch({ type: 'cup-publish-completed' })
-      await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
-      expect(publish).toHaveBeenCalledTimes(2)
-      expect(store.load().pendingPublications).toEqual([])
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'resume-cup' })
+    controller.dispatch({ type: 'next-cup-race' })
+    await vi.waitFor(() => expect(controller.snapshot().notice).toContain('local confirmation could not be saved'))
+    expect(store.load().pendingPublications).toEqual([cup])
+    expect(controller.snapshot().cupProgress?.pendingPublications).toEqual([cup])
+    expect(controller.snapshot().cupProgress?.lastCompletedPublished).toBe(false)
+    failConfirmation = false
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'cup-navigate', view: 'completed' })
+    controller.dispatch({ type: 'cup-publish-completed' })
+    await vi.waitFor(() => expect(store.load().lastCompletedPublished).toBe(true))
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(store.load().pendingPublications).toEqual([])
   })
 
   it.each([{ view: 'classic' as const }, { view: 'curated' as const }])('freezes the account for a new $view Cup', ({ view }) => {
     const cloud = { snapshot: () => ({ userId: '111' }) } as unknown as CloudProgressPort
     const { controller } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
-    try {
-      controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'cup-navigate', view })
-      controller.dispatch({ type: 'start-cup' })
-      expect(controller.snapshot().cup?.publicationOwner).toBe('111')
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'cup-navigate', view })
+    controller.dispatch({ type: 'start-cup' })
+    expect(controller.snapshot().cup?.publicationOwner).toBe('111')
   })
 
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
     expect(completedCupSubmission(cup)?.week).toBe(week)
@@ -1513,31 +1497,29 @@ describe('AppController', () => {
 
   it('browses presets without changing the custom lineup and restores the builder after track selection', () => {
     const { controller, raceSession } = setup()
-    try {
-      controller.dispatch({ type: 'open-cup' })
-      controller.dispatch({ type: 'cup-navigate', view: 'custom' })
-      controller.dispatch({ type: 'cup-add-track' })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
-      controller.dispatch({ type: 'cup-add-track' })
-      controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
-      expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
-      const custom = controller.snapshot().cupProgress?.lineup
-      expect(custom).toContain('starter')
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'cup' })
-      controller.dispatch({ type: 'cup-navigate', view: 'curated' })
-      expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
-      controller.dispatch({ type: 'start-cup' })
-      expect(controller.snapshot().cup?.trackIds).toEqual(CURATED_CUP_TRACK_IDS)
-      expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
-      expect(raceSession.start).toHaveBeenCalledOnce()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-cup' })
+    controller.dispatch({ type: 'cup-navigate', view: 'custom' })
+    controller.dispatch({ type: 'cup-add-track' })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
+    controller.dispatch({ type: 'cup-add-track' })
+    controller.dispatch({ type: 'select-track-for-race', id: asTrackId('starter') })
+    expect(controller.snapshot().overlay).toEqual({ type: 'cup', view: 'custom' })
+    const custom = controller.snapshot().cupProgress?.lineup
+    expect(custom).toContain('starter')
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'cup' })
+    controller.dispatch({ type: 'cup-navigate', view: 'curated' })
+    expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
+    controller.dispatch({ type: 'start-cup' })
+    expect(controller.snapshot().cup?.trackIds).toEqual(CURATED_CUP_TRACK_IDS)
+    expect(controller.snapshot().cupProgress?.lineup).toEqual(custom)
+    expect(raceSession.start).toHaveBeenCalledOnce()
   })
 
   it('loads and resumes the curated progression through its unique official tracks', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: (key) => values.delete(key) })
+    const store = memoryCupStore()
     const input = { steering: 0, throttle: 1, braking: false }
     const finish = (session: RaceSessionPort) => {
       session.advance(3.7, input)
@@ -2341,51 +2323,49 @@ describe('cloud gameplay inventory', () => {
     const { cloud, quests } = cloudFixture()
     const account = await cloud.signIn()
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
-    try {
-      controller.dispatch({ type: 'open-options', returnTo: 'home' })
-      const week = Date.UTC(2026, 10, 30) / 86400000
-      vi.spyOn(cloud, 'snapshot').mockReturnValue({
-        ...account, progress: { ...account.progress!, racerCards: [
-          { week, car: 'blue', rank: 3, entrants: 100, revealed: false },
-        ] },
-      })
-      controller.connectivityChanged(false)
-      expect(controller.snapshot().overlay.type).toBe('options')
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay).toEqual({ type: 'racer-reward', owner: account.userId, week })
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().overlay.type).toBe('none')
-      controller.connectivityChanged(false)
-      expect(controller.snapshot().overlay.type).toBe('none')
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    const week = Date.UTC(2026, 10, 30) / 86400000
+    vi.spyOn(cloud, 'snapshot').mockReturnValue({
+      ...account, progress: { ...account.progress!, racerCards: [
+        { week, car: 'blue', rank: 3, entrants: 100, revealed: false },
+      ] },
+    })
+    controller.connectivityChanged(false)
+    expect(controller.snapshot().overlay.type).toBe('options')
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay).toEqual({ type: 'racer-reward', owner: account.userId, week })
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().overlay.type).toBe('none')
+    controller.connectivityChanged(false)
+    expect(controller.snapshot().overlay.type).toBe('none')
   })
 
   it('uses the cloud wallet in Garage and Quests, then disables rewards on explicit sign-out', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
-    try {
-      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      expect(controller.snapshot().quests?.source).toBe('cloud')
-      expect(controller.snapshot().quests?.ledger.balance).toBe(100)
-      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
-      expect(controller.snapshot().quests?.ledger.balance).toBe(70)
-      expect(save).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      const periodId = controller.snapshot().quests!.ledger.daily.id
-      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
-      expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])
-      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
-      expect(save).not.toHaveBeenCalled()
-      await cloud.signOut()
-      controller.dispatch({ type: 'close-overlay' })
-      expect(controller.snapshot().quests).toBeUndefined()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    expect(controller.snapshot().quests?.source).toBe('cloud')
+    expect(controller.snapshot().quests?.ledger.balance).toBe(100)
+    controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.paintGarage?.blue?.equipped).toBe('violet'))
+    expect(controller.snapshot().quests?.ledger.balance).toBe(70)
+    expect(save).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    const periodId = controller.snapshot().quests!.ledger.daily.id
+    controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId, reward: 'build' } })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.ledger.daily.claimed).toContain('build'))
+    expect(controller.snapshot().questRedemption).toEqual([{ color: 'cyan', count: 10 }])
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/claim'))).toHaveLength(1)
+    expect(save).not.toHaveBeenCalled()
+    await cloud.signOut()
+    controller.dispatch({ type: 'close-overlay' })
+    expect(controller.snapshot().quests).toBeUndefined()
   })
 
   it('hides missions on network loss and rejects direct offline reward commands', async () => {
@@ -2393,53 +2373,50 @@ describe('cloud gameplay inventory', () => {
     await cloud.signIn()
     let online = true
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud, undefined, () => online)
-    try {
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      online = false
-      controller.connectivityChanged()
-      expect(controller.snapshot().quests).toBeUndefined()
-      expect(controller.snapshot().overlay.type).toBe('none')
-      const calls = transport.mock.calls.length
-      controller.dispatch({ type: 'open-quests' })
-      controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'build' } })
-      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-      expect(transport).toHaveBeenCalledTimes(calls)
-      expect(save).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    online = false
+    controller.connectivityChanged()
+    expect(controller.snapshot().quests).toBeUndefined()
+    expect(controller.snapshot().overlay.type).toBe('none')
+    const calls = transport.mock.calls.length
+    controller.dispatch({ type: 'open-quests' })
+    controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'build' } })
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+    expect(transport).toHaveBeenCalledTimes(calls)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('does not debit local cans or fabricate a successful cloud paint after a rejected write', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
     const { controller } = setup(undefined, false, undefined, undefined, undefined, quests, cloud)
-    try {
-      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      transport.mockResolvedValueOnce(new Response('', { status: 409 }))
-      controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.error).toContain('409'))
-      expect(controller.snapshot().quests?.ledger.balance).toBe(100)
-      expect(controller.snapshot().quests?.readOnly).toBe(true)
-      expect(save).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    transport.mockResolvedValueOnce(new Response('', { status: 409 }))
+    controller.dispatch({ type: 'select-car-paint', car: 'blue', paint: 'violet' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.error).toContain('409'))
+    expect(controller.snapshot().quests?.ledger.balance).toBe(100)
+    expect(controller.snapshot().quests?.readOnly).toBe(true)
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('does not fall back to local earnings when the cloud activity queue is unavailable', async () => {
     const { cloud, transport, quests, save } = cloudFixture()
     await cloud.signIn()
     const { controller, raceSession } = setup(undefined, true, undefined, undefined, undefined, quests, cloud)
-    try {
-      controller.dispatch({ type: 'start-race' })
-      const input = { steering: 0, throttle: 1, braking: false }
-      raceSession.advance(3.7, input)
-      raceSession.advance(0.02, input)
-      expect(controller.snapshot().overlay.type).toBe('results')
-      expect(controller.snapshot().quests?.ledger.daily.counts.finish).toBe(0)
-      expect(save).not.toHaveBeenCalled()
-      expect(transport).toHaveBeenCalledTimes(1)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    controller.dispatch({ type: 'start-race' })
+    const input = { steering: 0, throttle: 1, braking: false }
+    raceSession.advance(3.7, input)
+    raceSession.advance(0.02, input)
+    expect(controller.snapshot().overlay.type).toBe('results')
+    expect(controller.snapshot().quests?.ledger.daily.counts.finish).toBe(0)
+    expect(save).not.toHaveBeenCalled()
+    expect(transport).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -2478,146 +2455,137 @@ describe('startup cloud lifecycle', () => {
 
   it('makes the inventory available at boot without listing personal files and syncs once after entry', async () => {
     const { controller, cloud, transport, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      expect(cloud.snapshot()?.progress?.revision).toBe(1)
-      expect(controller.snapshot().quests?.readOnly).toBe(false)
-      expect(sync).not.toHaveBeenCalled()
-      expect(transport).toHaveBeenCalledTimes(1)
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
-      expect(sync).toHaveBeenCalledOnce()
-      expect(transport).toHaveBeenCalledTimes(2)
-      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
-      expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ recovered: 0, pending: 0 })
-      expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, rewards: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
-      expect(controller.cloudSyncInfo().lastError).toBeNull()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    expect(cloud.snapshot()?.progress?.revision).toBe(1)
+    expect(controller.snapshot().quests?.readOnly).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(transport).toHaveBeenCalledTimes(1)
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toBe('Cloud sync: 0 uploaded, 0 restored.'))
+    expect(sync).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledTimes(2)
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
+    expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ recovered: 0, pending: 0 })
+    expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, rewards: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
+    expect(controller.cloudSyncInfo().lastError).toBeNull()
   })
 
   it('keeps deferred sync pending until the player leaves Options', async () => {
     const { controller, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      controller.dispatch({ type: 'open-options', returnTo: 'home' })
-      controller.requestStartupFollowup()
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
-      expect(sync).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'close-overlay' })
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    controller.requestStartupFollowup()
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+    expect(sync).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
   })
 
   it('reconciles rewards independently of personal backup consent', async () => {
     const { controller, sync, transport } = startupFixture(false)
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(sync).not.toHaveBeenCalled()
-      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
-      expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(sync).not.toHaveBeenCalled()
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
+    expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 })
   })
 
   it('does not reconcile rewards during inventory-only navigation', async () => {
     const { controller, transport, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(0)
-      expect(sync).not.toHaveBeenCalled()
-      controller.dispatch({ type: 'close-overlay' })
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
-      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(0)
+    expect(sync).not.toHaveBeenCalled()
+    controller.dispatch({ type: 'close-overlay' })
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ pending: 0 }))
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/rewards/reconcile'))).toHaveLength(1)
   })
 
   it('keeps navigation prompt-free after a rejected token and clears recovered account errors', async () => {
     const { controller, transport, cloud, google } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      transport.mockResolvedValueOnce(new Response('', { status: 401 }))
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().errorPhase).toBe('account'))
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-garage', returnTo: 'home' })
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-      expect(controller.snapshot().quests).toBeUndefined()
-      await cloud.reconnect()
-      controller.dispatch({ type: 'close-overlay' })
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      expect(controller.cloudSyncInfo().lastError).toBeNull()
-      expect(controller.cloudSyncInfo().errorPhase).toBeNull()
-      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    transport.mockResolvedValueOnce(new Response('', { status: 401 }))
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().errorPhase).toBe('account'))
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'open-garage', returnTo: 'home' })
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+    expect(controller.snapshot().quests).toBeUndefined()
+    await cloud.reconnect()
+    controller.dispatch({ type: 'close-overlay' })
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    expect(controller.cloudSyncInfo().lastError).toBeNull()
+    expect(controller.cloudSyncInfo().errorPhase).toBeNull()
+    expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
   })
 
   it('keeps a real library failure visible after successful inventory-only navigation', async () => {
     const { controller, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      sync.mockRejectedValueOnce(new Error('Backup upload failed'))
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed'))
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      controller.dispatch({ type: 'open-quests' })
-      await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
-      expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed')
-      expect(controller.cloudSyncInfo().errorPhase).toBe('library')
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    sync.mockRejectedValueOnce(new Error('Backup upload failed'))
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed'))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    controller.dispatch({ type: 'open-quests' })
+    await vi.waitFor(() => expect(controller.snapshot().quests?.readOnly).toBe(false))
+    expect(controller.cloudSyncInfo().lastError).toBe('Backup upload failed')
+    expect(controller.cloudSyncInfo().errorPhase).toBe('library')
   })
 
   it('recovers a transient startup account failure within the HTTP retry budget', async () => {
     const { controller, transport, cloud, google, sync } = startupFixture()
-    try {
-      transport.mockResolvedValueOnce(new Response('', { status: 503 }))
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      expect(transport).toHaveBeenCalledTimes(2)
-      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-      expect(cloud.snapshot()?.progress?.revision).toBe(1)
-      expect(controller.cloudSyncInfo().lastError).toBeNull()
-      expect(sync).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    expect(transport).toHaveBeenCalledTimes(2)
+    expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+    expect(cloud.snapshot()?.progress?.revision).toBe(1)
+    expect(controller.cloudSyncInfo().lastError).toBeNull()
+    expect(sync).not.toHaveBeenCalled()
   })
 
   it('retries a failed startup account connection automatically on entry after exhausting HTTP retries', async () => {
     const { controller, transport, sync, google } = startupFixture()
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
-      await expect(controller.syncStartupCloud(new AbortController().signal, vi.fn())).rejects.toThrow('503')
-      expect(transport).toHaveBeenCalledTimes(3)
-      expect(sync).not.toHaveBeenCalled()
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
-      expect(transport).toHaveBeenCalledTimes(5)
-      expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
-      expect(sync).toHaveBeenCalledOnce()
-      expect(controller.cloudSyncInfo().lastError).toBeNull()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    for (let attempt = 0; attempt < 3; attempt++) transport.mockResolvedValueOnce(new Response('', { status: 503 }))
+    await expect(controller.syncStartupCloud(new AbortController().signal, vi.fn())).rejects.toThrow('503')
+    expect(transport).toHaveBeenCalledTimes(3)
+    expect(sync).not.toHaveBeenCalled()
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().lastResult).toContain('0 uploaded'))
+    expect(transport).toHaveBeenCalledTimes(5)
+    expect(google.requestAutomaticCredential).toHaveBeenCalledOnce()
+    expect(sync).toHaveBeenCalledOnce()
+    expect(controller.cloudSyncInfo().lastError).toBeNull()
   })
   it('coalesces overlapping automatic sync requests into one follow-up pass', async () => {
     const { controller, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      let release: (() => void) | undefined
-      sync.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve('Cloud sync: 0 uploaded, 0 restored.') }))
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
-      controller.requestStartupFollowup()
-      controller.requestStartupFollowup()
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
-      expect(sync).toHaveBeenCalledOnce()
-      release?.()
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    let release: (() => void) | undefined
+    sync.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve('Cloud sync: 0 uploaded, 0 restored.') }))
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    controller.requestStartupFollowup()
+    controller.requestStartupFollowup()
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+    expect(sync).toHaveBeenCalledOnce()
+    release?.()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
   })
 
   it('honors a long Retry-After and defers library retries while backgrounded', async () => {
@@ -2645,62 +2613,59 @@ describe('startup cloud lifecycle', () => {
 
   it('cancels a background library pass when navigation takes ownership and resumes on home', async () => {
     const { controller, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      sync.mockImplementationOnce((_explicit, _recover, signal) => new Promise((_resolve, reject) => {
-        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
-      }))
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
-      const signal = sync.mock.calls[0]?.[2]
-      controller.dispatch({ type: 'open-options', returnTo: 'home' })
-      expect(signal?.aborted).toBe(true)
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
-      expect(controller.cloudSyncInfo()).toMatchObject({ lastError: null, errorPhase: null, lastPause: { phase: 'library', reason: 'navigation' } })
-      controller.dispatch({ type: 'close-overlay' })
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(controller.cloudSyncInfo().lastError).toBeNull()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    sync.mockImplementationOnce((_explicit, _recover, signal) => new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledOnce())
+    const signal = sync.mock.calls[0]?.[2]
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    expect(signal?.aborted).toBe(true)
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+    expect(controller.cloudSyncInfo()).toMatchObject({ lastError: null, errorPhase: null, lastPause: { phase: 'library', reason: 'navigation' } })
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(controller.cloudSyncInfo().lastError).toBeNull()
   })
 
   it('preserves a genuine library error when a later inventory refresh is paused by navigation', async () => {
     const { controller, sync, cloud, transport } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      sync.mockRejectedValueOnce(new Error('Backup upload failed'))
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: 'Backup upload failed' }))
-      vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
-      transport.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
-        const signal = init?.signal
-        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
-      }))
-      controller.requestStartupFollowup()
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().phase).toBe('account'))
-      controller.dispatch({ type: 'open-options', returnTo: 'home' })
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-      expect(controller.cloudSyncInfo()).toMatchObject({ lastError: 'Backup upload failed', errorPhase: 'library',
-        lastPause: { phase: 'account', reason: 'navigation' }, startupFollowupPending: true })
-      controller.dispatch({ type: 'close-overlay' })
-      await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false }))
-      expect(sync).toHaveBeenCalledTimes(2)
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    sync.mockRejectedValueOnce(new Error('Backup upload failed'))
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: 'Backup upload failed' }))
+    vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
+    transport.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().phase).toBe('account'))
+    controller.dispatch({ type: 'open-options', returnTo: 'home' })
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    expect(controller.cloudSyncInfo()).toMatchObject({ lastError: 'Backup upload failed', errorPhase: 'library',
+      lastPause: { phase: 'account', reason: 'navigation' }, startupFollowupPending: true })
+    controller.dispatch({ type: 'close-overlay' })
+    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastError: null, startupFollowupPending: false }))
+    expect(sync).toHaveBeenCalledTimes(2)
   })
 
   it('discards deferred work after logout instead of starting a sync for another account', async () => {
     const { controller, cloud, sync } = startupFixture()
-    try {
-      await controller.syncStartupCloud(new AbortController().signal, vi.fn())
-      controller.setCloudForeground(false)
-      controller.requestStartupFollowup()
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
-      await cloud.signOut()
-      controller.setCloudForeground(true)
-      expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
-      expect(sync).not.toHaveBeenCalled()
-    } finally { controller.destroy() }
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.setCloudForeground(false)
+    controller.requestStartupFollowup()
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(true)
+    await cloud.signOut()
+    controller.setCloudForeground(true)
+    expect(controller.cloudSyncInfo().startupFollowupPending).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
   })
 
 })
