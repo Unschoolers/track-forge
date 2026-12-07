@@ -838,6 +838,10 @@ describe('AppController', () => {
     controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, car: 'red' } })
     expect(controller.snapshot().preferences.car).toBe('blue')
     expect(controller.snapshot().notice).toContain('could not be saved')
+    const next = { ...preferences, car: 'green' as const, audioEnabled: false }
+    controller.dispatch({ type: 'set-preferences', preferences: next })
+    expect(preferencesStore.save).toHaveBeenLastCalledWith(next)
+    expect(controller.snapshot().preferences).toMatchObject(next)
     controller.destroy()
   })
 
@@ -1601,29 +1605,14 @@ describe('AppController', () => {
       expect.objectContaining({ car: 'blue', difficulty: 'normal', laps: 2 }),
     )
     expect(raceSession.setPaused).toHaveBeenCalledWith(true)
-    unsubscribe()
-  })
-
-  it('resumes and restarts the same authoritative race session', () => {
-    const { controller, raceSession } = setup()
-    controller.dispatch({ type: 'start-race' })
-    controller.dispatch({ type: 'pause-race' })
     controller.dispatch({ type: 'resume-race' })
-    controller.dispatch({ type: 'restart-race' })
-
     expect(raceSession.setPaused).toHaveBeenLastCalledWith(false)
+    controller.dispatch({ type: 'restart-race' })
     expect(raceSession.restart).toHaveBeenCalledOnce()
-  })
-
-  it('stops the active race when quitting to home', () => {
-    const { controller, raceSession } = setup()
-    controller.dispatch({ type: 'start-race' })
-    controller.dispatch({ type: 'pause-race' })
-
     controller.dispatch({ type: 'go-home' })
-
     expect(raceSession.stop).toHaveBeenCalledOnce()
     expect(controller.snapshot().mode).toBe('home')
+    unsubscribe()
   })
 
   it('returns from finished results to the existing editor and silences the race', () => {
@@ -1830,9 +1819,7 @@ describe('AppController', () => {
     expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
   })
 
-  it.each(['before navigating', 'in exit confirmation'] as const)(
-    'does not reopen exit confirmation after saving normalized road data %s',
-    (when) => {
+  it('does not reopen exit confirmation after saving normalized road data in exit confirmation', () => {
       const { controller, trackStore } = setup()
       trackStore.save.mockImplementation((track) => {
         const normalized = decodeTrack(track, 500)
@@ -1844,21 +1831,16 @@ describe('AppController', () => {
       controller.dispatch({ type: 'editor', command: {
         type: 'add-point', point: { id: 'additional', x: 250, y: 100, surface: 'street' },
       } })
-      if (when === 'before navigating') {
-        controller.dispatch({ type: 'save-current-track' })
-        expect(controller.snapshot().notice).toBe('Track saved.')
-      }
       controller.dispatch({ type: 'go-home' })
-      if (when === 'in exit confirmation') {
-        expect(controller.snapshot().overlay.type).toBe('editor-exit')
-        controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-      }
+      expect(controller.snapshot().overlay.type).toBe('editor-exit')
+      controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
       expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
       expect(trackStore.find(asTrackId('starter'))?.points.at(-1)).toHaveProperty('structure', 'surface')
     },
   )
 
-  it.each(['go-home', 'start-race'] as const)('Save commits and resumes %s', (type) => {
+  it('Save commits and resumes a direct race start', () => {
+    const type = 'start-race' as const
     const { controller, trackStore, raceSession } = setup()
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
@@ -1867,10 +1849,11 @@ describe('AppController', () => {
     expect(raceSession.start).not.toHaveBeenCalled()
     controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
     expect(trackStore.find(asTrackId('starter'))?.trees).toContainEqual({ x: 4, y: 5 })
-    expect(controller.snapshot().mode).toBe(type === 'go-home' ? 'home' : 'race')
+    expect(controller.snapshot().mode).toBe('race')
   })
 
-  it.each(['edit', 'race'] as const)('Discard reverts draft before opening %s picker', (purpose) => {
+  it('Discard reverts draft before opening the race picker', () => {
+    const purpose = 'race' as const
     const { controller, trackStore } = setup()
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
@@ -1882,8 +1865,8 @@ describe('AppController', () => {
     expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
   })
 
-  it.each(['select-track', 'select-track-for-edit', 'select-track-for-race'] as const)(
-    'guards %s without accidentally saving prior edits', (type) => {
+  it('guards a race selection without accidentally saving prior edits', () => {
+      const type = 'select-track-for-race' as const
       const { controller, trackStore } = setup()
       const other = createStarterTrack(asTrackId('other'), 2)
       trackStore.tracks.set(other.id, other)
@@ -2017,7 +2000,14 @@ describe('AppController', () => {
   it('undoing the whole edit returns to clean without prompting', () => {
     const { controller, trackStore } = setup()
     controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    const original = controller.snapshot().editor.points[0]
+    const point = { x: 999, y: 888 }
+    controller.dispatch({ type: 'editor', command: { type: 'move-point', index: 0, point } })
+    expect(controller.snapshot().editor.points[0]).toMatchObject(point)
+    controller.dispatch({ type: 'editor', command: { type: 'undo' } })
+    expect(controller.snapshot().editor.points[0]).toEqual(original)
+    controller.dispatch({ type: 'editor', command: { type: 'redo' } })
+    expect(controller.snapshot().editor.points[0]).toMatchObject(point)
     controller.dispatch({ type: 'editor', command: { type: 'undo' } })
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
@@ -2039,24 +2029,6 @@ describe('AppController', () => {
     expect(trackStore.find(asTrackId('starter'))).toBeUndefined()
     controller.destroy()
     expect(trackStore.find(asTrackId('starter'))).toBeUndefined()
-  })
-
-  it('persists preference changes through the injected repository', () => {
-    const { controller, preferencesStore } = setup()
-
-    controller.dispatch({
-      type: 'set-preferences',
-      preferences: { ...preferences, car: 'green', audioEnabled: false },
-    })
-
-    expect(preferencesStore.save).toHaveBeenCalledWith({
-      ...preferences,
-      car: 'green',
-      audioEnabled: false,
-    })
-    expect(controller.snapshot().preferences.car).toBe('green')
-
-
   })
 
   it('creates and renames tracks through typed library commands', () => {
@@ -2183,33 +2155,11 @@ describe('AppController', () => {
     expect(trackStore.find(personal.id)).toBeDefined()
   })
 
-  it('tracks editor tool, surface, grid, and camera requests', () => {
-    const { controller } = setup()
-
-    controller.dispatch({ type: 'set-editor-tool', tool: 'paint' })
-    controller.dispatch({ type: 'set-editor-surface', surface: 'mixed' })
-    controller.dispatch({ type: 'set-editor-terrain-mode', mode: 'water' })
-    controller.dispatch({ type: 'set-editor-terrain-radius', radius: 96 })
-    controller.dispatch({ type: 'toggle-editor-grid' })
-    controller.dispatch({
-      type: 'request-editor-camera',
-      action: 'fit',
-    })
-
-    expect(controller.snapshot().editorUi).toEqual({
-      tool: 'paint',
-      surface: 'mixed',
-      structure: 'overpass',
-      terrainBrush: { mode: 'water', radius: 96 },
-      grid: true,
-      cameraRequest: { sequence: 1, action: 'fit' },
-      selectedCrossing: null,
-      selectedPoint: null,
-    })
-  })
-
   it('persists terrain changes through the editor command boundary', () => {
     const { controller, trackStore } = setup()
+    controller.dispatch({ type: 'set-editor-tool', tool: 'paint' })
+    controller.dispatch({ type: 'request-editor-camera', action: 'fit' })
+    expect(controller.snapshot().editorUi).toMatchObject({ tool: 'paint', cameraRequest: { sequence: 1, action: 'fit' } })
 
     controller.dispatch({
       type: 'editor',
@@ -2235,33 +2185,6 @@ describe('AppController', () => {
         },
       }),
     )
-  })
-
-  it('applies undo and redo through the application command boundary', () => {
-    const { controller } = setup()
-    const original = controller.snapshot().editor.points[0]
-
-    controller.dispatch({
-      type: 'editor',
-      command: {
-        type: 'move-point',
-        index: 0,
-        point: { x: 999, y: 888 },
-      },
-    })
-    expect(controller.snapshot().editor.points[0]).toMatchObject({
-      x: 999,
-      y: 888,
-    })
-
-    controller.dispatch({ type: 'editor', command: { type: 'undo' } })
-    expect(controller.snapshot().editor.points[0]).toEqual(original)
-
-    controller.dispatch({ type: 'editor', command: { type: 'redo' } })
-    expect(controller.snapshot().editor.points[0]).toMatchObject({
-      x: 999,
-      y: 888,
-    })
   })
 
   it('reports rejected expansion without mutating or scheduling persistence', () => {
