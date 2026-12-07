@@ -4,7 +4,7 @@ import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCu
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { racerPortrait } from '@/presentation/racerArtwork'
 
 function leaderboardAvatar(entry: CupBoardEntry): HTMLElement {
   const initial = Array.from(entry.name.trim())[0]?.toLocaleUpperCase() ?? '?'
@@ -21,7 +21,7 @@ function leaderboardAvatar(entry: CupBoardEntry): HTMLElement {
       avatar.textContent = initial
     }, { once: true })
     avatar.replaceChildren(image)
-    image.src = racerArtwork(entry.avatar.car, entry.avatar.rarity)
+    image.src = racerPortrait(entry.avatar.car, entry.avatar.rarity)
   }
   return avatar
 }
