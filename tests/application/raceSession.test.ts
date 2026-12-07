@@ -7,7 +7,7 @@ import { RaceSession } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { simulateReplay } from '../../apps/api/validation/race-verifier'
 import { decodeControls } from '@/domain/race/replayContract'
-import { asTrackId } from '@/domain/model'
+import { asTrackId, CAR_IDS, SURFACE_IDS } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { stepRace, type RaceStep } from '@/domain/race/raceEngine'
 import type { FeedbackPort } from '@/application/ports/feedback'
@@ -63,6 +63,36 @@ function createScoreStore() {
 }
 
 describe('RaceSession', () => {
+  const parityCases = CAR_IDS.flatMap(car => SURFACE_IDS.map(surface => ({ car, surface })))
+  it.each(parityCases)('matches server physics for $car on $surface with mixed frame cadence', async ({ car, surface }) => {
+    const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
+      track: { id: 'straight', name: 'Straight stage', routeKind: 'point-to-point', version: 8,
+        points: Array.from({ length: 13 }, (_, i) => ({ x: i * 100, y: 0, surface })),
+        trees: [], terrain: { cellSize: 32, cells: [] } } })
+    const parsed = await parseSharedTrackImport(content)
+    if (!parsed.ok) throw new Error(parsed.message)
+    const session = new RaceSession({ scoreStore: createScoreStore().store,
+      random: { next: () => 0.5 }, feedback: createFeedback() })
+    const replaySetup = { car, laps: 1, seed: 123 }
+    session.startProofCapture(parsed.track, replaySetup)
+    session.advance(3.7, noInput)
+    for (let i = 0; i < 7200 && !session.snapshot().result; i++) {
+      session.advance(i % 2 === 0 ? 1 / 30 : 1 / 120, noInput)
+    }
+    const snapshot = session.snapshot()
+    const captured = session.proofCaptureResult()
+    if (captured?.status !== 'complete') throw new Error('Incomplete parity proof: ' + JSON.stringify(captured))
+    const verified = await simulateReplay(content, replaySetup, captured.controls)
+    if (!verified.finished) throw new Error(verified.reason)
+    expect(snapshot.result?.outcome).toBe('finished')
+    expect(verified.ticks).toBe(snapshot.state?.tick)
+    expect(verified.ticks).toBe(decodeControls(captured.controls).ticks)
+    expect(verified.timeMicros).toBe(Math.round((snapshot.result?.playerTime ?? 0) * 1_000_000))
+    const player = snapshot.state?.vehicles.find(vehicle => vehicle.player)
+    if (!player) throw new Error('Missing client finish pose')
+    expect(verified.frames.at(-1)).toMatchObject({ x: player.x, y: player.y, z: player.z, angle: player.angle })
+  })
+
   it('captures a lossless stock run across frame boundaries, pause and accepted recovery for the server replay', async () => {
     const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
       track: { id: 'straight', name: 'Straight stage', routeKind: 'point-to-point', version: 8,
