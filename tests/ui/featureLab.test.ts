@@ -11,6 +11,7 @@ import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
+import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 
 it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   const catalog = featureLabCatalog()
@@ -133,4 +134,18 @@ it('preserves ranked Cup placement for the seasonal preview and rejects invalid 
   expect(decodeCupLeaderboard({ ...board, personalRank: 101 })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: [{ ...neighbor, mine: true }] })).toBeUndefined()
   expect(decodeCupLeaderboard({ ...board, neighbors: undefined })).toBeUndefined()
+})
+
+
+it('previews the actual static leaderboard portrait and rarity for every racer card', () => {
+  const panel = createFeatureLabPanel([])
+  for (const card of featureLabCatalog().cards) {
+    const trigger = [...panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')].find(button => button.dataset.action === 'lab-reveal-' + card.id)
+    const portrait = trigger?.closest('.racer-collection-card')?.querySelector('.racer-portrait')
+    expect(portrait?.getAttribute('data-rarity')).toBe(card.rarity)
+    const image = portrait?.querySelector('img')
+    expect(image?.getAttribute('src')).toBe(racerPortrait(card.car, card.rarity))
+    expect(image?.getAttribute('src')).not.toBe(racerArtwork(card.car, card.rarity))
+    expect(portrait?.querySelector('.racer-reveal-foil')).toBeNull()
+  }
 })
