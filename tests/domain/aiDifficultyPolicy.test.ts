@@ -50,12 +50,6 @@ describe('AI difficulty policy', () => {
     }
   })
 
-  it('uses the same Hard grid-rival pacing', () => {
-    expect(raceRivalPace(0)).toBe(DIFFICULTY_SPECS.hard.aiPaces[0])
-    expect(raceRivalPace(1)).toBe(DIFFICULTY_SPECS.hard.aiPaces[1])
-    expect(raceRivalPace(2)).toBe(DIFFICULTY_SPECS.hard.aiPaces[2])
-  })
-
   it('wires the chosen pace into race initialization, not the car physics specs', () => {
     const starter = createStarterTrack(asTrackId('ai-policy'), 1)
     const path = buildRoadPath(starter.points, starter.terrain)
@@ -69,6 +63,7 @@ describe('AI difficulty policy', () => {
       const rivals = race.vehicles.filter(vehicle => !vehicle.player)
       expect(rivals).toHaveLength(3)
       for (const [index, rival] of rivals.entries()) {
+        expect(raceRivalPace(index)).toBe(DIFFICULTY_SPECS.hard.aiPaces[index])
         expect(rival.aiPace).toBe(raceRivalPace(index))
       }
     }

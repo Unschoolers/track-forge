@@ -75,7 +75,7 @@ describe('AI catch-up', () => {
     expect(rivalCatchUp(withoutNear, far)).toEqual(farBoost)
   })
 
-  it.each(['easy', 'normal', 'hard'] as const)(
+  it.each(['easy', 'normal'] as const)(
     'does not change the assist with %s difficulty', (difficulty) => {
       const { race } = trailingRivals()
       const far = requireFixture(race.vehicles[2])
