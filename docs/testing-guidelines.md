@@ -148,7 +148,7 @@ Run `npm ci` then `npm run test:audit:install` to install the pinned optional
 audit tools into `qa/test-audit/node_modules`, without changing the product
 compiler, root node_modules or dependency lock. SonarJS and Stryker 10.1.1
 still need the classic TypeScript API (Stryker #6111); the isolated tool
-package pins TypeScript 5.9.3 while the game stays on TypeScript 7. The
+package pins TypeScript 6.0.3 while the game stays on TypeScript 7. The
 runner uses the project's Vitest installation. These tools are not part of
 required CI or the game bundle.
 
