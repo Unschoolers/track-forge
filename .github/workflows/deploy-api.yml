@@ -82,6 +82,25 @@ jobs:
           test -f dist/apps/api/src/track-validator.mjs
           test -f dist/apps/api/src/race-verifier.mjs
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .
+      - name: Package isolated verifier (no deployment)
+        run: |
+          mkdir -p "$RUNNER_TEMP/trackforge-verifier"
+          cp verifier-host.json "$RUNNER_TEMP/trackforge-verifier/host.json"
+          cp package.json package-lock.json "$RUNNER_TEMP/trackforge-verifier/"
+          cp -r dist "$RUNNER_TEMP/trackforge-verifier/"
+          cd "$RUNNER_TEMP/trackforge-verifier"
+          node -e 'const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); p.main = "dist/apps/api/src/verifierServiceEntry.js"; fs.writeFileSync("package.json", JSON.stringify(p))'
+          npm ci --omit=dev
+          test -f dist/apps/api/src/verifierServiceEntry.js
+          test -f dist/apps/api/src/replayWorkerEntry.js
+          test -f dist/apps/api/src/race-verifier.mjs
+          zip -qr "$RUNNER_TEMP/trackforge-verifier.zip" .
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: trackforge-verifier
+          path: ${{ runner.temp }}/trackforge-verifier.zip
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: trackforge-api
