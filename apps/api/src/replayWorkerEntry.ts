@@ -1,16 +1,25 @@
-import { parentPort, workerData } from 'node:worker_threads'
+import { parentPort } from 'node:worker_threads'
 import { verifyRaceProof } from './replayVerification.js'
-import type { ReplayWorkerRequest, ReplayWorkerReply } from './replayWorker.js'
+import type { ReplayWorkerJob, ReplayWorkerReply, ReplayWorkerResponse } from './replayWorker.js'
 import { ReplayProofRejected } from './replayErrors.js'
 
 if (!parentPort) throw new Error('Replay worker must run in an isolated thread.')
-const request = workerData as ReplayWorkerRequest
-let reply: ReplayWorkerReply
-try {
-  const result = await verifyRaceProof(request.session, request.userId, request.content, request.raw, request.receivedAt)
-  reply = { kind: 'verified', result }
-} catch (error) {
-  if (!(error instanceof ReplayProofRejected)) throw error
-  reply = { kind: 'rejected', reason: error.message }
+const port = parentPort
+
+async function verify(job: ReplayWorkerJob): Promise<ReplayWorkerResponse> {
+  const request = job.request
+  let reply: ReplayWorkerReply
+  try {
+    const result = await verifyRaceProof(request.session, request.userId, request.content, request.raw, request.receivedAt)
+    reply = { kind: 'verified', result }
+  } catch (error) {
+    reply = error instanceof ReplayProofRejected
+      ? { kind: 'rejected', reason: error.message }
+      : { kind: 'failed', reason: error instanceof Error ? error.message : 'Replay worker failed.' }
+  }
+  return { id: job.id, reply }
 }
-parentPort.postMessage(reply)
+
+port.on('message', async (job: ReplayWorkerJob) => {
+  port.postMessage(await verify(job))
+})

@@ -13,47 +13,117 @@ export type ReplayWorkerRequest = {
   readonly receivedAt: number
 }
 export type VerifiedProof = Awaited<ReturnType<typeof verifyRaceProof>>
-export type ReplayWorkerReply = { readonly kind: 'verified'; readonly result: VerifiedProof } | { readonly kind: 'rejected'; readonly reason: string }
+export type ReplayWorkerReply = { readonly kind: 'verified'; readonly result: VerifiedProof } | { readonly kind: 'rejected' | 'failed'; readonly reason: string }
+export type ReplayWorkerJob = { readonly id: number; readonly request: ReplayWorkerRequest }
+export type ReplayWorkerResponse = { readonly id: number; readonly reply: ReplayWorkerReply }
 export const REPLAY_WORKER_TIMEOUT_MS = 10_000
 const MAX_WORKERS = 2
+const MAX_JOBS_PER_WORKER = 32
 
 /** Internal worker boundary. The worker receives only a trusted persisted session.
  * No queuing of unbounded input and no new worker after a slot is exhausted. */
 export class ReplayWorkerPool {
   private active = 0
-  constructor(private readonly run: (request: ReplayWorkerRequest) => Promise<VerifiedProof> = runReplayWorker) {}
+  private readonly slots = Array.from({ length: MAX_WORKERS }, () => new ReplayWorkerSlot())
+  constructor(private readonly run?: (request: ReplayWorkerRequest) => Promise<VerifiedProof>) {}
   async verify(request: ReplayWorkerRequest): Promise<VerifiedProof> {
     if (request.content.length > MAX_TRACK_CHARS || Buffer.byteLength(request.content, 'utf8') > MAX_TRACK_BYTES ||
         Buffer.byteLength(request.raw, 'utf8') > MAX_REPLAY_BYTES) throw new HttpError(413, 'Race verification input exceeds its limit.')
     if (this.active >= MAX_WORKERS) throw new HttpError(429, 'Race verification is busy. Retry later.')
     this.active++
-    try { return await this.run(request) }
+    try { return await (this.run ? this.run(request) : this.runIsolated(request)) }
     finally { this.active-- }
+  }
+
+  private runIsolated(request: ReplayWorkerRequest): Promise<VerifiedProof> {
+    const slot = this.slots.find(candidate => !candidate.busy)
+    if (!slot) throw new Error('Replay worker admission invariant failed.')
+    return slot.verify(request)
   }
 }
 
-/** Each job is isolated in a fresh thread. Wait for termination before returning
- * its slot to the pool, including errors, deadlines and normal completion. */
-async function runReplayWorker(request: ReplayWorkerRequest): Promise<VerifiedProof> {
-  const worker = new Worker(new URL('./replayWorkerEntry.js', import.meta.url), {
-    workerData: request,
-    resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
-  })
-  let timer: ReturnType<typeof setTimeout> | undefined
+/** A single-flight worker slot. Never replace a failed worker until termination
+ * completes; idle workers do not keep the Node process alive. */
+class ReplayWorkerSlot {
+  busy = false
+  private worker: Worker | undefined
+  private broken = false
+  private jobs = 0
+
+  async verify(request: ReplayWorkerRequest): Promise<VerifiedProof> {
+    this.busy = true
+    try {
+      if (this.broken || this.jobs >= MAX_JOBS_PER_WORKER) await this.retire()
+      const worker = this.worker ?? this.start()
+      worker.ref()
+      const id = ++this.jobs
+      try {
+        return await exchange(worker, { id, request })
+      } catch (error) {
+        if (!(error instanceof ReplayProofRejected)) await this.retire()
+        throw error
+      } finally {
+        if (this.worker === worker) worker.unref()
+      }
+    } finally {
+      this.busy = false
+    }
+  }
+
+  private start(): Worker {
+    const worker = new Worker(new URL('./replayWorkerEntry.js', import.meta.url), {
+      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
+    })
+    this.worker = worker
+    this.jobs = 0
+    // Permanent listeners also cover failures while no request is running.
+    worker.on('error', () => { this.broken = true })
+    worker.on('exit', () => { this.broken = true })
+    return worker
+  }
+
+  private async retire(): Promise<void> {
+    this.broken = true
+    if (this.worker) await this.worker.terminate()
+    this.worker = undefined
+    this.jobs = 0
+    this.broken = false
+  }
+}
+
+/** One request, one response, one deadline. Remove all job listeners before
+ * returning the slot. A timeout or mismatched reply retires the entire worker. */
+async function exchange(worker: Worker, job: ReplayWorkerJob): Promise<VerifiedProof> {
+  let cleanup = () => {}
   try {
     return await new Promise<VerifiedProof>((resolve, reject) => {
-      timer = setTimeout(() => reject(new HttpError(503, 'Race verification timed out.')), REPLAY_WORKER_TIMEOUT_MS)
-      worker.once('message', (reply: ReplayWorkerReply) => {
+      const onMessage = (message: ReplayWorkerResponse) => {
+        if (message?.id !== job.id || !message.reply) {
+          reject(new Error('Invalid replay worker response.'))
+          return
+        }
+        const reply = message.reply
         if (reply.kind === 'verified') resolve(reply.result)
         else if (reply.kind === 'rejected') reject(new ReplayProofRejected(reply.reason))
+        else if (reply.kind === 'failed') reject(new Error(reply.reason))
         else reject(new Error('Invalid replay worker response.'))
-      })
-      worker.once('error', reject)
-      worker.once('exit', () => reject(new Error('Race verifier exited before returning a result.')))
+      }
+      const onError = (error: Error) => { reject(error) }
+      const onExit = () => { reject(new Error('Race verifier exited before returning a result.')) }
+      const timer = setTimeout(() => reject(new HttpError(503, 'Race verification timed out.')), REPLAY_WORKER_TIMEOUT_MS)
+      cleanup = () => {
+        clearTimeout(timer)
+        worker.off('message', onMessage)
+        worker.off('error', onError)
+        worker.off('exit', onExit)
+      }
+      worker.once('message', onMessage)
+      worker.once('error', onError)
+      worker.once('exit', onExit)
+      worker.postMessage(job)
     })
   } finally {
-    if (timer !== undefined) clearTimeout(timer)
-    await worker.terminate()
+    cleanup()
   }
 }
 

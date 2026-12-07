@@ -44,5 +44,11 @@ it('runs the actual packaged verifier in an isolated worker and returns its auth
   const pool = new CompiledPool()
   const input = { ...request, session: issued, raw }
   expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
+  // A rejected proof must not leak state into the next legitimate job.
+  const invalid = JSON.stringify({ version: 1, sessionId: issued.sessionId, controls: [[1, 0, 0, 0, 0]] })
+  await expect(pool.verify({ ...input, raw: invalid })).rejects.toThrow('before finish')
+  expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
   await expect(pool.verify({ ...input, userId: '222' })).rejects.toThrow('race session')
+  // Infrastructure failure retires the worker; the slot remains usable.
+  expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
 }, 20_000)
