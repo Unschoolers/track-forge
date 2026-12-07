@@ -146,8 +146,9 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(verifyJob).toContain('run: npm run build:admin')
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
-  expect(scripts['test:fast']).toContain('--pool=vmForks')
-  expect(scripts['test:fast']).toContain('--vmMemoryLimit=768MiB')
+  expect(scripts['test:fast']).not.toContain('--pool=vmForks')
+  expect(scripts['test:fast']).not.toContain('--pool=vmThreads')
+  expect(scripts['test:fast']).not.toContain('--vmMemoryLimit')
   expect(scripts['test:fast']).not.toContain('--no-isolate')
   expect(scripts['test:fast']).toContain('--exclude tests/domain/aiFourCarHardImprovements.test.ts')
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
