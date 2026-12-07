@@ -6,6 +6,7 @@ import { isDigest } from './trackBackup.js'
 import { MAX_REPLAY_BYTES } from './replayContract.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { publicRankedRace } from './publicRankedRaceFactory.js'
+import { rankedAdmission } from './rankedAdmission.js'
 
 type Action = 'issue' | 'submit'
 
@@ -64,16 +65,18 @@ export function rankedSubmissionHandler(action: Action) {
       if (request.method === 'OPTIONS') return response(204, undefined, origin)
       if (!rankedSubmissionEnabled()) throw new HttpError(503, 'Ranked racing is not available.')
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-      const config = getConfig()
-      const owner = await gameUser(request, config.googleClientId)
-      if (action === 'issue') {
-        const input = issueRequest(await readRankedBody(request, 512))
-        return response(201, await publicRankedRace(config).issue(owner, input.trackId, input.revision, input.car), origin)
-      }
-      const sessionId = request.params.sessionId ?? ''
-      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(sessionId)) throw new HttpError(400, 'Invalid race session.')
-      const raw = await readRankedBody(request, MAX_REPLAY_BYTES)
-      return response(200, await publicRankedRace(config).submit(owner, sessionId, raw), origin)
+      return await rankedAdmission.run(async () => {
+        const config = getConfig()
+        const owner = await gameUser(request, config.googleClientId)
+        if (action === 'issue') {
+          const input = issueRequest(await readRankedBody(request, 512))
+          return response(201, await publicRankedRace(config).issue(owner, input.trackId, input.revision, input.car), origin)
+        }
+        const sessionId = request.params.sessionId ?? ''
+        if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(sessionId)) throw new HttpError(400, 'Invalid race session.')
+        const raw = await readRankedBody(request, MAX_REPLAY_BYTES)
+        return response(200, await publicRankedRace(config).submit(owner, sessionId, raw), origin)
+      })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Ranked submission unavailable', error instanceof Error ? error.name : 'Unknown error')
