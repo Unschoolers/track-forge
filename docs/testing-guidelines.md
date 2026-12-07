@@ -157,9 +157,13 @@ not part of required CI or the game bundle.
   `src/domain/race/ai/catchUp.ts` against `tests/domain/aiCatchUp.test.ts`.
   Set both `MUTATION_SOURCE` (one tracked production TS file under src/)
   and `MUTATION_TEST` (one tracked frontend Vitest test under tests/) to
-  select another contract. The command runner deliberately avoids the
-  Vitest 5 per-test filter incompatibility (Stryker issue #6210); it runs
-  the selected test file for each mutant, with no per-test attribution.
+  select another contract. Stryker 10.1.1 includes the Vitest 5 runner fix
+  (#6214). The dedicated Vitest config scopes the selected file without
+  Stryker's testFiles filter (static mutant issue #6144). Per-test coverage
+  and disableBail capture all tests killing each mutant. The report check
+  rejects covered survivors that ran zero tests and tool errors; the default
+  pilot must demonstrate a killed mutant with per-test attribution.
+  Debug logging is avoided due to upstream issue #6272.
   JSON and HTML reports are under `qa/results/test-audit/`.
 - The **Test quality audit** Actions workflow publishes these reports on
   demand. Its tooling-change PR trigger validates the diagnostic harness.

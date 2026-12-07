@@ -10,13 +10,16 @@ if (Boolean(process.env.MUTATION_SOURCE) !== Boolean(process.env.MUTATION_TEST))
 }
 execFileSync('git', ['ls-files', '--error-unmatch', '--', source, test], { stdio: 'pipe' })
 
-// Stryker's Vitest runner 10.0.0 can silently run zero tests with Vitest 5.
-// Use the command runner until compatibility is proven, not a misleading score.
+// 10.1.1 includes the Vitest 5 test-name fix (#6214).
+// Scope via a Vitest config rather than Stryker testFiles (static mutant issue #6144).
 export default {
   mutate: [source],
-  testRunner: 'command',
-  commandRunner: { command: `npm exec -- vitest run --maxWorkers=1 ${test}` },
-  coverageAnalysis: 'off',
+  testRunner: 'vitest',
+  plugins: ['@stryker-mutator/vitest-runner'],
+  vitest: { configFile: 'vitest.audit.config.ts', related: false, pool: 'forks' },
+  coverageAnalysis: 'perTest',
+  disableBail: true,
+  logLevel: 'info',
   concurrency: 2,
   reporters: ['clear-text', 'progress', 'json', 'html'],
   jsonReporter: { fileName: 'qa/results/test-audit/mutation.json' },

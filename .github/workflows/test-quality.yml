@@ -21,6 +21,8 @@ on:
       - '.github/workflows/test-quality.yml'
       - 'scripts/test-smells.mjs'
       - 'stryker.audit.config.mjs'
+      - 'vitest.audit.config.ts'
+      - 'scripts/verify-mutation-report.mjs'
 
 permissions:
   contents: read
