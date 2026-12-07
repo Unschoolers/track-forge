@@ -149,8 +149,8 @@ const longTaskObserver = supportsLongTasks ? new PerformanceObserver(list => {
   for (const entry of list.getEntries()) frameDiagnostics.recordLongTask(entry.startTime, entry.duration)
 }) : undefined
 longTaskObserver?.observe({ entryTypes: ['longtask'] })
-nearby?.setPerformanceCapture(() => ({
-  timings: frameDiagnostics.report(raceSession.snapshot().runId, 2400),
+const captureRacePerformance = (sampleLimit?: number) => ({
+  timings: frameDiagnostics.report(raceSession.snapshot().runId, sampleLimit),
   device: {
     userAgent: navigator.userAgent,
     pixelRatio: window.devicePixelRatio,
@@ -159,7 +159,8 @@ nearby?.setPerformanceCapture(() => ({
     longTaskSupported: Boolean(supportsLongTasks),
     viewport: [window.innerWidth, window.innerHeight],
   },
-}))
+})
+nearby?.setPerformanceCapture(() => captureRacePerformance(2400))
 const nativeExit = registerPlugin<{ exit(): Promise<void> }>('TrackForgeApp')
 const uiHost = new DomUiHost(uiRoot, controller, {
   ...(cloudProgress ? { cloudProgress, syncDevice: (recoverMissing?: boolean) => controller.syncPersonalData(recoverMissing), disableDeviceSync: () => personalSync?.disable(), enableDeviceSync: (owner: string) => {
@@ -175,17 +176,7 @@ const uiHost = new DomUiHost(uiRoot, controller, {
   raceSession,
   raceControls,
   feedback,
-  frameDiagnostics: () => ({
-    timings: frameDiagnostics.report(raceSession.snapshot().runId),
-    device: {
-      userAgent: navigator.userAgent,
-      pixelRatio: window.devicePixelRatio,
-      buildRun: import.meta.env.VITE_TRACKFORGE_BUILD_RUN ?? null,
-      buildAttempt: import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT ?? null,
-      longTaskSupported: Boolean(supportsLongTasks),
-      viewport: [window.innerWidth, window.innerHeight],
-    },
-  }),
+  frameDiagnostics: captureRacePerformance,
   geometry,
   prepareRace: (track, trackGeometry, lighting, snow) => sceneHost.prepareRace(track, trackGeometry, lighting, snow),
   previewAudioVolume: setAudioVolume,
