@@ -71,10 +71,16 @@ describe('Independent native targets', () => {
     ['unknown/path', true, true],
     ['src/main.ts', false, false],
     ['qa/browser/music.spec.mjs', false, false],
-  ] as const)('scopes %s to Android=%s and Windows=%s', (path, android, windows) => {
+    ['src/ui/game.ts', false, false],
+    ['public/icon.png', false, false],
+    ['scripts/android-build-policy.mjs', true, false],
+    ['unknown/new-file', true, true],
+  ] as const)('scopes %s to Android=%s and Windows=%s without publishing on PR or push', (path, android, windows) => {
     expect(nativeScope([path])).toEqual({ android, windows })
-    expect(buildPolicy('pull_request', baseSha, () => path + '\0'))
-      .toEqual({ native: android || windows, android, windows, release: false })
+    const diff = () => path + '\0'
+    const expected = { native: android || windows, android, windows, release: false }
+    expect(buildPolicy('pull_request', baseSha, diff)).toEqual(expected)
+    expect(buildPolicy('push', baseSha, diff)).toEqual(expected)
   })
 
   it('combines platform changes and keeps native-test-only pushes platform-specific', () => {
@@ -107,15 +113,6 @@ describe('Explicit release eligibility', () => {
   it('runs native tests without publishing when only native tests change', () => {
     expect(buildPolicy('push', baseSha, diffOf(['android/app/src/test/a.java', 'src-tauri/tests/a.rs'])))
       .toEqual({ native: true, android: true, windows: true, release: false })
-  })
-
-  it.each([
-    ['src/ui/game.ts', false, false], ['public/icon.png', false, false],
-    ['package-lock.json', true, true], ['android/app/build.gradle', true, false],
-    ['src-tauri/src/main.rs', false, true], ['scripts/android-build-policy.mjs', true, false],
-    ['unknown/new-file', true, true],
-  ] as const)('verifies product or packaging changes without publishing: %s', (path, android, windows) => {
-    expect(buildPolicy('push', baseSha, diffOf([path]))).toEqual({ native: android || windows, android, windows, release: false })
   })
 
   it('does not release a PR, including an unknown or failing diff, and permits explicit manual builds', () => {
