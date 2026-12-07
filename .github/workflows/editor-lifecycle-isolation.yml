@@ -1,0 +1,77 @@
+name: Editor lifecycle isolation audit
+
+on:
+  push:
+    branches: [audit/editor-lifecycle-isolation]
+    paths:
+      - '.github/workflows/editor-lifecycle-isolation.yml'
+      - 'qa/test-audit/compare-editor-isolation.mjs'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare-editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      BASELINE_SUITE: frontend
+      BASELINE_SOURCES: '["src/application/editor/editorSession.ts","src/application/editor/editorExitFlow.ts","src/application/editor/editorExitPolicy.ts"]'
+      ORIGINAL_REVISION: 7d6282869bbb428a97bc70e6a5072a5913149b34
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Confirm original mutation targets are unchanged
+        run: git diff --exit-code "$ORIGINAL_REVISION" HEAD -- src/application/editor/editorSession.ts src/application/editor/editorExitFlow.ts src/application/editor/editorExitPolicy.ts
+      - uses: actions/download-artifact@v7
+        with:
+          name: overlap-editor-session
+          run-id: 47929083992
+          github-token: ${{ github.token }}
+          path: qa/results/original-editor
+      - run: npm ci
+      - run: npm run test:audit:install
+      - run: node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+      - run: node qa/test-audit/summarize-scope.mjs
+      - name: Compare with existing baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          node qa/test-audit/compare-editor-isolation.mjs qa/results/original-editor/scope.json qa/results/test-baseline/scope.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: editor-isolation-comparison
+          path: |
+            qa/results/editor-isolation-comparison.json
+            qa/results/test-baseline/
+          if-no-files-found: error
+
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      BASELINE_SUITE: frontend
+      BASELINE_SOURCES: '["src/application/editor/editorCommandProjection.ts"]'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:audit:install
+      - run: node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+      - run: node qa/test-audit/summarize-scope.mjs
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: editor-projection-baseline
+          path: qa/results/test-baseline/
+          if-no-files-found: error
