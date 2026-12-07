@@ -1781,7 +1781,7 @@ describe('AppController', () => {
     expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
   })
 
-  it('does not reopen exit confirmation after saving normalized road data in exit confirmation', () => {
+  it('retains the draft after a failed exit save, then leaves after retrying with normalized road data', () => {
     const { controller, trackStore } = setup()
     trackStore.save.mockImplementation((track) => {
       const normalized = decodeTrack(track, 500)
@@ -1793,11 +1793,18 @@ describe('AppController', () => {
     controller.dispatch({ type: 'editor', command: {
       type: 'add-point', point: { id: 'additional', x: 250, y: 100, surface: 'street' },
     } })
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot().overlay.type).toBe('editor-exit')
+    trackStore.save.mockReturnValueOnce(false)
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-exit' }, notice: 'Save unavailable.' })
+    expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
+    expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
     controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
     expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
     expect(trackStore.find(asTrackId('starter'))?.points.at(-1)).toHaveProperty('structure', 'surface')
+    expect(trackStore.find(asTrackId('starter'))?.trees).toContainEqual({ x: 4, y: 5 })
   })
 
   it('Save commits and resumes a direct race start', () => {
@@ -1813,15 +1820,19 @@ describe('AppController', () => {
     expect(controller.snapshot().mode).toBe('race')
   })
 
-  it('Discard reverts draft before opening the race picker', () => {
+  it('Discard reverts draft geometry and name before opening the race picker', () => {
     const purpose = 'race' as const
     const { controller, trackStore } = setup()
     controller.dispatch({ type: 'open-editor' })
     controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    controller.dispatch({ type: 'rename-track', name: 'Renamed' })
+    expect(controller.snapshot().currentTrack).toMatchObject({ name: 'Renamed', trees: expect.arrayContaining([{ x: 4, y: 5 }]) })
+    expect(trackStore.find(asTrackId('starter'))?.name).toBe('Starter Circuit')
     controller.dispatch({ type: 'open-track-library', purpose })
     expect(controller.snapshot().overlay.type).toBe('editor-exit')
     controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
     expect(controller.snapshot().overlay).toEqual({ type: 'track-library', purpose })
+    expect(controller.snapshot().currentTrack?.name).toBe('Starter Circuit')
     expect(controller.snapshot().currentTrack?.trees).not.toContainEqual({ x: 4, y: 5 })
     expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
   })
@@ -1929,32 +1940,6 @@ describe('AppController', () => {
       expect.objectContaining({ id: 'created' }),
       expect.anything(),
     )
-  })
-
-  it('does not leave on save failure and allows retry without draft loss', () => {
-    const { controller, trackStore } = setup()
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
-    controller.dispatch({ type: 'go-home' })
-    trackStore.save.mockReturnValueOnce(false)
-    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-    expect(controller.snapshot()).toMatchObject({ mode: 'editor', overlay: { type: 'editor-exit' }, notice: 'Save unavailable.' })
-    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-    expect(controller.snapshot().mode).toBe('home')
-    expect(trackStore.find(asTrackId('starter'))?.trees).toContainEqual({ x: 4, y: 5 })
-  })
-
-  it('renaming stays in the draft and is also reverted by Discard', () => {
-    const { controller, trackStore } = setup()
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
-    controller.dispatch({ type: 'rename-track', name: 'Renamed' })
-    expect(controller.snapshot().currentTrack).toMatchObject({ name: 'Renamed', trees: expect.arrayContaining([{ x: 4, y: 5 }]) })
-    expect(trackStore.find(asTrackId('starter'))?.name).toBe('Starter Circuit')
-    controller.dispatch({ type: 'go-home' })
-    controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
-    expect(controller.snapshot().currentTrack?.name).toBe('Starter Circuit')
-    expect(controller.snapshot().currentTrack?.trees).not.toContainEqual({ x: 4, y: 5 })
   })
 
   it('undoing the whole edit returns to clean without prompting', () => {
@@ -2147,56 +2132,31 @@ describe('AppController', () => {
     )
   })
 
-  it('reports rejected expansion without mutating or scheduling persistence', () => {
+  it('reports rejected terrain expansion and water-tree edits without changing the draft or persistence', () => {
     const base = createStarterTrack(asTrackId('bounded'), 1)
     const track = {
       ...base,
       terrain: normalizeTerrain({
         cells: [
-          {
-            column: TERRAIN_LIMITS.maximumCoordinate,
-            row: 0,
-            kind: 'hill',
-          },
+          { column: TERRAIN_LIMITS.maximumCoordinate, row: 0, kind: 'hill' },
+          { column: 0, row: 0, kind: 'water' },
         ],
       }),
     }
     const { controller, trackStore } = setup(track)
     const before = controller.snapshot()
 
-    controller.dispatch({
-      type: 'editor',
-      command: { type: 'expand', factor: 2 },
-    })
-
+    controller.dispatch({ type: 'editor', command: { type: 'expand', factor: 2 } })
     expect(controller.snapshot().editor).toBe(before.editor)
     expect(controller.snapshot().currentTrack).toBe(before.currentTrack)
-    expect(controller.snapshot().notice).toBe(
-      'Expand cancelled: transformed terrain would exceed the map boundary.',
-    )
+    expect(controller.snapshot().notice).toBe('Expand cancelled: transformed terrain would exceed the map boundary.')
     expect(trackStore.save).not.toHaveBeenCalled()
-  })
 
-  it('reports domain tree rejection without creating history', () => {
-    const base = createStarterTrack(asTrackId('water-tree'), 1)
-    const track = {
-      ...base,
-      terrain: normalizeTerrain({
-        cells: [{ column: 0, row: 0, kind: 'water' }],
-      }),
-    }
-    const { controller } = setup(track)
-    const before = controller.snapshot().editor
-
-    controller.dispatch({
-      type: 'editor',
-      command: { type: 'add-tree', tree: { x: 16, y: 16 } },
-    })
-
-    expect(controller.snapshot().editor).toBe(before)
-    expect(controller.snapshot().notice).toBe(
-      'Trees cannot be placed in water.',
-    )
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 16, y: 16 } } })
+    expect(controller.snapshot().editor).toBe(before.editor)
+    expect(controller.snapshot().currentTrack).toBe(before.currentTrack)
+    expect(controller.snapshot().notice).toBe('Trees cannot be placed in water.')
+    expect(trackStore.save).not.toHaveBeenCalled()
   })
 })
 
