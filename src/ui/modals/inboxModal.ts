@@ -1,6 +1,9 @@
 import { completeInbox, hasUnclaimedGift } from '@/application/progression/completeInbox'
 import type { InboxAction, InboxMessage, InboxPage } from '@/domain/progression/inbox'
 import { inboxAction } from '@/domain/progression/inbox'
+import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
+import type { PaintTransaction } from '@/domain/progression/paintTransaction'
+import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { COMMUNITY_REPORT_REASONS, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { formatRaceTime } from '@/ui/format'
 import { racerCardRarity } from '@/domain/progression/racerCards'
@@ -10,7 +13,7 @@ import { createModalFrame } from './modalFrame'
 interface InboxAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
-  claim?(id: string, signal: AbortSignal): Promise<void>
+  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | void>
   openChallenge?(id: string, revision: string, signal: AbortSignal): Promise<void>
   blockChallenge?(id: string, signal: AbortSignal): Promise<void>
   reportChallenge?(id: string, reason: CommunityReportReason, signal: AbortSignal): Promise<void>
@@ -42,6 +45,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   let cursor: string | undefined
   let busy = false
   let unread = 0
+  let reveal: HTMLElement | undefined
   const alive = () => !abort.signal.aborted && access.current()
   const more = button('Load more', 'inbox-more', () => { void load(cursor) })
   const retry = button('Refresh', 'inbox-refresh', () => { void load(undefined) })
@@ -152,9 +156,9 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   }
 
   function updateControls(): void {
-    retry.disabled = more.disabled = busy
-    all.disabled = busy || !(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
-    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy
+    retry.disabled = more.disabled = busy || Boolean(reveal)
+    all.disabled = busy || Boolean(reveal) || !(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
+    for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy || Boolean(reveal)
   }
 
   function applyPage(page: InboxPage, before?: string): void {
@@ -166,13 +170,40 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     showRows()
   }
 
+  function showGiftReceipts(receipts: ReadonlyMap<string, PaintTransaction>, missing: boolean): void {
+    if (!alive()) return
+    if (missing) status.textContent += ' · Gift details unavailable. See Garage → Appearance → History.'
+    const rewards: PaintReward[] = PAINT_IDS.flatMap(color => {
+      let count = 0
+      for (const receipt of receipts.values()) count += receipt.delta[color] ?? 0
+      return count > 0 ? [{ color, count }] : []
+    })
+    if (!rewards.length) return
+    reveal = createPaintRewardReveal(rewards, () => {
+      reveal?.remove()
+      reveal = undefined
+      list.hidden = frame.footer.hidden = false
+      updateControls()
+      retry.focus()
+    })
+    list.hidden = frame.footer.hidden = true
+    frame.body.append(reveal)
+    reveal.querySelector('button')?.focus()
+    updateControls()
+  }
+
   async function completeAll(): Promise<void> {
-    if (busy || !alive()) return
+    if (busy || reveal || !alive()) return
     busy = true
     updateControls()
+    const receipts = new Map<string, PaintTransaction>()
+    let missing = false
     status.textContent = 'Marking messages read and claiming gifts…'
     try {
-      await completeInbox({ ...access, current: alive }, abort.signal)
+      await completeInbox({ ...access, current: alive, claimed: transaction => {
+        if (transaction) receipts.set(transaction.id, transaction)
+        else missing = true
+      } }, abort.signal)
       if (!alive()) return
       const page = await access.list(undefined, abort.signal)
       if (!alive()) return
@@ -186,6 +217,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     } finally {
       busy = false
       updateControls()
+      showGiftReceipts(receipts, missing)
     }
   }
 
@@ -242,23 +274,35 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   }
 
   async function claim(message: InboxMessage): Promise<void> {
-    if (busy || !alive() || !access.claim) return
+    if (busy || reveal || !alive() || !access.claim) return
     busy = true
     updateControls()
+    const receipts = new Map<string, PaintTransaction>()
+    let missing = false
     try {
-      await access.claim(message.id, abort.signal)
+      const transaction = await access.claim(message.id, abort.signal)
       if (!alive()) return
+      if (transaction) receipts.set(transaction.id, transaction)
+      else missing = true
       await access.read(message.id, abort.signal)
       if (!alive()) return
       if (message.event.kind === 'admin-announcement') rows.set(message.id, { ...message, readAt: message.readAt ?? Date.now(), event: { ...message.event, claimed: true } })
       showRows()
+      const page = await access.list(undefined, abort.signal)
+      if (!alive()) return
+      applyPage(page)
     } catch (error) {
       if (alive()) {
         console.error('Inbox gift claim failed', error)
-        status.textContent = 'Unable to claim gift. Refresh to retry.'
+        status.textContent = receipts.size || missing
+          ? 'Gift collected. Unable to refresh messages. Refresh to retry.'
+          : 'Unable to claim gift. Refresh to retry.'
       }
-    } finally { busy = false; updateControls() }
-    if (alive()) await load()
+    } finally {
+      busy = false
+      updateControls()
+      showGiftReceipts(receipts, missing)
+    }
   }
 
   void load()
