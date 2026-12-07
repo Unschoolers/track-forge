@@ -1,6 +1,8 @@
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { AppSnapshot } from '@/application/appState'
 
+const REFRESH_MS = 300_000
+
 /** Account-scoped, idle-home-only refresh; no work on a race/render tick. */
 export class InboxIndicator {
   private owner: string | undefined
@@ -12,7 +14,7 @@ export class InboxIndicator {
   private nativePaused = false
   private count = 0
 
-  constructor(private readonly cloud: CloudProgressPort | undefined, private readonly changed: (count: number) => void) {}
+  constructor(private readonly cloud: Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'inbox'> | undefined, private readonly changed: (count: number) => void) {}
 
   mount(): void {
     document.addEventListener('visibilitychange', this.lifecycle)
@@ -20,7 +22,7 @@ export class InboxIndicator {
     window.addEventListener('offline', this.lifecycle)
     window.addEventListener('trackforge:pause', this.pause)
     window.addEventListener('trackforge:resume', this.resume)
-    if (this.timer === undefined) this.timer = setInterval(this.refresh, 300_000)
+    if (this.timer === undefined) this.timer = setInterval(this.refresh, REFRESH_MS)
   }
 
   destroy(): void {
@@ -41,7 +43,7 @@ export class InboxIndicator {
 
   get unread(): number { return this.count }
 
-  sync(state: AppSnapshot): void {
+  sync(state: Pick<AppSnapshot, 'mode' | 'overlay'>): void {
     const account = this.cloud?.snapshot()
     const owner = account?.inboxAllowed ? account.userId : undefined
     const epoch = this.cloud?.accountEpoch?.()
@@ -54,9 +56,8 @@ export class InboxIndicator {
     }
     const active = Boolean(owner && state.mode === 'home' && state.overlay.type === 'none')
     if (!active && this.active) this.cancel()
-    const entering = active && !this.active
     this.active = active
-    if (entering) this.last = -Infinity
+    // Navigation and lifecycle events may be frequent; only account changes reset the cooldown.
     this.refresh()
   }
 
@@ -74,7 +75,7 @@ export class InboxIndicator {
   private readonly resume = (): void => { this.nativePaused = false; this.lifecycle() }
   private readonly lifecycle = (): void => {
     if (document.hidden || !navigator.onLine || this.nativePaused) this.cancel()
-    else { this.last = -Infinity; this.refresh() }
+    else this.refresh()
   }
 
   private readonly refresh = (): void => {
@@ -82,12 +83,12 @@ export class InboxIndicator {
     const owner = this.owner
     const epoch = this.epoch
     if (!this.active || !owner || !cloud?.inbox || this.pending ||
-        document.hidden || this.nativePaused || !navigator.onLine || Date.now() - this.last < 300_000) return
+        document.hidden || this.nativePaused || !navigator.onLine || Date.now() - this.last < REFRESH_MS) return
     if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) return
     this.last = Date.now()
     const request = new AbortController()
     this.pending = request
-    void cloud.inbox(undefined, request.signal).then(page => {
+    void cloud.inbox(undefined, request.signal, true).then(page => {
       if (!request.signal.aborted && this.pending === request && cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch) this.setUnread(page.unread)
     }).catch(error => {
       if (!request.signal.aborted) console.error('Inbox indicator refresh failed', error)
