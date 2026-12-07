@@ -1,0 +1,165 @@
+name: Coverage-guided suite compression
+
+on:
+  push:
+    branches: [audit/coverage-guided-suite-compression]
+    paths:
+      - '.github/workflows/suite-compression.yml'
+      - 'qa/test-audit/suite-compression*'
+      - 'qa/test-audit/vitest.compression.config.mjs'
+      - 'qa/test-audit/verify-compression-mutants.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  compress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:audit:install
+      - run: node --test qa/test-audit/suite-compression.check.mjs
+      - name: Validate trace instrumentation on a small contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa/results/suite-compression
+          npx vitest run --config qa/test-audit/vitest.compression.config.mjs tests/application/editorExitFlow.test.ts
+          node --input-type=module -e 'import {readdirSync,readFileSync} from "node:fs"; import {gunzipSync} from "node:zlib"; const dir="qa/results/suite-compression/traces"; const files=readdirSync(dir); if(files.length!==1) throw Error("Unexpected trace inventory"); const trace=JSON.parse(gunzipSync(readFileSync(dir+"/"+files[0]))); if(trace.cases.length!==1 || !trace.keys.length || !trace.cases[0].ranges.length) throw Error("No production ranges observed: "+JSON.stringify(trace.sampleUrls)); console.log("Pilot observed "+trace.keys.length+" features")'
+          rm -rf qa/results/suite-compression/traces
+      - name: Trace the current fast suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile=qa/results/suite-compression/baseline.json
+          echo "Baseline instrumented wall seconds: $((SECONDS-start))" | tee -a "$GITHUB_STEP_SUMMARY"
+          mv qa/results/suite-compression/traces qa/results/suite-compression/baseline-traces
+      - name: Select and physically delete up to 100 cases
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          node qa/test-audit/suite-compression.mjs plan | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --check
+          git diff --stat -- tests
+      - name: Execute the physically reduced suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile=qa/results/suite-compression/candidate.json
+          echo "Candidate instrumented wall seconds: $((SECONDS-start))" | tee -a "$GITHUB_STEP_SUMMARY"
+          node qa/test-audit/suite-compression.mjs verify | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validate candidate with the normal gates
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run verify:complexity
+          npm run test:smells
+          npm run test:fast -- --maxWorkers=4
+          npm run test:ai:matrix
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: compression-patch
+          path: |
+            qa/results/suite-compression/candidate.patch
+            qa/results/suite-compression/plan.json
+            qa/results/suite-compression/verification.json
+            qa/results/suite-compression/baseline.json
+            qa/results/suite-compression/candidate.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: compression-traces
+          path: |
+            qa/results/suite-compression/baseline-traces/
+            qa/results/suite-compression/traces/
+          if-no-files-found: warn
+
+  fault-portfolio:
+    needs: compress
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.compress.outputs.matrix) }}
+    env:
+      BASELINE_SUITE: frontend
+      BASELINE_SOURCES: '["${{ matrix.source }}"]'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-patch
+          path: qa/results/suite-compression
+      - run: npm ci
+      - run: npm run test:audit:install
+      - name: Compare baseline and candidate faults
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa/results/compression-mutants
+          for phase in baseline candidate; do
+            if [[ "$phase" == candidate ]]; then
+              git apply --check qa/results/suite-compression/candidate.patch
+              git apply qa/results/suite-compression/candidate.patch
+            fi
+            git diff --exit-code -- src apps
+            rm -rf qa/results/test-baseline
+            node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+            node qa/test-audit/summarize-scope.mjs
+            cp qa/results/test-baseline/scope.json "qa/results/compression-mutants/$phase.json"
+          done
+          node qa/test-audit/verify-compression-mutants.mjs qa/results/compression-mutants/baseline.json qa/results/compression-mutants/candidate.json qa/results/suite-compression/plan.json qa/results/compression-mutants/comparison.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: compression-mutants-${{ strategy.job-index }}
+          path: qa/results/compression-mutants/
+          if-no-files-found: error
+
+  publish-candidate:
+    needs: [compress, fault-portfolio]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-patch
+          path: qa/results/suite-compression
+      - name: Push test-only candidate for human review
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --check qa/results/suite-compression/candidate.patch
+          git apply qa/results/suite-compression/candidate.patch
+          git diff --check
+          git diff --name-only | while IFS= read -r file; do
+            [[ "$file" == tests/*.test.ts ]] || { echo "Unexpected change: $file"; exit 1; }
+          done
+          git add -- tests
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Experiment: compressed test candidate requiring contract review"
+          git push origin "HEAD:refs/heads/audit/compression-candidate-${GITHUB_RUN_ID}"
+          echo "Candidate branch: audit/compression-candidate-${GITHUB_RUN_ID} (NOT approved for merge)" | tee -a "$GITHUB_STEP_SUMMARY"
