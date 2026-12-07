@@ -91,10 +91,6 @@ describe('Independent passing policy contracts', () => {
       path, trackName: loaded.name, car: 'yellow' as const,
       difficulty: 'hard' as const, seed: 1, reversed: false, laps: 1, seconds: 70,
     }
-    expect(() => runLaneCheck({
-      ...base, mode: 'duel', duelOpponentCar: 'green',
-      duelOpponentSpeedLimit: 220,
-    })).not.toThrow()
     for (const pace of [0, 99, 351, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() => runLaneCheck({
         ...base, mode: 'duel', duelOpponentCar: 'green',

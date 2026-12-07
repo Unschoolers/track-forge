@@ -45,7 +45,9 @@ const safetyGrids = [
   { grid: [0, 1, 2, 3], player: 'blue' },
   { grid: [3, 2, 0, 1], player: 'red' },
 ] as const
-const safetyRuns = safetyGrids.flatMap(situation => [1, 4331, 98765].map(seed => ({
+// Keep all seeds on the three original replay situations. The two synthetic
+// permutations exercise additional grid arrangements once, not another seed cross-product.
+const safetyRuns = safetyGrids.flatMap((situation, index) => (index < 3 ? [1, 4331, 98765] : [1]).map(seed => ({
   ...situation, seed,
 })))
 

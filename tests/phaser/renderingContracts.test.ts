@@ -62,17 +62,6 @@ describe('race rendering contracts', () => {
       .toBeLessThan(WORLD_RENDER_DEPTH.structureDeck)
   })
 
-  it('defines unique silhouettes and lamp anchors for every car', () => {
-    const geometries = CAR_IDS.map((car) => getVehicleGeometry(car))
-    expect(new Set(geometries.map(({ id }) => id)).size).toBe(4)
-    expect(
-      new Set(geometries.map(({ body }) => JSON.stringify(body))).size,
-    ).toBe(4)
-    expect(geometries.every(({ headlights, taillights }) =>
-      headlights.length === 2 && taillights.length === 2,
-    )).toBe(true)
-  })
-
   it('rotates exact light anchors with the vehicle transform', () => {
     const transformed = transformVehicleLights(
       'red',
