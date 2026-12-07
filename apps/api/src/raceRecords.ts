@@ -1,7 +1,8 @@
 import { HttpError } from './http.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
-import type { VerifiedGhostCertificate, VerifiedGhostSigner } from './verifiedGhostCertificate.js'
+import { verifyGhostCertificate, type VerifiedGhostCertificate, type VerifiedGhostSigner } from './verifiedGhostCertificate.js'
+import type { KeyObject } from 'node:crypto'
 
 export const MAX_GHOST_BYTES = 1_000_000
 const MAX_GHOST_FRAMES = 3000
@@ -122,6 +123,16 @@ export class RankedRecords {
     return this.commitAuthorized(race, now, () => requireOwnedRevision(this.tracks, race.userId, race.category.trackId, race.category.revision))
   }
 
+  /** Owned-track proof, using the same signed best storage and validation as
+   * public competition. Account deletion is rechecked by the supplied fence. */
+  async commitOwnedVerified(race: VerifiedRace & { readonly proofHash: string }, now: number,
+    fence: () => Promise<void>, signer: VerifiedGhostSigner) {
+    return this.commitPublic(race, now, async () => {
+      await fence()
+      await requireOwnedRevision(this.tracks, race.userId, race.category.trackId, race.category.revision)
+    }, signer)
+  }
+
   /** Internal only. Public authorization must recheck the exact published
    * revision, account deletion and moderation at each commit attempt. */
   async commitPublic(race: VerifiedRace & { readonly proofHash: string }, now: number,
@@ -184,7 +195,20 @@ export class RankedRecords {
     return rows.map(row => publicRecord(row, userId))
   }
 
+  /** The current certified best, never an unsigned local ghost or an arbitrary
+   * client-provided frame sequence. Callers must also enforce their own purpose
+   * (publication, challenge or other authorization) at the point of use. */
+  async certifiedGhost(userId: string, trackId: string, revision: string, leaderboardId: string, trustedKey: KeyObject) {
+    const { record, content } = await this.ownedGhost(userId, trackId, revision, leaderboardId)
+    if (!verifyGhostCertificate(record, content, trustedKey)) throw new HttpError(409, 'A server-verified ghost is required.')
+    return { record, content }
+  }
+
   async ghost(userId: string, trackId: string, revision: string, leaderboardId: string): Promise<string> {
+    return (await this.ownedGhost(userId, trackId, revision, leaderboardId)).content
+  }
+
+  private async ownedGhost(userId: string, trackId: string, revision: string, leaderboardId: string) {
     if (!isDigest(leaderboardId)) throw new HttpError(404, 'Ghost not found.')
     await requireOwnedRevision(this.tracks, userId, trackId, revision)
     const row = await this.records.read(leaderboardId, recordId(userId))
@@ -194,6 +218,6 @@ export class RankedRecords {
     if (content === null || digest(content) !== row.ghostDigest || Buffer.byteLength(content, 'utf8') !== row.ghostBytes) {
       throw new Error('Verified ghost is missing or corrupted.')
     }
-    return content
+    return { record: row, content }
   }
 }

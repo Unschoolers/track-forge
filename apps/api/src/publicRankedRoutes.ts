@@ -6,9 +6,11 @@ import { isDigest } from './trackBackup.js'
 import { MAX_REPLAY_BYTES } from './replayContract.js'
 import { isCarId } from '../../../src/domain/carId.js'
 import { publicRankedRace } from './publicRankedRaceFactory.js'
+import { ownedTrackRace } from './ownedTrackRaceFactory.js'
 import { rankedAdmission } from './rankedAdmission.js'
 
 type Action = 'issue' | 'submit'
+type Scope = 'public' | 'owned'
 
 /** Explicit rollout gate: ordinary cloud availability does not authorize ranked
  * competition. Do not set the ranked switch until the parity/load gates pass. */
@@ -57,25 +59,28 @@ function issueRequest(raw: string) {
   return { trackId: input.trackId, revision: input.revision, car: input.car }
 }
 
-export function rankedSubmissionHandler(action: Action) {
+export function rankedSubmissionHandler(action: Action, scope: Scope = 'public') {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
     try {
       origin = allowedOrigin(request)
       if (request.method === 'OPTIONS') return response(204, undefined, origin)
-      if (!rankedSubmissionEnabled()) throw new HttpError(503, 'Ranked racing is not available.')
+      if (process.env.TRACKFORGE_ENABLED !== 'true' || (scope === 'public' && !rankedSubmissionEnabled())) {
+        throw new HttpError(503, 'Race verification is not available.')
+      }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
       return await rankedAdmission.run(async () => {
         const config = getConfig()
         const owner = await gameUser(request, config.googleClientId)
+        const factory = scope === 'owned' ? ownedTrackRace : publicRankedRace
         if (action === 'issue') {
           const input = issueRequest(await readRankedBody(request, 512))
-          return response(201, await publicRankedRace(config).issue(owner, input.trackId, input.revision, input.car), origin)
+          return response(201, await factory(config).issue(owner, input.trackId, input.revision, input.car), origin)
         }
         const sessionId = request.params.sessionId ?? ''
         if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(sessionId)) throw new HttpError(400, 'Invalid race session.')
         const raw = await readRankedBody(request, MAX_REPLAY_BYTES)
-        return response(200, await publicRankedRace(config).submit(owner, sessionId, raw), origin)
+        return response(200, await factory(config).submit(owner, sessionId, raw), origin)
       })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
@@ -89,3 +94,8 @@ app.http('trackForgeRankedIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'an
   route: 'trackforge/ranked/sessions', handler: rankedSubmissionHandler('issue') })
 app.http('trackForgeRankedSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
   route: 'trackforge/ranked/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit') })
+
+app.http('trackForgeOwnedGhostIssue', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/ghost-verification/sessions', handler: rankedSubmissionHandler('issue', 'owned') })
+app.http('trackForgeOwnedGhostSubmit', { methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
+  route: 'trackforge/ghost-verification/sessions/{sessionId}/proof', handler: rankedSubmissionHandler('submit', 'owned') })
