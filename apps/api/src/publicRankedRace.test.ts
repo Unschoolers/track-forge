@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { PublicRankedRace } from './publicRankedRace.js'
 import { RaceProofSessions, type RaceProofLedger, type RaceProofLedgerStore } from './raceProofLedger.js'
 import { ReplayProofRejected } from './replayErrors.js'
-import type { RaceProofSession } from './replayVerification.js'
+import { decodeRaceProof, raceProofHash, type RaceProofSession } from './replayVerification.js'
 import type { ReplayWorkerRequest, VerifiedProof } from './replayWorker.js'
 import { digest } from './trackBackup.js'
 import { leaderboardIdentity } from './rankedIdentity.js'
@@ -22,7 +22,7 @@ function verified(request: ReplayWorkerRequest): VerifiedProof {
     sessionId: request.session.sessionId, userId: request.userId, finishedAt: request.receivedAt,
     category: { trackId, revision, physicsVersion: session.physicsVersion, car: 'blue', laps: 1,
       mode: 'time-trial', difficulty: 'normal', build: 'stock', routeKind: 'point-to-point', direction: 'forward' },
-    timeMicros: 2_000_000, proofHash: digest('proof'),
+    timeMicros: 2_000_000, proofHash: raceProofHash(request.session, decodeRaceProof(request.session.sessionId, request.raw).controls),
     frames: [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
       { t: 2, x: 100, y: 0, angle: 0, z: 0, structureRunId: null }],
   }
@@ -100,4 +100,30 @@ it('closes a definitively rejected proof but leaves infrastructure failures retr
   setTime(started + 124_000)
   await expect(service.submit('111', session.sessionId, raw)).rejects.toMatchObject({ status: 409 })
   expect(commit).not.toHaveBeenCalled()
+})
+
+it('rejects a worker result bound to different driving inputs before committing a record', async () => {
+  const { service, verify, commit, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  verify.mockImplementationOnce(async request => ({
+    ...verified(request),
+    proofHash: raceProofHash(request.session, [[120, 0.5, 1, 0, 0]]),
+  }))
+  await expect(service.submit('111', session.sessionId, raw)).rejects.toThrow('persisted session')
+  expect(commit).not.toHaveBeenCalled()
+})
+
+it('accepts equivalent run-length segmentation at the worker boundary', async () => {
+  const { service, verify, commit, setTime } = fixture()
+  await service.issue('111', trackId, revision, 'blue')
+  setTime(started + 3000)
+  verify.mockImplementationOnce(async request => ({
+    ...verified(request),
+    proofHash: raceProofHash(request.session, [[120, 0, 1, 0, 0]]),
+  }))
+  const segmented = JSON.stringify({ version: 1, sessionId: session.sessionId,
+    controls: [[60, 0, 1, 0, 0], [60, 0, 1, 0, 0]] })
+  await expect(service.submit('111', session.sessionId, segmented)).resolves.toMatchObject({ timeMicros: 2_000_000 })
+  expect(commit).toHaveBeenCalledTimes(1)
 })

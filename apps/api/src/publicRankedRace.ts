@@ -2,7 +2,7 @@ import { isCarId, type CarId } from '../../../src/domain/carId.js'
 import { HttpError } from './http.js'
 import { isDigest } from './trackBackup.js'
 import { leaderboardIdentity } from './rankedIdentity.js'
-import { createRaceProofSession, type RaceProofSession } from './replayVerification.js'
+import { createRaceProofSession, decodeRaceProof, raceProofHash, type RaceProofSession } from './replayVerification.js'
 import { ReplayProofRejected } from './replayErrors.js'
 import type { RaceProofSessions, RaceProofReceipt } from './raceProofLedger.js'
 import type { VerifiedProof, ReplayWorkerPool } from './replayWorker.js'
@@ -45,7 +45,8 @@ export class PublicRankedRace {
       await sessions.finish(userId, sessionId, claim.leaseId, now(), 'rejected')
       throw new HttpError(400, 'Race proof rejected: ' + error.message)
     }
-    requireMatchingProof(result, session, claim.receivedAt)
+    const expectedProofHash = raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls)
+    requireMatchingProof(result, session, claim.receivedAt, expectedProofHash)
     await sessions.requireActive(userId, sessionId, claim.leaseId, now())
     await commit(result, now())
     const receipt = { leaderboardId: leaderboardIdentity(result.category), timeMicros: result.timeMicros }
@@ -54,9 +55,9 @@ export class PublicRankedRace {
   }
 }
 
-function requireMatchingProof(result: VerifiedProof, session: RaceProofSession, receivedAt: number): void {
+function requireMatchingProof(result: VerifiedProof, session: RaceProofSession, receivedAt: number, expectedProofHash: string): void {
   const category = result.category
-  if (result.userId !== session.userId || result.sessionId !== session.sessionId ||
+  if (result.proofHash !== expectedProofHash || result.userId !== session.userId || result.sessionId !== session.sessionId ||
       result.finishedAt !== receivedAt || category.trackId !== session.trackId ||
       category.revision !== session.revision || category.physicsVersion !== session.physicsVersion ||
       category.car !== session.setup.car || category.laps !== session.setup.laps ||
