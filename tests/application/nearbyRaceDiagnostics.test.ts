@@ -76,3 +76,29 @@ describe('NearbyRaceDiagnostics', () => {
     expect(diagnostics.report(counters)).toMatchObject({ timeline: [], lastFailure: null })
   })
 })
+
+
+it('keeps the last five actual rounds when the lobby selects a different track', () => {
+  const { diagnostics, change, track, tick } = setup()
+  for (let round = 0; round < 6; round++) {
+    change({ phase: 'racing', round })
+    tick(100)
+    diagnostics.recordPose(1, round + 1, true, 100 + (round + 1) * 100)
+    diagnostics.archiveRound(() => ({ ...counters, poseCounts: { ...counters.poseCounts, received: round + 1 },
+      synchronization: { simulationDriftMs: 5 }, performance: { frameCount: 12 } }))
+    diagnostics.archiveRound(() => { throw new Error('duplicate capture') })
+    diagnostics.finishRound()
+    change({ phase: 'lobby', round: round + 1 })
+  }
+  const report = diagnostics.report(counters)
+  expect(report).toMatchObject({
+    phase: 'lobby', poseCounts: { received: 6 }, synchronization: { simulationDriftMs: 5 },
+    performance: { frameCount: 12 }, race: { round: 5, track: { id: track.id }, players: [{ slot: 0 }, { slot: 1, receive: { pose: { accepted: 1 } } }] },
+  })
+  const rounds = report.completedRounds as { race: { round: number } }[]
+  expect(rounds.map(item => item.race.round)).toEqual([1, 2, 3, 4, 5])
+  diagnostics.finishRoom()
+  expect(diagnostics.report(counters).completedRounds).toEqual(rounds)
+  change({ phase: 'racing', round: 6 })
+  expect(diagnostics.report(counters).race).toMatchObject({ round: 6, players: [{ slot: 0 }, { slot: 1, receive: { pose: { accepted: 0 } } }] })
+})
