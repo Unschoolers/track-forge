@@ -90,8 +90,29 @@ describe('rival tendencies', () => {
     expect(step(initial, { aiProfileOverrides: profileOverride }).ai?.steer).not.toBe(baseline.ai?.steer)
     expect(step(initial)).toEqual(baseline)
     expect(step(red, { aiProfileOverrides: profileOverride })).toEqual(step(red))
-    expect(step(red, { aiPassingPolicyOverrides: { red: CAR_PASSING_POLICIES.red } })).toEqual(step(red))
-    expect(step(initial, { aiPassingPolicyOverrides: { red: { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 } } })).toEqual(baseline)
+    // Exercise a stalled pass directly, not a race that might never reach it.
+    const human = race.vehicles[0]
+    const point = path.points[30]
+    if (!human || !point) throw new Error('Missing passing fixture')
+    const aheadIndex = path.points.findIndex(sample => sample.distance >= point.distance + 80)
+    if (aheadIndex < 0) throw new Error('Missing forward traffic fixture')
+    const target = onPath(human, path, aheadIndex, 0, 20)
+    const passing = {
+      ...onPath(red, path, 30, 24, 100),
+      ai: { ...createAiDriverState(0), phase: 'passing' as const, passLane: 24, targetLane: 24,
+        holdRemaining: 0, clearTime: 0.22, passTargetId: target.id, passElapsed: 5 },
+    }
+    const redPolicy = { red: { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 } }
+    const stepPassing = (vehicle: RaceVehicle, overrides?: RaceState['aiPassingPolicyOverrides']) =>
+      advanceVehicle(vehicle, { ...race, vehicles: [vehicle, target], ...(overrides ? { aiPassingPolicyOverrides: overrides } : {}) },
+        undefined, 0.1, { next: () => 0.5 }, undefined)
+    const defaultPass = stepPassing(passing)
+    expect(defaultPass.ai?.phase).toBe('passing')
+    expect(stepPassing(passing, { red: CAR_PASSING_POLICIES.red })).toEqual(defaultPass)
+    expect(stepPassing(passing, redPolicy).ai?.phase).toBe('rejoin')
+    const yellow = { ...passing, car: 'yellow' as const }
+    expect(stepPassing(yellow, redPolicy)).toEqual(stepPassing(yellow))
+    expect(stepPassing(passing)).toEqual(defaultPass)
     expect(CAR_DRIVING_PROFILES).toEqual(defaults)
     expect(CAR_PASSING_POLICIES).toEqual(policies)
   })
