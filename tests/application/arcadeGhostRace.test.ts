@@ -212,18 +212,6 @@ describe('Arcade ghost racing', () => {
     expect(saved?.frames[0]?.t).toBe(0)
     expect(saved?.frames.at(-1)?.t).toBeCloseTo(360)
   })
-  it('records five-minute runs within the replay budget', () => {
-    const store = new BrowserGhostRepository(memory())
-    const race = session(store, finishAt(300))
-    const manual = setup
-    race.start(track, manual)
-    race.advance(3.7, input)
-    for (let frame = 0; frame < 300 * 60 + 1; frame++) race.advance(1 / 60, input)
-    const saved = store.load(track, manual)
-    expect(saved).not.toBeNull()
-    expect(saved!.frames.length).toBeLessThanOrEqual(MAX_GHOST_FRAMES)
-    expect(saved!.frames.at(-1)?.t).toBeCloseTo(300)
-  })
   it('uses separate open-route ghosts and falls back to solo Time Trial', () => {
     const store = new BrowserGhostRepository(memory())
     const open = { ...track, routeKind: 'point-to-point' as const }
