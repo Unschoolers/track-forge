@@ -4,27 +4,7 @@ import { CUP_RANKING, cupPerformanceScore, CUP_DIFFICULTIES, weeklyCup, weeklyCu
 import type { CloudProgressPort, CupBoardContext } from '@/application/progression/cloudProgress'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
-import { racerPortrait } from '@/presentation/racerArtwork'
-
-function leaderboardAvatar(entry: CupBoardEntry): HTMLElement {
-  const initial = Array.from(entry.name.trim())[0]?.toLocaleUpperCase() ?? '?'
-  const avatar = element('span', 'cup-leaderboard-avatar', initial)
-  avatar.setAttribute('aria-hidden', 'true')
-  if (entry.avatar) {
-    const image = element('img', 'cup-leaderboard-portrait')
-    image.alt = ''
-    image.loading = 'lazy'
-    image.decoding = 'async'
-    avatar.dataset.rarity = entry.avatar.rarity
-    image.addEventListener('error', () => {
-      delete avatar.dataset.rarity
-      avatar.textContent = initial
-    }, { once: true })
-    avatar.replaceChildren(image)
-    image.src = racerPortrait(entry.avatar.car, entry.avatar.rarity)
-  }
-  return avatar
-}
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
 
 function rankedEntries(result: CupLeaderboard) {
   let rank = 0
@@ -295,7 +275,7 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       const metrics = element('span', 'cup-lineup-count')
       metrics.append(element('span', 'cup-racer-score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score'),
         element('span', 'cup-racer-time', ' · ' + formatRaceTime(entry.timeMs / 1000)))
-      row.append(leaderboardAvatar(entry), identity, metrics)
+      row.append(createRacerPortrait(entry.name, entry.avatar), identity, metrics)
       if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
         // Dense standings: use a painted control, with one glass surface for the opened actions.
         const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
