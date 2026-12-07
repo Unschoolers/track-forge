@@ -258,20 +258,33 @@
   border-color: rgb(219 234 254 / 14%);
 }
 
-/* Initials are leaderboard artwork, not an additional glass surface. */
+/* Static portraits and initials are artwork, not additional optical surfaces. */
 #app .cup-leaderboard .cup-leaderboard-avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 2rem;
-  width: 2rem;
-  height: 2rem;
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  overflow: hidden;
   border-radius: 50%;
   background: #31475d;
   color: #f5f8fc;
   font: 700 .85rem/1 var(--menu-control-font);
 }
-#app .cup-leaderboard .cup-track-name { min-width: 0; overflow-wrap: anywhere; }
-#app .cup-leaderboard .cup-lineup-count { text-align: right; }
+#app .cup-leaderboard .cup-leaderboard-portrait {
+  display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 22%;
+}
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Legendary"] { border: 2px solid #ffc76a; }
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Super Rare"] { border: 2px solid #d2a3ff; }
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Rare"] { border: 2px solid #75b8ff; }
+#app .cup-leaderboard .cup-track-row { gap: .45rem; }
+#app .cup-leaderboard .cup-track-name { flex: 1 1 0; min-width: 0; }
+#app .cup-leaderboard .cup-racer-name {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#app .cup-leaderboard .cup-racer-car { display: block; color: var(--cup-muted); font-size: .72rem; }
+#app .cup-leaderboard .cup-lineup-count { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+#app .cup-leaderboard :is(.cup-racer-score, .cup-racer-time) { display: block; white-space: nowrap; font-size: .74rem; }
 
 /* Dense rows keep a painted overflow action; the open report form is one shared surface. */
 #app .cup-leaderboard .track-mini-button[data-action="cup-moderate-entry"] {
