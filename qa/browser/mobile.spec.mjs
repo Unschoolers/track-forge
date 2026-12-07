@@ -97,7 +97,9 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
     const browserErrors = []
     page.on('pageerror', error => browserErrors.push(error.message))
     await launch(page)
-    await enterRace(page)
+    // This test exercises live driving and native touch, not countdown timing.
+    // Use the existing deterministic countdown advance to preserve the touch budget.
+    await enterRace(page, { fastCountdown: true })
     const originalViewport = page.viewportSize()
     const minimap = page.locator('.race-minimap')
     for (const [width, height] of [[360, 780], [780, 360]]) {
