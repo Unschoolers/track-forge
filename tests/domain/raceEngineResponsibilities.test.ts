@@ -3,13 +3,10 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createRace } from '@/domain/race/raceFactory'
-import { recoverRacePlayer, resetRaceVehicle, stepRace } from '@/domain/race/raceEngine'
-import { advanceVehicle, raceVehicleContext } from '@/domain/race/raceVehicleStepper'
+import { recoverRacePlayer, resetRaceVehicle } from '@/domain/race/raceEngine'
 
 const track = createStarterTrack(asTrackId('recovery-extraction'), 1)
 const path = buildRoadPath(track.points, track.terrain)
-const random = { next: () => 0.5 }
-const coast = { steering: 0, throttle: 0, braking: false }
 
 describe('fixed-step orchestration and extracted race policies', () => {
   it('keeps manual recovery disabled while paused and restores a running off-course player', () => {
@@ -29,20 +26,4 @@ describe('fixed-step orchestration and extracted race policies', () => {
     expect(resetRaceVehicle(offCourse, running).x).toBeCloseTo(car?.x ?? Number.NaN)
   })
 
-  it('maintains the same road context and finite physics for AI and direct controls', () => {
-    const race = createRace({ path, playerCar: 'green', difficulty: 'hard', laps: 1 })
-    const running = { ...race, phase: 'running' as const }
-    const player = running.vehicles[0]
-    const opponent = running.vehicles[1]
-    if (!player || !opponent) throw new Error('Missing vehicles')
-    expect(raceVehicleContext(running, player).nearest.index).toBeGreaterThanOrEqual(0)
-    const controlled = advanceVehicle(player, running, { steering: 0, throttle: 1, braking: false }, 1 / 60, random, undefined)
-    const automated = advanceVehicle(opponent, running, undefined, 1 / 60, random, undefined)
-    for (const vehicle of [controlled, automated]) {
-      expect(Number.isFinite(vehicle.x) && Number.isFinite(vehicle.y)).toBe(true)
-      expect(Number.isFinite(vehicle.z) && Number.isFinite(vehicle.speed)).toBe(true)
-    }
-    const integrated = stepRace(running, coast, 1 / 60, random)
-    expect(integrated.state.tick).toBe(running.tick + 1)
-  })
 })

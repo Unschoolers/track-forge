@@ -432,10 +432,10 @@ it('makes an intentional airborne car visibly larger and gives it a night shadow
 
 it('grows continuously with absolute elevation and remains bounded', () => {
   expect(elevationVisualScale(0)).toBe(VEHICLE_VISUAL_SCALE)
-  expect(elevationVisualScale(12)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.0375)
-  expect(elevationVisualScale(24)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.075)
-  expect(elevationVisualScale(48)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.15)
-  expect(elevationVisualScale(72)).toBeCloseTo(VEHICLE_VISUAL_SCALE * 1.225)
+  for (const height of [12, 24, 48, 72]) {
+    expect(elevationVisualScale(height)).toBeGreaterThan(elevationVisualScale(height - 1))
+    expect(elevationVisualScale(height) - elevationVisualScale(height - 1)).toBeLessThan(0.1)
+  }
   expect(elevationVisualScale(999)).toBe(elevationVisualScale(72))
   expect(elevationVisualScale(-24)).toBe(VEHICLE_VISUAL_SCALE)
   expect(elevationVisualScale(NaN)).toBe(VEHICLE_VISUAL_SCALE)

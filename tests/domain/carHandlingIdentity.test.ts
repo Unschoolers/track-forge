@@ -78,8 +78,8 @@ function travel(
   return vehicle
 }
 
-function stoppingDistance(car: CarId, surface: Surface = 'street'): number {
-  let vehicle = makeVehicle(car, 170, 0, surface)
+function stoppingDistance(car: CarId, surface: Surface = 'street', initialSpeed = 170): number {
+  let vehicle = makeVehicle(car, initialSpeed, 0, surface)
   const road = context(surface)
   const heading = road.tangent
   const start = { x: vehicle.x, y: vehicle.y }
@@ -130,7 +130,7 @@ describe('creator Turn test fixture', () => {
 })
 
 describe('Car handling personalities', () => {
-  it('makes Yellow stop shortest on road, with meaningful advantages over Green and Blue', () => {
+  it('makes Yellow stop shortest among the non-racing cars, with meaningful advantages over Green and Blue', () => {
     const yellow = stoppingDistance('yellow')
     const green = stoppingDistance('green')
     const blue = stoppingDistance('blue')
@@ -143,6 +143,9 @@ describe('Car handling personalities', () => {
     const red = stoppingDistance('red')
     expect(red).toBeLessThan(stoppingDistance('blue') * 0.97)
     expect(red).toBeLessThan(stoppingDistance('yellow') * 0.85)
+    const fasterYellow = stoppingDistance('yellow', 'street', 180)
+    expect(stoppingDistance('red', 'street', 180)).toBeLessThan(fasterYellow)
+    expect(fasterYellow).toBeLessThan(Math.min(stoppingDistance('blue', 'street', 180), stoppingDistance('green', 'street', 180)))
   })
 
   it('makes Yellow feel more planted than balanced Blue in the same paved corner', () => {

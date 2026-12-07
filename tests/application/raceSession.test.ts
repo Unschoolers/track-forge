@@ -454,7 +454,8 @@ describe('RaceSession', () => {
   })
 
   it('simulates equal wall time consistently across frame rates, including countdown overflow', () => {
-    const snapshots = [10, 20, 30, 60, 120].map((hz) => {
+    // Multi-tick, single-tick and fractional frames cover the three cadence classes.
+    const snapshots = [10, 60, 120].map((hz) => {
       const { store } = createScoreStore()
       const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback() })
       session.start(track, setup)

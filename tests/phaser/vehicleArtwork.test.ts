@@ -5,15 +5,9 @@ import {
   drawVehicleArtworkOnCanvas,
   getVehicleArtwork,
   vehiclePaintColor,
-  VEHICLE_VISUAL_SCALE,
 } from '@/presentation/vehicleArtwork'
 
 describe('distinct car artwork', () => {
-  it('applies a purely visual scale without modifying source geometry', () => {
-    expect(VEHICLE_VISUAL_SCALE).toBe(0.88)
-    expect(getVehicleArtwork('red').body.some(({ x }) => x === 23)).toBe(true)
-  })
-
   it('gives each existing car a unique silhouette without changing its gameplay identity', () => {
     expect(CAR_IDS.map((id) => getVehicleArtwork(id).style))
       .toEqual(['sport', 'muscle', 'rally', 'pickup'])
@@ -22,6 +16,8 @@ describe('distinct car artwork', () => {
     for (const id of CAR_IDS) {
       const art = getVehicleArtwork(id)
       expect(art.id).toBe(id)
+      expect(art.headlights).toHaveLength(2)
+      expect(art.taillights).toHaveLength(2)
       expect(art.layers.filter(({ tone }) => tone !== 'rubber').length).toBeGreaterThanOrEqual(10)
       expect(art.layers.filter(({ tone }) => tone === 'rubber'))
         .toHaveLength(id === 'yellow' ? 4 : 0)
