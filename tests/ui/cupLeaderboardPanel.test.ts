@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { CUP_RANKING } from '@/domain/race/cupLeaderboard'
-import { racerArtwork } from '@/presentation/racerArtwork'
+import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 
@@ -299,7 +299,8 @@ it('renders static earned portraits, preserves full long names and falls back on
     await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-leaderboard-avatar')).toHaveLength(2))
     const portraits = panel.element.querySelectorAll<HTMLElement>('.cup-leaderboard-avatar')
     const picture = portraits[0]?.querySelector('img')
-    expect(picture?.getAttribute('src')).toBe(racerArtwork('blue', 'Legendary'))
+    expect(picture?.getAttribute('src')).toBe(racerPortrait('blue', 'Legendary'))
+    expect(picture?.getAttribute('src')).not.toBe(racerArtwork('blue', 'Legendary'))
     expect(portraits[0]?.dataset.rarity).toBe('Legendary')
     expect(portraits[1]?.textContent).toBe('O')
     expect(panel.element.querySelector<HTMLElement>('.cup-track-name')?.title).toBe('1. ' + row.name + ' (You)')
@@ -309,4 +310,19 @@ it('renders static earned portraits, preserves full long names and falls back on
     expect(portraits[0]?.textContent).toBe('F')
     expect(portraits[0]?.dataset.rarity).toBeUndefined()
   } finally { panel.cleanup() }
+})
+
+
+it('uses a dedicated portrait for every car and both artwork variants', () => {
+  const urls = new Set<string>()
+  for (const car of ['blue', 'red', 'green', 'yellow'] as const) {
+    for (const rarity of ['Common', 'Legendary'] as const) {
+      const url = racerPortrait(car, rarity)
+      expect(url).not.toBe(racerArtwork(car, rarity))
+      urls.add(url)
+    }
+    expect(racerPortrait(car, 'Rare')).toBe(racerPortrait(car, 'Common'))
+    expect(racerPortrait(car, 'Super Rare')).toBe(racerPortrait(car, 'Common'))
+  }
+  expect(urls.size).toBe(8)
 })
