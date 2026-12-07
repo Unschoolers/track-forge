@@ -193,7 +193,11 @@ suite; API scopes run against the API Vitest suite. The separate AI matrix,
 browser tests, native tests and cross-suite shared-source coverage are not
 included in mutant attribution. The timing jobs independently measure the
 unchanged frontend fast suite, full AI matrix and API suite using their
-existing commands and worker settings. These are runner-specific timings,
+existing commands and worker settings. API timing and mutation jobs build the
+packaged verifier before running tests. Packaged integration tests execute the
+unmutated generated output, so their source-mutant detection is not measured;
+retain those contracts pending a dedicated packaged-code study. API timing
+excludes build time. These are runner-specific timings,
 not wall time summed across parallel jobs.
 
 The manifest inventories every tracked production TypeScript module under

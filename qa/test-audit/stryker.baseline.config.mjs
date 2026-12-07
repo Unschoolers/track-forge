@@ -15,7 +15,9 @@ execFileSync('git', ['ls-files', '--error-unmatch', '--', ...sources], { stdio: 
 export default {
   ...base,
   mutate: sources,
-  ignorePatterns: ['qa/test-audit/node_modules/**', 'qa/results/**'],
+  // API integration tests import generated verifier modules. Keep the built
+  // package in the sandbox; do not mutate the generated copies.
+  ignorePatterns: ['qa/test-audit/node_modules/**', 'qa/results/**', ...(suite === 'api' ? ['!apps/api/dist', '!apps/api/dist/**'] : [])],
   vitest: { ...base.vitest, configFile: 'qa/test-audit/vitest.baseline.config.mjs' },
   reporters: ['progress', 'clear-text', 'json'],
   jsonReporter: { fileName: 'qa/results/test-baseline/mutation.json' },
