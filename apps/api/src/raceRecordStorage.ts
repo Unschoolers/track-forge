@@ -7,6 +7,7 @@ import { MAX_GHOST_BYTES, RankedRecords, type RankedRecord, type RankedRecordSto
 import { HttpError } from './http.js'
 import { TrackMarketplace, cosmosTrackMarketplace } from './trackMarketplace.js'
 import { cosmosPublicContentSafety } from './publicContentSafety.js'
+import { configuredGhostSigner } from './verifiedGhostCertificate.js'
 
 export function cosmosRankedRecords(config: ApiConfig): RankedRecordStore {
   const container = cosmosContainer(config, 'records')
@@ -67,9 +68,9 @@ export async function requirePublicRaceRevision(config: ApiConfig, userId: strin
   return publication
 }
 
-export async function commitPublicVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace, now: number) {
+export async function commitPublicVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace & { readonly proofHash: string }, now: number) {
   if (!recordsEnabled()) throw new HttpError(404, 'Not found.')
   return rankedRecords(config).commitPublic(race, now, async () => {
     await requirePublicRaceRevision(config, race.userId, race.category.trackId, race.category.revision)
-  })
+  }, configuredGhostSigner())
 }

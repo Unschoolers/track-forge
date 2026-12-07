@@ -1,6 +1,7 @@
 import { HttpError } from './http.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
+import type { VerifiedGhostCertificate, VerifiedGhostSigner } from './verifiedGhostCertificate.js'
 
 export const MAX_GHOST_BYTES = 1_000_000
 const MAX_GHOST_FRAMES = 3000
@@ -39,6 +40,8 @@ export interface RankedRecord {
   readonly timeMicros: number
   readonly ghostDigest: string
   readonly ghostBytes: number
+  /** Older private preview rows may predate server certificates. */
+  readonly certificate?: VerifiedGhostCertificate
 }
 export type StoredRecord = RankedRecord & { readonly _etag: string }
 export interface RankedRecordStore {
@@ -121,14 +124,18 @@ export class RankedRecords {
 
   /** Internal only. Public authorization must recheck the exact published
    * revision, account deletion and moderation at each commit attempt. */
-  async commitPublic(race: VerifiedRace, now: number, authorize: () => Promise<void>) {
+  async commitPublic(race: VerifiedRace & { readonly proofHash: string }, now: number,
+    authorize: () => Promise<void>, signer: VerifiedGhostSigner) {
     if (race.category.mode !== 'time-trial' || race.category.difficulty !== 'normal' ||
         race.category.build !== 'stock' || race.category.laps > 5) throw new HttpError(400, 'Unsupported public ranked category.')
-    return this.commitAuthorized(race, now, authorize)
+    return this.commitAuthorized(race, now, authorize, record => signer.certify(record, race.proofHash))
   }
 
-  private async commitAuthorized(race: VerifiedRace, now: number, authorize: () => Promise<void>) {
-    const { record, content } = describeVerifiedRace(race, now)
+  private async commitAuthorized(race: VerifiedRace, now: number, authorize: () => Promise<void>,
+    certify?: (record: RankedRecord) => VerifiedGhostCertificate) {
+    const described = describeVerifiedRace(race, now)
+    const { content } = described
+    const record = certify ? { ...described.record, certificate: certify(described.record) } : described.record
     for (let attempt = 0; attempt < 5; attempt++) {
       await authorize()
       const previous = await this.records.read(record.leaderboardId, record.id)
@@ -137,7 +144,18 @@ export class RankedRecords {
         if (previous.userId !== race.userId) throw new Error('Ranked account mismatch.')
         if (previous.sessionId === record.sessionId) {
           if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
-              previous.finishedAt !== record.finishedAt) throw new HttpError(409, 'Verified race session reused with different facts.')
+              previous.finishedAt !== record.finishedAt ||
+              (previous.certificate && record.certificate && previous.certificate.proofHash !== record.certificate.proofHash)) {
+            throw new HttpError(409, 'Verified race session reused with different facts.')
+          }
+          // A pre-certificate record can be upgraded only by replaying the same
+          // authoritative session; a signing failure cannot promote an old row.
+          if (record.certificate && !previous.certificate) {
+            await this.ghosts.createOnly(ghostKey(record), content)
+            await authorize()
+            if (await this.records.replace(record, previous._etag)) return { improved: false, best: publicRecord(record, race.userId) }
+            continue
+          }
           // Retry can repair a missing ghost document; createOnly never replaces existing content.
           await this.ghosts.createOnly(ghostKey(previous), content)
           return { improved: false, best: publicRecord(previous, race.userId) }
