@@ -124,12 +124,23 @@ describe('lazy inbox projection and gift authorization', () => {
     await expect(claimInboxGift(config, '123', id, now)).rejects.toThrow('Gift no longer available')
     expect(changeProgressWithReceipt).not.toHaveBeenCalled()
   })
+  it('returns the newly committed gift receipt without deriving rewards from the wallet', async () => {
+    setup(true)
+    vi.mocked(liveAnnouncement).mockResolvedValue(broadcast)
+    const transaction = { id: 'paint:inbox:' + broadcastId, kind: 'paint-transaction' as const,
+      schemaVersion: 1 as const, economyVersion: 1 as const, sequence: 2, timestamp: now,
+      type: 'inbox-gift' as const, sourceId: 'inbox:' + broadcastId, delta: { silver: 1, blue: 1 } }
+    vi.mocked(changeProgressWithReceipt).mockResolvedValue({ progress: createProgress('123', now), transaction })
+    expect(await claimInboxGift(config, '123', id, now)).toEqual(transaction)
+    expect(changeProgressWithReceipt).toHaveBeenCalledOnce()
+  })
   it('does not execute a second inventory mutation when the durable receipt exists', async () => {
     setup(true)
     vi.mocked(readPaintTransaction).mockResolvedValue({ id: 'paint:inbox:' + broadcastId, kind: 'paint-transaction',
       schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: now, type: 'inbox-gift',
       sourceId: 'inbox:' + broadcastId, delta: { blue: 2 } })
-    await claimInboxGift(config, '123', id, now)
+    const committed = await claimInboxGift(config, '123', id, now)
+    expect(committed).toMatchObject({ type: 'inbox-gift', sourceId: 'inbox:' + broadcastId, delta: { blue: 2 } })
     expect(readPaintTransaction).toHaveBeenCalledWith(config, '123', 'paint:inbox:' + broadcastId)
     expect(changeProgressWithReceipt).not.toHaveBeenCalled()
   })
