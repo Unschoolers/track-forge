@@ -352,7 +352,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -364,7 +364,7 @@ jobs:
         run: npx playwright install chromium --only-shell
       - name: Simulate mobile gameplay
         run: |
-          node qa/browser/shard-list.mjs ${{ matrix.shard }} 4 /tmp/mobile-tests.txt
+          node qa/browser/shard-list.mjs ${{ matrix.shard }} 2 /tmp/mobile-tests.txt
           npm run qa:mobile -- --test-list=/tmp/mobile-tests.txt
       - uses: actions/upload-artifact@v7.0.2
         if: ${{ always() }}

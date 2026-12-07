@@ -116,6 +116,12 @@ Use narrow `vitest run` first, then relevant suite(s). Browser and lane suites a
 
 If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, raise thresholds, silently catch errors, or weaken an assertion solely to turn CI green. If a test is flaky, preserve evidence, isolate the nondeterminism, and explain the replacement oracle before removal.
 
+### Vitest worker isolation
+
+Keep the fast suite on Vitest's default process-isolated pool, with four workers in CI. The dedicated AI matrix remains separate. Do not globally disable isolation: UI, storage and adapter tests rely on independent mocks, DOM state and module state.
+
+The vmForks experiment (Frontend run 47741932322) took 76.66 seconds and timed out the player sensitivity matrix at its unchanged 5-second limit; the complete sensitivity test file took 12.87 seconds. Process-isolated baselines (runs 47739225218 and 47740921727) completed the fast suite in 50.21 and 49.93 seconds, with the sensitivity file taking 1.70 and 1.62 seconds. These are observed CI samples, not a controlled benchmark. Retain the proven pool rather than raising timeouts or reducing coverage. The two-shard Chromium change is independent.
+
 ## PR proof for a test refactor
 
 Include: affected contracts; removed/consolidated tests and preserved edge cases; exact commands and results; suite runtime comparison (same machine/runner); and remaining verification gaps. The unit of success is **regressions caught per maintenance minute and CI minute**, not a smaller green number. A refactor that retains or grows the unit suite while reducing expensive browser/integration runs can be an improvement.
