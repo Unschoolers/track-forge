@@ -7,7 +7,7 @@ import { createEditorState } from '@/domain/editor/editorState'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { captureTrackLibraryViewState, createTrackLibraryModal } from '@/ui/modals/trackLibraryModal'
+import { captureTrackLibraryViewState, createTrackLibraryModal, type TrackLibraryActions } from '@/ui/modals/trackLibraryModal'
 import {
   DomUiHost,
   type UiControllerPort,
@@ -27,6 +27,14 @@ const preferences: Preferences = {
   audioEnabled: true,
   hapticsEnabled: true,
   dynamicZoomEnabled: true,
+}
+
+function libraryActions(overrides: Partial<TrackLibraryActions> = {}) {
+  return {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+    ...overrides,
+  }
 }
 
 function state(
@@ -631,10 +639,7 @@ describe('modal application flows', () => {
 })
 
 it('routes race picker actions to the library callbacks and blocks unfinished or nearby actions', () => {
-  const actions = {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }
+  const actions = libraryActions()
   const geometry = new TrackGeometryService()
   const picker = createTrackLibraryModal(state({ type: 'track-library', purpose: 'race' }), actions, geometry)
   const button = (action: string) => {
@@ -670,10 +675,7 @@ it('routes race picker actions to the library callbacks and blocks unfinished or
 
 it('keeps workshop actions independent and shared originals read-only', () => {
   const shared = { ...ready, id: asTrackId('shared-track'), origin: 'imported' as const }
-  const actions = {
-    share: vi.fn(), publish: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }
+  const actions = libraryActions({ publish: vi.fn() })
   const workshop = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks: [ready, incomplete, shared],
   }, actions, new TrackGeometryService())
@@ -707,10 +709,7 @@ it('exposes only the unified Share action for personal tracks', () => {
   const share = vi.fn()
   const modal = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks: [seeded, personal],
-  }, {
-    share, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }, new TrackGeometryService())
+  }, libraryActions({ share }), new TrackGeometryService())
   expect(modal.querySelector('[data-action="share-system-starter-circuit"]')).toBeNull()
   expect(modal.querySelector('[data-action="delete-system-starter-circuit"]')).toBeNull()
   expect(modal.textContent).toContain('Track Forge')
@@ -725,10 +724,7 @@ it('exposes only the unified Share action for personal tracks', () => {
 
 it('filters built-in circuits independently and opens Discover only from ordinary race selection', () => {
   const discover = vi.fn()
-  const actions = {
-    share: vi.fn(), discover, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }
+  const actions = libraryActions({ discover })
   const library = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [ready] }
   const modal = createTrackLibraryModal(library, actions, new TrackGeometryService())
   modal.querySelector<HTMLButtonElement>('[data-action="library-discovery-toggle"]')?.click()
@@ -747,10 +743,7 @@ it('exposes contextual publication without embedding marketplace browsing in the
   const personal = { ...ready, origin: 'local' as const }
   const downloaded = { ...ready, id: asTrackId('downloaded'), origin: 'imported' as const }
   const publish = vi.fn()
-  const actions = {
-    share: vi.fn(), publish, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }
+  const actions = libraryActions({ publish })
   const library = { ...state({ type: 'track-library', purpose: 'edit' }), tracks: [personal, downloaded] }
   const edit = createTrackLibraryModal(library, actions, new TrackGeometryService())
   expect(edit.querySelector('[data-action="market-list"]')).toBeNull()
@@ -768,11 +761,7 @@ it('guides owned raceable tracks toward testing or managing publication without 
   const publish = vi.fn()
   const selectForRace = vi.fn()
   const selectForEdit = vi.fn()
-  const actions = {
-    share: vi.fn(), publish, importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit, selectForRace, toggleFavorite: vi.fn(), delete: vi.fn(),
-    ghostTime: (track: typeof ready) => track.id === timed.id ? 42 : undefined,
-  }
+  const actions = libraryActions({ publish, selectForEdit, selectForRace, ghostTime: (track: typeof ready) => track.id === timed.id ? 42 : undefined })
   const tracks = [untested, timed, coded, incomplete, shared, seeded]
   const modal = createTrackLibraryModal({ ...state({ type: 'track-library', purpose: 'edit' }), tracks }, actions, new TrackGeometryService())
   expect(modal.querySelector('.modal-title')?.textContent).toBe('Creator workshop')
@@ -798,10 +787,7 @@ it('searches verified short codes and filters own tracks by tags', () => {
   const other = { ...ready, id: asTrackId('other-track'), origin: 'local' as const, name: 'Other route' }
   const modal = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks: [tagged, other],
-  }, {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(), setTags: vi.fn(),
-  }, new TrackGeometryService())
+  }, libraryActions({ setTags: vi.fn() }), new TrackGeometryService())
 
   expect(modal.querySelector('.track-card-code')?.textContent).toBe('#AB12C')
   const disclosure = modal.querySelector<HTMLButtonElement>('[data-action="library-discovery-toggle"]')
@@ -836,10 +822,7 @@ it('stages at most three tag edits and saves them in one action', () => {
   const setTags = vi.fn()
   const modal = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks: [{ ...ready, origin: 'local' as const }],
-  }, {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(), setTags,
-  }, new TrackGeometryService())
+  }, libraryActions({ setTags }), new TrackGeometryService())
   modal.querySelector<HTMLElement>('.track-card-overflow summary')?.click()
   for (const tag of ['technical', 'bridges', 'jumps', 'drifting']) {
     modal.querySelector<HTMLButtonElement>(`[data-action="tag-ready-${tag}"]`)?.click()
@@ -859,10 +842,7 @@ it('renders 1,000 tracks in bounded pages and resets the page when search change
   }))
   const modal = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks,
-  }, {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }, new TrackGeometryService())
+  }, libraryActions(), new TrackGeometryService())
 
   expect(modal.querySelectorAll('.track-card')).toHaveLength(32)
   expect(modal.querySelector('.track-library-count')?.textContent).toContain('of 1000')
@@ -887,10 +867,7 @@ it('captures discovery filters and restores the selected page', () => {
   }))
   const modal = createTrackLibraryModal({
     ...state({ type: 'track-library', purpose: 'edit' }), tracks,
-  }, {
-    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
-    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
-  }, new TrackGeometryService(), { searchQuery: '', filter: 'all', scope: 'all', environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
+  }, libraryActions(), new TrackGeometryService(), { searchQuery: '', filter: 'all', scope: 'all', environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
 
   const captured = captureTrackLibraryViewState(modal)
   expect(captured).toMatchObject({ environment: 'grass', ghostDuration: 'all', tags: ['technical'], page: 1 })
