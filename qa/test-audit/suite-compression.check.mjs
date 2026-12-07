@@ -1,0 +1,31 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { select } from './suite-compression.mjs'
+
+function fixture(title, ranges, options = {}) {
+  return { file: 'tests/domain/example.test.ts', title, name: title, start: 0, end: 1,
+    ranges: new Set(ranges), oracles: new Set(['expect(result).toBe(true)']), eligible: true, ...options }
+}
+
+test('joint elimination never removes the last owner of a trace feature', () => {
+  const cases = [fixture('a', ['a', 'b']), fixture('b', ['a', 'b']), fixture('c', ['c'])]
+  const selected = select(cases, 100)
+  assert.equal(selected.length, 1)
+  assert.notEqual(selected[0].title, 'c')
+})
+
+test('unobserved and protected cases stay; a protected case may cover a duplicate', () => {
+  const cases = [fixture('protected', ['a'], { eligible: false }), fixture('duplicate', ['a']), fixture('unobserved', [])]
+  assert.deepEqual(select(cases, 100).map(test => test.title), ['duplicate'])
+})
+
+test('preserves coverage within every file, even when another file covers the same range', () => {
+  const cases = [fixture('a', ['a']), fixture('b', ['a'], { file: 'tests/domain/other.test.ts' })]
+  assert.deepEqual(select(cases, 100), [])
+})
+
+test('obeys the actual deletion cap and keeps at least one representative', () => {
+  const cases = Array.from({ length: 120 }, (_, i) => fixture('case-' + i, ['a']))
+  assert.equal(select(cases, 100).length, 100)
+  assert.equal(select(cases, Infinity).length, 119)
+})
