@@ -1,0 +1,104 @@
+name: Ghost recording overlap experiment
+
+on:
+  push:
+    branches: [audit/ghost-recording-overlap]
+    paths:
+      - 'tests/application/arcadeGhostRace.test.ts'
+      - 'qa/test-audit/compare-ghost-overlap.mjs'
+      - '.github/workflows/ghost-overlap-experiment.yml'
+
+permissions:
+  contents: read
+
+env:
+  EXPERIMENT_BASE: 721458405bf3c171989b89bdd2f37e1e965c5696
+  EXPERIMENT_TEST: tests/application/arcadeGhostRace.test.ts
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        source:
+          - src/application/race/ghostRecording.ts
+          - src/application/race/ghostReplay.ts
+          - src/infrastructure/storage/ghostRepository.ts
+          - src/application/race/raceSession.ts
+    env:
+      BASELINE_SUITE: frontend
+      BASELINE_SOURCES: '["${{ matrix.source }}"]'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:audit:install
+      - name: Compare the identical mutations before and after removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only "$EXPERIMENT_BASE" HEAD -- src apps)"
+          test "$(git diff --name-only "$EXPERIMENT_BASE" HEAD -- tests)" = "$EXPERIMENT_TEST"
+          mkdir -p qa/results/ghost-overlap
+          git restore --source="$EXPERIMENT_BASE" --worktree -- "$EXPERIMENT_TEST"
+          node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+          node qa/test-audit/summarize-scope.mjs
+          cp qa/results/test-baseline/scope.json qa/results/ghost-overlap/baseline.json
+          git restore --worktree -- "$EXPERIMENT_TEST"
+          rm -rf qa/results/test-baseline
+          node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+          node qa/test-audit/summarize-scope.mjs
+          cp qa/results/test-baseline/scope.json qa/results/ghost-overlap/candidate.json
+          node qa/test-audit/compare-ghost-overlap.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: ghost-overlap-${{ strategy.job-index }}
+          path: |
+            qa/results/ghost-overlap/
+            qa/results/test-baseline/
+          if-no-files-found: error
+
+  timing-and-smells:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:audit:install
+      - name: Compare focused integration runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa/results/ghost-overlap
+          git restore --source="$EXPERIMENT_BASE" --worktree -- "$EXPERIMENT_TEST"
+          for run in baseline-1 baseline-2 candidate-1 candidate-2; do
+            if [[ "$run" == candidate-1 ]]; then git restore --worktree -- "$EXPERIMENT_TEST"; fi
+            start=$SECONDS
+            report="$PWD/qa/results/ghost-overlap/$run.json"
+            npx vitest run "$EXPERIMENT_TEST" --maxWorkers=4 --reporter=json --outputFile="$report"
+            node qa/test-audit/summarize-timing.mjs "$report" "$run" "$((SECONDS - start))" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          npm run test:smells
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: ghost-overlap-timing
+          path: |
+            qa/results/ghost-overlap/
+            qa/results/test-audit/smells.json
+          if-no-files-found: error
