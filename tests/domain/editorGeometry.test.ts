@@ -159,6 +159,7 @@ describe('editor geometry', () => {
     expect(segment[0]?.id).toBe('start')
     expect(segment[1]?.id).toBe('end')
     expect(planPointInsertion([points[0]!, points[0]!], 0, { x: 0, y: 0 })).toBeNull()
+    expect(planPointInsertion([segment[0]!, { ...segment[0]!, id: 'duplicate' }], 0, { x: 10, y: 0 })).toBeNull()
   })
 
   it('snaps a closed loop and expands content around its bounds center', () => {
