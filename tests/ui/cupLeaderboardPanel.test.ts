@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { CUP_RANKING } from '@/domain/race/cupLeaderboard'
+import { racerArtwork } from '@/presentation/racerArtwork'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 
@@ -282,5 +283,30 @@ it('keeps the personal block list in a collapsed secondary section and still all
     await vi.waitFor(() => expect(unblock.disabled).toBe(false))
     unblock.click()
     await vi.waitFor(() => expect(unblockPublicCreator).toHaveBeenCalledWith(key))
+  } finally { panel.cleanup() }
+})
+
+
+it('renders static earned portraits, preserves full long names and falls back on image failure', async () => {
+  const row = { name: 'FreddieMercurycolossal42', car: 'yellow' as const, points: 30, timeMs: 80000, mine: true,
+    avatar: { car: 'blue' as const, rarity: 'Legendary' as const } }
+  const other = { name: 'Other', car: 'yellow' as const, points: 30, timeMs: 90000, mine: false }
+  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
+    ranking: CUP_RANKING, entries: [row, other], personalBest: row,
+  })) } as unknown as CloudProgressPort
+  const panel = createCupLeaderboardPanel(cloud, 'normal', 'classic-v1')
+  try {
+    await vi.waitFor(() => expect(panel.element.querySelectorAll('.cup-leaderboard-avatar')).toHaveLength(2))
+    const portraits = panel.element.querySelectorAll<HTMLElement>('.cup-leaderboard-avatar')
+    const picture = portraits[0]?.querySelector('img')
+    expect(picture?.getAttribute('src')).toBe(racerArtwork('blue', 'Legendary'))
+    expect(portraits[0]?.dataset.rarity).toBe('Legendary')
+    expect(portraits[1]?.textContent).toBe('O')
+    expect(panel.element.querySelector<HTMLElement>('.cup-track-name')?.title).toBe('1. ' + row.name + ' (You)')
+    expect(panel.element.querySelector('.cup-racer-name')?.textContent).toContain(row.name)
+    expect(panel.element.querySelector('.cup-racer-time')?.textContent).toContain('01:20.000')
+    picture?.dispatchEvent(new Event('error'))
+    expect(portraits[0]?.textContent).toBe('F')
+    expect(portraits[0]?.dataset.rarity).toBeUndefined()
   } finally { panel.cleanup() }
 })
