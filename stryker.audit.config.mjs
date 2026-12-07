@@ -16,6 +16,7 @@ export default {
   mutate: [source],
   testRunner: 'vitest',
   plugins: ['@stryker-mutator/vitest-runner'],
+  ignorePatterns: ['qa/test-audit/**', 'qa/results/**'],
   vitest: { configFile: 'vitest.audit.config.ts', related: false, pool: 'forks' },
   coverageAnalysis: 'perTest',
   disableBail: true,

@@ -145,8 +145,12 @@ The separate **Frontend coverage** workflow runs only on explicit dispatch. It i
 ### Test quality audit (diagnostic)
 
 Run `npm ci` then `npm run test:audit:install` to install the pinned optional
-audit tools without changing the product dependency lock. These tools are
-not part of required CI or the game bundle.
+audit tools into `qa/test-audit/node_modules`, without changing the product
+compiler, root node_modules or dependency lock. SonarJS and Stryker 10.1.1
+still need the classic TypeScript API (Stryker #6111); the isolated tool
+package pins TypeScript 5.9.3 while the game stays on TypeScript 7. The
+runner uses the project's Vitest installation. These tools are not part of
+required CI or the game bundle.
 
 - `npm run test:smells`: scan tracked frontend and API Vitest test/spec files
   with Vitest ESLint and SonarJS rules. Reports counts by rule, files and

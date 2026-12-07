@@ -7,7 +7,7 @@ import { ESLint } from 'eslint'
 import vitest from '@vitest/eslint-plugin'
 import sonarjs from 'eslint-plugin-sonarjs'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const reportDir = resolve(root, 'qa/results/test-audit')
 const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
   .split('\0').filter(path => /^(tests|apps)\/.*\.(test|spec)\.[cm]?[jt]sx?$/.test(path)).sort()
