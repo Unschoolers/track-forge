@@ -66,6 +66,28 @@ function raceAtCrossing(lane: number, reversed: boolean) {
 }
 
 describe('road branch continuity', () => {
+  it('preserves exact wrapped static geometry and does not retain frames across rebuilt paths', () => {
+    const count = path.points.length
+    for (const index of [0, count - 1, crossing.firstPathIndex, crossing.secondPathIndex]) {
+      const point = requireFixture(path.points[index])
+      const input = { x: point.x, y: point.y, z: path.roadSurface.at(index).height, pathIndex: index }
+      const first = getVehicleStepContext(path, input)
+      const before = requireFixture(path.points[(first.nearest.index - 3 + count) % count])
+      const after = requireFixture(path.points[(first.nearest.index + 3) % count])
+      const length = Math.max(0.001, Math.hypot(after.x - before.x, after.y - before.y))
+      expect(first.tangent).toEqual({ x: (after.x - before.x) / length, y: (after.y - before.y) / length })
+      expect(getVehicleStepContext(path, input).tangent).toBe(first.tangent)
+      expect(path.roadSurface.gradeAt(index - count)).toBe(path.roadSurface.at(index).grade)
+    }
+    const rebuilt = buildRoadPath(points, EMPTY_TERRAIN)
+    const point = requireFixture(path.points[0])
+    const input = { x: point.x, y: point.y, z: 0, pathIndex: 0 }
+    const first = getVehicleStepContext(path, input)
+    const second = getVehicleStepContext(rebuilt, input)
+    expect(second.tangent).toEqual(first.tangent)
+    expect(second.tangent).not.toBe(first.tangent)
+  })
+
   it('keeps an Arcade player on the followed arm of a narrow hairpin', () => {
     const hairpin = buildRoadPath([
       { x: 0, y: 0, surface: 'street' },

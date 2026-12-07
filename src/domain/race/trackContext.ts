@@ -47,6 +47,35 @@ function wrapped(path: RoadPath, index: number) {
   return path.points[Math.max(0, Math.min(count - 1, index))]
 }
 
+interface RoadFrame {
+  readonly tangent: Vector2
+  readonly normal: Vector2
+}
+
+// The road path is an immutable compiled snapshot. Rebuilt tracks get a new
+// identity; a weak key never extends the life of an evicted path.
+const roadFrames = new WeakMap<RoadPath, (RoadFrame | undefined)[]>()
+
+function staticRoadFrame(path: RoadPath, nearest: NearestPathPoint): RoadFrame {
+  let frames = roadFrames.get(path)
+  if (!frames) {
+    frames = new Array<RoadFrame | undefined>(path.points.length)
+    roadFrames.set(path, frames)
+  }
+  const cached = frames[nearest.index]
+  if (cached) return cached
+  const previous = wrapped(path, nearest.index - 3) ?? nearest.point
+  const next = wrapped(path, nearest.index + 3) ?? nearest.point
+  const length = Math.max(0.001, Math.hypot(next.x - previous.x, next.y - previous.y))
+  const tangent = Object.freeze({
+    x: (next.x - previous.x) / length,
+    y: (next.y - previous.y) / length,
+  })
+  const frame = Object.freeze({ tangent, normal: Object.freeze({ x: -tangent.y, y: tangent.x }) })
+  frames[nearest.index] = frame
+  return frame
+}
+
 function angleDifference(left: number, right: number): number {
   return wrapAngleRadians(left - right)
 }
@@ -326,13 +355,7 @@ export function getVehicleStepContext(
       safeAboveWater: false,
     }
   }
-  const previous = wrapped(path, nearest.index - 3) ?? nearest.point
-  const next = wrapped(path, nearest.index + 3) ?? nearest.point
-  const length = Math.max(0.001, Math.hypot(next.x - previous.x, next.y - previous.y))
-  const tangent = {
-    x: (next.x - previous.x) / length,
-    y: (next.y - previous.y) / length,
-  }
+  const { tangent, normal } = staticRoadFrame(path, nearest)
   roadSurface ??= path.roadSurface.at(nearest.index, vehicle)
   // A vehicle below a raised deck is supported by terrain (or by a lower
   // crossing arm found above), never by the overhead road.
@@ -354,7 +377,7 @@ export function getVehicleStepContext(
     onCurb,
     surface: onRoad ? nearest.point.surface : 'grass',
     tangent,
-    normal: { x: -tangent.y, y: tangent.x },
+    normal,
     surfaceHeight: onRoad ? roadSurface.height : roadSurface.terrainHeight,
     grade: onRoad ? roadSurface.grade : 0,
     structureRunId: onRoad ? roadSurface.structureRunId : null,
