@@ -72,3 +72,19 @@ it('discards a delayed issuance response after account sign-out', async () => {
   resolve(Response.json(session))
   await expect(pending).rejects.toThrow('Account changed')
 })
+
+it('keeps owned ghost tickets on the separate verification route and rejects cross-scope submission locally', async () => {
+  const { client, fetcher } = await fixture()
+  fetcher.mockResolvedValueOnce(Response.json(session))
+  const ticket = await client.issueOwnedGhostRace(request)
+  expect(ticket.scope).toBe('owned')
+  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/ghost-verification/sessions', expect.objectContaining({ method: 'POST' }))
+  const controls = [[120, 0, 1, 0, 0]] as const
+  const calls = fetcher.mock.calls.length
+  await expect(client.submitRankedRace(ticket, controls)).rejects.toThrow('scope changed')
+  expect(fetcher).toHaveBeenCalledTimes(calls)
+  fetcher.mockResolvedValueOnce(Response.json(receipt))
+  await expect(client.submitOwnedGhostRace(ticket, controls)).resolves.toEqual(receipt)
+  expect(fetcher).toHaveBeenLastCalledWith('https://game.example/api/trackforge/ghost-verification/sessions/' + session.sessionId + '/proof',
+    expect.objectContaining({ method: 'POST' }))
+})
