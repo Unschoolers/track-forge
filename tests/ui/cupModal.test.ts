@@ -4,7 +4,8 @@ import type { AppSnapshot } from '@/application/appState'
 import { createEditorState } from '@/domain/editor/editorState'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { createCup, createWeeklyCup, recordCupResult, advanceCup } from '@/application/race/circuitCup'
-import { createCupModal } from '@/ui/modals/cupModal'
+import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
+import { PODIUM_SETTLEMENT_GRACE_MS } from '@/domain/race/cupLeaderboard'
 
 const officialTrack = OFFICIAL_CIRCUITS[0]?.track
 if (!officialTrack) throw new Error('Missing official circuit for Cup UI test')
@@ -215,4 +216,52 @@ it('advertises the Vintage skin only during the special event', () => {
     expect(standard.querySelector('img[alt="Vintage 1920 vehicle skin"]')).toBeNull()
     expect(standard.textContent).toContain('Yellow only')
   } finally { vi.useRealTimers() }
+})
+
+
+describe('Weekly Cup settlement feedback', () => {
+  const close = Date.UTC(2026, 11, 7)
+  const ready = close + PODIUM_SETTLEMENT_GRACE_MS
+
+  it.each([undefined, 'weekly'] as const)('explains the grace period in the %s view and keeps the new event accessible', view => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(close)
+      const callbacks = { ...actions(), racerCards: vi.fn() }
+      const initial: AppSnapshot = { ...state([]), overlay: view ? { type: 'cup', view } : { type: 'cup' } }
+      const overlay = createCupModal(initial, callbacks, undefined, { account: { userId: '123', progress: null } })
+      const notice = overlay.querySelector('.cup-settlement-notice')
+      expect(notice?.textContent).toContain('Blue Cup ended')
+      expect(notice?.textContent).toContain('Finalizing results')
+      expect(notice?.textContent).toContain('Eligible published finishes')
+      expect(notice?.querySelector('button')).toBeNull()
+      expect(overlay.querySelector<HTMLButtonElement>(view ? '[data-action="start-weekly-cup"]' : '[data-action="cup-select-weekly"]')?.disabled).toBe(false)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('offers the existing card reconciliation action after the exact grace boundary, without promising an award', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const callbacks = { ...actions(), racerCards: vi.fn() }
+      vi.setSystemTime(ready - 1)
+      expect(createCupModal(state([]), callbacks).querySelector('.cup-settlement-notice')?.textContent).toContain('Finalizing results')
+      vi.setSystemTime(ready)
+      const overlay = createCupModal(state([]), callbacks)
+      const notice = overlay.querySelector('.cup-settlement-notice')
+      expect(notice?.textContent).toContain('If you published an eligible finish')
+      expect(notice?.textContent).not.toContain('Finalizing results')
+      notice?.querySelector<HTMLButtonElement>('[data-action="cup-check-settlement"]')?.click()
+      expect(callbacks.racerCards).toHaveBeenCalledOnce()
+      vi.setSystemTime(close + 24 * 60 * 60_000)
+      expect(createCupModal(state([]), callbacks).querySelector('.cup-settlement-notice')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('schedules only rollover, grace completion and notice expiry', () => {
+    expect(nextCupPresentationBoundary(close - 1)).toBe(close)
+    expect(nextCupPresentationBoundary(close)).toBe(ready)
+    expect(nextCupPresentationBoundary(ready - 1)).toBe(ready)
+    expect(nextCupPresentationBoundary(ready)).toBe(close + 24 * 60 * 60_000)
+    expect(nextCupPresentationBoundary(close + 24 * 60 * 60_000)).toBe(close + 7 * 24 * 60 * 60_000)
+  })
 })
