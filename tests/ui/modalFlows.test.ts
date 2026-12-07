@@ -831,6 +831,11 @@ describe('modal application flows', () => {
   it('commits independent music and effects endpoints and restores them in a fresh Options modal', () => {
     const initial = state({ type: 'options', returnTo: 'home' })
     const { root, port, update, host } = setup(initial)
+    const snapshot = vi.spyOn(port, 'snapshot')
+    const render = (next: AppSnapshot) => {
+      snapshot.mockReturnValue(next)
+      update(next)
+    }
     const slider = (name: string) => {
       const control = root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)
       if (!control) throw new Error('Missing volume slider: ' + name)
@@ -850,22 +855,23 @@ describe('modal application flows', () => {
       commit('Music', '0')
       const muted = { ...preferences, musicVolume: 0 }
       expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: muted })
-      update({ ...initial, preferences: muted })
+      render({ ...initial, preferences: muted })
       expect(slider('Sound Effects').value).toBe('100')
       commit('Sound Effects', '0')
-      const silent = { ...muted, soundEffectsVolume: 0 }
+      const silent = { ...muted, audioEnabled: false, soundEffectsVolume: 0 }
       expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: silent })
-      update({ ...initial, preferences: silent })
+      render({ ...initial, preferences: silent })
       commit('Music', '100')
       const restored = { ...silent, musicVolume: 100 }
       expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: restored })
-      update(state())
-      update({ ...initial, preferences: restored })
+      render(state())
+      render({ ...initial, preferences: restored })
       root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
       expect(slider('Music').value).toBe('100')
       expect(slider('Sound Effects').value).toBe('0')
     } finally {
       host.destroy()
+      snapshot.mockRestore()
       root.remove()
     }
   })
