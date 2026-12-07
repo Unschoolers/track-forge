@@ -19,9 +19,27 @@ describe('Android CI selection', () => {
       'playwright.mobile.config.mjs', 'playwright.production.config.mjs']
     expect(requiresNative(webAndQa)).toBe(false)
     for (const path of ['android/app/src/main/AndroidManifest.xml', 'src-tauri/Cargo.toml',
-      'scripts/android-ci-native-required.mjs', 'qa/unknown/build.mjs',
+      'scripts/android-ci-native-required.mjs',
       'playwright.mobile.config.mjs.backup', '.github/workflows/build.yml', 'package-lock.json']) {
       expect(requiresNative([...webAndQa, path]), path).toBe(true)
+    }
+  })
+
+  it('skips unrelated QA, documentation and CI on PRs and main pushes', () => {
+    const files = ['qa/lanes/fixture.json', 'qa/optimization/worker.mjs', 'qa/unknown/build.mjs',
+      'docs/guide.md', 'AGENTS.md', '.github/workflows/coverage.yml', '.github/workflows/deploy-api.yml',
+      'scripts/android-ci-native-required.d.mts']
+    for (const event of ['pull_request', 'push']) {
+      for (const file of files) {
+        expect(buildPolicy(event, baseSha, () => file + '\0'), file)
+          .toEqual({ native: false, android: false, windows: false, release: false })
+      }
+      expect(buildPolicy(event, baseSha, () => [...files, 'src-tauri/src/main.rs'].join('\0')))
+        .toEqual({ native: true, android: false, windows: true, release: false })
+      expect(buildPolicy(event, baseSha, () => [...files, '.github/workflows/build.yml'].join('\0')))
+        .toEqual({ native: true, android: true, windows: true, release: false })
+      expect(buildPolicy(event, baseSha, () => '.github/workflows/play-aab.yml\0'))
+        .toEqual({ native: true, android: true, windows: false, release: false })
     }
   })
 
@@ -187,9 +205,12 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
   for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
-    'Upload unsigned preview for isolated signing', 'Upload portable Windows executable']) {
+    'Upload unsigned preview for isolated signing', 'Compile portable Windows application with embedded game assets',
+    'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
     expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
   }
+  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge")
+  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge")
   expect(workflow).toContain("- name: Build legacy update channel web assets\n        if: steps.changes.outputs.release == 'true'")
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   expect(play).not.toContain("'src/main.ts'")
