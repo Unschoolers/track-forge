@@ -183,3 +183,46 @@ difference. Do not mistake equivalent mutants, timeouts or tool failures
 for evidence of redundancy. No mutation score threshold is a required
 release gate. The installed tool versions are pinned; transitive audit
 dependencies are resolved on installation separately from the product lock.
+
+### Phase 1: mutation baseline campaign
+
+Use the **Mutation baseline** diagnostic workflow. Wave 0 mutates six small
+representative modules in parallel (UI, application, Phaser, domain/AI,
+storage and API). Each frontend scope runs against the complete fast Vitest
+suite; API scopes run against the API Vitest suite. The separate AI matrix,
+browser tests, native tests and cross-suite shared-source coverage are not
+included in mutant attribution. The timing jobs independently measure the
+unchanged frontend fast suite, full AI matrix and API suite using their
+existing commands and worker settings. API timing and mutation jobs build the
+packaged verifier before running tests. Packaged integration tests execute the
+unmutated generated output, so their source-mutant detection is not measured;
+retain those contracts pending a dedicated packaged-code study. API timing
+excludes build time. These are runner-specific timings,
+not wall time summed across parallel jobs.
+
+The manifest inventories every tracked production TypeScript module under
+src/, apps/api/src/ and apps/admin/src/ (excluding declarations, tests and
+vendor code), assigns six bounded scopes per wave, and records the commit.
+Dispatch successive wave numbers against the same revision; the remaining
+scopes contain up to five modules and approximately 12 KB of source, with
+large files alone. Every wave has an explicit time budget; failure or an
+empty mutant result is not a clean baseline. Save the manifest and raw
+reports. Do not merge baselines across differing source revisions or scopes.
+
+The aggregate job combines available shard reports and timings into a single
+aggregate.json, checks each scope against the manifest, and fails visibly if
+any expected report is missing. Each successful shard publishes mutant identities (file, location, operator,
+replacement), statuses and per-test kill/coverage observations. A test with
+a unique kill in a scope must be retained unless a replacement catches that
+mutant. Shared-only kills are candidates for review, not independent proof
+that every such test can be removed. No observed kills may mean uncovered
+code, a contract outside the selected mutations, or an equivalent mutant.
+Static/unattributed kills, timeouts and excluded suites remain uncertain.
+Preserve non-mutatable contracts (including CSS, architecture, native and
+external behavior). Compare the same mutant identities before/after removal;
+do not use an aggregate score or smell count as the deletion rule.
+
+Wave 0 is the first sample, not a global mutation score. Phase 1 is complete
+only when the selected scope manifest and all intended reports are reviewed;
+any excluded or failed scope must be accounted for. No tests are removed in
+this phase.

@@ -1,0 +1,146 @@
+name: Mutation baseline
+
+# Separate diagnostic workflow. One bounded wave per dispatch, no product build changes.
+on:
+  workflow_dispatch:
+    inputs:
+      wave:
+        description: 'Zero-based wave (0 = six representative production modules)'
+        type: string
+        default: '0'
+  pull_request:
+    paths:
+      - '.github/workflows/mutation-baseline.yml'
+      - 'qa/test-audit/*baseline*'
+      - 'qa/test-audit/summarize-scope.mjs'
+      - 'qa/test-audit/summarize-timing.mjs'
+      - 'qa/test-audit/aggregate-baseline.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - id: plan
+        env:
+          BASELINE_WAVE: ${{ inputs.wave || '0' }}
+        run: node qa/test-audit/plan-baseline.mjs
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: baseline-manifest
+          path: qa/results/test-baseline/manifest.json
+          if-no-files-found: error
+
+  mutation:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BASELINE_SUITE: ${{ matrix.suite }}
+      BASELINE_SOURCES: ${{ toJSON(matrix.sources) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - if: matrix.suite == 'api'
+        run: npm ci --prefix apps/api
+      - if: matrix.suite == 'api'
+        name: Build the packaged API verifier required by integration tests
+        run: npm --prefix apps/api run build
+      - run: npm run test:audit:install
+      - name: Run scoped mutations against the suite
+        run: node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+      - name: Publish attribution
+        run: |
+          set -o pipefail
+          node qa/test-audit/summarize-scope.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: baseline-${{ matrix.id }}
+          path: qa/results/test-baseline/
+          if-no-files-found: error
+          retention-days: 30
+
+  timing:
+    if: github.event_name == 'pull_request' || inputs.wave == '0' || inputs.wave == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [frontend-fast, ai-matrix, api]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - if: matrix.suite == 'api'
+        run: npm ci --prefix apps/api
+      - if: matrix.suite == 'api'
+        name: Build the packaged API verifier required by integration tests
+        run: npm --prefix apps/api run build
+      - name: Measure unchanged suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -o pipefail
+          mkdir -p qa/results/test-baseline
+          report="$PWD/qa/results/test-baseline/$SUITE.json"
+          start=$SECONDS
+          case "$SUITE" in
+            frontend-fast) npm run test:fast -- --maxWorkers=4 --reporter=json --outputFile="$report" ;;
+            ai-matrix) npm run test:ai:matrix -- --reporter=json --outputFile="$report" ;;
+            api) npm --prefix apps/api test -- --reporter=json --outputFile="$report" ;;
+          esac
+          node qa/test-audit/summarize-timing.mjs "$report" "$SUITE" "$((SECONDS - start))" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: baseline-timing-${{ matrix.suite }}
+          path: qa/results/test-baseline/
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate:
+    needs: [plan, mutation, timing]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: baseline-*
+          path: qa/results/test-baseline/input
+      - name: Combine scope evidence without hiding missing reports
+        run: |
+          set -o pipefail
+          node qa/test-audit/aggregate-baseline.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: baseline-aggregate
+          path: qa/results/test-baseline/aggregate.json
+          if-no-files-found: error
+          retention-days: 30
