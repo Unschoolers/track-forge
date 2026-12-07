@@ -327,3 +327,21 @@ it('skips matched physics for known non-simulation changes but keeps mixed gamep
   expect(scope('qa/optimization/worker.mjs').physics).toBe(true)
   expect(scope('package-lock.json').physics).toBe(true)
 })
+
+
+it('smoke-tests the exact verified web artifact rather than rebuilding it in CI', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const web = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  const smoke = workflow.split('\n  production-smoke:\n')[1]?.split('\n  matched-physics:')[0] ?? ''
+  expect(web).toContain("if: steps.changes.outputs.android == 'true' || steps.changes.outputs.windows == 'true' || steps.changes.outputs.mobile == 'true'")
+  expect(web).toContain('id: web-artifact')
+  expect(smoke).toContain('needs: web-build')
+  expect(smoke).toContain('artifact-ids: ${{ needs.web-build.outputs.web_artifact_id }}')
+  expect(smoke).toContain('path: dist')
+  expect(smoke.indexOf('actions/download-artifact@')).toBeGreaterThanOrEqual(0)
+  expect(smoke.indexOf('actions/download-artifact@')).toBeLessThan(smoke.indexOf('npm run qa:mobile:production'))
+  const config = readFileSync('playwright.production.config.mjs', 'utf8')
+  expect(config).toContain("process.env.GITHUB_ACTIONS === 'true'")
+  expect(config).toContain('test -f dist/index.html && ${preview}')
+  expect(config).toContain('npm run build && ${preview}')
+})
