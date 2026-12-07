@@ -1,0 +1,231 @@
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { resolve, relative } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { execFileSync } from 'node:child_process'
+import ts from 'typescript'
+
+const dir = 'qa/results/suite-compression'
+const root = process.cwd()
+const read = file => JSON.parse(readFileSync(file, 'utf8'))
+const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
+const normalize = path => relative(root, path).replaceAll('\\', '/')
+const key = (file, title) => JSON.stringify([file, title])
+const risk = /account|auth|cloud|credit|reward|quest|wallet|ranked|cup|ghost|protocol|nearby|network|storage|migration|persist|save|delete|import|export|signatur|signing|security|payment|replay|physics|vehicle|carHandling|carSpeed|ai[A-Z]|recovery|checkpoint|collision|water|ramp|bridge|native|android|deploy|update|parity/i
+
+function inventory(report) {
+  if (!report.success || !report.testResults?.length) throw Error('Incomplete Vitest run')
+  const tests = new Map()
+  for (const result of report.testResults) {
+    const file = normalize(result.name)
+    for (const test of result.assertionResults) {
+      const id = JSON.stringify([file, test.fullName])
+      if (tests.has(id)) throw Error('Ambiguous full test identity: ' + id)
+      tests.set(id, { file, title: test.title, name: test.fullName, status: test.status })
+    }
+  }
+  return tests
+}
+
+function traces(path, tests) {
+  const result = new Map()
+  const counts = new Map()
+  for (const test of tests.values()) {
+    if (test.status !== 'passed') continue
+    const id = key(test.file, test.title)
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  const seen = new Map()
+  for (const name of readdirSync(path).filter(name => name.endsWith('.json.gz'))) {
+    const trace = JSON.parse(gunzipSync(readFileSync(resolve(path, name))))
+    for (const test of trace.cases) {
+      if (test.file !== trace.file) throw Error('Trace file mismatch')
+      const id = key(test.file, test.title)
+      seen.set(id, (seen.get(id) ?? 0) + 1)
+      if (!counts.has(id)) throw Error('Unexpected trace: ' + id)
+      const previous = result.get(id) ?? new Set()
+      for (const i of test.ranges) {
+        if (typeof trace.keys[i] !== 'string') throw Error('Invalid range index')
+        previous.add(trace.keys[i])
+      }
+      result.set(id, previous)
+    }
+  }
+  for (const [id, count] of counts) {
+    if (seen.get(id) !== count) throw Error('Missing or duplicate trace: ' + id)
+  }
+  const observed = [...result.values()].filter(ranges => ranges.size).length
+  if (observed < 100) throw Error('Trace instrumentation did not observe enough production-exercising cases: ' + observed)
+  return result
+}
+
+function declarations(file) {
+  const source = readFileSync(file, 'utf8')
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  if (tree.parseDiagnostics.length) throw Error('Parse errors: ' + file)
+  const declarations = new Map()
+  function visit(node) {
+    if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)) {
+      const call = node.expression
+      const [title, body] = call.arguments
+      if (ts.isIdentifier(call.expression) && ['it', 'test'].includes(call.expression.text) &&
+          title && ts.isStringLiteralLike(title) && body && (ts.isArrowFunction(body) || ts.isFunctionExpression(body))) {
+        const oracles = new Set()
+        function collect(child) {
+          if (ts.isCallExpression(child) && ts.isPropertyAccessExpression(child.expression)) {
+            const expression = child.getText(tree)
+            if (/^expect(?:\.soft)?\(/.test(expression)) oracles.add(expression.replace(/\s+/g, ' '))
+          }
+          ts.forEachChild(child, collect)
+        }
+        collect(body)
+        const start = node.getStart(tree)
+        const lineStart = source.lastIndexOf('\n', start - 1) + 1
+        const begin = /^\s*$/.test(source.slice(lineStart, start)) ? lineStart : start
+        const end = node.getEnd()
+        const newline = source.indexOf('\n', end)
+        const finish = newline >= 0 && /^\s*$/.test(source.slice(end, newline)) ? newline + 1 : end
+        const record = { title: title.text, start: begin, end: finish, oracles }
+        declarations.set(title.text, declarations.has(title.text) ? null : record)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return { source, declarations }
+}
+
+function overlap(left, right) {
+  if (!left.size || !right.size) return 0
+  let common = 0
+  for (const value of left) if (right.has(value)) common++
+  return common / (left.size + right.size - common)
+}
+
+function removable(test, counts, remaining) {
+  return remaining > 1 && test.ranges.size > 0 && [...test.ranges].every(range => counts.get(range) > 1)
+}
+
+// Greedy set-cover elimination with the original file's complete trace union
+// retained. The model is necessary evidence, not semantic equivalence.
+export function select(cases, cap) {
+  const files = new Map()
+  for (const test of cases) {
+    const group = files.get(test.file) ?? { cases: [], counts: new Map(), remaining: 0 }
+    group.cases.push(test)
+    group.remaining++
+    for (const range of test.ranges) group.counts.set(range, (group.counts.get(range) ?? 0) + 1)
+    files.set(test.file, group)
+  }
+  const ranked = []
+  for (const group of files.values()) {
+    for (const test of group.cases) {
+      if (!test.eligible || !removable(test, group.counts, group.remaining)) continue
+      let closest = null
+      for (const peer of group.cases) {
+        if (peer === test || !peer.oracles?.size) continue
+        const oracleSimilarity = overlap(test.oracles, peer.oracles)
+        const traceSimilarity = overlap(test.ranges, peer.ranges)
+        const score = oracleSimilarity * 2 + traceSimilarity
+        if (!closest || score > closest.score) closest = { title: peer.title, oracleSimilarity, traceSimilarity, score }
+      }
+      ranked.push({ test, closest, score: closest?.score ?? 0 })
+    }
+  }
+  ranked.sort((a, b) => b.score - a.score || a.test.ranges.size - b.test.ranges.size ||
+    a.test.file.localeCompare(b.test.file) || a.test.title.localeCompare(b.test.title))
+  const selected = []
+  for (const item of ranked) {
+    if (selected.length >= cap) break
+    const { test } = item
+    const group = files.get(test.file)
+    if (!removable(test, group.counts, group.remaining)) continue
+    for (const range of test.ranges) group.counts.set(range, group.counts.get(range) - 1)
+    group.remaining--
+    selected.push({ file: test.file, title: test.title, name: test.name, start: test.start, end: test.end,
+      ranges: test.ranges.size, closest: item.closest })
+  }
+  return selected
+}
+
+function plan() {
+  const tests = inventory(read(dir + '/baseline.json'))
+  const tracesByCase = traces(dir + '/baseline-traces', tests)
+  const files = new Map()
+  const names = new Map()
+  for (const test of tests.values()) {
+    const id = key(test.file, test.title)
+    names.set(id, (names.get(id) ?? 0) + 1)
+  }
+  const cases = []
+  for (const test of tests.values()) {
+    if (test.status !== 'passed') continue
+    if (!files.has(test.file)) files.set(test.file, declarations(test.file))
+    const decl = files.get(test.file).declarations.get(test.title)
+    const id = key(test.file, test.title)
+    const unique = names.get(id) === 1
+    const ranges = tracesByCase.get(id) ?? new Set()
+    const eligible = Boolean(decl?.oracles.size && unique && ranges.size && !risk.test(test.file) && !risk.test(test.title) &&
+      /^tests\/(application|domain|ui|phaser)\//.test(test.file))
+    cases.push({ ...test, ...(decl ?? {}), ranges, eligible })
+  }
+  const maximum = select(cases, Infinity)
+  const selected = select(cases, 100)
+  const report = { baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
+    eligible: cases.filter(t => t.eligible).length, modeledRemovals: maximum.length, selected,
+    strictOracleMatches: selected.filter(t => t.closest?.oracleSimilarity === 1).length,
+    disclaimer: 'Exploratory physical deletion only. Coverage preservation does not prove unique assertions or boundary contracts; no automatic merge.' }
+  write(dir + '/plan.json', report)
+  console.log('Executed baseline: ' + report.baselineExecuted + '; observed: ' + report.observedCases + '; eligible: ' + report.eligible)
+  console.log('Model suggests ' + report.modeledRemovals + ' removals; trial deletes ' + selected.length + '; exact oracle matches: ' + report.strictOracleMatches)
+  if (!selected.length) throw Error('No deletion candidates satisfied trace preservation')
+  for (const file of new Set(selected.map(test => test.file))) {
+    let { source } = files.get(file)
+    for (const test of selected.filter(test => test.file === file).sort((a, b) => b.start - a.start)) {
+      source = source.slice(0, test.start) + source.slice(test.end)
+    }
+    writeFileSync(file, source)
+  }
+  const patch = execFileSync('git', ['diff', '--', 'tests'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
+  if (!patch) throw Error('Expected actual test source deletions')
+  writeFileSync(dir + '/candidate.patch', patch)
+}
+
+function verify() {
+  const baseline = inventory(read(dir + '/baseline.json'))
+  const candidate = inventory(read(dir + '/candidate.json'))
+  const plan = read(dir + '/plan.json')
+  const removed = new Set(plan.selected.map(test => JSON.stringify([test.file, test.name])))
+  if (baseline.size - candidate.size !== removed.size) throw Error('Unexpected test inventory delta')
+  for (const [id, test] of baseline) {
+    if (removed.has(id)) {
+      if (candidate.has(id) || test.status !== 'passed') throw Error('Unexpected removal: ' + id)
+    } else if (candidate.get(id)?.status !== test.status) throw Error('Unexpected change to retained test: ' + id)
+  }
+  for (const id of candidate.keys()) if (!baseline.has(id)) throw Error('Unexpected new test: ' + id)
+  const before = traces(dir + '/baseline-traces', baseline)
+  const after = traces(dir + '/traces', candidate)
+  const union = (tests, observations) => {
+    const files = new Map()
+    for (const test of tests.values()) {
+      if (test.status !== 'passed') continue
+      const ranges = files.get(test.file) ?? new Set()
+      for (const range of observations.get(key(test.file, test.title)) ?? []) ranges.add(range)
+      files.set(test.file, ranges)
+    }
+    return files
+  }
+  const oldUnion = union(baseline, before)
+  const newUnion = union(candidate, after)
+  const lost = []
+  for (const [file, ranges] of oldUnion) {
+    for (const range of ranges) if (!newUnion.get(file)?.has(range)) lost.push({ file, range })
+  }
+  const summary = { executedBefore: plan.baselineExecuted, executedAfter: [...candidate.values()].filter(test => test.status === 'passed').length,
+    removed: removed.size, lostTraceFeatures: lost.length, lost, status: lost.length ? 'coverage-regression' : 'coverage-preserved' }
+  write(dir + '/verification.json', summary)
+  console.log(JSON.stringify({ ...summary, lost: lost.slice(0, 5) }))
+  if (lost.length) throw Error('Observed trace features lost; candidate not validated')
+}
+
+if (process.argv[2] === 'plan') plan()
+else if (process.argv[2] === 'verify') verify()
