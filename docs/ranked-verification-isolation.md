@@ -13,3 +13,7 @@ The ranked HTTP routes share a two-request, fail-fast bulkhead before authentica
 - A 100 ms objective is not a guarantee for all tracks and devices; do not weaken simulation fidelity, proof validation, or resource limits to reach it. Keep unsupported configurations explicitly unavailable.
 
 No production settings or infrastructure are changed by the in-process admission slice. It reduces overload before the worker boundary but does not guarantee availability during distributed abuse or host-level saturation.
+
+## Bounded warm worker reuse
+
+The initial CI straight-stage baseline (Node 24.22.3, 60 samples per path) measured direct warm p95 15.47 ms and fresh-worker p95 101.88 ms. The worker path is the first optimization target. Keep a maximum of two lazy, single-flight worker slots, with the original memory limits and per-job deadline. No queue or prewarm loop. Idle workers are unreferenced; recycle before accepting the 33rd job, and terminate on timeout, invalid response or infrastructure failure before freeing the slot. A legal proof rejection is not a worker fault. Each job gets its own sequence identity; listeners and timers are removed on settlement. No track cache or verification rules changed. This does not replace independent compute isolation or distributed load protection. No feature flag is introduced.

@@ -44,5 +44,31 @@ it('runs the actual packaged verifier in an isolated worker and returns its auth
   const pool = new CompiledPool()
   const input = { ...request, session: issued, raw }
   expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
+  // A rejected proof must not leak state into the next legitimate job.
+  const invalid = JSON.stringify({ version: 1, sessionId: issued.sessionId, controls: [[1, 0, 0, 0, 0]] })
+  await expect(pool.verify({ ...input, raw: invalid })).rejects.toThrow('before finish')
+  expect(await pool.verify(input)).toEqual(await verifyRaceProof(issued, '111', track, raw, input.receivedAt))
   await expect(pool.verify({ ...input, userId: '222' })).rejects.toThrow('race session')
+  // Infrastructure failure retires the worker; the slot remains usable.
+  const expected = await verifyRaceProof(issued, '111', track, raw, input.receivedAt)
+  expect(await pool.verify(input)).toEqual(expected)
+
+  // The same warm slot must serve a different account/session without carrying
+  // the previous request's configuration, result or ghost state.
+  const other = await createRaceProofSession('222', digest('other track'), digest(track), 'red', 1, now)
+  const otherRun = await simulateReplay(track, other.setup, [[3600, 0, 1, 0, 0]])
+  if (!otherRun.finished) throw new Error('Second replay fixture did not finish.')
+  const otherRaw = JSON.stringify({ version: 1, sessionId: other.sessionId, controls: [[otherRun.ticks, 0, 1, 0, 0]] })
+  const otherInput = { ...input, session: other, userId: '222', raw: otherRaw }
+  const otherExpected = await verifyRaceProof(other, '222', track, otherRaw, input.receivedAt)
+  expect(await pool.verify(otherInput)).toEqual(otherExpected)
+
+  // Cross the 32-job recycling boundary, then saturate both real worker slots.
+  for (let i = 0; i < 33; i++) {
+    expect(await pool.verify(i % 2 === 0 ? input : otherInput)).toEqual(i % 2 === 0 ? expected : otherExpected)
+  }
+  const first = pool.verify(input)
+  const second = pool.verify(otherInput)
+  await expect(pool.verify(input)).rejects.toMatchObject({ status: 429 })
+  expect(await Promise.all([first, second])).toEqual([expected, otherExpected])
 }, 20_000)
