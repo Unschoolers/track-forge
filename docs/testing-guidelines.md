@@ -141,3 +141,45 @@ Keep the reverse ramp GPU pixel smoke (both directions remain covered by `rampDr
 ### Coverage measurement (diagnostic)
 
 The separate **Frontend coverage** workflow runs only on explicit dispatch. It installs the V8 provider at the exact installed Vitest version in the isolated runner (no change to the product lockfile), runs `test:fast` once, and publishes line, branch, function and statement coverage for `src/**/*.ts` in the Actions summary plus an HTML report. It records elapsed test time for comparison with the ordinary verify job. Coverage excludes the dedicated AI matrix, Playwright, backend and native code; it is not a whole-product coverage percentage. There is no coverage threshold and no extra work in required PR CI. Establish the overhead before considering an automatic cadence. Coverage percentages are diagnostic, not a reason to write low-value tests.
+
+### Test quality audit (diagnostic)
+
+Run `npm ci` then `npm run test:audit:install` to install the pinned optional
+audit tools into `qa/test-audit/node_modules`, without changing the product
+compiler, root node_modules or dependency lock. SonarJS and Stryker 10.1.1
+still need the classic TypeScript API (Stryker #6111); the isolated tool
+package pins TypeScript 6.0.3 while the game stays on TypeScript 7. The
+runner uses the project's Vitest installation. These tools are not part of
+required CI or the game bundle.
+
+- `npm run test:smells`: scan tracked frontend and API Vitest test/spec files
+  with Vitest ESLint and SonarJS rules. Reports counts by rule, files and
+  source locations in `qa/results/test-audit/smells.json` and a console summary.
+  No autofix or automatic test deletion. Parser/configuration failures are
+  errors, not a zero-smell report.
+- `npm run test:mutation`: run a small StrykerJS mutation study of
+  `src/domain/race/ai/catchUp.ts` against `tests/domain/aiCatchUp.test.ts`.
+  Set both `MUTATION_SOURCE` (one tracked production TS file under src/)
+  and `MUTATION_TEST` (one tracked frontend Vitest test under tests/) to
+  select another contract. Stryker 10.1.1 includes the Vitest 5 runner fix
+  (#6214). The dedicated Vitest config scopes the selected file without
+  Stryker's testFiles filter (static mutant issue #6144). Per-test coverage
+  and disableBail capture all tests killing each mutant. The report check
+  rejects covered survivors that ran zero tests and tool errors; the default
+  pilot must demonstrate a killed mutant with per-test attribution.
+  Debug logging is avoided due to upstream issue #6272.
+  JSON and HTML reports are under `qa/results/test-audit/`.
+- The **Test quality audit** Actions workflow publishes these reports on
+  demand. Its tooling-change PR trigger validates the diagnostic harness.
+  Normal feature PRs do not run these expensive studies.
+
+Use the smell counts to rank candidates, not as the count of useless tests.
+A test with many assertions, a repeated fixture string, or a guarded
+assertion may still protect a real regression. A surviving mutant identifies
+a weak or uncovered production behavior, not necessarily a redundant test.
+For deletion, compare killed mutant identities before/after with the same
+source and scope, preserve unique regression assertions and document the
+difference. Do not mistake equivalent mutants, timeouts or tool failures
+for evidence of redundancy. No mutation score threshold is a required
+release gate. The installed tool versions are pinned; transitive audit
+dependencies are resolved on installation separately from the product lock.

@@ -18,3 +18,5 @@ apps/api/local.settings.json
 apps/api/.env*
 
 .kotlin/
+
+.stryker-tmp/
