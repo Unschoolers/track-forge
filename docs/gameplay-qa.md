@@ -27,8 +27,7 @@ The planner prints estimated load for each shard. The initial snapshot is from
 the slowest shard ran 4.5 minutes; replaying measured durations predicts about
 2.9 minutes with the same four runners. This is an estimate, not an after-run benchmark.
 Touch input and actual GPU rendering remain live; deterministic ramp travel advances normal 60 Hz physics ticks between three real rendered checkpoints, checking grounding at every advanced tick. Frame-pacing sampling is opt-in. `npm ci` installs the pinned
-Playwright runner. The production smoke builds the game and starts a race
-through the same UI players use.
+Playwright runner. The production smoke starts a race through the same UI players use. In GitHub Actions it downloads the exact verified production web artifact by ID, shared with native packaging; it fails if the artifact is missing instead of recompiling. Local smoke still builds before starting Vite preview.
 Set `TRACKFORGE_CHROMIUM_EXECUTABLE` to a locally installed Chromium executable
 to use it for either suite.
 
