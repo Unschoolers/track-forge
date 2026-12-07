@@ -1820,24 +1820,23 @@ describe('AppController', () => {
   })
 
   it('does not reopen exit confirmation after saving normalized road data in exit confirmation', () => {
-      const { controller, trackStore } = setup()
-      trackStore.save.mockImplementation((track) => {
-        const normalized = decodeTrack(track, 500)
-        if (!normalized) return false
-        trackStore.tracks.set(normalized.id, normalized)
-        return true
-      })
-      controller.dispatch({ type: 'open-editor' })
-      controller.dispatch({ type: 'editor', command: {
-        type: 'add-point', point: { id: 'additional', x: 250, y: 100, surface: 'street' },
-      } })
-      controller.dispatch({ type: 'go-home' })
-      expect(controller.snapshot().overlay.type).toBe('editor-exit')
-      controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-      expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
-      expect(trackStore.find(asTrackId('starter'))?.points.at(-1)).toHaveProperty('structure', 'surface')
-    },
-  )
+    const { controller, trackStore } = setup()
+    trackStore.save.mockImplementation((track) => {
+      const normalized = decodeTrack(track, 500)
+      if (!normalized) return false
+      trackStore.tracks.set(normalized.id, normalized)
+      return true
+    })
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'editor', command: {
+      type: 'add-point', point: { id: 'additional', x: 250, y: 100, surface: 'street' },
+    } })
+    controller.dispatch({ type: 'go-home' })
+    expect(controller.snapshot().overlay.type).toBe('editor-exit')
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
+    expect(controller.snapshot()).toMatchObject({ mode: 'home', overlay: { type: 'none' } })
+    expect(trackStore.find(asTrackId('starter'))?.points.at(-1)).toHaveProperty('structure', 'surface')
+  })
 
   it('Save commits and resumes a direct race start', () => {
     const type = 'start-race' as const
@@ -1866,19 +1865,18 @@ describe('AppController', () => {
   })
 
   it('guards a race selection without accidentally saving prior edits', () => {
-      const type = 'select-track-for-race' as const
-      const { controller, trackStore } = setup()
-      const other = createStarterTrack(asTrackId('other'), 2)
-      trackStore.tracks.set(other.id, other)
-      controller.dispatch({ type: 'open-editor' })
-      controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
-      controller.dispatch({ type, id: other.id })
-      expect(controller.snapshot().overlay.type).toBe('editor-exit')
-      controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
-      expect(controller.snapshot().currentTrack?.id).toBe(other.id)
-      expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
-    },
-  )
+    const type = 'select-track-for-race' as const
+    const { controller, trackStore } = setup()
+    const other = createStarterTrack(asTrackId('other'), 2)
+    trackStore.tracks.set(other.id, other)
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
+    controller.dispatch({ type, id: other.id })
+    expect(controller.snapshot().overlay.type).toBe('editor-exit')
+    controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
+    expect(controller.snapshot().currentTrack?.id).toBe(other.id)
+    expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
+  })
 
   it('Save As creates a distinct track, validates names and preserves the original', () => {
     const { controller, trackStore } = setup()
