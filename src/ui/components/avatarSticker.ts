@@ -1,6 +1,7 @@
 import { normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
 import { element } from '@/ui/dom'
 
+/** Translate normalized placement into CSS variables; the artwork stays non-interactive. */
 export function applyAvatarPlacement(image: HTMLImageElement, value?: AvatarPlacement): void {
   const placement = normalizeAvatarPlacement(value)
   image.hidden = placement.hidden
