@@ -65,9 +65,10 @@ function officialTrack(design: CourseDesign): Track {
   // Scatter biome-specific props on the verge, never across a nearby road arm.
   const scenery = props.flatMap((kind, index) => {
     const vertex = Math.floor((index + 0.5) * uniqueCount / props.length) % uniqueCount
-    const point = points[vertex]!
-    const before = points[circuit ? (vertex + uniqueCount - 1) % uniqueCount : Math.max(0, vertex - 1)]!
-    const after = points[circuit ? (vertex + 1) % uniqueCount : Math.min(uniqueCount - 1, vertex + 1)]!
+    const point = points[vertex]
+    const before = points[circuit ? (vertex + uniqueCount - 1) % uniqueCount : Math.max(0, vertex - 1)]
+    const after = points[circuit ? (vertex + 1) % uniqueCount : Math.min(uniqueCount - 1, vertex + 1)]
+    if (!point || !before || !after) throw new Error(`Invalid official course geometry: ${id}`)
     const dx = after.x - before.x
     const dy = after.y - before.y
     const length = Math.hypot(dx, dy)

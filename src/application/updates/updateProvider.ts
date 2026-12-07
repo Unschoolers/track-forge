@@ -59,8 +59,9 @@ export function parseReleaseChanges(body: string): readonly string[] {
     }
     if (!inChanges) continue
     const bullet = /^\s*[-*]\s+(.+)$/.exec(line)
-    if (!bullet) continue
-    const title = bullet[1]!
+    const content = bullet?.[1]
+    if (content === undefined) continue
+    const title = content
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/\s+by\s+@[\w-]+\s+in\s+https:\/\/github\.com\/[^\s]+\/pull\/\d+\s*$/i, '')
       .trim()

@@ -18,8 +18,10 @@ export function randomGridPositions(count: number, random: () => number = Math.r
       throw new RangeError('Grid random source must return a value between 0 and 1.')
     }
     const swapIndex = Math.floor(roll * (index + 1))
-    const original = positions[index]!
-    positions[index] = positions[swapIndex]!
+    const original = positions[index]
+    const selected = positions[swapIndex]
+    if (original === undefined || selected === undefined) throw new Error('Invalid grid shuffle index.')
+    positions[index] = selected
     positions[swapIndex] = original
   }
   return positions

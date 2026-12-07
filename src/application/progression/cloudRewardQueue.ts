@@ -27,9 +27,9 @@ export class CloudRewardQueue {
   pendingCount(owner: string): number { return this.read(owner).pending.length }
   enqueue(owner: string, submission: WeeklyRewardSubmission): void {
     const valid = decodeWeeklyRewardSubmission(submission)
-    if (!valid) throw new Error('Invalid weekly reward completion.')
+    if (!valid || !isWeeklyCupId(valid.run.week)) throw new Error('Invalid weekly reward completion.')
     const items = this.read(owner)
-    if (items.accepted.includes(valid.run.week!) || items.pending.some(item => item.run.week === valid.run.week)) return
+    if (items.accepted.includes(valid.run.week) || items.pending.some(item => item.run.week === valid.run.week)) return
     this.save(owner, { ...items, pending: [...items.pending, valid] })
   }
   flush(cloud: CloudProgressPort, signal?: AbortSignal): Promise<number> {
@@ -48,11 +48,14 @@ export class CloudRewardQueue {
       }
       for (const submission of this.read(owner).pending) {
         check()
-        await cloud.submitWeeklyReward!(submission, signal)
+        const week = submission.run.week
+        if (!isWeeklyCupId(week)) throw new Error('Invalid pending reward week.')
+        if (!cloud.submitWeeklyReward) throw new Error('Weekly reward submission is unavailable.')
+        await cloud.submitWeeklyReward(submission, signal)
         check()
         const state = this.read(owner)
         this.save(owner, { pending: state.pending.filter(item => item.run.week !== submission.run.week),
-          accepted: [...new Set([...state.accepted, submission.run.week!])] })
+          accepted: [...new Set([...state.accepted, week])] })
         delivered++
       }
       return delivered

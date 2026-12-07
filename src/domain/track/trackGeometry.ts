@@ -139,6 +139,7 @@ export function buildTrackGeometry(
   const ratio = pointToPoint ? 0 : Math.max(0, Math.min(0.999_999, track.start?.ratio ?? 0))
   const distance = path.totalLength * ratio
   const pathIndex = nearestDistanceIndex(path, distance)
+  const finishSample = ribbon.at(-1)
   const startSample = ribbon[pathIndex] ?? {
     center: { x: 0, y: 0, surface: 'street', distance: 0, segment: 0 },
     tangent: { x: 1, y: 0 },
@@ -155,11 +156,11 @@ export function buildTrackGeometry(
       position: { x: startSample.center.x, y: startSample.center.y },
       tangent: startSample.tangent,
     },
-    ...(pointToPoint && ribbon.length > 0 ? { finish: {
+    ...(pointToPoint && finishSample ? { finish: {
       distance: path.totalLength, ratio: 1, reversed: false,
       pathIndex: ribbon.length - 1,
-      position: { x: ribbon[ribbon.length - 1]!.center.x, y: ribbon[ribbon.length - 1]!.center.y },
-      tangent: ribbon[ribbon.length - 1]!.tangent,
+      position: { x: finishSample.center.x, y: finishSample.center.y },
+      tangent: finishSample.tangent,
     } } : {}),
   }
 }

@@ -36,8 +36,13 @@ class StreamStats {
       this.totalGapMs += gap
       this.maxGapMs = Math.max(this.maxGapMs, gap)
       let bucket = 0
-      while (bucket < GAP_BOUNDS_MS.length && gap > GAP_BOUNDS_MS[bucket]!) bucket++
-      this.gaps[bucket]!++
+      for (const bound of GAP_BOUNDS_MS) {
+        if (gap <= bound) break
+        bucket++
+      }
+      const previous = this.gaps[bucket]
+      if (previous === undefined) throw new Error('Invalid telemetry gap bucket.')
+      this.gaps[bucket] = previous + 1
     }
     this.lastAt = at
     this.lastSequence = sequence
@@ -50,9 +55,9 @@ class StreamStats {
       if (!gaps) return null
       const rank = Math.ceil(gaps * fraction)
       let count = 0
-      for (let index = 0; index < this.gaps.length; index++) {
-        count += this.gaps[index]!
-        if (count >= rank) return index < GAP_BOUNDS_MS.length ? GAP_BOUNDS_MS[index]! : Math.ceil(this.maxGapMs)
+      for (const [index, samples] of this.gaps.entries()) {
+        count += samples
+        if (count >= rank) return GAP_BOUNDS_MS[index] ?? Math.ceil(this.maxGapMs)
       }
       return null
     }
@@ -87,10 +92,14 @@ export class NearbyNetworkTelemetry {
   }
 
   snapshot(now: number, origin: number) {
-    return this.poses.map((pose, slot) => ({
-      slot,
-      pose: pose.snapshot(now, origin, POSE_EXPIRY_MS),
-      progress: this.progress[slot]!.snapshot(now, origin, 1500),
-    }))
+    return this.poses.map((pose, slot) => {
+      const progress = this.progress[slot]
+      if (!progress) throw new Error('Missing Nearby progress telemetry slot.')
+      return {
+        slot,
+        pose: pose.snapshot(now, origin, POSE_EXPIRY_MS),
+        progress: progress.snapshot(now, origin, 1500),
+      }
+    })
   }
 }
