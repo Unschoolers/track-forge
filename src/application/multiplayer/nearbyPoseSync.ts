@@ -39,9 +39,23 @@ export interface PoseRacer {
   left?: boolean
 }
 
+interface PosePacingCounts {
+  missedDeadlines: number
+  bridgeBlockedDeadlines: number
+  maxAdmissionMs: number
+  maxDispatchGapMs: number
+}
+
+interface PoseCounts {
+  sent: number
+  received: number
+  sendFailed: number
+  relayed: number
+}
+
 export class NearbyPoseSync {
-  private readonly poseCounts = { sent: 0, received: 0, sendFailed: 0, relayed: 0 }
-  private readonly pacing = { missedDeadlines: 0, bridgeBlockedDeadlines: 0, maxAdmissionMs: 0, maxDispatchGapMs: 0 }
+  private readonly poseCounts: PoseCounts = { sent: 0, received: 0, sendFailed: 0, relayed: 0 }
+  private readonly pacing: PosePacingCounts = { missedDeadlines: 0, bridgeBlockedDeadlines: 0, maxAdmissionMs: 0, maxDispatchGapMs: 0 }
   private nextBlockedAt = -Infinity
   private readonly latestPoses = new Map<number, { bytes: Uint8Array; receivedAt: number }>()
   private generation = 0
@@ -59,7 +73,7 @@ export class NearbyPoseSync {
     private readonly observePose?: (slot: number, sequence: number, accepted: boolean, at: number) => void,
   ) {}
 
-  get counts(): typeof this.poseCounts & { pacing?: typeof this.pacing } { return { ...this.poseCounts, pacing: { ...this.pacing } } }
+  get counts(): PoseCounts & { pacing?: PosePacingCounts } { return { ...this.poseCounts, pacing: { ...this.pacing } } }
   get targetPoseHz(): number { return Math.round(1000 / POSE_PERIOD_MS) }
 
   resetCounts(): void {
