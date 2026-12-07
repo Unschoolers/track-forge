@@ -22,6 +22,8 @@ Home's Android Back confirmation uses the ordinary in-game modal and two indepen
 
 Weekly Cup prizes are always sharp and full color, regardless of ownership. Garage alone uses full-opacity grayscale for unowned racer previews and a labeled lock control. Owned racers remain sharp and full color. If ownership changes while the racer is visible, a single color reveal communicates the unlock; reduced-motion preferences show the final color immediately. Glass belongs to the surrounding UI, never a blur on the reward artwork.
 
+Home and startup display the equipped full-body artwork as a decorative sticker behind controls. Options → Profile → Customize appearance provides a shared artwork preview, drag/pinch, size and accessible position sliders, hide/show and reset. Completed gestures and control changes save the independent Home/Start settings through the device-local atomic preferences snapshot; no reward or ownership state changes. Coordinates represent fractions of available travel (0–1), with a bounded scale of 0.25–1 and default 0.7. Older snapshots lacking this optional key use the smaller defaults. CSS keeps the artwork within its screen at every size; it never intercepts production menu inputs. Rollback uses existing legacy preference mirrors; no cloud schema or seasonal contract changes.
+
 ## Shared control defaults
 
 Disable the native WebView tap highlight on interactive controls. Press feedback uses the existing glass contact reflection and elastic response without changing the authored tint; keyboard focus outlines and persistent selection colors remain intact.

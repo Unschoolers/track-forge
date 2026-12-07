@@ -1,3 +1,4 @@
+import type { AvatarPlacements } from '@/application/avatarPlacement'
 import type { RaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { PlayerTuning } from '@/domain/race/playerTuning'
@@ -82,6 +83,8 @@ export interface Preferences {
   readonly showFps?: boolean
   /** Device-local preferred neon color; absent follows the equipped paint. */
   readonly neonColor?: PaintColor
+  /** Device-local decorative artwork, independent of owned/equipped cards. */
+  readonly avatarPlacements?: AvatarPlacements
   readonly steeringLayout?: 'drag' | 'buttons'
   readonly steeringHand?: 'left' | 'right'
   readonly controlSize?: 'standard' | 'large'
