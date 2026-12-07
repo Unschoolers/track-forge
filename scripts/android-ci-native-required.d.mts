@@ -18,3 +18,9 @@ export function qaScope(
   baseSha: string,
   diff?: (command: string, args: string[], options: { encoding: 'utf8'; maxBuffer: number }) => string,
 ): { lanes: boolean; mobile: boolean; physics: boolean }
+
+export function adminScope(
+  eventName: string,
+  baseSha: string,
+  diff?: (command: string, args: string[], options: { encoding: 'utf8'; maxBuffer: number }) => string,
+): boolean

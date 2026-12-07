@@ -25,7 +25,7 @@ The executable contains the web assets from the current `dist/` at the moment Ru
 
 ## CD and verification
 
-`.github/workflows/build.yml` keeps the existing Android compilation, signed APK, and release identity. On Windows-relevant PRs and every product release, the Windows job downloads the same web artifact and compiles a PE executable. Main publication waits for JS verification, Android unit/compile/signing and the Windows job before attaching **both** `trackforge-debug.apk` and `TrackForge.exe` to the **same** release tag.
+`.github/workflows/build.yml` keeps the existing Android compilation, signed APK, and release identity. On Windows-relevant PRs and main pushes, and every explicitly dispatched main release, the Windows job downloads the same web artifact and compiles a PE executable. Manual main release publication waits for JS verification, Android unit/compile/signing and the Windows job before attaching **both** `trackforge-debug.apk` and `TrackForge.exe` to the **same** release tag.
 
 Windows-relevant PRs compile and validate the unsigned PE but do not upload the executable; only product releases stage and upload it. An existing release is supplemented idempotently if either file is missing. No signing credentials are exposed to the Windows job.
 
