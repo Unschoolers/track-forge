@@ -1,0 +1,59 @@
+name: Editor exit reduction verification
+on:
+  push:
+    branches: [audit/editor-exit-reduction]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: session
+            sources: '["src/application/editor/editorSession.ts","src/application/editor/editorExitFlow.ts","src/application/editor/editorExitPolicy.ts"]'
+            artifact: editor-isolation-comparison
+            baseline: test-baseline/scope.json
+          - scope: projection
+            sources: '["src/application/editor/editorCommandProjection.ts"]'
+            artifact: editor-projection-baseline
+            baseline: scope.json
+    env:
+      BASELINE_SUITE: frontend
+      BASELINE_SOURCES: ${{ matrix.sources }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Verify mutation source parity
+        run: git diff --exit-code 170040820d1508a016afb654c6bfd07c24e10931 HEAD -- src/application/editor/editorSession.ts src/application/editor/editorExitFlow.ts src/application/editor/editorExitPolicy.ts src/application/editor/editorCommandProjection.ts
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: 47934581445
+          github-token: ${{ github.token }}
+          path: qa/results/previous-editor
+      - run: npm ci
+      - run: npm run test:audit:install
+      - run: node qa/test-audit/node_modules/@stryker-mutator/core/bin/stryker.js run qa/test-audit/stryker.baseline.config.mjs
+      - run: node qa/test-audit/summarize-scope.mjs
+      - name: Compare exact killed mutant identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          node qa/test-audit/compare-editor-isolation.mjs qa/results/previous-editor/${{ matrix.baseline }} qa/results/test-baseline/scope.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: editor-exit-reduction-${{ matrix.scope }}
+          path: |
+            qa/results/editor-isolation-comparison.json
+            qa/results/test-baseline/
+          if-no-files-found: error
