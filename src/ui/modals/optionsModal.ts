@@ -1,5 +1,3 @@
-import type { AvatarScreen } from '@/application/avatarPlacement'
-import { createAvatarStickerEditor } from '@/ui/components/avatarStickerEditor'
 import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
@@ -23,7 +21,6 @@ const updates = registerPlugin<{ download(options: { url: string; version: strin
 
 type OptionsTab = 'profile' | 'race' | 'audio' | 'controls' | 'display' | 'updates'
 let selectedOptionsTab: OptionsTab = 'race'
-let selectedAvatarScreen: AvatarScreen = 'home'
 
 const optionsTabPaths: Record<OptionsTab, string> = {
   profile: 'M20 21a8 8 0 0 0-16 0 M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
@@ -114,11 +111,6 @@ export function createOptionsModal(
   nameRow.append(nameCopy, edit)
   profile.append(nameRow)
   frame.body.append(profile)
-  if (avatar && state.mode === 'home') frame.body.append(createAvatarStickerEditor(
-    avatar, state.preferences.avatarPlacements,
-    avatarPlacements => actions.preferences({ ...state.preferences, avatarPlacements }),
-    selectedAvatarScreen, screen => { selectedAvatarScreen = screen },
-  ))
   const topper = createTopperSelector(
     state.preferences.playerIdentity ?? DEFAULT_PLAYER_IDENTITY,
     true,

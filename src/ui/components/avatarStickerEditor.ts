@@ -1,10 +1,7 @@
-import {
-  AVATAR_SCALE_MAX, AVATAR_SCALE_MIN, DEFAULT_AVATAR_PLACEMENT,
-  normalizeAvatarPlacement, normalizeAvatarPlacements,
-  type AvatarPlacement, type AvatarPlacements, type AvatarScreen,
-} from '@/application/avatarPlacement'
-import { button, createUiSurface, element } from '@/ui/dom'
-import { applyAvatarPlacement, createAvatarSticker } from '@/ui/components/avatarSticker'
+import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, type AvatarPlacement } from '@/application/avatarPlacement'
+import { element } from '@/ui/dom'
+import { createMenuAction } from '@/ui/menu/menuControls'
+import { applyAvatarPlacement } from '@/ui/components/avatarSticker'
 
 type Point = { x: number; y: number }
 type Gesture = { center: Point; distance: number; placement: AvatarPlacement }
@@ -19,16 +16,17 @@ function gestureGeometry(points: ReadonlyMap<number, Point>, placement: AvatarPl
   } : { center: first, distance: 0, placement }
 }
 
-/** No global listeners, timers or rendering loop. Persist only a completed gesture. */
+/** No global listeners, timers or rendering loop. Keep gesture changes local until Done. */
 function attachGestures(
   stage: HTMLElement, image: HTMLImageElement, read: () => AvatarPlacement,
-  preview: (value: AvatarPlacement) => void, commit: () => void,
-): void {
+  preview: (value: AvatarPlacement) => void, enabled: () => boolean,
+): () => void {
   const points = new Map<number, Point>()
   let baseline: Gesture | undefined
   let original: AvatarPlacement | undefined
   stage.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || image.hidden || points.size >= 2) return
+    if (!enabled() || event.button !== 0 || image.hidden || points.size >= 2) return
+    if (event.target instanceof Element && event.target.closest('button')) return
     if (points.size === 0) {
       if (event.target !== image) return
       original = read()
@@ -69,9 +67,7 @@ function attachGestures(
       return
     }
     baseline = undefined
-    const changed = original && JSON.stringify(original) !== JSON.stringify(read())
     original = undefined
-    if (changed) commit()
   })
   const cancel = (event: PointerEvent) => {
     if (!points.has(event.pointerId)) return
@@ -82,104 +78,127 @@ function attachGestures(
   }
   stage.addEventListener('pointercancel', cancel)
   stage.addEventListener('lostpointercapture', cancel)
+  return () => {
+    const ids = [...points.keys()]
+    points.clear()
+    baseline = undefined
+    original = undefined
+    for (const id of ids) if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id)
+  }
 }
 
-export function createAvatarStickerEditor(
-  artwork: string, value: AvatarPlacements | undefined,
-  save: (placements: AvatarPlacements) => void,
-  initialScreen: AvatarScreen = 'home',
-  selectScreen: (screen: AvatarScreen) => void = () => undefined,
-): HTMLElement {
-  let placements = normalizeAvatarPlacements(value)
-  let screen = initialScreen
-  let draft = placements[screen]
-  const section = createUiSurface('section', 'setup-section avatar-sticker-editor', 'dense')
-  section.append(element('h3', 'setup-label', 'Customize appearance'),
-    element('p', 'modal-subtitle', 'Move or pinch your racer sticker, or use the sliders. Each screen is saved separately.'))
-  const tabs = element('div', 'choice-row')
-  tabs.setAttribute('role', 'group')
-  tabs.setAttribute('aria-label', 'Avatar screen')
-  const stage = createUiSurface('div', 'avatar-sticker-stage', 'artwork')
-  const image = createAvatarSticker(artwork, 'avatar-sticker-edit-image', draft)
-  stage.append(image)
-  const guide = element('div', 'avatar-sticker-guide')
-  guide.setAttribute('aria-hidden', 'true')
-  stage.append(guide)
-  const hiddenMessage = element('span', 'avatar-sticker-hidden', 'Avatar hidden')
-  stage.append(hiddenMessage)
-  const controls = element('div', 'avatar-sticker-controls')
-  const sliders = new Map<'scale' | 'x' | 'y', HTMLInputElement>()
-  const outputs = new Map<'scale' | 'x' | 'y', HTMLOutputElement>()
-  const choices = new Map<AvatarScreen, HTMLButtonElement>()
-  function render(): void {
+
+/** Attach to the real artwork and its actual positioning container, never a replica. */
+export function attachAvatarPlacement(
+  screen: HTMLElement, stage: HTMLElement, image: HTMLImageElement,
+  value: AvatarPlacement | undefined, save: (placement: AvatarPlacement) => boolean,
+  chrome: readonly HTMLElement[],
+): HTMLButtonElement {
+  let saved = normalizeAvatarPlacement(value)
+  let draft = saved
+  let editing = false
+  const toolbar = element('div', 'avatar-placement-toolbar')
+  toolbar.hidden = true
+  toolbar.setAttribute('role', 'group')
+  toolbar.setAttribute('aria-label', 'Place racer')
+  const hint = element('p', 'avatar-placement-hint', 'Drag to move · Pinch or use + / − to resize')
+  const status = element('p', 'avatar-placement-hint')
+  status.setAttribute('role', 'status')
+  const controls = element('div', 'avatar-placement-actions')
+  const previousInert = new Map<HTMLElement, boolean>()
+  const previousStageHidden = stage.getAttribute('aria-hidden')
+
+  function preview(value: AvatarPlacement): void {
+    draft = normalizeAvatarPlacement(value)
     applyAvatarPlacement(image, draft)
-    stage.dataset.avatarScreen = screen
-    hiddenMessage.hidden = !draft.hidden
-    for (const [key, input] of sliders) {
-      input.value = String(draft[key])
-      input.disabled = draft.hidden
-      const output = outputs.get(key)
-      if (output) output.value = `${Math.round(draft[key] * 100)}%`
-    }
-    for (const [key, choice] of choices) {
-      choice.classList.toggle('active', key === screen)
-      choice.setAttribute('aria-pressed', String(key === screen))
-    }
-    toggle.textContent = draft.hidden ? 'Show avatar' : 'Hide avatar'
+    const label = draft.hidden ? 'Show' : 'Hide'
+    if (toggleLabel.textContent !== label) toggleLabel.textContent = label
     toggle.setAttribute('aria-pressed', String(draft.hidden))
+    smaller.disabled = draft.hidden
+    larger.disabled = draft.hidden
   }
-  function preview(next: AvatarPlacement): void {
-    draft = normalizeAvatarPlacement(next)
-    render()
+  function resize(delta: number): void {
+    preview({ ...draft, scale: draft.scale + delta })
   }
-  function commit(): void {
-    placements = { ...placements, [screen]: draft }
-    save(placements)
+  const place = createMenuAction('Place racer', 'place-racer', begin)
+  place.classList.add('avatar-place-trigger')
+  const done = createMenuAction('Done', 'avatar-done', finish, 'primary')
+  const cancel = createMenuAction('Cancel', 'avatar-cancel', () => close())
+  const toggle = createMenuAction('Hide', 'avatar-visibility', () => preview({ ...draft, hidden: !draft.hidden }))
+  const toggleLabel = element('span', '', 'Hide')
+  toggle.replaceChildren(toggleLabel)
+  const reset = createMenuAction('Reset', 'avatar-reset', () => preview(DEFAULT_AVATAR_PLACEMENT))
+  const smaller = createMenuAction('−', 'avatar-smaller', () => resize(-.05))
+  smaller.setAttribute('aria-label', 'Make racer smaller')
+  const larger = createMenuAction('+', 'avatar-larger', () => resize(.05))
+  larger.setAttribute('aria-label', 'Make racer larger')
+  controls.append(smaller, larger, toggle, reset, cancel, done)
+  toolbar.append(hint, controls, status)
+  screen.append(toolbar)
+
+  const clearGestures = attachGestures(stage, image, () => draft, preview, () => editing)
+  function begin(): void {
+    if (editing) return
+    editing = true
+    status.textContent = ''
+    screen.classList.add('avatar-placement-active')
+    stage.classList.add('avatar-placement-stage')
+    stage.removeAttribute('aria-hidden')
+    for (const node of chrome) {
+      previousInert.set(node, node.inert)
+      node.inert = true
+      node.classList.add('avatar-placement-chrome')
+    }
+    toolbar.hidden = false
+    image.tabIndex = 0
+    image.setAttribute('aria-label', 'Racer position. Arrow keys to move, plus or minus to resize.')
+    preview(saved)
+    if (draft.hidden) toggle.focus({ preventScroll: true })
+    else image.focus({ preventScroll: true })
   }
-  for (const [key, label] of [['home', 'Home'], ['start', 'Start screen']] as const) {
-    const choice = button(label, `avatar-screen-${key}`, () => {
-      screen = key
-      selectScreen(key)
-      preview(placements[key])
-    }, 'setup-choice')
-    choices.set(key, choice)
-    tabs.append(choice)
+  function close(): void {
+    clearGestures()
+    editing = false
+    preview(saved)
+    screen.classList.remove('avatar-placement-active')
+    stage.classList.remove('avatar-placement-stage')
+    if (previousStageHidden !== null) stage.setAttribute('aria-hidden', previousStageHidden)
+    for (const [node, inert] of previousInert) {
+      node.inert = inert
+      node.classList.remove('avatar-placement-chrome')
+    }
+    previousInert.clear()
+    toolbar.hidden = true
+    image.removeAttribute('tabindex')
+    image.removeAttribute('aria-label')
+    place.focus({ preventScroll: true })
   }
-  for (const [key, label, min, max] of [
-    ['scale', 'Size', AVATAR_SCALE_MIN, AVATAR_SCALE_MAX],
-    ['x', 'Horizontal position', 0, 1],
-    ['y', 'Vertical position', 0, 1],
-  ] as const) {
-    const row = element('label', 'avatar-sticker-slider')
-    const caption = element('span', 'avatar-sticker-slider-label', label)
-    const output = element('output')
-    const input = element('input')
-    input.type = 'range'
-    input.min = String(min)
-    input.max = String(max)
-    input.step = '.01'
-    input.setAttribute('aria-label', label)
-    input.dataset.action = `avatar-${key}`
-    input.addEventListener('input', () => preview({ ...draft, [key]: Number(input.value) }))
-    input.addEventListener('change', commit)
-    sliders.set(key, input)
-    outputs.set(key, output)
-    caption.append(output)
-    row.append(caption, input)
-    controls.append(row)
+  function finish(): void {
+    clearGestures()
+    if (JSON.stringify(saved) !== JSON.stringify(draft) && !save(draft)) {
+      status.textContent = 'Placement could not be saved. Try again.'
+      return
+    }
+    saved = draft
+    close()
   }
-  const toolbar = element('div', 'choice-row')
-  const toggle = button('Hide avatar', 'avatar-visibility', () => {
-    preview({ ...draft, hidden: !draft.hidden })
-    commit()
-  }, 'button button-secondary')
-  const reset = button('Reset placement', 'avatar-reset', () => {
-    preview(DEFAULT_AVATAR_PLACEMENT)
-    commit()
-  }, 'button button-secondary')
-  toolbar.append(toggle, reset)
-  section.append(tabs, stage, controls, toolbar)
-  attachGestures(stage, image, () => draft, preview, commit)
-  render()
-  return section
+  screen.addEventListener('keydown', event => {
+    if (!editing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    } else if (event.target === image) {
+      const moves: Record<string, readonly [number, number]> = {
+        ArrowLeft: [-.025, 0], ArrowRight: [.025, 0], ArrowUp: [0, -.025], ArrowDown: [0, .025],
+      }
+      const move = moves[event.key]
+      if (move) preview({ ...draft, x: draft.x + move[0], y: draft.y + move[1] })
+      else if (event.key === '+' || event.key === '=') resize(.05)
+      else if (event.key === '-') resize(-.05)
+      else return
+      event.preventDefault()
+    }
+  })
+  return place
 }

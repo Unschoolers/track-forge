@@ -1,3 +1,4 @@
+import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
@@ -493,6 +494,12 @@ export class DomUiHost implements UiHost {
             friends: this.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => this.controller.dispatch({ type: 'open-friends' }) : undefined,
             unreadInbox: this.inboxIndicator.unread,
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
+            placeRacer: placement => {
+              const preferences = this.controller.snapshot().preferences
+              const avatarPlacements = { ...normalizeAvatarPlacements(preferences.avatarPlacements), home: placement }
+              this.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
+              return this.controller.snapshot().preferences.avatarPlacements === avatarPlacements
+            },
             options: () =>
               this.controller.dispatch({
                 type: 'open-options',
