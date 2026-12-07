@@ -1,3 +1,4 @@
+import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
@@ -38,13 +39,7 @@ export function createHomeScreen(
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
   const racer = equippedRacerArtwork(state.preferences.car, state.quests)
-  if (racer) {
-    const avatar = element('img', 'home-racer-avatar')
-    avatar.src = racer
-    avatar.alt = ''
-    avatar.draggable = false
-    media.append(avatar)
-  }
+  if (racer) media.append(createAvatarSticker(racer, 'home-racer-avatar', state.preferences.avatarPlacements?.home))
 
   const eyebrow = element('p', 'home-eyebrow', 'BUILD IT · RACE IT · MASTER IT')
   const title = element('h1', 'home-title')

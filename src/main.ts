@@ -303,6 +303,9 @@ export function startupRacerArtwork(): string | undefined {
   const state = controller.snapshot()
   return equippedRacerArtwork(state.preferences.car, cloudProgress?.snapshot()?.progress)
 }
+export function startupAvatarPlacement() {
+  return controller.snapshot().preferences.avatarPlacements?.start
+}
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 
 /** Warm the most likely next circuit, not an unbounded library of atlases. */

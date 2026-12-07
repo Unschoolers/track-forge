@@ -1,3 +1,4 @@
+import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/avatarPlacement'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
 import { createPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -69,7 +70,7 @@ const SNAPSHOT_KEYS = [
   STORAGE_KEYS.favoriteTrackIds, STORAGE_KEYS.audio, STORAGE_KEYS.musicVolume,
   STORAGE_KEYS.soundEffectsVolume, STORAGE_KEYS.haptics, STORAGE_KEYS.dynamicZoom,
   STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera,
-  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor,
+  STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements,
 ] as const
 
 const LEGACY_HANDLING_KEY = 'trackforge-handling-mode'
@@ -86,7 +87,7 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
     const legacy = !Object.hasOwn(record, STORAGE_KEYS.pedalMode) &&
       Object.hasOwn(record, LEGACY_HANDLING_KEY)
     // New optional settings must not invalidate older authoritative snapshots.
-    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor]
+    const optionalKeys: readonly string[] = [STORAGE_KEYS.graphicsQuality, STORAGE_KEYS.playerBuilds, STORAGE_KEYS.comfortCamera, STORAGE_KEYS.showFps, STORAGE_KEYS.neonColor, STORAGE_KEYS.avatarPlacements]
     const presentKeys = SNAPSHOT_KEYS.filter(key =>
       !optionalKeys.includes(key) || Object.hasOwn(record, key))
     const keys = legacy ? presentKeys.map(key =>
@@ -111,6 +112,16 @@ function parsePlayerBuilds(raw: string | null): PlayerBuilds | undefined {
   } catch (error) {
     console.error('Invalid saved player garage builds; using draft defaults', error)
     return undefined
+  }
+}
+
+function parseAvatarPlacements(raw: string | null): AvatarPlacements {
+  if (!raw || raw.length > 4096) return normalizeAvatarPlacements(undefined)
+  try {
+    return normalizeAvatarPlacements(JSON.parse(raw))
+  } catch (error) {
+    console.warn('Invalid saved avatar placement; using defaults.', error)
+    return normalizeAvatarPlacements(undefined)
   }
 }
 
@@ -157,6 +168,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const soundEffectsVolume = volume(read(STORAGE_KEYS.soundEffectsVolume), legacyAudio ? DEFAULT_SOUND_EFFECTS_VOLUME : 0)
     const playerBuilds = parsePlayerBuilds(read(STORAGE_KEYS.playerBuilds))
     return {
+      avatarPlacements: parseAvatarPlacements(read(STORAGE_KEYS.avatarPlacements)),
       ...(playerBuilds ? { playerBuilds } : {}),
       ...(isPaintColor(neonColor) ? { neonColor } : {}),
       steeringLayout: read(STORAGE_KEYS.steeringLayout) === 'buttons' ? 'buttons' : 'drag',
@@ -215,6 +227,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.comfortCamera]: preferences.comfortCameraEnabled ? '1' : '0',
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
       [STORAGE_KEYS.showFps]: preferences.showFps ? '1' : '0',
+      [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? createPlayerBuilds(preferences.playerBuilds) : null),
     }

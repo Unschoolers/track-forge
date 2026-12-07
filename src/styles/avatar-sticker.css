@@ -1,0 +1,21 @@
+/* Decorative artwork: no lens, no hit testing, no animation loop.
+   Position is a fraction of remaining travel, keeping the entire box in bounds. */
+.avatar-sticker, .tf-menu-media > .avatar-sticker {
+  position: absolute;
+  width: calc(var(--avatar-scale, .7) * 52%);
+  height: calc(var(--avatar-scale, .7) * 90%);
+  left: var(--avatar-x, 95%);
+  top: var(--avatar-y, 78%);
+  transform: translate(calc(-1 * var(--avatar-x, 95%)), calc(-1 * var(--avatar-y, 78%)));
+  object-fit: contain;
+  object-position: center;
+  pointer-events: none;
+  user-select: none;
+}
+.avatar-sticker[hidden] { display: none; }
+@media (orientation: portrait) {
+  .avatar-sticker, .tf-menu-media > .avatar-sticker {
+    width: calc(var(--avatar-scale, .7) * 80%);
+    height: calc(var(--avatar-scale, .7) * 65%);
+  }
+}

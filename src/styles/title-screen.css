@@ -1,3 +1,4 @@
+@import './avatar-sticker.css';
 @font-face {
   font-family: 'Track Forge Title';
   src: url('../assets/title/open-sans-title.woff2') format('woff2');
@@ -356,5 +357,4 @@ html { background: #080b10; }
   .title-screen[data-state='ready'] .title-screen__start { animation: none; }
 }
 
-.title-racer-avatar { position: absolute; z-index: -1; pointer-events: none; right: 5%; bottom: 0; width: min(47vw, 35rem); height: 90%; object-fit: contain; object-position: center bottom; }
-@media (orientation: portrait) { .title-racer-avatar { width: 85%; height: 67%; right: -5%; bottom: 10%; } }
+.title-racer-avatar { z-index: -1; }
