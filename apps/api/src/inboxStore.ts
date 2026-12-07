@@ -62,10 +62,18 @@ async function readStates(config: ApiConfig, userId: string, now: number): Promi
   return new Map(result.resources.flatMap(row => typeof row.readAt === 'number' ? [[row.id, row.readAt] as const] : []))
 }
 
-export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false, challenges = false, friends = false): Promise<InboxPage> {
+function unreadCount(projected: readonly StoredMessage[], states: ReadonlyMap<string, number>): number {
+  let count = 0
+  for (const row of projected) if (!states.has(row.id) && ++count === 8) return count
+  return count
+}
+
+export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false, challenges = false, friends = false, unreadOnly = false): Promise<InboxPage> {
   const [projected, states] = await Promise.all([projectMessages(config, userId, now, announcements, challenges, friends), readStates(config, userId, now)])
+  const unread = unreadCount(projected, states)
+  // The badge needs neither message content nor per-gift receipt reads.
+  if (unreadOnly) return { items: [], unread }
   const sorted = projected.sort((a, b) => a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
-  const unread = Math.min(8, sorted.filter(row => !states.has(row.id)).length)
   const page = sorted.filter(row => !before || row.id < before).slice(0, INBOX_PAGE_SIZE + 1)
   const items = await Promise.all(page.slice(0, INBOX_PAGE_SIZE).map(async row => {
     const event = row.event

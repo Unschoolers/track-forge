@@ -83,6 +83,21 @@ describe('lazy inbox projection and gift authorization', () => {
     expect((await listInbox(config, '123', now + 1000, undefined, true)).unread).toBe(0)
     expect(store.create).toHaveBeenCalledOnce()
   })
+  it('returns the same unread count without page hydration or gift receipt reads', async () => {
+    const store = setup(true)
+    const summary = await listInbox(config, '123', now, undefined, true, true, true, true)
+    expect(summary).toEqual({ items: [], unread: 1 })
+    expect(readPaintTransaction).not.toHaveBeenCalled()
+    expect(store.create).not.toHaveBeenCalled()
+    const page = await listInbox(config, '123', now, undefined, true, true, true)
+    expect(page.unread).toBe(summary.unread)
+    expect(page.items).toHaveLength(1)
+    expect(readPaintTransaction).toHaveBeenCalledOnce()
+    await markInboxRead(config, '123', id, now + 1000)
+    vi.mocked(readPaintTransaction).mockClear()
+    expect(await listInbox(config, '123', now + 1000, undefined, true, true, true, true)).toEqual({ items: [], unread: 0 })
+    expect(readPaintTransaction).not.toHaveBeenCalled()
+  })
   it('acknowledges projected friend requests without a dedicated feature switch', async () => {
     const store = setup(false)
     const relationshipId = 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'

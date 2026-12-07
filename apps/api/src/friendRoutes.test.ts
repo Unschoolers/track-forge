@@ -50,7 +50,7 @@ it.each([['', false, false], ['friends=1&challenges=1', false, false], ['v=2', f
   vi.mocked(gameUser).mockResolvedValue('123')
   vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 0 })
   expect((await inboxHandler(request(query), context)).status).toBe(200)
-  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends)
+  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends, false)
 })
 
 it('distinguishes successful exact-name lookup, unavailable player and infrastructure failure', async () => {
@@ -75,4 +75,16 @@ it.each(['creator-status', 'creator-request'])('routes %s through authenticated 
   const post = { method: 'POST', headers: new Headers(), text: async () => JSON.stringify({ action, trackId }) } as unknown as HttpRequest
   expect(await friendsHandler(post, context)).toMatchObject({ status: 200, jsonBody: { friend } })
   expect(creatorFriend).toHaveBeenCalledWith(config, '123', trackId, expect.any(Number), action === 'creator-request')
+})
+
+it('routes badge-only reads through authenticated inbox projection and rejects cursors', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('123')
+  vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 3 })
+  expect(await inboxHandler(request('v=2&friends=1&challenges=1&unreadOnly=1'), context)).toMatchObject({ status: 200, jsonBody: { items: [], unread: 3 } })
+  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, true, true, true, true)
+  vi.mocked(listInbox).mockClear()
+  expect((await inboxHandler(request('unreadOnly=1&before=1800000000000:' + 'a'.repeat(64)), context)).status).toBe(400)
+  expect(listInbox).not.toHaveBeenCalled()
 })

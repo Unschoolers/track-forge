@@ -208,7 +208,7 @@ export interface CloudProgressPort {
   weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
   withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
   claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
-  inbox?(before?: string, signal?: AbortSignal): Promise<InboxPage>
+  inbox?(before?: string, signal?: AbortSignal, unreadOnly?: boolean): Promise<InboxPage>
   friends?(signal?: AbortSignal): Promise<readonly Friend[]>
   findFriend?(name: string, signal?: AbortSignal): Promise<string>
   requestFriend?(name: string, signal?: AbortSignal): Promise<void>
@@ -719,9 +719,9 @@ export class CloudProgressClient implements CloudProgressPort {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
     return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true, signal)
   }
-  async inbox(before?: string, signal?: AbortSignal): Promise<InboxPage> {
+  async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}) }), { method: 'GET' }, async response => {
+    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}), ...(unreadOnly ? { unreadOnly: '1' } : {}) }), { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
