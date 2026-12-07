@@ -9,7 +9,7 @@ import type { AppSnapshot } from '@/application/appState'
 import type { DifficultyId, Track } from '@/domain/model'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
-import { CUP_DIFFICULTIES, PODIUM_CUP_START, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
+import { CUP_DIFFICULTIES, PODIUM_CUP_START, PODIUM_SETTLEMENT_GRACE_MS, isWeeklyCupId, weeklyCup, weeklyCupId } from '@/domain/race/cupLeaderboard'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createModalFrame } from './modalFrame'
 import { createTrackPreview } from './trackPreview'
@@ -37,6 +37,41 @@ const titles: Record<CupMenuView, string> = {
   weekly: 'Weekly World Cup', leaderboard: 'Leaderboards', nearby: 'Nearby Cup', completed: 'Completed Cups',
 }
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
+
+const SETTLEMENT_NOTICE_MS = 24 * 60 * 60_000
+
+function previousCupSettlement(now: number) {
+  const previousWeek = weeklyCupId(now) - 7
+  if (!isWeeklyCupId(previousWeek) || previousWeek < PODIUM_CUP_START) return undefined
+  const cup = weeklyCup(previousWeek)
+  if (now >= cup.endsAt + SETTLEMENT_NOTICE_MS) return undefined
+  return { cup, finalizing: now < cup.endsAt + PODIUM_SETTLEMENT_GRACE_MS }
+}
+
+/** Only the open Cup menu needs a clock-driven refresh, at actual display boundaries. */
+export function nextCupPresentationBoundary(now: number): number | undefined {
+  const week = weeklyCupId(now)
+  if (!isWeeklyCupId(week)) return undefined
+  const previous = previousCupSettlement(now)
+  if (previous) return previous.cup.endsAt + (previous.finalizing ? PODIUM_SETTLEMENT_GRACE_MS : SETTLEMENT_NOTICE_MS)
+  return weeklyCup(week).endsAt
+}
+
+function appendSettlementNotice(body: HTMLElement, now: number, openCards: (() => void) | undefined, alreadyAwarded: boolean): void {
+  const previous = previousCupSettlement(now)
+  if (!previous || alreadyAwarded) return
+  const { cup, finalizing } = previous
+  const name = cup.special ? cup.title : capitalize(cup.car) + ' Cup'
+  const notice = createUiSurface('section', 'cup-progress-card cup-settlement-notice')
+  notice.setAttribute('role', 'status')
+  notice.append(element('span', 'cup-eyebrow', name + ' ended'),
+    element('h3', 'cup-progress-title', finalizing ? 'Finalizing results' : 'Check your Cup reward'),
+    element('p', 'cup-format-note', finalizing
+      ? 'Standings settle five minutes after closing. Eligible published finishes earn a racer card after cloud sync.'
+      : 'If you published an eligible finish, open Racer Cards while connected to check for your reward.'))
+  if (!finalizing && openCards) notice.append(createMenuAction('Check racer cards', 'cup-check-settlement', openCards))
+  body.append(notice)
+}
 
 const cupIconPaths = {
   classic: 'M4 22V3l3-1 5 3 5-2 3 1v12l-3-1-5 2-5-3-3 1',
@@ -72,7 +107,8 @@ function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
 
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
   const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
-  const weekId = weeklyCupId(Date.now())
+  const now = Date.now()
+  const weekId = weeklyCupId(now)
   const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
   const extraReward = weekly?.extraReward
   const frame = createModalFrame(view === 'weekly' && weekly ? weekly.title : view ? titles[view] : 'Championship', '', actions.close, 'cup-modal')
@@ -108,6 +144,10 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     control.append(art, copy, arrow)
     return control
   }
+  function appendRecentSettlement(): void {
+    const awarded = Boolean(rewardContext?.account?.progress?.racerCards?.some(card => card.week === weekId - 7))
+    appendSettlementNotice(frame.body, now, actions.racerCards, awarded)
+  }
   function appendCupDestinations(): HTMLElement {
     if (checkpoint) {
       const progress = createUiSurface('section', 'cup-progress-card')
@@ -140,6 +180,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       featured.append(copy, art, enter)
       frame.body.append(featured)
     }
+    appendRecentSettlement()
     if (pending) frame.body.append(destination('completed', pending + ' pending publication' + (pending === 1 ? '' : 's')))
     frame.body.append(element('h3', 'cup-lineup-heading', 'Championship modes'))
     const choices = element('div', 'cup-destination-list cup-mode-grid')
@@ -175,8 +216,8 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     portrait.alt = capitalize(weekly.car) + ' racer card'
     copy.append(element('span', 'cup-eyebrow', 'Season 1 cards'),
       element('h3', 'cup-reward-title', capitalize(weekly.car) + ' World Cup racer'),
-      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin December 7, 2026.' :
-        'Publish a finish to earn a card. Top 3 · Legendary. Top 5% · Super Rare. Top 25% · Rare. All other finishers · Common. Results settle after ' + closes + '.'))
+      element('p', 'cup-format-note', weekly.week < PODIUM_CUP_START ? 'Card rewards begin November 30, 2026.' :
+        'Publish a finish to earn a card. Top 3 · Legendary. Top 5% · Super Rare. Top 25% · Rare. All other finishers · Common. Results settle five minutes after ' + closes + '.'))
     if (actions.racerCards) copy.append(createMenuAction(unread ? 'Reveal new cards · ' + unread : 'Racer cards', 'cup-racer-cards', actions.racerCards))
     reward.append(dateRange, copy, portrait)
     if (extraReward) {
@@ -195,6 +236,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     frame.body.append(reward)
   }
   }
+  if (view === 'weekly') appendRecentSettlement()
   appendWeeklyReward()
   const connected = Boolean(rewardContext?.account && !rewardContext.reconnectRequired)
   function appendCupRules(): void {
