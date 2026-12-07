@@ -40,6 +40,25 @@ function showDownloadedUpdate() {
   return overlay
 }
 
+function showAvailableUpdate(version: string) {
+  const overlay = createOptionsModal({
+    overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
+    preferences: {
+      difficulty: 'normal', audioEnabled: true,
+      hapticsEnabled: true, dynamicZoomEnabled: true,
+    },
+  } as AppSnapshot, {
+    close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
+    previewVolume: vi.fn(), setVolume: vi.fn(),
+  }, { initialTab: 'updates', availableUpdate: {
+    version,
+    url: 'https://github.com/Unschoolers/track-forge/releases/latest',
+    apkUrl: `https://github.com/Unschoolers/track-forge/releases/download/${version}/trackforge-debug.apk`,
+  } })
+  document.body.replaceChildren(overlay)
+  return overlay
+}
+
 describe('comfort camera preference', () => {
   beforeEach(() => native.current.mockReset().mockResolvedValue({ state: 'none' }))
   it('offers comfort in Display from a paused race and preserves the dynamic zoom preference', () => {
@@ -112,26 +131,7 @@ describe('Play Store distribution', () => {
 describe('home update shortcut', () => {
   it('opens the Updates tab directly with a verified release ready to download', async () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })
-    const update = {
-      version: 'android-build-999-1',
-      url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-      apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
-    }
-    const overlay = createOptionsModal({
-      overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-      preferences: {
-        difficulty: 'normal',
-        audioEnabled: true,
-        hapticsEnabled: true,
-        dynamicZoomEnabled: true,
-      },
-    } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(),
-      preferences: vi.fn(),
-      previewVolume: vi.fn(),
-      setVolume: vi.fn(),
-    }, { initialTab: 'updates', availableUpdate: update })
-    document.body.replaceChildren(overlay)
+    const overlay = showAvailableUpdate('android-build-999-1')
 
     const tab = overlay.querySelector('[data-action="options-tab-updates"]')
     expect(tab?.getAttribute('aria-selected')).toBe('true')
@@ -146,21 +146,7 @@ describe('home update shortcut', () => {
       downloadId: 22, version: 'android-build-999-1',
       downloaded: 42, total: 42, state: 'complete',
     })
-    const overlay = createOptionsModal({
-      overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-      preferences: {
-        difficulty: 'normal', audioEnabled: true,
-        hapticsEnabled: true, dynamicZoomEnabled: true,
-      },
-    } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
-      previewVolume: vi.fn(), setVolume: vi.fn(),
-    }, { initialTab: 'updates', availableUpdate: {
-      version: 'android-build-999-1',
-      url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-      apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
-    } })
-    document.body.replaceChildren(overlay)
+    const overlay = showAvailableUpdate('android-build-999-1')
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
     expect(overlay.querySelector('[data-action="download-update"]')).toBeNull()
   })
@@ -179,21 +165,7 @@ describe('release notes shortcut', () => {
       { tag_name: 'android-build-533-1', body: '' },
     ]), { status: 200 })) as typeof fetch
     try {
-      const overlay = createOptionsModal({
-        overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-        preferences: {
-          difficulty: 'normal', audioEnabled: true,
-          hapticsEnabled: true, dynamicZoomEnabled: true,
-        },
-      } as AppSnapshot, {
-        close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
-        previewVolume: vi.fn(), setVolume: vi.fn(),
-      }, { initialTab: 'updates', availableUpdate: {
-        version: 'android-build-535-1',
-        url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-        apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-535-1/trackforge-debug.apk',
-      } })
-      document.body.replaceChildren(overlay)
+      const overlay = showAvailableUpdate('android-build-535-1')
       await vi.waitFor(() => expect(overlay.querySelector('[data-action="view-release-notes"]')).not.toBeNull())
       const icon = overlay.querySelector<HTMLButtonElement>('[data-action="view-release-notes"]')!
       expect(icon.querySelector('svg path')).not.toBeNull()
@@ -225,33 +197,20 @@ describe('native APK installation feedback', () => {
     native.install.mockReset()
   })
 
-  it('instructs user to enable unknown-app installs and lets them retry', async () => {
-    native.install.mockResolvedValue({ state: 'permission-required' })
+  it.each([
+    { name: 'requires unknown-app permission and allows retry', configure: () => native.install.mockResolvedValue({ state: 'permission-required' }), message: 'Allow installs from Track Forge in Android Settings', retry: true },
+    { name: 'reports installation errors and allows retry', configure: () => native.install.mockRejectedValue(new Error('Downloaded APK is not a newer version.')), message: 'Downloaded APK is not a newer version.', retry: true },
+    { name: 'confirms that the Android installer opened', configure: () => native.install.mockResolvedValue({ state: 'installer-opened' }), message: 'Confirm installation in the Android prompt.', retry: false },
+  ])('$name', async ({ configure, message, retry }) => {
+    configure()
     const overlay = showDownloadedUpdate()
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')!
+    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')
+    if (!install) throw new Error('Missing install action')
     install.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Allow installs from Track Forge in Android Settings'))
+    await vi.waitFor(() => expect(overlay.textContent).toContain(message))
     expect(native.install).toHaveBeenCalledOnce()
-    expect(install.disabled).toBe(false)
-  })
-
-  it('shows actionable errors rather than leaving a silent install button', async () => {
-    native.install.mockRejectedValue(new Error('Downloaded APK is not a newer version.'))
-    const overlay = showDownloadedUpdate()
-    await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')!
-    install.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Downloaded APK is not a newer version.'))
-    expect(install.disabled).toBe(false)
-  })
-
-  it('confirms the Android installer was requested', async () => {
-    native.install.mockResolvedValue({ state: 'installer-opened' })
-    const overlay = showDownloadedUpdate()
-    await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')?.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Confirm installation in the Android prompt.'))
+    if (retry) expect(install.disabled).toBe(false)
   })
 })
 
