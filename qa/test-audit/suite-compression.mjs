@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { resolve, relative } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { execFileSync } from 'node:child_process'
@@ -10,7 +10,7 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + '\n')
 const normalize = path => relative(root, path).replaceAll('\\', '/')
 const key = (file, title) => JSON.stringify([file, title])
-const risk = /account|auth|cloud|credit|reward|quest|wallet|ranked|cup|ghost|protocol|nearby|network|storage|migration|persist|save|delete|import|export|signatur|signing|security|payment|replay|physics|vehicle|carHandling|carSpeed|ai[A-Z]|recovery|checkpoint|collision|water|ramp|bridge|native|android|deploy|update|parity/i
+const risk = /account|auth|cloud|credit|reward|quest|wallet|ranked|cup|ghost|protocol|nearby|network|storage|migration|persist|save|delete|import|export|signatur|signing|security|payment|replay|physics|vehicle|carHandling|carSpeed|\bai\b|recovery|checkpoint|collision|water|ramp|bridge|native|android|deploy|update|parity|destroy|dispose|cleanup|teardown|disconnect|timeout|subscription|listener/i
 
 function inventory(report) {
   if (!report.success || !report.testResults?.length) throw Error('Incomplete Vitest run')
@@ -147,6 +147,30 @@ export function select(cases, cap) {
   return selected
 }
 
+// Rank mutation scopes by how specifically they are exercised by the proposed
+// deletions. This is a bounded fault portfolio, not full-product equivalence.
+function mutationPortfolio(cases, selected) {
+  const chosen = new Set(selected.map(test => key(test.file, test.title)))
+  const coverage = new Map()
+  for (const test of cases) {
+    const sources = new Set([...test.ranges].map(range => JSON.parse(range)[0]))
+    for (const source of sources) {
+      if (!/^src\/[\w/-]+\.ts$/.test(source) || /\.(d|test|spec)\.ts$/.test(source)) continue
+      const data = coverage.get(source) ?? { source, total: 0, removed: 0, direct: 0 }
+      data.total++
+      if (chosen.has(key(test.file, test.title))) {
+        data.removed++
+        if (test.file.endsWith('/' + source.split('/').at(-1).replace(/\.ts$/, '.test.ts'))) data.direct++
+      }
+      coverage.set(source, data)
+    }
+  }
+  return [...coverage.values()].filter(source => source.removed > 0)
+    .map(source => ({ ...source, score: source.removed ** 2 / source.total + 4 * source.direct }))
+    .sort((a, b) => b.score - a.score || a.source.localeCompare(b.source))
+    .slice(0, 6)
+}
+
 function plan() {
   const tests = inventory(read(dir + '/baseline.json'))
   const tracesByCase = traces(dir + '/baseline-traces', tests)
@@ -170,14 +194,16 @@ function plan() {
   }
   const maximum = select(cases, Infinity)
   const selected = select(cases, 100)
-  const report = { baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
+  const portfolio = mutationPortfolio(cases, selected)
+  const report = { portfolio, baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
     eligible: cases.filter(t => t.eligible).length, modeledRemovals: maximum.length, selected,
     strictOracleMatches: selected.filter(t => t.closest?.oracleSimilarity === 1).length,
     disclaimer: 'Exploratory physical deletion only. Coverage preservation does not prove unique assertions or boundary contracts; no automatic merge.' }
   write(dir + '/plan.json', report)
   console.log('Executed baseline: ' + report.baselineExecuted + '; observed: ' + report.observedCases + '; eligible: ' + report.eligible)
   console.log('Model suggests ' + report.modeledRemovals + ' removals; trial deletes ' + selected.length + '; exact oracle matches: ' + report.strictOracleMatches)
-  if (!selected.length) throw Error('No deletion candidates satisfied trace preservation')
+  if (!selected.length || !portfolio.length) throw Error('No deletion candidates satisfied trace preservation')
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'matrix=' + JSON.stringify({ include: portfolio.map(item => ({ source: item.source })) }) + '\n')
   for (const file of new Set(selected.map(test => test.file))) {
     let { source } = files.get(file)
     for (const test of selected.filter(test => test.file === file).sort((a, b) => b.start - a.start)) {
