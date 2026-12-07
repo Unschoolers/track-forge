@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { ReplayProofRejected } from './replayErrors.js'
 import { digest, isDigest, MAX_TRACK_CHARS, MAX_TRACK_BYTES } from './trackBackup.js'
-import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
+import { decodeControls, MAX_REPLAY_BYTES, REPLAY_VERSION, validSetup, type ReplayControl, type ReplayOutcome, type ReplaySetup } from './replayContract.js'
 
 const bundleUrl = new URL('./race-verifier.mjs', import.meta.url)
 let version: Promise<string> | undefined
@@ -47,15 +47,7 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
   if (session.physicsVersion !== await physicsVersion()) throw new Error('Race physics version changed.')
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
       digest(content) !== session.revision) throw new Error('Race track revision changed.')
-  if (Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new ReplayProofRejected('Race proof exceeds size limit.')
-  let input: unknown
-  try { input = JSON.parse(raw) } catch { throw new ReplayProofRejected('Invalid race proof JSON.') }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ReplayProofRejected('Invalid race proof envelope.')
-  const envelope = input as Record<string, unknown>
-  if (Object.keys(envelope).length !== 3 || envelope.version !== REPLAY_VERSION || envelope.sessionId !== session.sessionId) {
-    throw new ReplayProofRejected('Invalid race proof envelope or session.')
-  }
-  const { controls, ticks } = decodeProofControls(envelope.controls)
+  const { controls, ticks } = decodeRaceProof(session.sessionId, raw)
   // Coarse lower bound only. Issuance precedes countdown; this does not prove
   // live driving, and must not be used as a human/bot detector.
   if (now - session.issuedAt + 1000 < ticks * 1000 / 60) throw new ReplayProofRejected('Replay exceeds elapsed server time.')
@@ -68,8 +60,26 @@ export async function verifyRaceProof(session: RaceProofSession, userId: string,
     physicsVersion: session.physicsVersion, car: session.setup.car, difficulty: 'normal' as const,
     mode: 'time-trial' as const, routeKind: result.routeKind, direction: result.direction, laps: session.setup.laps,
     build: 'stock' as const }, finishedAt: now, timeMicros: result.timeMicros, frames: result.frames,
-    proofHash: digest(JSON.stringify([REPLAY_VERSION, session.sessionId, session.userId, session.trackId,
-      session.physicsVersion, session.revision, session.setup.car, session.setup.laps, session.setup.seed, controls])) }
+    proofHash: raceProofHash(session, controls) }
+}
+
+/** Canonical proof identity binds the exact normalized inputs to the server session. */
+export function raceProofHash(session: RaceProofSession, controls: readonly ReplayControl[]): string {
+  return digest(JSON.stringify([REPLAY_VERSION, session.sessionId, session.userId, session.trackId,
+    session.physicsVersion, session.revision, session.setup.car, session.setup.laps, session.setup.seed, controls]))
+}
+
+/** Shared proof envelope parser for the coordinator and the isolated verifier. */
+export function decodeRaceProof(sessionId: string, raw: string) {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_REPLAY_BYTES) throw new ReplayProofRejected('Race proof exceeds size limit.')
+  let input: unknown
+  try { input = JSON.parse(raw) } catch { throw new ReplayProofRejected('Invalid race proof JSON.') }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ReplayProofRejected('Invalid race proof envelope.')
+  const envelope = input as Record<string, unknown>
+  if (Object.keys(envelope).length !== 3 || envelope.version !== REPLAY_VERSION || envelope.sessionId !== sessionId) {
+    throw new ReplayProofRejected('Invalid race proof envelope or session.')
+  }
+  return decodeProofControls(envelope.controls)
 }
 
 function decodeProofControls(value: unknown) {
