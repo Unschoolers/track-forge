@@ -7,14 +7,60 @@ import { createRace } from '@/domain/race/raceFactory'
 import { updateProgress } from '@/domain/race/progress'
 import { resolveRecoveryCheckpoints } from '@/domain/track/recoveryCheckpoints'
 import { stepPlayer } from '@/domain/race/vehiclePhysics'
-import { stepRace } from '@/domain/race/raceEngine'
+import { stepRace, stepRaceTick, stepSoloReplayTick } from '@/domain/race/raceEngine'
+import { replayRandom } from '@/domain/race/replayContract'
 import { rankVehicles } from '@/domain/race/ranking'
+import type { RaceState } from '@/domain/race/raceState'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const path = buildRoadPath(track.points, track.terrain)
 const authoredGates = resolveRecoveryCheckpoints(path, track.recoveryCheckpoints)
 
 describe('race simulation', () => {
+  it.each([false, true])('preserves authoritative solo tick state without visual work (reverse=%s)', (reversed) => {
+    const created = createRace({ path, playerCar: 'green', difficulty: 'normal', laps: 1, reversed })
+    // Seed an active visual particle explicitly; a particular driving trace
+    // need not emit particles before recovery or finish.
+    const initial: RaceState = { ...created, phase: 'running', countdown: 0,
+      vehicles: created.vehicles.filter(vehicle => vehicle.player),
+      effects: { ...created.effects, particles: [
+        { kind: 'dirt', x: 0, y: 0, vx: 12, vy: 0, life: 1, maxLife: 1, size: 2, emissionId: 0 },
+      ], nextEmissionId: 1 } }
+    let full: RaceState = initial
+    let headless: RaceState = initial
+    const fullRandom = replayRandom(123)
+    const headlessRandom = replayRandom(123)
+    for (let i = 0; i < 600 && full.phase === 'running'; i++) {
+      const input = { tick: full.tick + 1, controls: { player: {
+        steering: i % 120 < 60 ? 0.3 : -0.3,
+        throttle: i % 90 < 75 ? 1 : 0,
+        braking: i % 90 >= 75,
+      } }, recoverPlayer: i === 180 }
+      const rendered = stepRaceTick(full, input, fullRandom)
+      const verified = stepSoloReplayTick(headless, input, headlessRandom)
+      full = rendered.state
+      headless = verified.state
+      if (i === 0) {
+        expect(full.effects.particles[0]?.x).toBeCloseTo(12 / 60, 12)
+        expect(full.effects.particles[0]?.life).toBeCloseTo(1 - 1 / 60, 12)
+        expect(headless.effects.particles).toEqual(initial.effects.particles)
+      }
+      expect(verified.events).toEqual(rendered.events)
+      expect(verified.playerGateFractions).toEqual(rendered.playerGateFractions)
+      expect(headless).toEqual({ ...full, cameraHints: headless.cameraHints, effects: initial.effects })
+    }
+    expect(full.tick).toBeGreaterThan(0)
+    expect(headless.effects).toBe(initial.effects)
+  })
+
+  it('refuses to omit presentation RNG when rivals or uncontrolled vehicles are present', () => {
+    const created = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 })
+    const input = { tick: 1, controls: { player: { steering: 0, throttle: 1, braking: false } } }
+    expect(() => stepSoloReplayTick(created, input, replayRandom(123))).toThrow('one directly controlled player')
+    const solo = { ...created, vehicles: created.vehicles.filter(vehicle => vehicle.player) }
+    expect(() => stepSoloReplayTick(solo, { tick: 1, controls: {} }, replayRandom(123))).toThrow('one directly controlled player')
+  })
+
   it('creates a deterministic four-car starting grid', () => {
     const first = createRace({ recoveryCheckpoints: [0.25, 0.5, 0.75],
       path,

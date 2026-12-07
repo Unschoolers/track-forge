@@ -136,13 +136,30 @@ export function stepRaceTick(
   input: RaceTickInput,
   random: RandomSource,
 ): RaceStepResult {
+  return advanceFixedTick(state, input, random, 'full')
+}
+
+/** The verifier has no renderer and no AI consuming the visual RNG stream.
+ * Restrict this entry point to a single directly controlled human vehicle.
+ * All authoritative physics, progress, recovery and events use the same engine. */
+export function stepSoloReplayTick(state: RaceState, input: RaceTickInput, random: RandomSource): RaceStepResult {
+  const player = state.vehicles[0]
+  if (state.vehicles.length !== 1 || !player?.player || !controlsForVehicle(input.controls, player.id)) {
+    throw new Error('Headless replay requires one directly controlled player.')
+  }
+  return advanceFixedTick(state, input, random, 'headless')
+}
+
+type TickPresentation = 'full' | 'headless'
+
+function advanceFixedTick(state: RaceState, input: RaceTickInput, random: RandomSource, presentation: TickPresentation): RaceStepResult {
   const expectedTick = state.tick + 1
   if (input.tick !== expectedTick) {
     throw new RangeError(`Expected race tick ${expectedTick}, received ${input.tick}`)
   }
   let beforeStep = input.recoverPlayer ? recoverRacePlayer(state) : state
   for (const id of input.recoverVehicleIds ?? []) beforeStep = recoverRaceVehicle(beforeStep, id)
-  return advanceRace(beforeStep, NEUTRAL_INPUT, RACE_TICK_SECONDS, random, input.controls)
+  return advanceRace(beforeStep, NEUTRAL_INPUT, RACE_TICK_SECONDS, random, input.controls, undefined, presentation)
 }
 
 /** Projects road support and bridge-fall state, then updates gate progress and
@@ -449,6 +466,7 @@ function advanceRace(
   random: RandomSource,
   controls?: RaceTickInput['controls'],
   observeAiDecision?: AiDecisionObserver,
+  presentation: TickPresentation = 'full',
 ): RaceStepResult {
   if (state.phase !== 'running' || state.paused || deltaSeconds <= 0) {
     return { state, events: [] }
@@ -461,7 +479,7 @@ function advanceRace(
   const progress = advanceRaceProgress(state, moved, playerInput, controls, held, dt, elapsed, events)
   const water = reconcilePlayerWater(state, progress.vehicles)
   const vehicles = recordTickVehicleEvents(state, water.vehicles, events, elapsed)
-  return buildRaceStepResult(state, vehicles, progress.missedCheckpoint, water.contact, progress.playerGateFractions, events, elapsed, dt, random)
+  return buildRaceStepResult(state, vehicles, progress.missedCheckpoint, water.contact, progress.playerGateFractions, events, elapsed, dt, random, presentation)
 }
 
 function moveRaceVehicles(
@@ -544,11 +562,12 @@ function recordJumpAndGateEvents(state: RaceState, previous: RaceVehicle, vehicl
 function buildRaceStepResult(
   state: RaceState, vehicles: RaceVehicle[], missedCheckpoint: RaceState['missedCheckpoint'], waterContact: boolean,
   playerGateFractions: readonly number[] | undefined, events: RaceEvent[], elapsed: number, dt: number, random: RandomSource,
+  presentation: TickPresentation,
 ): RaceStepResult {
   const player = vehicles.find(vehicle => vehicle.player)
   const terminalReason = waterContact ? 'water' : player?.finishedAt !== null && player?.finishedAt !== undefined ? 'finished' : null
   if (terminalReason) events.push({ type: 'race-finished', reason: terminalReason })
-  const stateAfterTick = createAdvancedRaceState(state, vehicles, missedCheckpoint, terminalReason, player, events, elapsed, dt, random)
+  const stateAfterTick = createAdvancedRaceState(state, vehicles, missedCheckpoint, terminalReason, player, events, elapsed, dt, random, presentation)
   const playerGateCrossed = events.some(event => event.type === 'gate-crossed' && event.vehicleId === player?.id)
   return { state: stateAfterTick, events, ...(playerGateFractions && playerGateCrossed ? { playerGateFractions } : {}) }
 }
@@ -557,14 +576,17 @@ function createAdvancedRaceState(
   state: RaceState, vehicles: RaceVehicle[], missedCheckpoint: RaceState['missedCheckpoint'],
   terminalReason: 'water' | 'finished' | null, player: RaceVehicle | undefined,
   events: RaceEvent[], elapsed: number, dt: number, random: RandomSource,
+  presentation: TickPresentation,
 ): RaceState {
   const impactShake = Math.min(6, Math.max(0, (player?.landingIntensity ?? 0) * 4.5))
   return {
     ...state, vehicles, missedCheckpoint: terminalReason ? undefined : missedCheckpoint,
     tick: state.tick + 1, elapsed, phase: terminalReason ? 'finished' : 'running',
-    cameraHints: updateRaceCameraHints(state, player, events, impactShake, dt),
-    effects: advanceRaceEffects(state.effects, vehicles, events, dt, random, state.tick,
-      vehicle => isVehicleAboveStructures(vehicle, state.path)),
+    ...(presentation === 'full' ? {
+      cameraHints: updateRaceCameraHints(state, player, events, impactShake, dt),
+      effects: advanceRaceEffects(state.effects, vehicles, events, dt, random, state.tick,
+        vehicle => isVehicleAboveStructures(vehicle, state.path)),
+    } : {}),
   }
 }
 
