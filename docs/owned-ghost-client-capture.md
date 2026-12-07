@@ -1,0 +1,5 @@
+# Owned ghost client capture
+
+The cloud client now exposes dedicated owned-ghost issue/submit methods that reuse the existing strict replay transport and account generation fence. Scope is local ticket metadata and never serialized into the proof. Cross-scope submissions fail locally. RankedRaceFlow can start an owned capture from an exact pre-race signed export, check the immutable backup identity against the owner/local ID and content digest, then issue and submit only lossless controls to the owned route. It retains the exact source and receipt only for the current authenticated completed capture. Navigation, account switches and cancellation invalidate the transient reference. No feature flag.
+
+This is a client application-layer slice for #738, not a new user-facing button or automatic publication. The sharing UI still needs to generate the stable signed original, invoke this flow, retrieve the authoritative certified best, and send only verified references. Persistent verified reference storage, marketplace/challenge enforcement and Weekly Cup per-round capture remain. No existing casual/offline flow is changed.

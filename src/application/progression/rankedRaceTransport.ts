@@ -20,6 +20,7 @@ export interface RankedRaceTicket {
   readonly session: RankedRaceSession
   readonly owner: string
   readonly accountEpoch: number
+  readonly scope?: 'owned'
 }
 export interface RankedRaceReceipt {
   readonly leaderboardId: string
