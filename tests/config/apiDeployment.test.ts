@@ -53,3 +53,20 @@ it('verifies the same backend dependencies on PRs and main, but deploys only on 
   expect(deployment).toContain('environment: azure-prod')
   expect(workflow).toContain('cancel-in-progress: false')
 })
+
+it('packages both service entry points from a single clean runtime installation', () => {
+  const workflow = readFileSync('.github/workflows/deploy-api.yml', 'utf8')
+  const packaging = workflow.split('      - name: Package compiled API and runtime dependencies\n')[1]?.split('      - uses: actions/upload-artifact@')[0] ?? ''
+  const [api, verifier] = packaging.split('      - name: Package isolated verifier (no deployment)\n')
+  expect(packaging.match(/npm ci --omit=dev/g)).toHaveLength(1)
+  expect(api).toContain('npm ci --omit=dev')
+  expect(api).toContain('test -f dist/apps/api/src/index.js')
+  expect(api).toContain('zip -qr "$RUNNER_TEMP/trackforge-api.zip" .')
+  expect(verifier).toContain('test -f "$RUNNER_TEMP/trackforge-api.zip"')
+  expect(verifier).toContain('cp verifier-host.json "$RUNNER_TEMP/trackforge-api/host.json"')
+  expect(verifier).toContain('cd "$RUNNER_TEMP/trackforge-api"')
+  expect(verifier).toContain('p.main = "dist/apps/api/src/verifierServiceEntry.js"')
+  expect(verifier).toContain('test -f dist/apps/api/src/replayWorkerEntry.js')
+  expect(verifier).toContain('zip -qr "$RUNNER_TEMP/trackforge-verifier.zip" .')
+  expect(verifier).not.toContain('npm ci')
+})

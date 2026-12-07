@@ -84,13 +84,13 @@ jobs:
           zip -qr "$RUNNER_TEMP/trackforge-api.zip" .
       - name: Package isolated verifier (no deployment)
         run: |
-          mkdir -p "$RUNNER_TEMP/trackforge-verifier"
-          cp verifier-host.json "$RUNNER_TEMP/trackforge-verifier/host.json"
-          cp package.json package-lock.json "$RUNNER_TEMP/trackforge-verifier/"
-          cp -r dist "$RUNNER_TEMP/trackforge-verifier/"
-          cd "$RUNNER_TEMP/trackforge-verifier"
+          # The API zip is already immutable. Reuse its clean production-only
+          # dependency tree and compiled output; only the service entry changes.
+          cp verifier-host.json "$RUNNER_TEMP/trackforge-api/host.json"
+          cd "$RUNNER_TEMP/trackforge-api"
+          test -f "$RUNNER_TEMP/trackforge-api.zip"
+          test -d node_modules
           node -e 'const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); p.main = "dist/apps/api/src/verifierServiceEntry.js"; fs.writeFileSync("package.json", JSON.stringify(p))'
-          npm ci --omit=dev
           test -f dist/apps/api/src/verifierServiceEntry.js
           test -f dist/apps/api/src/replayWorkerEntry.js
           test -f dist/apps/api/src/race-verifier.mjs

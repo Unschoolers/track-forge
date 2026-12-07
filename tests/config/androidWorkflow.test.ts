@@ -19,9 +19,27 @@ describe('Android CI selection', () => {
       'playwright.mobile.config.mjs', 'playwright.production.config.mjs']
     expect(requiresNative(webAndQa)).toBe(false)
     for (const path of ['android/app/src/main/AndroidManifest.xml', 'src-tauri/Cargo.toml',
-      'scripts/android-ci-native-required.mjs', 'qa/unknown/build.mjs',
+      'scripts/android-ci-native-required.mjs',
       'playwright.mobile.config.mjs.backup', '.github/workflows/build.yml', 'package-lock.json']) {
       expect(requiresNative([...webAndQa, path]), path).toBe(true)
+    }
+  })
+
+  it('skips unrelated QA, documentation and CI on PRs and main pushes', () => {
+    const files = ['qa/lanes/fixture.json', 'qa/optimization/worker.mjs', 'qa/unknown/build.mjs',
+      'docs/guide.md', 'AGENTS.md', '.github/workflows/coverage.yml', '.github/workflows/deploy-api.yml',
+      'scripts/android-ci-native-required.d.mts']
+    for (const event of ['pull_request', 'push']) {
+      for (const file of files) {
+        expect(buildPolicy(event, baseSha, () => file + '\0'), file)
+          .toEqual({ native: false, android: false, windows: false, release: false })
+      }
+      expect(buildPolicy(event, baseSha, () => [...files, 'src-tauri/src/main.rs'].join('\0')))
+        .toEqual({ native: true, android: false, windows: true, release: false })
+      expect(buildPolicy(event, baseSha, () => [...files, '.github/workflows/build.yml'].join('\0')))
+        .toEqual({ native: true, android: true, windows: true, release: false })
+      expect(buildPolicy(event, baseSha, () => '.github/workflows/play-aab.yml\0'))
+        .toEqual({ native: true, android: true, windows: false, release: false })
     }
   })
 
@@ -153,7 +171,7 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(scripts['test:fast']).toContain('--exclude tests/domain/aiFourCarHardImprovements.test.ts')
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
   expect(workflow.match(/npm run lint/g)).toHaveLength(1)
-  expect(workflow).toContain('needs: [web-build, android, windows]')
+  expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
   expect(workflow).toContain("needs.web-build.outputs.release == 'true'")
   expect(workflow).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
@@ -204,9 +222,12 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
   for (const step of ['Assemble separate unsigned cloud account preview APK', 'Verify unsigned preview APK metadata',
-    'Upload unsigned preview for isolated signing', 'Upload portable Windows executable']) {
+    'Upload unsigned preview for isolated signing', 'Compile portable Windows application with embedded game assets',
+    'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
     expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
   }
+  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge")
+  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge")
   expect(workflow).toContain("- name: Build legacy update channel web assets\n        if: steps.changes.outputs.release == 'true'")
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   expect(play).not.toContain("'src/main.ts'")
@@ -343,4 +364,26 @@ it('skips matched physics for known non-simulation changes but keeps mixed gamep
   expect(scope('src/domain/progression/vehicleSkins.ts').physics).toBe(true)
   expect(scope('qa/optimization/worker.mjs').physics).toBe(true)
   expect(scope('package-lock.json').physics).toBe(true)
+})
+
+
+it('starts development browser shards independently of frontend verification while retaining release gates', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const scope = workflow.split('\n  browser-scope:\n')[1]?.split('\n  mobile-chromium:')[0] ?? ''
+  const mobile = workflow.split('\n  mobile-chromium:\n')[1]?.split('\n  production-smoke:')[0] ?? ''
+  const smoke = workflow.split('\n  production-smoke:\n')[1]?.split('\n  matched-physics:')[0] ?? ''
+  expect(scope).toContain("if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'")
+  expect(scope).toContain('node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"')
+  expect(scope).toContain('github.event.pull_request.base.sha || github.event.before')
+  expect(scope).toContain('git fetch --no-tags --depth=1 origin "$BASE_SHA"')
+  expect(scope).toContain('mobile: ${{ steps.changes.outputs.mobile }}')
+  expect(scope).not.toContain('npm ci')
+  expect(scope).not.toContain('needs:')
+  expect(mobile).toContain('needs: browser-scope')
+  expect(mobile).toContain("if: needs.browser-scope.outputs.mobile == 'true'")
+  expect(mobile).not.toContain('needs: web-build')
+  expect(smoke).toContain('needs: web-build')
+  expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
+  expect(qaScope('workflow_dispatch', '')).toEqual({ lanes: true, mobile: true, physics: false })
+  expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
 })
