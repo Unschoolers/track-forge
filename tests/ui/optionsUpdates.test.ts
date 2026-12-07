@@ -225,33 +225,20 @@ describe('native APK installation feedback', () => {
     native.install.mockReset()
   })
 
-  it('instructs user to enable unknown-app installs and lets them retry', async () => {
-    native.install.mockResolvedValue({ state: 'permission-required' })
+  it.each([
+    { name: 'requires unknown-app permission and allows retry', configure: () => native.install.mockResolvedValue({ state: 'permission-required' }), message: 'Allow installs from Track Forge in Android Settings', retry: true },
+    { name: 'reports installation errors and allows retry', configure: () => native.install.mockRejectedValue(new Error('Downloaded APK is not a newer version.')), message: 'Downloaded APK is not a newer version.', retry: true },
+    { name: 'confirms that the Android installer opened', configure: () => native.install.mockResolvedValue({ state: 'installer-opened' }), message: 'Confirm installation in the Android prompt.', retry: false },
+  ])('$name', async ({ configure, message, retry }) => {
+    configure()
     const overlay = showDownloadedUpdate()
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')!
+    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')
+    if (!install) throw new Error('Missing install action')
     install.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Allow installs from Track Forge in Android Settings'))
+    await vi.waitFor(() => expect(overlay.textContent).toContain(message))
     expect(native.install).toHaveBeenCalledOnce()
-    expect(install.disabled).toBe(false)
-  })
-
-  it('shows actionable errors rather than leaving a silent install button', async () => {
-    native.install.mockRejectedValue(new Error('Downloaded APK is not a newer version.'))
-    const overlay = showDownloadedUpdate()
-    await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    const install = overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')!
-    install.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Downloaded APK is not a newer version.'))
-    expect(install.disabled).toBe(false)
-  })
-
-  it('confirms the Android installer was requested', async () => {
-    native.install.mockResolvedValue({ state: 'installer-opened' })
-    const overlay = showDownloadedUpdate()
-    await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
-    overlay.querySelector<HTMLButtonElement>('[data-action="install-update"]')?.click()
-    await vi.waitFor(() => expect(overlay.textContent).toContain('Confirm installation in the Android prompt.'))
+    if (retry) expect(install.disabled).toBe(false)
   })
 })
 
