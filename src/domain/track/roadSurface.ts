@@ -112,7 +112,7 @@ export function buildRoadSurfaceProfile(
       height, grade,
     }]
   })
-  const gradeAt = (pathIndex: number): number => {
+  const calculateGrade = (pathIndex: number): number => {
     if (path.points.length < 2) return 0
     const index = sampleIndex(path, pathIndex)
     const beforeIndex = sampleIndex(path, index - 3)
@@ -138,8 +138,9 @@ export function buildRoadSurfaceProfile(
     return Math.atan2(after.height - before.height, horizontalDistance)
   }
   const samples: readonly RoadSurfaceSample[] = composed.map(
-    (sample, index) => ({ ...sample, grade: gradeAt(index) }),
+    (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
   )
+  const gradeAt = (pathIndex: number): number => samples[sampleIndex(path, pathIndex)]?.grade ?? 0
   return {
     jumpLips,
     atSegmentEnd(pathIndex: number, position?: Vector2): RoadSurfaceSample {

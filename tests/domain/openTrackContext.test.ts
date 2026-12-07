@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createRace } from '@/domain/race/raceFactory'
-import { buildRaceCameraHints, findNearestSafeTrackIndex, resetVehicleToTrack } from '@/domain/race/trackContext'
+import { buildRaceCameraHints, findNearestSafeTrackIndex, getVehicleStepContext, resetVehicleToTrack } from '@/domain/race/trackContext'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { stepAiVehicle } from '@/domain/race/ai/aiDriver'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
@@ -15,6 +15,24 @@ const path = buildRoadPath([
 const vehicle = createRace({ path, playerCar: 'blue', difficulty: 'normal', laps: 1 }).vehicles[0]!
 
 describe('open route endpoints', () => {
+  it('reuses exact static tangent and normal without wrapping endpoints', () => {
+    for (const index of [0, 1, Math.floor(path.points.length / 2), path.points.length - 1]) {
+      const point = path.points[index]!
+      const input = { ...vehicle, x: point.x, y: point.y, pathIndex: index }
+      const first = getVehicleStepContext(path, input)
+      const before = path.points[Math.max(0, first.nearest.index - 3)]!
+      const after = path.points[Math.min(path.points.length - 1, first.nearest.index + 3)]!
+      const length = Math.max(0.001, Math.hypot(after.x - before.x, after.y - before.y))
+      const tangent = { x: (after.x - before.x) / length, y: (after.y - before.y) / length }
+      expect(first.tangent).toEqual(tangent)
+      expect(first.normal).toEqual({ x: -tangent.y, y: tangent.x })
+      const second = getVehicleStepContext(path, input)
+      expect(second.tangent).toBe(first.tangent)
+      expect(second.normal).toBe(first.normal)
+      expect(path.roadSurface.gradeAt(index)).toBe(path.roadSurface.at(index).grade)
+    }
+  })
+
   it('keeps the camera target within the remaining route at the finish', () => {
     const index = path.points.length - 1
     const point = path.points[index]!
