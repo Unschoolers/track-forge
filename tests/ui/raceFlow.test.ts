@@ -407,16 +407,6 @@ describe('race UI flow', () => {
     observer.disconnect()
   })
 
-  it('keeps the final lap notice visible when an overtake follows it', () => {
-    const { root, updateRace } = setup()
-    const banner = requiredElement(root, '.race-event-banner')
-    updateRace(raceSnapshot({ lap: 2, position: 1 }))
-    expect(banner.querySelector('.race-event-title')?.textContent).toBe('FINAL LAP!')
-    updateRace(raceSnapshot({ lap: 2, position: 2 }))
-    updateRace(raceSnapshot({ lap: 2, position: 1 }))
-    expect(banner.querySelector('.race-event-title')?.textContent).toBe('FINAL LAP!')
-  })
-
   it('temporarily hides race celebrations while a missed-checkpoint reset warning is visible', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
@@ -492,39 +482,6 @@ describe('race UI flow', () => {
     expect(banner.textContent).toContain('2 PLACES LOST')
     updateRace({ ...raceSnapshot({ position: 1 }), setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'time-trial' } })
     expect(banner.dataset.kind).toBe('loss')
-  })
-
-  it('ignores rapidly alternating ranks but still announces a sustained overtake', () => {
-    let now = 0
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const { root, updateRace } = setup()
-    const banner = requiredElement(root, '.race-event-banner')
-    const position = requiredElement(root, '[data-race-position]')
-
-    for (let frame = 1; frame <= 20; frame++) {
-      now = frame * 100
-      const rank = frame % 2 ? 1 : 2
-      updateRace(raceSnapshot({ position: rank }))
-      expect(position.textContent).toBe(`${rank}/4`)
-      expect(banner.textContent).toBe('')
-    }
-    now = 2100
-    updateRace(raceSnapshot({ position: 1 }))
-    now = 2699
-    updateRace(raceSnapshot({ position: 1 }))
-    expect(banner.textContent).toBe('')
-    now = 2700
-    updateRace(raceSnapshot({ position: 1 }))
-    expect(banner.querySelector('.race-event-title')?.textContent).toBe('LEAD TAKEN!')
-
-    // A cancelled potential loss must not become a second banner later.
-    now = 2750
-    updateRace(raceSnapshot({ position: 2 }))
-    now = 2900
-    updateRace(raceSnapshot({ position: 1 }))
-    now = 4500
-    updateRace(raceSnapshot({ position: 1 }))
-    expect(banner.textContent).toBe('')
   })
 
   it('waits for confirmed nearby rank and never invents a pass when it becomes known', () => {

@@ -150,6 +150,7 @@ describe('Ghost Race setup', () => {
     const value = modal.querySelector<HTMLOutputElement>('[data-race-laps]')
     const plus = modal.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')
     const minus = modal.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')
+    expect(modal.querySelector('[data-action="difficulty-hard"]')).toBeNull()
     expect(value?.dataset.raceLaps).toBe('2')
     expect(modal.textContent).toContain('Ghost available: 3 laps')
     expect(modal.querySelector('[data-car="red"] .setup-ghost-indicator')).not.toBeNull()

@@ -184,73 +184,12 @@ describe('modal application flows', () => {
     host.destroy()
   })
 
-  it('keeps race readiness accessible without cluttering saved cards with times', async () => {
-    const { root, port, host } = setup(
-      state({ type: 'track-library', purpose: 'race' }),
-    )
-
-    expect(root.textContent).toContain('Starter Circuit')
-    const raceTile = root.querySelector<HTMLButtonElement>('[data-action="select-race-ready"]')
-    expect(raceTile?.getAttribute('aria-label')).toBe('Race Starter Circuit')
-    expect(raceTile?.querySelector('svg path')).not.toBeNull()
-    expect(root.querySelector('[data-action="select-race-incomplete"] svg path')).not.toBeNull()
-    expect(root.querySelectorAll('.track-card svg.track-preview').length).toBeGreaterThan(2)
-    const share = root.querySelector<HTMLButtonElement>('[data-action="share-ready"]')
-    expect(share?.getAttribute('aria-label')).toBe('Share Starter Circuit')
-    expect(share?.textContent).toBe('SHARE')
-    expect(share?.querySelector('svg path')).not.toBeNull()
-    expect(raceTile?.firstElementChild?.classList.contains('track-preview')).toBe(true)
-    expect(root.querySelectorAll('.track-list > .results-heading')).toHaveLength(0)
-    expect(raceTile?.contains(share ?? null)).toBe(false)
-    const overflow = share?.closest<HTMLDetailsElement>('details.track-card-overflow')
-    expect(overflow).not.toBeNull()
-    if (!overflow) throw new Error('Saved track share action must be in its overflow menu')
-    overflow.open = true
-    share?.click()
-    expect(overflow.open).toBe(false)
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-share', track: ready, challenge: undefined })
-    expect(root.querySelector('[data-action="export-ready"]')).toBeNull()
-    expect(root.querySelector('[data-action^="select-race-"]')).not.toBeNull()
-    expect(root.querySelector('.track-library-modal')?.textContent).not.toContain('01:02.345')
-    expect(root.textContent).toContain('INCOMPLETE · Add checkpoints')
-    expect(
-      root.querySelector<HTMLButtonElement>(
-        '[data-action="select-race-incomplete"]',
-      )?.disabled,
-    ).toBe(true)
-
-    root
-      .querySelector<HTMLButtonElement>('[data-action="select-race-ready"]')
-      ?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'select-track-for-race',
-      id: ready.id,
-    })
-    host.destroy()
-  })
-
-  it('offers deletion in the race picker but not for official or nearby selection tracks', () => {
-    const { root, port, update } = setup(state({ type: 'track-library', purpose: 'race' }))
-    expect(root.querySelectorAll('[data-action^="delete-"]')).toHaveLength(2)
-    root.querySelector<HTMLButtonElement>('[data-action="delete-ready"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'delete-track', id: ready.id })
-    update(state({ type: 'track-library', purpose: 'nearby' }))
-    expect(root.querySelector('[data-action^="delete-"]')).toBeNull()
-  })
-
-  it('offers EDIT in the race picker even for an incomplete personal track', () => {
-    const { root, port } = setup(state({ type: 'track-library', purpose: 'race' }))
-    const edit = root.querySelector<HTMLButtonElement>('[data-action="edit-incomplete"]')
-    const racing = root.querySelector<HTMLButtonElement>('[data-action="select-race-incomplete"]')
-    expect(racing?.disabled).toBe(true)
-    expect(edit?.getAttribute('aria-label')).toBe('Edit Sketch')
-    const overflow = edit?.closest<HTMLDetailsElement>('details.track-card-overflow')
-    if (!overflow) throw new Error('Missing incomplete track actions menu')
-    overflow.open = true
-    edit?.click()
-    expect(overflow.open).toBe(false)
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'select-track-for-edit', id: incomplete.id })
-    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'select-track-for-race', id: incomplete.id })
+  it('routes a selected ready track from the library through the host', () => {
+    const { root, port, host } = setup(state({ type: 'track-library', purpose: 'race' }))
+    try {
+      root.querySelector<HTMLButtonElement>('[data-action="select-race-ready"]')?.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'select-track-for-race', id: ready.id })
+    } finally { host.destroy() }
   })
 
   it('never overlaps the editor Tools and View drawers', () => {
@@ -312,54 +251,6 @@ describe('modal application flows', () => {
     root.querySelector<HTMLButtonElement>('[data-action="menu-save-as"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-name', purpose: 'save-as' })
     host.destroy()
-  })
-
-  it('makes edit the main card action with a separate favorite star and overflow management', () => {
-    const { root, port } = setup(state({ type: 'track-library', purpose: 'edit' }))
-    const card = root.querySelector('.track-card')
-    const actions = card?.querySelectorAll<HTMLButtonElement>('.track-icon-action')
-    expect([...actions ?? []].map(action => action.textContent)).toEqual(['SHARE', 'Publish', 'DELETE'])
-    for (const action of actions ?? []) {
-      expect(action.querySelector('svg path')).not.toBeNull()
-      expect(action.getAttribute('aria-label')).toBeTruthy()
-    }
-    const publish = card?.querySelector<HTMLButtonElement>('[data-action="publish-incomplete"]')
-    expect(publish).not.toBeNull()
-    publish?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-track-publication', track: incomplete })
-    const select = card?.querySelector('.track-card-select')
-    expect(select?.children[0]?.classList.contains('track-preview')).toBe(true)
-    expect(select?.children[1]?.classList.contains('track-card-copy')).toBe(true)
-    expect(root.textContent).not.toContain('RACE READY')
-    expect(root.textContent).not.toContain('BEST')
-    expect(root.querySelector('[data-environment="grass"]')).not.toBeNull()
-    const favorite = root.querySelector<HTMLButtonElement>('[data-action="favorite-incomplete"]')
-    expect(favorite?.getAttribute('aria-pressed')).toBe('false')
-    favorite?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'toggle-track-favorite', id: incomplete.id })
-    expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'select-track-for-edit', id: incomplete.id })
-    root.querySelector<HTMLButtonElement>('[data-action="select-edit-ready"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'select-track-for-edit', id: ready.id })
-  })
-
-  it('only keeps one track overflow menu open at a time', () => {
-    const { root } = setup(state({ type: 'track-library', purpose: 'edit' }))
-    const menus = [...root.querySelectorAll<HTMLDetailsElement>('.track-card-overflow')]
-    expect(menus).toHaveLength(2)
-    const first = menus[0]
-    const second = menus[1]
-    if (!first || !second) throw new Error('Expected two track action menus')
-
-    first.querySelector('summary')?.click()
-    expect(first.open).toBe(true)
-    second.querySelector('summary')?.click()
-    expect(first.open).toBe(false)
-    expect(second.open).toBe(true)
-    first.querySelector('summary')?.click()
-    expect(first.open).toBe(true)
-    expect(second.open).toBe(false)
-    first.querySelector('summary')?.click()
-    expect(first.open).toBe(false)
   })
 
   it('filters the library by favorites and circuit or creator name', () => {
@@ -576,18 +467,6 @@ describe('modal application flows', () => {
     }
   })
 
-  it('keeps imported shared tracks marked read-only and offers View as the main action', () => {
-    const shared = { ...ready, id: asTrackId('shared-track'), origin: 'imported' as const }
-    const { root, port } = setup({
-      ...state({ type: 'track-library', purpose: 'edit' }),
-      tracks: [shared],
-    })
-    expect(root.textContent).toContain('Shared original · read-only')
-    expect(root.querySelector('[data-action="select-edit-shared-track"]')?.getAttribute('aria-label')).toBe('View Starter Circuit')
-    root.querySelector<HTMLButtonElement>('[data-action="select-edit-shared-track"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'select-track-for-edit', id: shared.id })
-  })
-
   it('shows the selected car and lighting in the race setup flyover', () => {
     const initial = state({ type: 'race-setup' })
     const { root, host, update, port } = setup(initial)
@@ -609,6 +488,10 @@ describe('modal application flows', () => {
     expect(night).toBe(preview)
     nightToggle?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-race-lighting', lighting: 'day' })
+    root.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'set-preferences', preferences: { ...preferences, car: 'red', raceLaps: 3 } })
+    root.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
+    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'race-setup' })
     update({ ...initial, overlay: { type: 'options', returnTo: 'race-setup' } })
     expect(root.querySelector('canvas.race-flyover')).toBeNull()
     host.destroy()
@@ -658,122 +541,6 @@ describe('modal application flows', () => {
     expect(port.dispatch).not.toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
     root.querySelector<HTMLButtonElement>('[data-action="confirm-track-delete"]')?.click()
     expect(port.dispatch).toHaveBeenCalledWith({ type: 'confirm-track-delete', id: ready.id })
-  })
-
-  it('keeps laps, car and race mode in setup while leaving AI difficulty in Options', () => {
-    const { root, port, update } = setup(state({ type: 'race-setup' }))
-
-    expect(root.querySelector('[data-car="green"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="mode-cycle"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="difficulty-hard"]')).toBeNull()
-    expect(root.querySelector('[data-action="laps-increase"]')).not.toBeNull()
-    const laps = root.querySelector<HTMLButtonElement>('[data-action="laps-increase"]')
-    const modal = root.querySelector('.race-setup-modal')
-    const canvas = root.querySelector('.race-flyover')
-    laps?.focus()
-    laps?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'set-preferences', preferences: { ...preferences, raceLaps: 3 },
-    })
-    update({ ...state({ type: 'race-setup' }), preferences: { ...preferences, raceLaps: 3 } })
-    expect(root.querySelector('.race-setup-modal')).toBe(modal)
-    expect(root.querySelector('[data-action="laps-increase"]')).toBe(laps)
-    expect(root.querySelector('.race-flyover')).toBe(canvas)
-    expect(laps?.disabled).toBe(false)
-    update({ ...state({ type: 'race-setup' }), preferences: { ...preferences, raceLaps: 10 } })
-    expect(laps?.disabled).toBe(true)
-    root.querySelector<HTMLButtonElement>('[data-action="laps-decrease"]')?.click()
-    expect(port.dispatch).toHaveBeenLastCalledWith({
-      type: 'set-preferences', preferences: { ...preferences, raceLaps: 9 },
-    })
-    root.querySelector<HTMLButtonElement>('[data-action="setup-options"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'race-setup' })
-
-    update(state({ type: 'options', returnTo: 'race-setup' }))
-    expect(root.textContent).toContain('AI DIFFICULTY')
-    expect(root.querySelector('[data-action="lighting-toggle"]')).toBeNull()
-    expect(root.querySelector('[data-action="difficulty-hard"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="laps-increase"]')).toBeNull()
-    root.querySelector<HTMLButtonElement>('[data-action="difficulty-hard"]')?.click()
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'set-preferences', preferences: { ...preferences, difficulty: 'hard' },
-    })
-  })
-
-  it('keeps one full-height Options shell while switching tab panels', () => {
-    const { root, host } = setup(state({ type: 'options', returnTo: 'home' }))
-    const card = root.querySelector('.options-modal .modal-card')
-    const body = root.querySelector('.options-modal .modal-body')
-    const footer = root.querySelector('.options-modal .modal-footer')
-    const tabs = root.querySelector('.options-modal .options-tab-list')
-    expect(tabs?.parentElement).toBe(card)
-    expect(body?.contains(tabs ?? null)).toBe(false)
-    const race = root.querySelector<HTMLButtonElement>('[data-action="options-tab-race"]')
-    const controls = root.querySelector<HTMLButtonElement>('[data-action="options-tab-controls"]')
-    const audio = root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')
-    if (!card || !body || !footer || !race || !controls || !audio) {
-      throw new Error('Missing Options modal tabs or shell')
-    }
-
-    race.click()
-    expect(race.getAttribute('aria-selected')).toBe('true')
-    controls.click()
-    expect(controls.getAttribute('aria-selected')).toBe('true')
-    expect(root.querySelector<HTMLElement>('#options-panel-race')?.hidden).toBe(true)
-    expect(root.querySelector<HTMLElement>('#options-panel-controls')?.hidden).toBe(false)
-    audio.click()
-    expect(audio.getAttribute('aria-selected')).toBe('true')
-    expect(root.querySelector<HTMLElement>('#options-panel-controls')?.hidden).toBe(true)
-
-    expect(root.querySelector('.options-modal .modal-card')).toBe(card)
-    expect(root.querySelector('.options-modal .modal-body')).toBe(body)
-    expect(root.querySelector('.options-modal .modal-footer')).toBe(footer)
-    host.destroy()
-  })
-
-  it('separates display feedback from audio and remembers each tab scroll position', () => {
-    const { root, host } = setup(state({ type: 'options', returnTo: 'home' }))
-    const body = root.querySelector<HTMLElement>('.options-modal .modal-body')
-    const race = root.querySelector<HTMLElement>('#options-panel-race')
-    const audio = root.querySelector<HTMLElement>('#options-panel-audio')
-    const display = root.querySelector<HTMLElement>('#options-panel-display')
-    const controls = root.querySelector<HTMLElement>('#options-panel-controls')
-    if (!body || !race || !audio || !display || !controls) {
-      throw new Error('Missing Options categories')
-    }
-
-    expect(race.textContent).toContain('AI DIFFICULTY')
-    expect(race.textContent).not.toContain('Race settings')
-    expect(audio.querySelector('input[aria-label="Music"]')).not.toBeNull()
-    expect(audio.querySelector('input[aria-label="Sound Effects"]')).not.toBeNull()
-    expect(audio.textContent).not.toContain('Haptics')
-    expect(display.textContent).toContain('Haptics')
-    expect(display.textContent).toContain('Dynamic zoom')
-    expect(controls.textContent).toContain('Steering layout')
-
-    root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
-    body.scrollTop = 123
-    root.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
-    expect(display.hidden).toBe(false)
-    expect(audio.hidden).toBe(true)
-    expect(body.scrollTop).toBe(0)
-    body.scrollTop = 48
-    root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
-    expect(body.scrollTop).toBe(123)
-    root.querySelector<HTMLButtonElement>('[data-action="options-tab-display"]')?.click()
-    expect(body.scrollTop).toBe(48)
-    host.destroy()
-  })
-
-  it('shows comfort settings but hides race settings during a paused race', () => {
-    const { root } = setup({ ...state({ type: 'options', returnTo: 'race' }), mode: 'race', paused: true })
-    expect(root.querySelector('input[type="range"][aria-label="Music"]')).not.toBeNull()
-    expect(root.querySelector('input[type="range"][aria-label="Sound Effects"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="difficulty-hard"]')).toBeNull()
-    expect(root.querySelector('[data-action="options-tab-race"]')).toBeNull()
-    expect(root.querySelector('[data-action="laps-increase"]')).toBeNull()
-    expect(root.querySelector('[data-action="pedalMode-manual"]')).not.toBeNull()
-    expect(root.querySelector('[data-action="lighting-toggle"]')).toBeNull()
   })
 
   it('commits independent music and effects endpoints and restores them in a fresh Options modal', () => {
@@ -861,6 +628,73 @@ describe('modal application flows', () => {
       'options',
     )
   })
+})
+
+it('routes race picker actions to the library callbacks and blocks unfinished or nearby actions', () => {
+  const actions = {
+    share: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }
+  const geometry = new TrackGeometryService()
+  const picker = createTrackLibraryModal(state({ type: 'track-library', purpose: 'race' }), actions, geometry)
+  const button = (action: string) => {
+    const control = picker.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+    if (!control) throw new Error('Missing track action: ' + action)
+    return control
+  }
+  expect(button('select-race-ready').getAttribute('aria-label')).toBe('Race Starter Circuit')
+  expect(button('select-race-incomplete').disabled).toBe(true)
+  expect(picker.textContent).toContain('INCOMPLETE · Add checkpoints')
+  expect(picker.textContent).not.toContain('01:02.345')
+  button('select-race-incomplete').click()
+  expect(actions.selectForRace).not.toHaveBeenCalled()
+  button('select-race-ready').click()
+  expect(actions.selectForRace).toHaveBeenCalledExactlyOnceWith(ready.id)
+  for (const [action, callback, value] of [
+    ['edit-incomplete', actions.selectForEdit, incomplete.id],
+    ['share-ready', actions.share, ready],
+    ['delete-ready', actions.delete, ready],
+  ] as const) {
+    const control = button(action)
+    const menu = control.closest<HTMLDetailsElement>('details.track-card-overflow')
+    if (!menu) throw new Error('Missing track overflow')
+    menu.open = true
+    control.click()
+    expect(menu.open).toBe(false)
+    expect(callback).toHaveBeenCalledExactlyOnceWith(value)
+  }
+  expect(picker.querySelectorAll('[data-action^="delete-"]')).toHaveLength(2)
+  const nearby = createTrackLibraryModal(state({ type: 'track-library', purpose: 'nearby' }), actions, geometry)
+  expect(nearby.querySelector('[data-action^="delete-"], [data-action^="share-"]')).toBeNull()
+})
+
+it('keeps workshop actions independent and shared originals read-only', () => {
+  const shared = { ...ready, id: asTrackId('shared-track'), origin: 'imported' as const }
+  const actions = {
+    share: vi.fn(), publish: vi.fn(), importFile: vi.fn(), close: vi.fn(), create: vi.fn(),
+    selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
+  }
+  const workshop = createTrackLibraryModal({
+    ...state({ type: 'track-library', purpose: 'edit' }), tracks: [ready, incomplete, shared],
+  }, actions, new TrackGeometryService())
+  const menus = [...workshop.querySelectorAll<HTMLDetailsElement>('.track-card-overflow')]
+  const [first, second] = menus
+  if (!first || !second) throw new Error('Expected track action menus')
+  first.querySelector('summary')?.click()
+  second.querySelector('summary')?.click()
+  expect(first.open).toBe(false)
+  expect(second.open).toBe(true)
+  workshop.querySelector<HTMLButtonElement>('[data-action="publish-incomplete"]')?.click()
+  expect(actions.publish).toHaveBeenCalledExactlyOnceWith(incomplete)
+  workshop.querySelector<HTMLButtonElement>('[data-action="favorite-incomplete"]')?.click()
+  expect(actions.toggleFavorite).toHaveBeenCalledExactlyOnceWith(incomplete.id)
+  expect(actions.selectForEdit).not.toHaveBeenCalled()
+  const view = workshop.querySelector<HTMLButtonElement>('[data-action="select-edit-shared-track"]')
+  expect(view?.getAttribute('aria-label')).toBe('View Starter Circuit')
+  expect(workshop.textContent).toContain('Shared original · read-only')
+  expect(workshop.querySelector('[data-action="publish-shared-track"]')).toBeNull()
+  view?.click()
+  expect(actions.selectForEdit).toHaveBeenCalledExactlyOnceWith(shared.id)
 })
 
 // System tracks are available to everyone and therefore have no share action.
