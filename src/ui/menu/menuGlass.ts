@@ -41,7 +41,7 @@ export function attachMenuGlass(
   screen.dataset.menuMaterial = 'static'
   const groupSelector = [config.groups, explicitGlassGroups].filter(Boolean).join(', ')
   const actionsSelector = screen.matches('.title-screen')
-    ? 'button.title-screen__start'
+    ? 'button.title-screen__start, button.avatar-place-trigger, .avatar-placement-actions button.tf-menu-action'
     : screen.matches('.race-setup-modal')
     ? standardActions + ', .race-preparation-sections .setup-choice:not(.lighting-toggle)'
     : screen.matches('.cup-modal')

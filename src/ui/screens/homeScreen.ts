@@ -1,3 +1,5 @@
+import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
+import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
@@ -23,6 +25,7 @@ interface HomeActions {
   readonly quests?: () => void
   readonly cup?: () => void
   readonly resumeCup?: () => void
+  readonly placeRacer?: (placement: AvatarPlacement) => boolean
   readonly options: () => void
   readonly updates?: (() => void) | undefined
 }
@@ -39,7 +42,15 @@ export function createHomeScreen(
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
   const racer = equippedRacerArtwork(state.preferences.car, state.quests)
-  if (racer) media.append(createAvatarSticker(racer, 'home-racer-avatar', state.preferences.avatarPlacements?.home))
+  if (racer) {
+    const image = createAvatarSticker(racer, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
+    media.append(image)
+    if (actions.placeRacer) {
+      const place = attachAvatarPlacement(screen, media, image, state.preferences.avatarPlacements?.home,
+        actions.placeRacer, [header, content, footer])
+      content.append(place)
+    }
+  }
 
   const eyebrow = element('p', 'home-eyebrow', 'BUILD IT · RACE IT · MASTER IT')
   const title = element('h1', 'home-title')
@@ -84,7 +95,7 @@ export function createHomeScreen(
     details.append(element('p', 'home-track-best', 'Create your first circuit'))
   }
   appendHomeProgress(details, state)
-  content.append(details)
+  content.prepend(details)
 
   appendHomeNavigation(footer, state, actions)
   return screen
