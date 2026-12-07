@@ -216,7 +216,7 @@ export interface CloudProgressPort {
   downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
   blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
   reportChallengeSender?(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void>
-  claimInboxGift?(id: string, signal?: AbortSignal): Promise<void>
+  claimInboxGift?(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined>
   markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
   paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
   needsRefresh?(): boolean
@@ -792,13 +792,19 @@ export class CloudProgressClient implements CloudProgressPort {
     }, signal)
   }
 
-  async claimInboxGift(id: string, signal?: AbortSignal): Promise<void> {
-    await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action: 'claim' }) }, async response => {
+  async claimInboxGift(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined> {
+    const transaction = await this.accountRequest('inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, action: 'claim' }) }, async response => {
       const result: unknown = await response.json()
       if (!object(result) || result.claimed !== true) throw new Error('Invalid gift acknowledgement.')
+      // Older deployed APIs acknowledge the claim without returning its receipt.
+      if (!('transaction' in result)) return undefined
+      const receipt = decodePaintTransaction(result.transaction)
+      if (!receipt || receipt.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== 'paint:' + receipt.sourceId) throw new Error('Invalid gift receipt.')
+      return receipt
     }, signal)
     // Refresh the wallet projection from the server after the atomic claim.
     await this.refresh(signal, false)
+    return transaction
   }
 
   async markInboxRead(id: string, signal?: AbortSignal): Promise<void> {
