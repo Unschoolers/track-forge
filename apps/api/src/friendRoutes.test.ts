@@ -50,7 +50,7 @@ it.each([['', false, false], ['friends=1&challenges=1', false, false], ['v=2', f
   vi.mocked(gameUser).mockResolvedValue('123')
   vi.mocked(listInbox).mockResolvedValue({ items: [], unread: 0 })
   expect((await inboxHandler(request(query), context)).status).toBe(200)
-  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends)
+  expect(listInbox).toHaveBeenCalledWith(config, '123', expect.any(Number), undefined, new URLSearchParams(query).get('v') === '2', includeChallenges, includeFriends, false)
 })
 
 it('distinguishes successful exact-name lookup, unavailable player and infrastructure failure', async () => {
