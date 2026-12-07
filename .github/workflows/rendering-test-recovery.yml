@@ -1,0 +1,78 @@
+name: Rendering test recovery
+
+on:
+  push:
+    branches: [audit/rendering-suite-reduction]
+    paths: ['qa/test-audit/recover-rendering.mjs', '.github/workflows/rendering-test-recovery.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v7
+        with:
+          run-id: 47894874055
+          github-token: ${{ github.token }}
+          pattern: reduction-*
+          path: qa/results/recovery/input
+      - name: Select necessary original contracts from existing evidence
+        run: node qa/test-audit/recover-rendering.mjs
+      - name: Validate selected suite and restore full originals if pruning leaves unused helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! npm run typecheck > qa/results/recovery/typecheck-initial.log 2>&1; then
+            cat qa/results/recovery/typecheck-initial.log
+            # Only restore a partially pruned file for a compiler diagnostic in that file.
+            # All other diagnostics must fail the subsequent check.
+            while IFS= read -r file; do
+              if grep -Fq "$file(" qa/results/recovery/typecheck-initial.log; then
+                echo "Restore original due to compiler diagnostic: $file"
+                git restore --source=9abf2912588bece7f507081041d9d77b61c9dd6a --worktree -- "$file"
+              fi
+            done < qa/results/recovery/partial.txt
+          fi
+          npm run typecheck
+          npm run lint
+          start=$SECONDS
+          npx vitest run tests/phaser --maxWorkers=4 --reporter=json --outputFile=qa/results/recovery/selected.json
+          node qa/test-audit/summarize-timing.mjs qa/results/recovery/selected.json phaser-recovered "$((SECONDS - start))"
+          npm run test:fast -- --maxWorkers=4
+      - name: Push verified recovery candidate to the existing draft branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/audit/rendering-suite-reduction
+          git add -- tests/phaser
+          git diff --cached --check
+          git diff --cached --stat
+          if git diff --cached --quiet; then
+            echo 'No recovery changes'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'test: recover rendering contracts selected by mutation evidence'
+            git push origin HEAD:refs/heads/audit/rendering-suite-reduction
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: recovery-selection
+          path: |
+            qa/results/recovery/selection.json
+            qa/results/recovery/selected*.json
+            qa/results/recovery/typecheck-initial.log
+          if-no-files-found: error
