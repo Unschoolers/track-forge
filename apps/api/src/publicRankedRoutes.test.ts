@@ -101,3 +101,30 @@ it('preserves explicit retry and rejection statuses without logging proof conten
   expect(await rankedSubmissionHandler('submit')(request(proof), context)).toMatchObject({ status: 503, jsonBody: { error: 'Ranked racing temporarily unavailable.' } })
   expect(context.error).toHaveBeenCalledExactlyOnceWith('Ranked submission unavailable', 'Error')
 })
+
+it('sheds excess ranked traffic before authentication and releases capacity on failure', async () => {
+  const { submit, issue } = enabled()
+  const releases: Array<() => void> = []
+  const receipt = { leaderboardId: 'c'.repeat(64), timeMicros: 2_000_000 }
+  submit.mockImplementationOnce(() => new Promise(resolve => releases.push(() => resolve(receipt))))
+  submit.mockImplementationOnce(() => new Promise((_resolve, reject) => releases.push(() => reject(new HttpError(503, 'Worker failed.')))))
+  const handler = rankedSubmissionHandler('submit')
+  const first = handler(request(proof), context)
+  const second = handler(request(proof), context)
+  try {
+    expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(429)
+    expect((await handler(request(proof), context)).status).toBe(429)
+    expect(gameUser).toHaveBeenCalledTimes(2)
+    expect(issue).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(releases).toHaveLength(2))
+    releases[1]?.()
+    expect((await second).status).toBe(503)
+    expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(201)
+  } finally {
+    // Always drain the admitted requests, even when an assertion fails.
+    await vi.waitFor(() => expect(releases).toHaveLength(2))
+    releases.forEach(release => release())
+    await Promise.all([first, second])
+  }
+  expect((await first).status).toBe(200)
+})

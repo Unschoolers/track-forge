@@ -1,0 +1,20 @@
+import { HttpError } from './http.js'
+
+/** Per-process bulkhead. Never queue requests or acquire cloud resources while
+ * saturated. Host-level admission and deployment isolation remain separate. */
+export class RankedAdmission {
+  private active = 0
+
+  constructor(private readonly capacity: number) {
+    if (!Number.isSafeInteger(capacity) || capacity < 1) throw new Error('Invalid ranked admission capacity.')
+  }
+
+  async run<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.active >= this.capacity) throw new HttpError(429, 'Ranked racing is busy. Retry later.')
+    this.active++
+    try { return await operation() }
+    finally { this.active-- }
+  }
+}
+
+export const rankedAdmission = new RankedAdmission(2)
