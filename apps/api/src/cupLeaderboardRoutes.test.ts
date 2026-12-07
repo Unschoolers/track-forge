@@ -10,6 +10,10 @@ import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicCo
 import { creatorSafetyKey, cosmosPublicContentSafety } from './publicContentSafety.js'
 import { cupRevision, hideCupContent, legacyCupCreator } from './cupContentSafety.js'
 import { digest } from './trackBackup.js'
+import { readProgress } from './repository.js'
+import { resolveChallengeRecipient } from './playerNames.js'
+import { createProgress, grantRacerCard } from './progress.js'
+import { awardOutfit } from '../../../src/domain/progression/racerCards.js'
 import { CUP_RANKING, SOLO_WEEKLY_BOARD, weeklyCup, weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
@@ -17,7 +21,8 @@ vi.mock('./publicContentSafety.js', { spy: true })
 vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
-vi.mock('./playerNames.js', () => ({ cupPlayerName: async (_config: unknown, _owner: string, name: string) => name }))
+vi.mock('./playerNames.js', () => ({ cupPlayerName: async (_config: unknown, _owner: string, name: string) => name, resolveChallengeRecipient: vi.fn() }))
+vi.mock('./repository.js', () => ({ readProgress: vi.fn() }))
 vi.mock('./cupPodium.js', () => ({ registerPodiumCandidate: vi.fn(), settlePodium: vi.fn(), WITHDRAWN_CUP_RANK: 'casual-cup-withdrawn-rank' }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); vi.useRealTimers() })
 
@@ -385,4 +390,38 @@ it('hides the reviewed Weekly leader replay on every read without changing podiu
   await hideCupContent(records, row.leaderboardId, row.id, revision)
   expect((await weekly('GET', true)).jsonBody).toEqual({ leader: null })
   expect((await weekly('GET')).jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer', timeMs: 60000 }], totalPlayers: 1 })
+})
+
+
+it('reads equipped revealed avatars live, verifies old owners, and masks blocked racers', async () => {
+  const f = setup()
+  const week = Date.UTC(2026, 10, 30) / 86400000
+  const card = { week, car: 'blue' as const, rank: 1, entrants: 2, revealed: true }
+  const earned = grantRacerCard(createProgress('111', Date.UTC(2026, 11, 7)), card)
+  const progress = { ...earned, racerCards: [card], equippedOutfits: { blue: awardOutfit(card) } }
+  vi.mocked(readProgress).mockImplementation(async (_config, owner) => owner === '111' ? progress : null)
+  await f.publish('First', 10, 10000)
+  vi.mocked(gameUser).mockResolvedValue('222')
+  await f.publish('Second', 10, 20000)
+  expect((await f.read()).jsonBody).toMatchObject({ entries: [
+    { name: 'First', avatar: { car: 'blue', rarity: 'Legendary' } },
+    { name: 'Second' },
+  ] })
+  // Historic records have no private owner link. A registered name is only
+  // a lookup hint: its account must also match the deterministic record ID.
+  const first = [...f.rows.values()].find(row => row.name === 'First')
+  if (!first) throw new Error('Missing historic record')
+  delete (first as Row & { userId?: string }).userId
+  vi.mocked(resolveChallengeRecipient).mockResolvedValue('333')
+  expect((await f.read()).jsonBody).not.toMatchObject({ entries: [{ avatar: expect.anything() }, {}] })
+  vi.mocked(resolveChallengeRecipient).mockResolvedValue('111')
+  expect((await f.read()).jsonBody).toMatchObject({ entries: [{ avatar: { car: 'blue', rarity: 'Legendary' } }, {}] })
+  vi.mocked(readProgress).mockImplementation(async (_config, owner) => owner === '111' ? { ...progress, equippedOutfits: {} } : null)
+  expect((await f.read()).jsonBody).not.toMatchObject({ entries: [{ avatar: expect.anything() }, {}] })
+  f.blocks.set('222', [{ key: creatorSafetyKey('111'), name: 'First' }])
+  vi.mocked(readProgress).mockClear()
+  const hidden = await f.read()
+  expect(hidden.jsonBody).toMatchObject({ entries: [{ name: 'Hidden racer' }, { name: 'Second' }] })
+  expect(hidden.jsonBody).not.toMatchObject({ entries: [{ avatar: expect.anything() }, {}] })
+  expect(vi.mocked(readProgress).mock.calls.some(([, owner]) => owner === '111')).toBe(false)
 })
