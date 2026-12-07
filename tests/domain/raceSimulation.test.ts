@@ -10,6 +10,7 @@ import { stepPlayer } from '@/domain/race/vehiclePhysics'
 import { stepRace, stepRaceTick, stepSoloReplayTick } from '@/domain/race/raceEngine'
 import { replayRandom } from '@/domain/race/replayContract'
 import { rankVehicles } from '@/domain/race/ranking'
+import type { RaceState } from '@/domain/race/raceState'
 
 const track = createStarterTrack(asTrackId('starter'), 1)
 const path = buildRoadPath(track.points, track.terrain)
@@ -18,13 +19,17 @@ const authoredGates = resolveRecoveryCheckpoints(path, track.recoveryCheckpoints
 describe('race simulation', () => {
   it.each([false, true])('preserves authoritative solo tick state without visual work (reverse=%s)', (reversed) => {
     const created = createRace({ path, playerCar: 'green', difficulty: 'normal', laps: 1, reversed })
-    const initial = { ...created, phase: 'running' as const, countdown: 0,
-      vehicles: created.vehicles.filter(vehicle => vehicle.player) }
-    let full = initial
-    let headless = initial
+    // Seed an active visual particle explicitly; a particular driving trace
+    // need not emit particles before recovery or finish.
+    const initial: RaceState = { ...created, phase: 'running', countdown: 0,
+      vehicles: created.vehicles.filter(vehicle => vehicle.player),
+      effects: { ...created.effects, particles: [
+        { kind: 'dirt', x: 0, y: 0, vx: 12, vy: 0, life: 1, maxLife: 1, size: 2, emissionId: 0 },
+      ], nextEmissionId: 1 } }
+    let full: RaceState = initial
+    let headless: RaceState = initial
     const fullRandom = replayRandom(123)
     const headlessRandom = replayRandom(123)
-    let emittedParticles = false
     for (let i = 0; i < 600 && full.phase === 'running'; i++) {
       const input = { tick: full.tick + 1, controls: { player: {
         steering: i % 120 < 60 ? 0.3 : -0.3,
@@ -35,12 +40,16 @@ describe('race simulation', () => {
       const verified = stepSoloReplayTick(headless, input, headlessRandom)
       full = rendered.state
       headless = verified.state
-      emittedParticles ||= full.effects.particles.length > 0
+      if (i === 0) {
+        expect(full.effects.particles[0]?.x).toBeCloseTo(12 / 60, 12)
+        expect(full.effects.particles[0]?.life).toBeCloseTo(1 - 1 / 60, 12)
+        expect(headless.effects.particles).toEqual(initial.effects.particles)
+      }
       expect(verified.events).toEqual(rendered.events)
       expect(verified.playerGateFractions).toEqual(rendered.playerGateFractions)
       expect(headless).toEqual({ ...full, cameraHints: headless.cameraHints, effects: initial.effects })
     }
-    expect(emittedParticles).toBe(true)
+    expect(full.tick).toBeGreaterThan(0)
     expect(headless.effects).toBe(initial.effects)
   })
 
