@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { OWNED_TRACK_NAME, seedOwnedTrack } from './owned-track.mjs'
 
+// Real Web Audio and lifecycle behavior do not require high-DPI rendering.
+test.use({ deviceScaleFactor: 1 })
+
 const menuTrack = /\/main-menu(?:-[^/]+)?\.mp3$/
 const raceTrack = /\/cityscape-race(?:-[^/]+)?\.mp3$/
 

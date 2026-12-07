@@ -26,10 +26,16 @@ The planner prints estimated load for each shard. The initial snapshot is from
 [Frontend run 47127157753](https://github.com/Unschoolers/track-forge/actions/runs/47127157753):
 the slowest shard ran 4.5 minutes; replaying measured durations predicts about
 2.9 minutes with the same four runners. This is an estimate, not an after-run benchmark.
-Touch input and ramp rendering run in real time; frame-pacing sampling is opt-in. `npm ci` installs the pinned
+Touch input and actual GPU rendering remain live; deterministic ramp travel advances normal 60 Hz physics ticks between three real rendered checkpoints, checking grounding at every advanced tick. Frame-pacing sampling is opt-in. `npm ci` installs the pinned
 Playwright runner. The production smoke starts a race through the same UI players use. In GitHub Actions it downloads the exact verified production web artifact by ID, shared with native packaging; it fails if the artifact is missing instead of recompiling. Local smoke still builds before starting Vite preview.
 Set `TRACKFORGE_CHROMIUM_EXECUTABLE` to a locally installed Chromium executable
 to use it for either suite.
+
+## Functional and visual pixel density
+
+Keep the default Pixel 7 device profile, viewport, touch support and user agent. Functional specs opt into `deviceScaleFactor: 1` at file scope: Cup, editor controls and bounded edit work, creator-ghost sharing, IndexedDB migration/recovery, music lifecycle and point-to-point results. This reduces software rasterization without changing logical viewport dimensions, application graphics settings or assertions. It applies locally and in CI for reproducibility.
+
+Keep the default high-DPI profile in mobile concurrent touch and pinch, large-track zoom, ramp visibility, race-picker optics/flyover, production startup smoke and opt-in performance captures. The existing storm GPU fixture already explicitly uses 1× with High effects and pixel assertions. Do not change that contract. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 20 development scenarios still pass.
 
 ## Required browser suite: 20 scenarios
 
@@ -67,8 +73,7 @@ Production smoke is separate from these 20 development scenarios.
 
 The QA bridge is available via `?qa` on the **Vite development server only**.
 Browser tests can advance an unattended race through the normal fixed-step
-simulation. The point-to-point results test uses this for its straight run. Several other tests use it for the countdown before observing real-time
-input, rendering or recovery. The production smoke checks the actual countdown and game bundle.
+simulation. The point-to-point results test uses this for its straight run. A bounded countdown helper advances only until GO in mobile touch, Cup intro and storm scenarios. The storm still advances in real rendered frames after GO; Cup layout is measured before advancing. The ramp scenario drives with the same input and fixed tick to each original position threshold, checks grounding every tick, pauses for the original GPU pixel assertions and resumes for the next segment. This checks sampled visibility, not continuous frame pacing; live touch and the opt-in performance benchmark retain real-time coverage. The production smoke checks the actual countdown and game bundle. No production physics, tick rate, scoring, AI tuning or renderer change is required.
 
 ## Drag steering and visible wheel feedback
 

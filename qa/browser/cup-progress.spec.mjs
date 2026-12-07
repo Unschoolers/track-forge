@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
+import { advanceCountdown } from './advance-countdown.mjs'
+
+// Cup navigation, CSS layout and countdown state do not require high-DPI rasterization.
+test.use({ deviceScaleFactor: 1 })
 
 test('championship scrolls and curated Cup starts on its first grid', async ({ page }) => {
   await test.step("Weekly and championship scrolling", async () => {
@@ -60,6 +64,9 @@ test('championship scrolls and curated Cup starts on its first grid', async ({ p
     expect(layout.textFits).toBe(true)
     expect(layout.focusSize).toBeLessThan(20)
     expect(layout.countdownSize).toBeGreaterThan(48)
+    // Intro layout has been rendered and measured; its dismissal follows the
+    // race phase, not wall-clock countdown timing (covered by production smoke).
+    await advanceCountdown(page)
     await expect(page.locator('.cup-round-intro')).toBeHidden({ timeout: 12_000 })
   })
 })

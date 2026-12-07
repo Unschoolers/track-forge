@@ -3,6 +3,9 @@ import { readSavedTracks } from './saved-tracks.mjs'
 import { enterTrackForge } from '../enter-game.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
 
+// Count geometry builds, redraws and writes rather than measuring GPU throughput. Preserve real touch dispatch.
+test.use({ deviceScaleFactor: 1 })
+
 test('bounds editing work on a course with Sandy Beach-sized terrain and scenery', async ({ page, context }) => {
   const points = Array.from({ length: 21 }, (_, index) => {
     const angle = (index % 20) * Math.PI / 10
