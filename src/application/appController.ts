@@ -14,10 +14,8 @@ import type { QuestSnapshot } from '@/application/progression/questService'
 import { getCarPaint, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
-import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
-import { normalizeEditorSceneryChoice } from '@/application/appState'
 import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race/raceRecords'
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
 import { decideTrackSelection, raceSetupFromSelection, retainRaceSetupReturn, restoreRaceSetup, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
@@ -63,6 +61,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { EditorSession } from '@/application/editor/editorSession'
 import { EditorExitFlow } from '@/application/editor/editorExitFlow'
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
+import { normalizeEditorPresentation, projectEditorCommand, projectSceneryRotation } from '@/application/editor/editorCommandProjection'
 import { isSeededTrack, normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
@@ -1021,14 +1020,9 @@ case 'resolve-editor-exit':
         this.editorExitFlow.resolve(command.choice)
         break
 case 'preview-scenery-rotation': {
-        const { target, rotation } = command
-        const { selectedScenery, tool } = this.state.editorUi
-        if (this.state.mode !== 'editor' || this.state.overlay.type !== 'none' || tool !== 'tree' ||
-          isSharedTrack(this.state.currentTrack) || selectedScenery?.type !== target.type || selectedScenery.index !== target.index) break
-        const item = target.type === 'tree' ? this.state.editor.trees[target.index] : this.state.editor.scenery[target.index]
-        if (!item || (rotation !== null && !normalizeSceneryTransform({ rotation }))) break
-        if ((this.state.sceneryRotationPreview?.rotation ?? null) === rotation) break
-        this.state = { ...this.state, sceneryRotationPreview: rotation === null ? null : { target, rotation } }
+        const patch = projectSceneryRotation(this.state, command)
+        if (!patch) break
+        this.state = { ...this.state, ...patch }
         this.events.publish({ type: 'state-changed', snapshot: this.state })
         break
       }
@@ -2513,36 +2507,13 @@ case 'select-track-for-race':
   }
 
   private edit(command: EditorCommand): void {
-    const currentTrack = this.state.currentTrack
-    if (!currentTrack) return
-    const result = this.editorSession.apply(this.state.editor, currentTrack, command)
-    if ('rejection' in result) {
-      this.update({ ...this.state, notice: result.rejection })
-      return
-    }
-    const { editor, track } = result
-    if (editor === this.state.editor) return
-    const selection = this.state.editorUi.selectedScenery
-    const preservesScenerySelection = command.type === 'set-tree-season' || command.type === 'transform-scenery' || command.type === 'move-tree' || command.type === 'move-scenery-prop'
-    const editorUi = selection && !preservesScenerySelection && (editor.trees !== this.state.editor.trees || editor.scenery !== this.state.editor.scenery)
-      ? { ...this.state.editorUi, selectedScenery: null } : this.state.editorUi
-    if (!track) {
-      this.update({ ...this.state, editor, editorUi })
-      return
-    }
-    this.update({
-      ...this.state,
-      editorUi,
-      mode: 'editor',
-      currentTrack: track,
-      tracks: this.state.tracks.map((entry) => entry.id === track.id ? track : entry),
-      editor,
-      notice: null,
-    })
+    if (!this.state.currentTrack) return
+    const patch = projectEditorCommand(this.state, this.editorSession, command)
+    if (patch) this.update({ ...this.state, ...patch })
   }
 
   private update(state: AppSnapshot): void {
-    const normalizedEditor = this.normalizeEditorState(state)
+    const normalizedEditor = normalizeEditorPresentation(this.state, state)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
@@ -2550,27 +2521,6 @@ case 'select-track-for-race':
     const normalized = this.rankedPresentation(this.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
-  }
-
-  private normalizeEditorState(state: AppSnapshot): AppSnapshot {
-    if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
-    let editorUi = state.editorUi
-    const readOnly = state.mode === 'editor' && isSharedTrack(state.currentTrack)
-    const leavingPreview = this.state.mode === 'editor' && isSharedTrack(this.state.currentTrack) && !readOnly
-    if (readOnly && editorUi.tool !== 'pan') {
-      editorUi = { ...editorUi, tool: 'pan' }
-    } else if ((leavingPreview && editorUi.tool === 'pan') ||
-      (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
-      editorUi = { ...editorUi, tool: 'draw' }
-    }
-    if (editorUi.selectedScenery && (state.mode !== 'editor' || editorUi.tool !== 'tree' || readOnly ||
-      state.currentTrack?.id !== this.state.currentTrack?.id || state.editor.environmentId !== this.state.editor.environmentId)) {
-      editorUi = { ...editorUi, selectedScenery: null }
-    }
-    if (editorUi.sceneryChoice !== undefined) {
-      editorUi = { ...editorUi, sceneryChoice: normalizeEditorSceneryChoice(editorUi.sceneryChoice, state.editor.environmentId) }
-    }
-    return editorUi === state.editorUi ? state : { ...state, editorUi }
   }
 
   private restoreNearbyTrack(state: AppSnapshot, leavingRace: boolean): AppSnapshot {
