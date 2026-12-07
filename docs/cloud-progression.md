@@ -193,7 +193,7 @@ keyset cursor. No player identifiers are returned. Claims return their committed
 receipt alongside the current materialized inventory, including retries of
 the same claim. The reveal uses exact per-color deltas, never a difference
 between potentially concurrent inventory snapshots. Missing receipts are
-reported rather than guessed. Garage > My paints > Transaction history loads
+reported rather than guessed. Garage > Appearance > History (also accessible from My paints) loads
 only on demand, supports older pages and cancels on close/network loss.
 
 

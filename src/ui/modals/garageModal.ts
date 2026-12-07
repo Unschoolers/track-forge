@@ -42,6 +42,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   let neonColor = initialNeon
   let activeTab: GarageTab = showCards ? 'outfits' : 'performance'
   let history: ReturnType<typeof createPaintHistory> | undefined
+  let historyReturn: 'paint' | 'collection' = 'collection'
   function clearHistory(): void { history?.dispose(); history = undefined }
   actions.registerCleanup?.(clearHistory)
   const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
@@ -156,10 +157,17 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     activeTab = tab
     update()
   }
+  function openHistory(from: 'paint' | 'collection'): void {
+    historyReturn = from
+    setTab('history')
+  }
   function updatePaintPanel(): void {
     const focused = document.activeElement
     const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
-    paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint, collectionTab))
+    const historyAction = actions.history && paintSnapshot && !paintSnapshot.unavailable
+      ? createMenuAction('History', 'garage-appearance-history', () => openHistory('paint')) : undefined
+    historyAction?.setAttribute('aria-label', 'Transaction history')
+    paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint, collectionTab, historyAction))
     if (actions.neon) {
       const heading = element('strong', 'garage-neon-heading', 'Neon color')
       const hint = element('p', 'garage-neon-hint', 'Rare & super rare · Save with Done')
@@ -310,11 +318,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const toolbar = element('nav', 'garage-collection-toolbar')
       toolbar.setAttribute('aria-label', 'Paint collection navigation')
       toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
-      if (actions.history && !paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => setTab('history')))
+      if (actions.history && !paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => openHistory('collection')))
       toolbar.querySelector('[data-action="garage-paint-history"]')?.setAttribute('aria-label', 'Transaction history')
       collectionPanel.prepend(toolbar)
     } else if (activeTab === 'history' && actions.history && paintSnapshot && !history) {
-      history = createPaintHistory(actions.history, () => setTab('collection'))
+      history = createPaintHistory(actions.history, () => setTab(historyReturn),
+        historyReturn === 'paint' ? 'Back to appearance' : 'Back to collection')
       collectionPanel.replaceChildren(history.root)
     }
     outfitTab.hidden = false

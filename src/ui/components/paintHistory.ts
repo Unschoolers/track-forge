@@ -35,7 +35,7 @@ function transactionRow(tx: PaintTransaction): HTMLElement {
 }
 
 /** Fetch only when opened, with one request at a time and a bounded page. */
-export function createPaintHistory(load: LoadHistory, close: () => void): { root: HTMLElement; dispose: () => void } {
+export function createPaintHistory(load: LoadHistory, close: () => void, backLabel = 'Back to collection'): { root: HTMLElement; dispose: () => void } {
   const root = element('section', 'paint-history')
   root.setAttribute('aria-label', 'Paint transaction history')
   const list = element('div', 'paint-history-list')
@@ -46,7 +46,7 @@ export function createPaintHistory(load: LoadHistory, close: () => void): { root
   let pending: AbortController | undefined
   let disposed = false
   const more = button('Load history', 'paint-history-more', () => { void next() }, 'button')
-  const back = button('Back to collection', 'paint-history-back', close, 'button')
+  const back = button(backLabel, 'paint-history-back', close, 'button')
   async function next(): Promise<void> {
     if (disposed || pending || (loaded && cursor === undefined)) return
     const controller = new AbortController()

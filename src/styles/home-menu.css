@@ -322,6 +322,7 @@
 
 .home-quest-badge.inbox-badge { width: auto; min-width: 20px; padding: 0 3px; }
 .home-quest-badge.inbox-badge[hidden] { display: none; }
+#app .inbox-modal [hidden] { display: none !important; }
 .inbox-list { display: grid; gap: .65rem; }
 .inbox-row { padding: .75rem 0; border-bottom: 1px solid #ffffff26; }
 .inbox-row[data-unread="true"] { border-inline-start: 2px solid #ff925c; padding-inline-start: .65rem; }

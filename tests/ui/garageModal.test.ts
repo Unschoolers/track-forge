@@ -390,6 +390,23 @@ it('distinguishes equipped, owned, locked and affordable paints without duplicat
   expect(control('garage-paint-tab').getAttribute('aria-pressed')).toBe('true')
 })
 
+it('opens transaction history directly from Appearance and returns there without opening collection', async () => {
+  const history = vi.fn(async () => ({ items: [], unread: 0 }))
+  const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), history }, null,
+    { ledger: newQuestLedger(0), error: null, source: 'cloud' })
+  const control = (name: string) => modal.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')
+  control('garage-paint-tab')?.click()
+  expect(history).not.toHaveBeenCalled()
+  expect(control('garage-appearance-history')?.getAttribute('aria-label')).toBe('Transaction history')
+  control('garage-appearance-history')?.click()
+  await vi.waitFor(() => expect(modal.textContent).toContain('No transactions yet.'))
+  expect(modal.dataset.garageView).toBe('history')
+  expect(control('paint-history-back')?.textContent).toBe('Back to appearance')
+  control('paint-history-back')?.click()
+  expect(modal.dataset.garageView).toBe('paint')
+  expect(history).toHaveBeenCalledOnce()
+})
+
 it('shows synchronization as status, but keeps genuine inventory failures accessible', () => {
   const snapshot = { ledger: newQuestLedger(0), source: 'cloud' as const, readOnly: true,
     error: 'Synchronizing cloud inventory…' }

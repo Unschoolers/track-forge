@@ -1,9 +1,11 @@
 import type { InboxMessage, InboxPage } from '@/domain/progression/inbox'
+import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 
 interface InboxCompletionAccess {
   list(before: string | undefined, signal: AbortSignal): Promise<InboxPage>
   read(id: string, signal: AbortSignal): Promise<void>
-  claim?(id: string, signal: AbortSignal): Promise<void>
+  claim?(id: string, signal: AbortSignal): Promise<PaintTransaction | void>
+  claimed?(transaction: PaintTransaction | void): void
   current(): boolean
 }
 
@@ -31,8 +33,9 @@ export async function completeInbox(access: InboxCompletionAccess, signal: Abort
       const pending = hasUnclaimedGift(message)
       if (pending) {
         if (!access.claim) throw new Error('Gift claiming is unavailable.')
-        await access.claim(message.id, signal)
+        const transaction = await access.claim(message.id, signal)
         checkCurrent()
+        access.claimed?.(transaction)
       }
       if (message.readAt === null) {
         await access.read(message.id, signal)
