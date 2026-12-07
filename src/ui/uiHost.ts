@@ -41,7 +41,7 @@ import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
-import { createCupModal } from '@/ui/modals/cupModal'
+import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
@@ -1024,8 +1024,19 @@ export class DomUiHost implements UiHost {
       integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
     if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
     if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
-    if (modal.dataset.cupView === 'hub') this.overlayCleanup = attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress)
+    if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
+      this.overlayCleanup = this.attachCupClock(modal)
+    }
     return modal
+  }
+  private attachCupClock(modal: HTMLElement): () => void {
+    const rankCleanup = modal.dataset.cupView === 'hub' ? attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress) : undefined
+    const now = Date.now()
+    const boundary = nextCupPresentationBoundary(now)
+    const timer = boundary === undefined ? undefined : setTimeout(() => {
+      if (this.mounted && modal.isConnected) this.render(this.controller.snapshot())
+    }, Math.max(0, boundary - now))
+    return () => { clearTimeout(timer); rankCleanup?.() }
   }
   private renderCupFinalOverlay(state: AppSnapshot): HTMLElement | undefined {
     return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
