@@ -14,6 +14,7 @@ import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { DomUiHost } from '@/ui/uiHost'
+import { createRaceHud } from '@/ui/screens/raceHud'
 import { RaceInputController, STEERING_RETURN_MS } from '@/phaser/input/raceInput'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
@@ -73,12 +74,12 @@ function raceSnapshot(
   }
 }
 
-const hosts: DomUiHost[] = []
+const mounts: { destroy(): void }[] = []
 const bindings: RacePointerBinding[] = []
 
 afterEach(() => {
   for (const binding of bindings.splice(0)) binding.destroy()
-  for (const host of hosts.splice(0)) host.destroy()
+  for (const mount of mounts.splice(0)) mount.destroy()
   document.body.replaceChildren()
   vi.restoreAllMocks()
 })
@@ -98,7 +99,7 @@ function pointer(type: string, id: number, x = 0): Event {
   return event
 }
 
-function setup(providedControls?: RaceControlsPort, providedSession?: RaceSessionPort, manual = false) {
+function raceFixture(providedControls?: RaceControlsPort, providedSession?: RaceSessionPort, manual = false) {
   const root = document.createElement('div')
   document.body.append(root)
   let appListener: ((snapshot: AppSnapshot) => void) | undefined
@@ -153,31 +154,40 @@ function setup(providedControls?: RaceControlsPort, providedSession?: RaceSessio
     onReset: vi.fn(() => () => undefined),
     reset: vi.fn(),
   }
-  const host = new DomUiHost(root, controller, {
-    raceSession,
-    raceControls: controls,
-    geometry: new TrackGeometryService(),
-    feedback: {
-      unlock: vi.fn(),
-      setEnabled: vi.fn(),
-      handle: vi.fn(),
-      silenceContinuous: vi.fn(),
-      destroy: vi.fn(),
-    },
-  })
-  host.mount()
-  hosts.push(host)
   return {
-    root,
-    host,
-    controller,
-    controls,
+    root, controller, controls, raceSession,
     updateApp: (snapshot: AppSnapshot) => appListener?.(snapshot),
     updateRace: (snapshot: RaceSessionSnapshot) => {
       race = snapshot
       for (const listener of raceListeners) listener(snapshot)
     },
   }
+}
+
+// Only host-level navigation, recovery and dispatch tests need the application mount.
+function setup(providedControls?: RaceControlsPort, providedSession?: RaceSessionPort) {
+  const fixture = raceFixture(providedControls, providedSession)
+  const host = new DomUiHost(fixture.root, fixture.controller, {
+    raceSession: fixture.raceSession,
+    raceControls: fixture.controls,
+    geometry: new TrackGeometryService(),
+    feedback: {
+      unlock: vi.fn(), setEnabled: vi.fn(), handle: vi.fn(),
+      silenceContinuous: vi.fn(), destroy: vi.fn(),
+    },
+  })
+  host.mount()
+  mounts.push(host)
+  return { ...fixture, host }
+}
+
+// HUD-only tests drive the real component directly through its narrow session port.
+function setupHud(controls?: RaceControlsPort, manual = false) {
+  const fixture = raceFixture(controls, undefined, manual)
+  const hud = createRaceHud(fixture.controller.snapshot(), fixture.raceSession, fixture.controls, { pause: vi.fn() })
+  fixture.root.append(hud.element)
+  mounts.push(hud)
+  return { ...fixture, hud }
 }
 
 function recoverySession() {
@@ -351,7 +361,7 @@ describe('race UI flow', () => {
   })
 
   it('patches live telemetry without replacing the race screen', () => {
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const screen = root.querySelector('[data-screen="race"]')
 
     expect(root.querySelector('[data-race-position]')?.textContent).toBe('2/4')
@@ -385,7 +395,7 @@ describe('race UI flow', () => {
   })
 
   it('keeps the hidden boost action disabled outside boost practice', () => {
-    const { root, controls } = setup()
+    const { root, controls } = setupHud()
     const boost = root.querySelector<HTMLButtonElement>('button[data-action="boost"]')
     if (!boost) throw new Error('Missing boost button')
     expect(boost.disabled).toBe(true)
@@ -395,7 +405,7 @@ describe('race UI flow', () => {
   })
 
   it('does not mutate the HUD for a repeated identical race snapshot', () => {
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const snapshot = raceSnapshot()
     updateRace(snapshot)
     const observer = new MutationObserver(() => undefined)
@@ -410,7 +420,7 @@ describe('race UI flow', () => {
   it('temporarily hides race celebrations while a missed-checkpoint reset warning is visible', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const banner = requiredElement(root, '.race-event-banner')
     const warning = requiredElement(root, '[data-checkpoint-warning]')
     const reset = warning.querySelector<HTMLButtonElement>('button[data-action="reset-checkpoint"]')
@@ -452,7 +462,7 @@ describe('race UI flow', () => {
   it('confirms overtakes after 600 ms without interrupting an active banner', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const banner = requiredElement(root, '.race-event-banner')
     const position = requiredElement(root, '[data-race-position]')
     expect(banner.textContent).toBe('')
@@ -487,7 +497,7 @@ describe('race UI flow', () => {
   it('waits for confirmed nearby rank and never invents a pass when it becomes known', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const nearbyAt = (position: number, positionKnown: boolean): RaceSessionSnapshot => ({
       ...raceSnapshot({ position, positionKnown, vehicleCount: 2 }),
       setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'nearby' },
@@ -525,7 +535,7 @@ describe('race UI flow', () => {
   it('drops a pending rank change on countdown and on the next race run', () => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const { root, updateRace } = setup()
+    const { root, updateRace } = setupHud()
     const banner = requiredElement(root, '.race-event-banner')
 
     updateRace(raceSnapshot({ position: 1 }))
@@ -546,7 +556,7 @@ describe('race UI flow', () => {
 
   it('exposes separate manual pedals and releases each touch independently', () => {
     const controls = new RaceInputController()
-    const { root, updateRace } = setup(controls, undefined, true)
+    const { root, updateRace } = setupHud(controls, true)
     const simulation = raceSnapshot()
     const simulationSetup = { car: 'blue' as const, difficulty: 'normal' as const, laps: 3 }
     updateRace({ ...simulation, setup: simulationSetup })
@@ -572,7 +582,7 @@ describe('race UI flow', () => {
 
   it('keeps held gas through GO but clears controls on pause and resume', () => {
     const controls = new RaceInputController()
-    const { root, updateRace } = setup(controls, undefined, true)
+    const { root, updateRace } = setupHud(controls, true)
     const raceSetup = { car: 'blue' as const, difficulty: 'normal' as const, laps: 3 }
     const countdown = raceSnapshot({ phase: 'countdown' })
     updateRace({ ...countdown, setup: raceSetup })
@@ -588,7 +598,7 @@ describe('race UI flow', () => {
 
   it('holds focused pedal with Enter or Space without sending Space to global braking', () => {
     const controls = new RaceInputController()
-    const { root, updateRace } = setup(controls, undefined, true)
+    const { root, updateRace } = setupHud(controls, true)
     updateRace(raceSnapshot())
     const throttle = requiredElement(root, '[data-action="throttle"]')
     const brake = requiredElement(root, '[data-action="brake"]')
@@ -649,7 +659,7 @@ describe('race UI flow', () => {
   it('steers relative to touchdown with a dead zone and visible marker feedback', () => {
     let now = 1000
     const controls = new RaceInputController(() => now)
-    const { root, updateRace } = setup(controls)
+    const { root, updateRace } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
 
@@ -682,7 +692,7 @@ describe('race UI flow', () => {
 
   it('hands off overlapping steering touches and brakes only on the brake button', () => {
     const controls = new RaceInputController()
-    const { root } = setup(controls)
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
     const brake = requiredElement(root, '[data-action="brake"]')
@@ -710,7 +720,7 @@ describe('race UI flow', () => {
 
   it('clears active controls on focus loss, resize, and HUD destruction', () => {
     const controls = new RaceInputController()
-    const { root, host } = setup(controls)
+    const { root, hud } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const brake = requiredElement(root, '[data-action="brake"]')
     for (const event of ['blur', 'resize']) {
@@ -725,14 +735,14 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointerdown', 3, 100))
     pad.dispatchEvent(pointer('pointermove', 3, 196))
     brake.dispatchEvent(pointer('pointerdown', 4))
-    host.destroy()
+    hud.destroy()
     expect(controls.snapshot()).toMatchObject({ steering: 0, braking: false })
   })
 
   it('uses window events if capture fails and releases outside the pad', () => {
     let now = 1000
     const controls = new RaceInputController(() => now)
-    const { root } = setup(controls)
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperty(pad, 'setPointerCapture', { value: () => { throw new Error('capture unavailable') } })
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
@@ -746,7 +756,7 @@ describe('race UI flow', () => {
 
   it('releases an uncaptured steering pointer when it leaves the viewport', () => {
     const controls = new RaceInputController()
-    const { root } = setup(controls)
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
@@ -761,7 +771,7 @@ describe('race UI flow', () => {
   it('keeps a captured steering pointer active when it leaves the viewport', () => {
     let now = 1000
     const controls = new RaceInputController(() => now)
-    const { root } = setup(controls)
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     Object.defineProperties(pad, {
       setPointerCapture: { value: () => undefined },
@@ -783,7 +793,7 @@ describe('race UI flow', () => {
   it('clears feedback even when capture release races pointer removal', () => {
     let now = 1000
     const controls = new RaceInputController(() => now)
-    const { root, updateRace } = setup(controls)
+    const { root, updateRace } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const indicator = requiredElement(pad, '.steering-wheel-indicator')
     Object.defineProperties(pad, {
@@ -804,7 +814,7 @@ describe('race UI flow', () => {
 
   it('releases steering and braking when the document becomes hidden', () => {
     const controls = new RaceInputController()
-    const { root } = setup(controls)
+    const { root } = setupHud(controls)
     const pad = requiredElement(root, '[data-race-steering]')
     const brake = requiredElement(root, '[data-action="brake"]')
     pad.dispatchEvent(pointer('pointerdown', 11, 300))
@@ -818,7 +828,7 @@ describe('race UI flow', () => {
 
   it('shares canvas steering and HUD braking with deterministic cross-surface handoff', () => {
     const controls = new RaceInputController()
-    const { root, updateRace } = setup(controls)
+    const { root, updateRace } = setupHud(controls)
     const canvas = document.createElement('canvas')
     document.body.append(canvas)
     bindings.push(bindRacePointer(canvas, 'steering', controls))
