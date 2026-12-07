@@ -80,6 +80,15 @@ describe('AI lane simulations', () => {
 		}
 		const first = runLaneCheck(options)
 		expect(runLaneCheck(options)).toEqual(first)
+		const withTrace = runLaneCheck({ ...options, captureAiDecisions: true })
+		expect(withTrace.vehicles).toEqual(first.vehicles)
+		expect(withTrace.samples).toEqual(first.samples)
+		expect(withTrace.issues).toEqual(first.issues)
+		expect(withTrace.steps).toBe(first.steps)
+		expect(withTrace.aiDecisions?.length).toBeGreaterThan(0)
+		expect(withTrace.aiDecisions?.[0]?.time).toBe(0)
+		expect(withTrace.aiDecisions?.every(decision => Number.isFinite(decision.unclampedSteering) &&
+			Number.isFinite(decision.targetSpeed) && withTrace.samples.some(sample => sample.time === decision.time))).toBe(true)
 		expect(first.vehicles).toHaveLength(4)
 		expect(new Set(first.samples.map((sample) => sample.vehicleId)).size).toBe(
 			4,
@@ -90,33 +99,6 @@ describe('AI lane simulations', () => {
 			first.issues.filter((issue) => issue.code === 'timeout'),
 		).toHaveLength(4)
 		expect(first.samples.length).toBeLessThan(120 * 4)
-	})
-	it('captures AI intent at the telemetry rate without changing the race', () => {
-		const track = requireFixture(createLaneScenarios()[0])
-		const base = {
-			path: buildRoadPath(track.points, track.terrain),
-			trackName: track.name,
-			seed: 42,
-			difficulty: 'hard' as const,
-			reversed: false,
-			seconds: 2,
-			laps: 3,
-			mode: 'solo' as const,
-			car: 'blue' as const,
-		}
-		const withoutTrace = runLaneCheck(base)
-		const withTrace = runLaneCheck({ ...base, captureAiDecisions: true })
-		expect(withTrace.vehicles).toEqual(withoutTrace.vehicles)
-		expect(withTrace.samples).toEqual(withoutTrace.samples)
-		expect(withTrace.issues).toEqual(withoutTrace.issues)
-		expect(withTrace.steps).toBe(withoutTrace.steps)
-		expect(withTrace.aiDecisions?.length).toBeGreaterThan(0)
-		expect(withTrace.aiDecisions?.[0]?.time).toBe(0)
-		expect(withTrace.aiDecisions?.every((decision) =>
-			Number.isFinite(decision.unclampedSteering) &&
-			Number.isFinite(decision.targetSpeed) &&
-			withTrace.samples.some((sample) => sample.time === decision.time),
-		)).toBe(true)
 	})
 	it('runs one driver without traffic and stops as soon as it finishes', () => {
 		const track = requireFixture(createLaneScenarios()[0])

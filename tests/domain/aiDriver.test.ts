@@ -9,8 +9,11 @@ import {
   scorePassingLane,
 } from '@/domain/race/ai/lanePlanner'
 import { stepAiVehicle } from '@/domain/race/ai/aiDriver'
+import { CAR_DRIVING_PROFILES } from '@/domain/race/ai/aiCarDrivingProfiles'
+import { CAR_PASSING_POLICIES } from '@/domain/race/ai/aiCarPassingPolicies'
+import { advanceVehicle } from '@/domain/race/raceVehicleStepper'
 import { createAiDriverState } from '@/domain/race/ai/aiState'
-import type { RaceVehicle } from '@/domain/race/raceState'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { getVehicleStepContext } from '@/domain/race/trackContext'
 import { EMPTY_TERRAIN } from '@/domain/terrain/terrainField'
 import type { RoadPath } from '@/domain/track/pathBuilder'
@@ -70,6 +73,29 @@ function driveWithTraffic(
 }
 
 describe('rival tendencies', () => {
+  it('selects race-local driving and passing overrides only for their chassis', () => {
+    const race = createRace({ path, playerCar: 'blue', difficulty: 'hard', laps: 1 })
+    const rival = race.vehicles[1]
+    if (!rival) throw new Error('Missing AI fixture')
+    const blue = onPath({ ...rival, car: 'blue', player: false }, path, 30, 0, 100)
+    const red = { ...blue, car: 'red' as const }
+    const initial = { ...blue, angle: blue.angle + 0.25 }
+    const defaults = structuredClone(CAR_DRIVING_PROFILES)
+    const policies = structuredClone(CAR_PASSING_POLICIES)
+    const step = (vehicle: RaceVehicle, overrides: Partial<Pick<RaceState, 'aiProfileOverrides' | 'aiPassingPolicyOverrides'>> = {}) =>
+      advanceVehicle(vehicle, { ...race, ...overrides, vehicles: [vehicle] },
+        undefined, 1 / 60, { next: () => 0.5 }, undefined)
+    const baseline = step(initial)
+    const profileOverride = { blue: { ...CAR_DRIVING_PROFILES.blue, hardSteerGain: 0 } }
+    expect(step(initial, { aiProfileOverrides: profileOverride }).ai?.steer).not.toBe(baseline.ai?.steer)
+    expect(step(initial)).toEqual(baseline)
+    expect(step(red, { aiProfileOverrides: profileOverride })).toEqual(step(red))
+    expect(step(red, { aiPassingPolicyOverrides: { red: CAR_PASSING_POLICIES.red } })).toEqual(step(red))
+    expect(step(initial, { aiPassingPolicyOverrides: { red: { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 } } })).toEqual(baseline)
+    expect(CAR_DRIVING_PROFILES).toEqual(defaults)
+    expect(CAR_PASSING_POLICIES).toEqual(policies)
+  })
+
   it('reuses the road context already resolved by race orchestration', () => {
     const [, rival] = cars()
     if (!rival) throw new Error('Missing AI fixture')

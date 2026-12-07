@@ -49,6 +49,9 @@ describe('AI overtake decision policy', () => {
     }
     const target = observation(80, 0)
     const traffic: TrafficState = { ahead: target, nearby: [target] }
+    const redVehicle = { ...vehicle, car: 'red' as const, lane: 24 }
+    expect(advancePassingState(redVehicle, passing, traffic, 'hard', 0.1, CAR_PASSING_POLICIES.red))
+      .toEqual(advancePassingState(redVehicle, passing, traffic, 'hard', 0.1))
     const red = { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 }
     const redResult = advancePassingState({ ...vehicle, car: 'red', lane: 24 },
       passing, traffic, 'hard', 0.1, red)
