@@ -2,7 +2,7 @@ import { weeklyPlacementReward } from '@/domain/progression/weeklyPlacementRewar
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { createRewardReveal } from '@/ui/components/racerReveal'
 import { cardRewardReveal, seasonalAvatarReveal } from '@/domain/progression/rewardReveal'
-import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START } from '@/domain/race/cupLeaderboard'
+import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START } from '@/domain/race/cupLeaderboard'
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
@@ -148,4 +148,25 @@ it('previews the actual static leaderboard portrait and rarity for every racer c
     expect(image?.getAttribute('src')).not.toBe(racerArtwork(card.car, card.rarity))
     expect(portrait?.querySelector('.racer-reveal-foil')).toBeNull()
   }
+})
+
+it('previews the standard weekly lineup in order, including rotation wraparound', () => {
+  const panel = createFeatureLabPanel([])
+  const rotation = panel.querySelector('[data-seasonal-feature="weekly-rotation:world-cup-rotation"]')
+  const next = panel.querySelector<HTMLButtonElement>('[data-action="lab-rotation-next"]')
+  if (!rotation || !next) throw new Error('Missing weekly rotation preview')
+  const tracks = ['official-harbor-grid', 'official-canyon-run', 'official-playroom-clover',
+    'official-greenway', 'official-rally-finale']
+  const seen = new Set<number>()
+  const specialDates = new Set(WEEKLY_EVENTS.map(event => event.date))
+  for (let offset = 0; offset < tracks.length * (WEEKLY_EVENTS.length + 1) && seen.size < tracks.length; offset++) {
+    const date = new Date((WEEKLY_CUP_START + offset * 7) * 86_400_000).toISOString().slice(0, 10)
+    if (!specialDates.has(date)) {
+      const expected = [0, 1, 2].map(step => tracks[(offset + step) % tracks.length]).join(' · ')
+      expect(rotation.querySelector('p')?.textContent).toContain(expected)
+      seen.add(offset % tracks.length)
+    }
+    next.click()
+  }
+  expect(seen.size).toBe(tracks.length)
 })
