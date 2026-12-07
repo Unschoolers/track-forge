@@ -32,7 +32,7 @@ function drive(
   car: CarId,
   surface: Surface,
   seconds: number,
-): { readonly vehicle: RaceVehicle; readonly distance: number } {
+): { readonly vehicle: RaceVehicle; readonly distance: number; readonly speedAt2s: number } {
   const fixture = physicsPlayer(car)
   let vehicle: RaceVehicle = {
     ...fixture,
@@ -59,6 +59,7 @@ function drive(
     terrainMaterial: 'grass' as const,
     safeAboveWater: false,
   }
+  let speedAt2s = 0
   for (let frame = 0; frame < Math.round(seconds / dt); frame += 1) {
     vehicle = stepVehicle(
       vehicle,
@@ -66,9 +67,10 @@ function drive(
       context,
       dt,
     )
+    if (frame === 119) speedAt2s = vehicle.speed
   }
   return {
-    vehicle,
+    vehicle, speedAt2s,
     distance: (vehicle.x - start.x) * direction.x +
       (vehicle.y - start.y) * direction.y,
   }
@@ -89,7 +91,8 @@ describe('Car speed specialties on the Speed track', () => {
     const blue = drive('blue', 'street', 8)
     const green = drive('green', 'street', 8)
     const yellow = drive('yellow', 'street', 8)
-    expect(red.vehicle.speed).toBeGreaterThan(blue.vehicle.speed * 1.07)
+    expect(red.vehicle.speed).toBeGreaterThan(blue.vehicle.speed * 1.08)
+    expect(red.speedAt2s).toBeGreaterThan(blue.speedAt2s * 1.05)
     expect(blue.vehicle.speed).toBeGreaterThan(green.vehicle.speed)
     expect(green.vehicle.speed).toBeGreaterThan(yellow.vehicle.speed)
     expect(red.distance).toBeGreaterThan(blue.distance * 1.05)
