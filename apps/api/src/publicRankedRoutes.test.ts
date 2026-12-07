@@ -123,7 +123,7 @@ it('sheds excess ranked traffic before authentication and releases capacity on f
   } finally {
     // Always drain the admitted requests, even when an assertion fails.
     await vi.waitFor(() => expect(releases).toHaveLength(2))
-    releases.forEach(release => release())
+    for (const release of releases) release()
     await Promise.all([first, second])
   }
   expect((await first).status).toBe(200)
