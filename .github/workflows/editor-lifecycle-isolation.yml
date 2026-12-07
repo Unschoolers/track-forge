@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/editor-lifecycle-isolation.yml'
       - 'qa/test-audit/compare-editor-isolation.mjs'
+      - 'tests/application/editorExitFlow.test.ts'
+      - 'tests/application/editorSessionDirty.test.ts'
+      - 'tests/application/appController.test.ts'
 
 permissions:
   contents: read
