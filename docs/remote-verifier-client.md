@@ -1,0 +1,7 @@
+# Remote verifier transport
+
+Stacked on the isolated verifier service. The public ranked coordinator now uses a singleton HTTPS adapter rather than local replay workers. Configure TRACKFORGE_VERIFIER_URL (separate Azure Functions URL ending /api/internal/replay/verify) and TRACKFORGE_VERIFIER_KEY (function-specific secret in protected settings). Missing or invalid configuration fails closed; no fallback or feature flag. The existing ranked activation gate is unchanged. Other API operations are unchanged.
+
+Two concurrent calls, no queue or automatic retry. A 12-second deadline covers request and streamed response; 1 MB plus bounded envelope response cap. Reject redirects, invalid response, mismatched session/category/proof hash and malformed ghost frames. Only the explicitly typed 422 is a definitive rejection. 429 cools down for one second; other failures open the verifier circuit for 15 seconds, then permit one probe. Late responses cannot close a newer circuit. The durable proof ledger remains responsible for retry limits and active claims. These are per-process controls, not global admission.
+
+Deploy both artifacts from the identical commit to ensure matching physics bundle digests. The service must already be independently provisioned and host authentication, network isolation, global caps and production load validated before enabling ranked traffic. No Azure resources or secrets are changed by this PR. Rollback must not re-enable local verification under production competitive load.
