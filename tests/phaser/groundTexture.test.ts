@@ -1,11 +1,39 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getGrassTexture } from '@/presentation/environments/grass'
 import { GROUND_TILE_SIZE, groundViewportBounds, visibleGroundTiles, visibleGroundTilesForViewport } from '@/presentation/environments/groundTexture'
 import { GroundTextureRenderer } from '@/phaser/rendering/environmentRenderer'
 import type Phaser from 'phaser'
 import { GRASS_TILE_PADDING, getGrassTileImage } from '@/presentation/environments/grassTileImage'
+
+afterEach(() => { vi.restoreAllMocks() })
+
+function mockCanvas() {
+  const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+  return context
+}
+
+function makeTileImage() {
+  return { setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setTexture: vi.fn().mockReturnThis(), setVisible: vi.fn().mockReturnThis() }
+}
+
+function rendererFixture() {
+  mockCanvas()
+  const images: ReturnType<typeof makeTileImage>[] = []
+  const textures = new Set<string>()
+  const addCanvas = vi.fn((key: string) => { textures.add(key) })
+  const scene = {
+    textures: { exists: (key: string) => textures.has(key), addCanvas },
+    add: { image: vi.fn(() => {
+      const image = makeTileImage()
+      images.push(image)
+      return image
+    }) },
+  }
+  return { images, scene, addCanvas, renderer: new GroundTextureRenderer(scene as unknown as Phaser.Scene) }
+}
 
 describe('world ground texture', () => {
   it('selects stable tiles across negative coordinates and overlapping windows', () => {
@@ -80,29 +108,17 @@ describe('world ground texture', () => {
   })
 
   it('caches padded canvas art by variant and lighting', () => {
-    const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    const context = mockCanvas()
     const image = getGrassTileImage(0, false)
     expect(image.width).toBe(GROUND_TILE_SIZE + 2 * GRASS_TILE_PADDING)
     expect(image.height).toBe(image.width)
     expect(getGrassTileImage(0, false)).toBe(image)
     expect(getGrassTileImage(0, true)).not.toBe(image)
     expect(context.ellipse).toHaveBeenCalled()
-    getContext.mockRestore()
   })
 
   it('reuses tile images and textures, hides them on overview fallback', () => {
-    const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
-    const images: Array<{ setOrigin: ReturnType<typeof vi.fn>; setDepth: ReturnType<typeof vi.fn>; setPosition: ReturnType<typeof vi.fn>; setTexture: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn> }> = []
-    const makeImage = () => {
-      const image = { setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setTexture: vi.fn().mockReturnThis(), setVisible: vi.fn().mockReturnThis() }
-      images.push(image)
-      return image
-    }
-    const textures = new Set<string>()
-    const scene = { textures: { exists: (key: string) => textures.has(key), addCanvas: vi.fn((key: string) => { textures.add(key) }) }, add: { image: vi.fn(makeImage) } }
-    const renderer = new GroundTextureRenderer(scene as unknown as Phaser.Scene)
+    const { images, scene, renderer } = rendererFixture()
     const view = { centerX: 40, centerY: 40, width: 100, height: 100, zoom: 1, rotation: 0 }
     renderer.render(view, false)
     expect(images.length).toBeGreaterThan(0)
@@ -120,37 +136,15 @@ describe('world ground texture', () => {
     expect(images.length).toBeGreaterThan(64)
     expect(images.length).toBeLessThanOrEqual(768)
     expect(images.every((image) => image.setVisible.mock.lastCall?.[0] === true)).toBe(true)
-    getContext.mockRestore()
   })
   it('retries the same camera window after a failed texture registration', () => {
-    const context = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), set fillStyle(_value: string) {}, set globalAlpha(_value: number) {} }
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue(context as unknown as CanvasRenderingContext2D)
-    try {
-      const textures = new Set<string>()
-      const addCanvas = vi.fn()
-        .mockImplementationOnce(() => { throw new Error('Texture unavailable') })
-        .mockImplementation((key: string) => { textures.add(key) })
-      const image = {
-        setOrigin: vi.fn().mockReturnThis(),
-        setDepth: vi.fn().mockReturnThis(),
-        setTexture: vi.fn().mockReturnThis(),
-        setPosition: vi.fn().mockReturnThis(),
-        setVisible: vi.fn().mockReturnThis(),
-      }
-      const scene = {
-        textures: { exists: (key: string) => textures.has(key), addCanvas },
-        add: { image: vi.fn(() => image) },
-      }
-      const renderer = new GroundTextureRenderer(scene as unknown as Phaser.Scene)
-      const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
-      expect(() => renderer.render(view, false)).toThrow('Texture unavailable')
-      expect(() => renderer.render(view, false)).not.toThrow()
-      expect(addCanvas.mock.calls.length).toBeGreaterThan(1)
-      expect(scene.add.image).toHaveBeenCalled()
-    } finally {
-      getContext.mockRestore()
-    }
+    const { scene, addCanvas, renderer } = rendererFixture()
+    addCanvas.mockImplementationOnce(() => { throw new Error('Texture unavailable') })
+    const view = { centerX: 0, centerY: 0, width: 100, height: 100, zoom: 1, rotation: 0 }
+    expect(() => renderer.render(view, false)).toThrow('Texture unavailable')
+    expect(() => renderer.render(view, false)).not.toThrow()
+    expect(addCanvas.mock.calls.length).toBeGreaterThan(1)
+    expect(scene.add.image).toHaveBeenCalled()
   })
 
 })
