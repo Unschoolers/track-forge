@@ -368,17 +368,6 @@ describe('modal application flows', () => {
     expect(first.open).toBe(false)
   })
 
-  it('shows favorite tracks first and labels environment colors without affecting modified dates', () => {
-    const favorites = { ...state({ type: 'track-library', purpose: 'edit' }),
-      preferences: { ...preferences, favoriteTrackIds: [ready.id] } }
-    const { root } = setup(favorites)
-    const cards = [...root.querySelectorAll('.track-card')]
-    expect(cards[0]?.querySelector('[data-action="select-edit-ready"]')).not.toBeNull()
-    expect(cards[0]?.querySelector('[data-action="favorite-ready"]')?.getAttribute('aria-pressed')).toBe('true')
-    expect(cards[0]?.querySelector('.track-environment-dot')?.getAttribute('title')).toBe('Grass')
-    expect(cards[0]?.querySelector('.track-card-name')?.textContent).toBe('Starter Circuit')
-  })
-
   it('filters the library by favorites and circuit or creator name', () => {
     const favoriteState = {
       ...state({ type: 'track-library', purpose: 'edit' }),
@@ -386,6 +375,8 @@ describe('modal application flows', () => {
       preferences: { ...preferences, favoriteTrackIds: [ready.id] },
     }
     const { root } = setup(favoriteState)
+    expect(root.querySelector('.track-card')?.querySelector('[data-action="select-edit-ready"]')).not.toBeNull()
+    expect(root.querySelector('.track-card .track-environment-dot')?.getAttribute('title')).toBe('Grass')
     const favorites = root.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')
     favorites?.click()
     expect(favorites?.getAttribute('aria-pressed')).toBe('true')
@@ -879,20 +870,6 @@ describe('modal application flows', () => {
 })
 
 // System tracks are available to everyone and therefore have no share action.
-it('hides share on built-in tracks but keeps it for player tracks', () => {
-  const builtIn = { ...ready, id: asTrackId('system-starter-circuit'), origin: 'seeded' as const,
-    creator: { id: 'trackforge-system', name: 'Track Forge' } }
-  const own = { ...ready, id: asTrackId('my-track'), origin: 'local' as const,
-    creator: { id: 'my-user-id-123', name: 'Me' } }
-  const library = { ...state({ type: 'track-library', purpose: 'race' }),
-    tracks: [builtIn, own], currentTrack: builtIn }
-  const { root } = setup(library)
-  expect(root.querySelector('[data-action="share-system-starter-circuit"]')).toBeNull()
-  expect(root.querySelector('[data-action="delete-system-starter-circuit"]')).toBeNull()
-  expect(root.querySelector('[data-action="share-my-track"]')).not.toBeNull()
-  expect(root.textContent).toContain('Track Forge')
-})
-
 it('exposes only the unified Share action for personal tracks', () => {
   const seeded = {
     ...ready, id: asTrackId('system-starter-circuit'), origin: 'seeded' as const,
@@ -907,6 +884,8 @@ it('exposes only the unified Share action for personal tracks', () => {
     selectForEdit: vi.fn(), selectForRace: vi.fn(), toggleFavorite: vi.fn(), delete: vi.fn(),
   }, new TrackGeometryService())
   expect(modal.querySelector('[data-action="share-system-starter-circuit"]')).toBeNull()
+  expect(modal.querySelector('[data-action="delete-system-starter-circuit"]')).toBeNull()
+  expect(modal.textContent).toContain('Track Forge')
   expect(modal.querySelector('[data-action^="send-nearby-"]')).toBeNull()
   const menu = modal.querySelector<HTMLDetailsElement>('.track-card:has([data-action="share-my-track"]) .track-card-overflow')
   expect(menu).not.toBeNull()

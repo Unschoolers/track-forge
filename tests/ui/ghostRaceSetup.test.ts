@@ -323,6 +323,7 @@ describe('Ghost Race setup', () => {
     const result: RaceResult = { mode: 'boost-practice', outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [] }
     const modal = createResultsModal(result, { retry() {}, edit() {}, home() {}, exportRace: vi.fn() })
+    expect(modal.querySelector('.results-finish-time strong')?.textContent).toBe('01:01.000')
     expect(modal.textContent).toContain('UNRANKED · BOOST ENABLED')
     expect(modal.textContent).toContain('NO RECORD OR GHOST SAVED')
     expect(modal.textContent).not.toContain('BEST GHOST SAVED')
@@ -334,6 +335,7 @@ describe('Ghost Race setup', () => {
       playerPlace: 1, playerTime: 61, newRecord: false,
       standings: [], highScores: [], ghostTime: 62.345, ghostSaved: true, savedGhostTime: 61 }
     const modal = createResultsModal(result, { retry() {}, edit() {}, home() {} })
+    expect(modal.querySelector('.results-finish-time strong')?.textContent).toBe('01:01.000')
     expect(modal.textContent).toContain('GHOST BEATEN')
     expect(modal.textContent).toContain('BEST GHOST SAVED')
     expect(modal.querySelector('.race-finish-medal')).toBeNull()

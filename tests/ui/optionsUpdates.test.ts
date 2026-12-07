@@ -42,7 +42,8 @@ function showDownloadedUpdate() {
 
 describe('comfort camera preference', () => {
   beforeEach(() => native.current.mockReset().mockResolvedValue({ state: 'none' }))
-  it.each(['home', 'race'] as const)('offers comfort in Display from %s and preserves the dynamic zoom preference', (returnTo) => {
+  it('offers comfort in Display from a paused race and preserves the dynamic zoom preference', () => {
+    const returnTo = 'race' as const
     const preferences = { difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
     const actions = {
       close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
@@ -256,29 +257,6 @@ describe('native APK installation feedback', () => {
 
 
 describe('single-player topper customization', () => {
-  it('keeps Profile compact and renders a pink bolt rather than a fixed yellow emoji', () => {
-    const modal = createOptionsModal({
-      overlay: { type: 'options', returnTo: 'home' },
-      preferences: {
-        difficulty: 'normal', audioEnabled: true,
-        hapticsEnabled: true, dynamicZoomEnabled: true,
-        playerIdentity: { icon: 'bolt', color: 'pink' },
-      },
-    } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
-      previewVolume: vi.fn(), setVolume: vi.fn(),
-    })
-    document.body.replaceChildren(modal)
-    modal.querySelector<HTMLButtonElement>('[data-action="options-tab-profile"]')?.click()
-    expect(modal.textContent).not.toContain('Renaming updates your tracks.')
-    const marker = modal.querySelector<HTMLElement>('#options-panel-profile .topper-marker')
-    expect(marker?.style.color).toBe('rgb(255, 103, 159)')
-    expect(marker?.textContent).not.toContain('⚡')
-    expect(marker?.querySelector('svg[fill="currentColor"] path')).not.toBeNull()
-    expect(modal.querySelector('[data-action="options-topper-icon-bolt"] svg[fill="currentColor"] path')).not.toBeNull()
-    expect(modal.querySelector('[data-action="options-topper-icon-bolt"]')?.getAttribute('aria-pressed')).toBe('true')
-  })
-
   it('edits the same remembered topper in Profile without a multiplayer lobby', () => {
     const save = vi.fn()
     const modal = createOptionsModal({

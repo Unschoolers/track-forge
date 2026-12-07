@@ -6,7 +6,6 @@ import { newQuestLedger } from '@/domain/progression/quests'
 import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { awardOutfit } from '@/domain/progression/racerCards'
 import { createRacerReveal } from '@/ui/components/racerReveal'
-import { CAR_IDS } from '@/domain/model'
 import { DEFAULT_PLAYER_BUILDS, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 describe('garage modal', () => {

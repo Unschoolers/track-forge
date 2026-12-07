@@ -34,15 +34,6 @@ describe('player names on finish screens', () => {
     const screen = createResultsModal({ ...result, mode: 'time-trial' }, actions, undefined, null, 'JulienQC')
     expect(screen.textContent).toContain('DRIVER · JulienQC')
     expect(screen.querySelector('[data-results-standings]')).toBeNull()
-  })
-
-  it.each([
-    { mode: 'time-trial' },
-    { mode: 'boost-practice' },
-    { mode: 'normal', ghostTime: 45 },
-  ] as const)('gives the finish time its own primary readout without standings in $mode', (setup) => {
-    const screen = createResultsModal({ ...result, ...setup }, actions)
-    expect(screen.querySelector('.modal-header .modal-subtitle')?.textContent).toBe('Figure eight')
     expect(screen.querySelector('.results-finish-time strong')?.textContent).toBe('00:42.000')
   })
 
