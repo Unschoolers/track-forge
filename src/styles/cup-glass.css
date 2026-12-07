@@ -272,11 +272,13 @@
   font: 700 .85rem/1 var(--menu-control-font);
 }
 #app .cup-leaderboard .cup-leaderboard-portrait {
-  display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 22%;
+  display: block; width: 100%; height: 100%; object-fit: cover; object-position: center;
 }
-#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Legendary"] { border: 2px solid #ffc76a; }
-#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Super Rare"] { border: 2px solid #d2a3ff; }
-#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Rare"] { border: 2px solid #75b8ff; }
+/* Match the existing racer collection rarity palette. Initials have no ring. */
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity] { box-sizing: border-box; border: 2px solid #74b2eb; }
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Rare"] { border-color: #d4ecff; }
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Super Rare"] { border-color: #d6a8ff; }
+#app .cup-leaderboard .cup-leaderboard-avatar[data-rarity="Legendary"] { border-color: #ffe096; }
 #app .cup-leaderboard .cup-track-row { gap: .45rem; }
 #app .cup-leaderboard .cup-track-name { flex: 1 1 0; min-width: 0; }
 #app .cup-leaderboard .cup-racer-name {
