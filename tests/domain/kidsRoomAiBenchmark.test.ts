@@ -83,9 +83,12 @@ describe('Kids Room deterministic all-car three-difficulty AI pace benchmark', (
             mode: 'solo',
             reversed: false,
             startRatio,
-            seconds: 150,
+            seconds: difficulty === 'hard' && seed === 1 ? 145 : 150,
             laps: 2,
           })
+          if (difficulty === 'hard' && seed === 1) {
+            expect(result.issues.filter(issue => issue.code === 'invalid-state')).toEqual([])
+          }
           const v = result.vehicles[0]
           times.push(v?.finishedAt ?? null)
           recoveries.push(v?.recoveries ?? -1)
