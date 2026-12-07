@@ -126,13 +126,33 @@ export class RaceFrameDiagnostics {
     this.bitmapWork.push({ ...sample, afterFrame: this.count })
   }
 
+  private frameSummary() {
+    let totalIntervalMs = 0
+    let maxIntervalMs = 0
+    let maxUpdateMs = 0
+    let maxSimulationMs = 0
+    let maxRenderMs = 0
+    for (const row of this.frames) {
+      totalIntervalMs += row[1] ?? 0
+      maxIntervalMs = Math.max(maxIntervalMs, row[1] ?? 0)
+      maxUpdateMs = Math.max(maxUpdateMs, row[2] ?? 0)
+      maxSimulationMs = Math.max(maxSimulationMs, row[3] ?? 0)
+      maxRenderMs = Math.max(maxRenderMs, row[4] ?? 0)
+    }
+    return { recordedFrames: this.frames.length, totalIntervalMs, maxIntervalMs, maxUpdateMs, maxSimulationMs, maxRenderMs }
+  }
+
   report(runId: number | undefined, sampleLimit = MAX_FRAME_SAMPLES) {
     if (this.runId === undefined || this.runId !== runId) return null
+    if (!Number.isSafeInteger(sampleLimit) || sampleLimit < 1) throw new RangeError('Invalid frame diagnostic sample limit.')
     const stride = Math.max(1, Math.ceil(this.frames.length / sampleLimit))
+    const bitmapStride = Math.max(1, Math.ceil(this.bitmapWork.length / sampleLimit))
     const indices = Array.from({ length: Math.ceil(this.frames.length / stride) }, (_, i) => i * stride)
     return {
       version: 1,
       sampleStride: stride,
+      bitmapSampleStride: bitmapStride,
+      ...(stride > 1 ? { frameSummary: this.frameSummary() } : {}),
       units: 'milliseconds',
       runStartedAtMs: this.runStart,
       columns: ['simulationTick', 'frameInterval', 'raceUpdate', 'simulation', 'renderSubmission'],
@@ -140,7 +160,7 @@ export class RaceFrameDiagnostics {
       droppedFrames: this.dropped,
       // Keep an exported report stable even if a rematch resets the recorder.
       frames: indices.map(index => this.frames[index]),
-      bitmapWork: this.bitmapWork.filter((_, index) => index % stride === 0),
+      bitmapWork: this.bitmapWork.filter((_, index) => index % bitmapStride === 0),
       droppedBitmapWork: this.droppedBitmapWork,
       presentationColumns: PRESENTATION_COLUMNS,
       presentationFrames: indices.map(index => {
