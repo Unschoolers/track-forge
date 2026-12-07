@@ -2288,45 +2288,6 @@ describe('scenery persistence', () => {
   })
 })
 
-describe('gesture race revisions', () => {
-  it.each(['cancel-gesture', 'undo'] as const)('restores the revision and saves the starting course after %s', (finish) => {
-    const track = createStarterTrack(asTrackId('gesture'), 1)
-    const { controller, trackStore } = setup(track)
-    controller.dispatch({ type: 'editor', command: { type: 'set-environment', environmentId: 'desert' } })
-    const start = controller.snapshot().currentTrack
-    if (!start || start.raceRevision === undefined) throw new Error('Missing starting race revision')
-    controller.dispatch({ type: 'editor', command: { type: 'begin-gesture' } })
-    controller.dispatch({ type: 'editor', command: { type: 'move-point', index: 0, point: { x: 123, y: 456 } } })
-    expect(controller.snapshot().currentTrack?.raceRevision).toBeGreaterThan(start.raceRevision)
-    controller.dispatch({ type: 'editor', command: { type: finish } })
-    expect(controller.snapshot().currentTrack?.raceRevision).toBe(start.raceRevision)
-    controller.dispatch({ type: 'save-current-track' })
-    expect(trackStore.find(track.id)).toMatchObject({ points: start.points, environmentId: 'desert', raceRevision: start.raceRevision })
-  })
-})
-
-describe('gesture revision isolation', () => {
-  it('keeps a committed revision and does not carry a gesture revision to another track', () => {
-    const track = createStarterTrack(asTrackId('gesture-first'), 1)
-    const { controller, trackStore } = setup(track)
-    const second = createStarterTrack(asTrackId('gesture-second'), 7)
-    trackStore.tracks.set(second.id, second)
-    controller.dispatch({ type: 'editor', command: { type: 'begin-gesture' } })
-    controller.dispatch({ type: 'editor', command: { type: 'move-point', index: 0, point: { x: 10, y: 20 } } })
-    controller.dispatch({ type: 'editor', command: { type: 'end-gesture' } })
-    const committed = controller.snapshot().currentTrack!.raceRevision!
-    expect(committed).toBeGreaterThan(track.raceRevision ?? track.updatedAt)
-    controller.dispatch({ type: 'select-track-for-edit', id: second.id })
-    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-    controller.dispatch({ type: 'editor', command: { type: 'begin-gesture' } })
-    controller.dispatch({ type: 'editor', command: { type: 'move-point', index: 0, point: { x: 10, y: 20 } } })
-    controller.dispatch({ type: 'editor', command: { type: 'cancel-gesture' } })
-    controller.dispatch({ type: 'save-current-track' })
-    expect(trackStore.find(second.id)?.raceRevision).toBe(second.raceRevision ?? second.updatedAt)
-    expect(trackStore.find(track.id)?.raceRevision).toBe(committed)
-  })
-})
-
 it('discards an editor draft whose persisted record disappeared without trapping navigation', () => {
   const { controller, trackStore } = setup()
   controller.dispatch({ type: 'open-editor' })

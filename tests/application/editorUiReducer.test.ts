@@ -42,6 +42,8 @@ describe('editor chrome transitions', () => {
     expect(first.cameraRequest).toEqual({ sequence: 1, action: 'fit' })
     expect(second.cameraRequest).toEqual({ sequence: 2, action: 'zoom-out' })
     expect(edit(initial, { type: 'toggle-editor-grid' }).grid).toBe(false)
+    const paintTool = edit(initial, { type: 'set-editor-tool', tool: 'paint' })
+    expect(edit(paintTool, { type: 'set-editor-surface', surface: 'mixed' })).toMatchObject({ tool: 'paint', surface: 'mixed' })
   })
 
   it('preserves terrain and road selection when changing surface, structure or scenery', () => {

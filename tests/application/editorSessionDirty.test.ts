@@ -3,7 +3,7 @@ import { EditorSession } from '@/application/editor/editorSession'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
-import { createEditorState } from '@/domain/editor/editorState'
+import { createEditorState, type EditorCommand } from '@/domain/editor/editorState'
 
 const editor = new EditorSession({ save: () => true }, () => 500)
 const stored = createStarterTrack(asTrackId('draft-persistence'), 100)
@@ -50,5 +50,65 @@ describe('editor draft dirty state', () => {
     const changed = { ...stored, name: 'Unsaved change', updatedAt: 500 }
     expect(editor.isDirty(changed, stored)).toBe(true)
     expect(editor.isDirty(stored, stored)).toBe(false)
+  })
+})
+
+/** The session owns edit-to-track projection and gesture revision bookkeeping. */
+function revisionFixture() {
+  const persisted = new Map<string, Track>()
+  const session = new EditorSession({
+    save: track => { persisted.set(track.id, track); return true },
+  }, () => 500)
+  function open(initial: Track) {
+    let track = initial
+    let editor = createEditorState(track.points, track.trees, track.start, track.terrain, track)
+    return {
+      apply(command: EditorCommand) {
+        const result = session.apply(editor, track, command)
+        if ('rejection' in result) throw new Error(result.rejection)
+        editor = result.editor
+        track = result.track ?? track
+        return track
+      },
+      save: () => session.save(track),
+    }
+  }
+  return { persisted, open }
+}
+
+describe('editor gesture race revision', () => {
+  it.each(['cancel-gesture', 'undo'] as const)('restores the starting revision and persists it after %s', finish => {
+    const original = createStarterTrack(asTrackId('gesture'), 1)
+    const { open, persisted } = revisionFixture()
+    const draft = open(original)
+    const start = draft.apply({ type: 'set-environment', environmentId: 'desert' })
+    if (start.raceRevision === undefined) throw new Error('Missing starting race revision')
+    draft.apply({ type: 'begin-gesture' })
+    const moved = draft.apply({ type: 'move-point', index: 0, point: { x: 123, y: 456 } })
+    expect(moved.raceRevision).toBeGreaterThan(start.raceRevision)
+    expect(draft.apply({ type: finish }).raceRevision).toBe(start.raceRevision)
+    expect(draft.save()).toBe(true)
+    expect(persisted.get(original.id)).toMatchObject({
+      points: start.points, environmentId: 'desert', raceRevision: start.raceRevision,
+    })
+  })
+
+  it('keeps committed revisions independent across tracks', () => {
+    const first = createStarterTrack(asTrackId('gesture-first'), 1)
+    const second = createStarterTrack(asTrackId('gesture-second'), 7)
+    const { open, persisted } = revisionFixture()
+    const draft = open(first)
+    draft.apply({ type: 'begin-gesture' })
+    draft.apply({ type: 'move-point', index: 0, point: { x: 10, y: 20 } })
+    const committed = draft.apply({ type: 'end-gesture' }).raceRevision
+    expect(committed).toBeGreaterThan(first.raceRevision ?? first.updatedAt)
+    expect(draft.save()).toBe(true)
+    const next = open(second)
+    next.apply({ type: 'begin-gesture' })
+    next.apply({ type: 'move-point', index: 0, point: { x: 10, y: 20 } })
+    next.apply({ type: 'cancel-gesture' })
+    expect(next.save()).toBe(true)
+    expect(persisted.get(second.id)?.raceRevision).toBe(second.raceRevision ?? second.updatedAt)
+    expect(persisted.get(first.id)?.raceRevision).toBe(committed)
   })
 })
