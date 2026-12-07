@@ -850,7 +850,8 @@ describe('modal application flows', () => {
     }
     try {
       root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
-      expect(slider('Music').value).toBe('100')
+      // A fresh profile uses the documented default, not the maximum slider value.
+      expect(slider('Music').value).toBe('35')
       expect(slider('Sound Effects').value).toBe('100')
       commit('Music', '0')
       const muted = { ...preferences, musicVolume: 0 }
