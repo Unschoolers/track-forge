@@ -1,4 +1,3 @@
-import { attachAvatarPlacement } from './ui/components/avatarStickerEditor'
 import { createAvatarSticker } from './ui/components/avatarSticker'
 import { applySessionTitleArtwork, renderTitleCircuit } from './ui/components/titlePresentation'
 import { attachMenuGlass } from './ui/menu/menuGlass'
@@ -150,14 +149,6 @@ try {
   if (racer) {
     const image = createAvatarSticker(racer, 'title-racer-avatar', game.startupAvatarPlacement())
     title.prepend(image)
-    const action = start.parentElement
-    const content = title.querySelector<HTMLElement>('.title-screen__content')
-    if (action && content) {
-      const place = attachAvatarPlacement(title, title, image, game.startupAvatarPlacement(),
-        game.saveStartupAvatarPlacement, [content, circuit])
-      place.hidden = true
-      action.append(place)
-    }
   }
   title.dataset.graphicsQuality = game.startupGraphicsQuality
   disposeGlass = attachMenuGlass(title, title)
@@ -173,8 +164,6 @@ try {
   progress.hidden = true
   start.textContent = 'Tap to start'
   start.hidden = false
-  const place = title.querySelector<HTMLButtonElement>('[data-action="place-racer"]')
-  if (place) place.hidden = false
   start.focus({ preventScroll: true, focusVisible: false })
 } catch (error) {
   if (error instanceof TrackRecoveryRequiredError) {
