@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createInboxModal } from '@/ui/modals/inboxModal'
 import { decodeInboxMessage, inboxAction, type InboxMessage, type InboxPage } from '@/domain/progression/inbox'
 import { updateInboxShortcut } from '@/ui/screens/homeScreen'
+import type { PaintTransaction } from '@/domain/progression/paintTransaction'
 
 const now = 1_800_000_000_000
 const message: InboxMessage = { id: now + ':' + 'a'.repeat(64), createdAt: now, readAt: null,
@@ -112,6 +113,62 @@ describe('inbox typed events', () => {
     expect(read).not.toHaveBeenCalled()
     expect(changed).toHaveBeenLastCalledWith(0)
     expect(all?.disabled).toBe(true)
+    modal.dispose()
+  })
+
+  it('reveals exact gift colors and returns to the inbox on Continue', async () => {
+    const event = { kind: 'admin-announcement' as const,
+      announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Gift', body: 'Enjoy', sprayCans: 3, claimed: false }
+    const gift: InboxMessage = { ...message, event }
+    const transaction: PaintTransaction = { id: 'paint:inbox:' + event.announcementId, kind: 'paint-transaction',
+      schemaVersion: 1, economyVersion: 1, sequence: 2, timestamp: now, type: 'inbox-gift',
+      sourceId: 'inbox:' + event.announcementId, delta: { silver: 1, blue: 2 } }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [gift], unread: 1 })
+      .mockResolvedValueOnce({ items: [{ ...gift, readAt: now, event: { ...event, claimed: true } }], unread: 0 })
+    const claim = vi.fn(async () => transaction)
+    const modal = createInboxModal({ list, claim, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const control = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-claim-' + gift.id + '"]')
+    await vi.waitFor(() => expect(control()?.disabled).toBe(false))
+    control()?.click()
+    await vi.waitFor(() => expect(modal.element.querySelector('.paint-reward-reveal')).not.toBeNull())
+    const reveal = modal.element.querySelector('.paint-reward-reveal')
+    expect(reveal?.textContent).toContain('+3 cans')
+    expect(reveal?.querySelector('[data-paint-color="silver"]')?.textContent).toContain('×1')
+    expect(reveal?.querySelector('[data-paint-color="blue"]')?.textContent).toContain('×2')
+    expect(modal.element.querySelector<HTMLElement>('.inbox-list')?.hidden).toBe(true)
+    reveal?.querySelector<HTMLButtonElement>('[data-action="dismiss-paint-reward"]')?.click()
+    expect(modal.element.querySelector('.paint-reward-reveal')).toBeNull()
+    expect(modal.element.querySelector<HTMLElement>('.inbox-list')?.hidden).toBe(false)
+    expect(modal.element.textContent).toContain('Gift claimed')
+    expect(claim).toHaveBeenCalledOnce()
+    modal.dispose()
+  })
+
+  it('aggregates confirmed bulk receipts even when a later gift fails', async () => {
+    const gift = (hash: string, announcementId: string): InboxMessage => ({ ...message, id: now + ':' + hash.repeat(64),
+      event: { kind: 'admin-announcement', announcementId, title: 'Gift', body: 'Enjoy', sprayCans: 2, claimed: false } })
+    const gifts = [gift('c', 'b4311ce9-984a-4f0a-9158-1e7b91a0b307'),
+      gift('b', 'b4311ce9-984a-4f0a-9158-1e7b91a0b308'), gift('a', 'b4311ce9-984a-4f0a-9158-1e7b91a0b309')]
+    const receipt = (id: string, sequence: number, delta: PaintTransaction['delta']): PaintTransaction => ({
+      id: 'paint:inbox:' + id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence,
+      timestamp: now, type: 'inbox-gift', sourceId: 'inbox:' + id, delta })
+    const claim = vi.fn<() => Promise<PaintTransaction>>()
+      .mockResolvedValueOnce(receipt('b4311ce9-984a-4f0a-9158-1e7b91a0b307', 2, { blue: 2 }))
+      .mockResolvedValueOnce(receipt('b4311ce9-984a-4f0a-9158-1e7b91a0b308', 3, { blue: 1, silver: 1 }))
+      .mockRejectedValueOnce(new Error('Network unavailable'))
+    const read = vi.fn(async () => undefined)
+    const list = vi.fn(async () => ({ items: gifts, unread: 3 }))
+    const modal = createInboxModal({ list, claim, read, changed: vi.fn(), navigate: vi.fn(), current: () => true }, vi.fn())
+    const all = modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-all"]')
+    await vi.waitFor(() => expect(all?.disabled).toBe(false))
+    all?.click()
+    await vi.waitFor(() => expect(modal.element.querySelector('.paint-reward-reveal')).not.toBeNull())
+    expect(modal.element.textContent).toContain('+4 cans')
+    expect(modal.element.querySelector('[data-paint-color="blue"]')?.textContent).toContain('×3')
+    expect(modal.element.querySelector('[data-paint-color="silver"]')?.textContent).toContain('×1')
+    expect(modal.element.textContent).toContain('Could not finish all messages')
+    expect(read).toHaveBeenCalledTimes(2)
     modal.dispose()
   })
 
