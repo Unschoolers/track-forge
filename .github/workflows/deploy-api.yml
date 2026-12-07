@@ -68,8 +68,8 @@ jobs:
           cache-dependency-path: apps/api/package-lock.json
       - run: npm ci
       - run: npm run verify
-      - name: Measure replay latency baseline (PR 729)
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 729
+      - name: Measure replay latency baseline
+        if: github.event_name == 'pull_request'
         run: node scripts/benchmark-replay.mjs
       - name: Package compiled API and runtime dependencies
         run: |
