@@ -223,20 +223,43 @@ export class NearbyRace {
     }
   }
 
-  async diagnostics(): Promise<Record<string, unknown>> {
-    const report = this.diagnostic.report({
+  private performanceCapture: (() => unknown) | undefined
+
+  setPerformanceCapture(capture: () => unknown): void { this.performanceCapture = capture }
+
+  private diagnosticCounters() {
+    return {
       poseCounts: this.poseSync.counts,
       progressSendFailures: this.progressSync.failedSends,
       targetPoseHz: this.poseSync.targetPoseHz,
-    })
+    }
+  }
+
+  private diagnosticSynchronization() {
     const clockElapsed = this.synchronizedElapsed()
-    Object.assign(report, { synchronization: { clock: this.clock.estimate, localGoAtMs: this.sharedStartAt, hostGoAtMs: this.sharedStartAt === null ? null :
+    return { clock: this.clock.estimate, localGoAtMs: this.sharedStartAt, hostGoAtMs: this.sharedStartAt === null ? null :
         this.sharedStartAt + (this.clock.estimate?.offsetMs ?? 0),
       clockAudit: this.clockAuditResult, clockAuditFailures: this.clockAuditFailures,
       ranking: this.ranking.diagnostics(), simulationElapsedSeconds: this.lastSimulationElapsed,
       clockElapsedSeconds: clockElapsed,
       simulationDriftMs: this.lastSimulationElapsed === null || clockElapsed === null ? null :
-        (clockElapsed - this.lastSimulationElapsed) * 1000 } })
+        (clockElapsed - this.lastSimulationElapsed) * 1000 }
+  }
+
+  private archiveRace(): void {
+    if (this.phase !== 'racing') return
+    this.diagnostic.archiveRound(() => ({
+      ...this.diagnosticCounters(),
+      synchronization: this.diagnosticSynchronization(),
+      performance: this.performanceCapture?.() ?? null,
+    }))
+  }
+
+  async diagnostics(): Promise<Record<string, unknown>> {
+    const report = this.diagnostic.report({
+      ...this.diagnosticCounters(),
+      synchronization: this.diagnosticSynchronization(),
+    })
     if (!this.transport.diagnostics) return { ...report, native: { status: 'unavailable' } }
     try {
       return { ...report, native: { status: 'available', report: await this.transport.diagnostics() } }
@@ -384,6 +407,7 @@ export class NearbyRace {
   /** The host can select the next circuit without releasing any peer connection. */
   selectNextTrack(track: Track): boolean {
     if (!this.canRematch() || this.cupTotal > 0 || !this.course || !this.validateTrack(track)) return false
+    this.archiveRace()
     this.course = {
       ...this.course, track, lighting: this.lightingOverride ?? track.lighting,
       laps: track.routeKind === 'point-to-point' ? 1 : this.course.laps,
@@ -494,6 +518,7 @@ export class NearbyRace {
   }
 
   private clearRound(): void {
+    this.archiveRace()
     this.diagnostic.finishRound()
     this.clearRoundState()
   }
@@ -1372,6 +1397,7 @@ export class NearbyRace {
   }
 
   private reset(error: string | null): void {
+    this.archiveRace()
     this.diagnostic.finishRoom()
     this.operations.invalidate()
     this.clearTimeout()
