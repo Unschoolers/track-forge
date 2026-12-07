@@ -111,29 +111,20 @@ describe('AI cornering on the Kids room mixed-surface circuit', () => {
   }, 30000)
 })
 
-describe('Green AI completes mixed-surface Kids room', () => {
-  it.each([1, 4331])('completes a clean two-lap race (seed %i)', seed => {
-    // Select Red as the stationary player so Green takes a real AI grid slot.
-    const { opponents, recoveries } = raceRivals(seed, 'normal', 'red')
-    const green = opponents.find(vehicle => vehicle.car === 'green')
-    const blue = opponents.find(vehicle => vehicle.car === 'blue')
-    const yellow = opponents.find(vehicle => vehicle.car === 'yellow')
-    const diagnostics = opponents.map(vehicle =>
-      `${vehicle.car}=${vehicle.finishedAt?.toFixed(3) ?? 'DNF'}`).join('; ')
-    expect(recoveries, diagnostics).toEqual([])
-    expect(green?.finishedAt, diagnostics).not.toBeNull()
-    expect(blue?.finishedAt, diagnostics).not.toBeNull()
-    expect(yellow?.finishedAt, diagnostics).not.toBeNull()
-    expect(opponents.every(v => Number.isFinite(v.finishedAt)), diagnostics).toBe(true)
-  }, 30000)
-})
-
 describe('Hard-first Green AI safety on the real Kids room circuit', () => {
   it.each([1, 4331])('finishes on every difficulty without conflating different AI grids (seed %i)', seed => {
     const runs = (['hard', 'normal', 'easy'] as const).map(difficulty => {
       // Red occupies the human slot; Green remains a real AI on the original grid.
       const result = raceRivals(seed, difficulty, 'red')
       const green = result.opponents.find(vehicle => vehicle.car === 'green')
+      if (difficulty === 'normal') {
+        const diagnostics = result.opponents.map(vehicle =>
+          `${vehicle.car}=${vehicle.finishedAt?.toFixed(3) ?? 'DNF'}`).join('; ')
+        for (const car of ['green', 'blue', 'yellow'] as const) {
+          expect(result.opponents.find(vehicle => vehicle.car === car)?.finishedAt, diagnostics).not.toBeNull()
+        }
+        expect(result.opponents.every(vehicle => Number.isFinite(vehicle.finishedAt)), diagnostics).toBe(true)
+      }
       return { difficulty, green, recoveries: result.recoveries,
         surfaces: green ? result.surfaces.get(green.id) : undefined,
         splits: green ? result.splits.get(green.id) : undefined }
