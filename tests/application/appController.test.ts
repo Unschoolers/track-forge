@@ -19,6 +19,8 @@ import type {
   TrackStore,
 } from '@/application/ports/storage'
 import { AppController } from '@/application/appController'
+import { EditorExitFlow } from '@/application/editor/editorExitFlow'
+import { EditorSession } from '@/application/editor/editorSession'
 import * as trackImport from '@/application/library/trackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -1619,6 +1621,9 @@ describe('AppController', () => {
   })
 
   it('retries a finished race and returns home from its results', () => {
+    const intercept = vi.spyOn(EditorExitFlow.prototype, 'intercept')
+    const discard = vi.spyOn(EditorSession.prototype, 'discardPendingSave')
+    onTestFinished(() => { intercept.mockRestore(); discard.mockRestore() })
     const { controller, raceSession } = setup(undefined, true)
     const input = { steering: 0, throttle: 1, braking: false }
     controller.dispatch({ type: 'start-race' })
@@ -1636,6 +1641,9 @@ describe('AppController', () => {
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot()).toMatchObject({ mode: 'home', paused: false, overlay: { type: 'none' } })
     expect(raceSession.snapshot().state).toBeNull()
+    controller.destroy()
+    expect(intercept).not.toHaveBeenCalled()
+    expect(discard).not.toHaveBeenCalled()
   })
 
   it('cancels the rival finish window as soon as the player opens the track picker', () => {
