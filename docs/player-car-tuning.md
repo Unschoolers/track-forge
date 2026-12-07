@@ -76,7 +76,7 @@ Normal, ghost and time-trial races use the selected build and share existing ran
 
 ## Garage navigation
 
-Tune, Appearance and Racers are the three primary sections. Paint inventory and transaction history are secondary views of Appearance, not competing top-level tabs. Returning from the inventory restores the Appearance controls; unfinished performance allocations remain intact across all sections. Post-race Save & race again retains its existing tuning behavior.
+Tune, Appearance and Racers are the three primary sections. Paint inventory and transaction history are secondary views of Appearance, not competing top-level tabs. History is also reachable directly from Appearance and returns to the originating view. Returning from the inventory restores the Appearance controls; unfinished performance allocations remain intact across all sections. Post-race Save & race again retains its existing tuning behavior.
 
 ### Tune-first layout
 
