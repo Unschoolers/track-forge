@@ -124,7 +124,7 @@ function cupWinningStandings() {
 
 function setupMarketplace() {
   const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-  return setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+  return { ...setup(undefined, false, undefined, undefined, undefined, undefined, cloud), cloud }
 }
 
 function deferTrackSave(trackStore: TrackMemory) {
@@ -532,7 +532,7 @@ describe('AppController', () => {
   })
 
   it('waits for marketplace persistence and rejects an account switch before the write starts', async () => {
-    const { controller, trackStore } = setupMarketplace()
+    const { controller, trackStore, cloud } = setupMarketplace()
     onTestFinished(() => controller.destroy())
     controller.dispatch({ type: 'open-nearby' })
     controller.dispatch({ type: 'open-track-market' })
