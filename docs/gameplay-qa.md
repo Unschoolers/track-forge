@@ -15,7 +15,7 @@ npm run qa:mobile:production
 
 The `Frontend` GitHub workflow's mobile gameplay and production smoke jobs runs these scenarios on
 gameplay-code and dependency PRs and uploads reports and failure screenshots
-for seven days. The development suite runs in four independent CI shards,
+for seven days. The development suite runs in two independent CI shards,
 and the production smoke runs separately. After Playwright discovery, tests
 are assigned longest-first to the least-loaded shard using the checked-in
 `qa/browser/shard-timings.json` duration snapshot (milliseconds). New or renamed
@@ -34,7 +34,7 @@ to use it for either suite.
 
 ## Required browser suite: 20 scenarios
 
-The default CI discovery targets 20 scenarios across four duration-balanced shards.
+The default CI discovery targets 20 scenarios across two duration-balanced shards.
 Consolidate related journeys into named Playwright steps so that they share application
 startup, while keeping browser-only assertions on touch input, rendering, persistence,
 navigation, audio, downloads, and responsive layout.
@@ -52,8 +52,7 @@ because it tried to open an already-visible pause dialog after foregrounding.
 Manual pause and native background/foreground now have distinct test steps:
 foreground restores music but the race remains paused until the player resumes.
 The timing map uses the 19 passing durations and a provisional audio estimate.
-Estimated shard test loads are 82s, 86s, 86s, 83s before startup and reporting overhead;
-refresh the audio duration after a successful run.
+Historical four-shard estimates were 82s, 86s, 86s, 83s before startup and reporting overhead. With two shards the same snapshot is expected to produce approximately 168–170s of test load per shard. The reduction saves duplicated runner setup, not test work; elapsed PR time can increase. Refresh timings from a successful two-shard run.
 Production smoke is separate from these 20 development scenarios.
 
 ## First pass: what is actually tested
