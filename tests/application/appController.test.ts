@@ -109,6 +109,35 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   }
 }
 
+function memoryCupStore() {
+  const values = new Map<string, string>()
+  return new BrowserCupRepository({
+    get: key => values.get(key) ?? null,
+    set: (key, value) => { values.set(key, value); return true },
+    remove: key => values.delete(key),
+  })
+}
+
+function cupWinningStandings() {
+  return [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+}
+
+function setupMarketplace() {
+  const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
+  return setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+}
+
+function deferTrackSave(trackStore: TrackMemory) {
+  let finish: ((saved: boolean) => void) | undefined
+  trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
+    finish = saved => { if (saved) trackStore.tracks.set(track.id, track); resolve(saved) }
+  }))
+  return (saved: boolean) => {
+    if (!finish) throw new Error('Expected a pending track save')
+    finish(saved)
+  }
+}
+
 describe('AppController', () => {
   it('opens Discover from the normal race library and returns there on Back', () => {
     const { controller } = setup()
@@ -408,8 +437,7 @@ describe('AppController', () => {
   })
 
   it('races a signed community circuit directly and reuses the same read-only revision', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    const { controller, trackStore } = setupMarketplace()
     try {
       controller.dispatch({ type: 'open-track-market' })
       const source = { ...createStarterTrack(asTrackId('market-race-source'), 1), name: 'Community race' }
@@ -427,15 +455,11 @@ describe('AppController', () => {
   })
 
   it('does not navigate into a community race after the marketplace closes during a save', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    const { controller, trackStore } = setupMarketplace()
     try {
       controller.dispatch({ type: 'open-track-market' })
       const content = await nearbyTestSigner()(createStarterTrack(asTrackId('late-market-race'), 1))
-      let saved!: (ok: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        saved = ok => { if (ok) trackStore.tracks.set(track.id, track); resolve(ok) }
-      }))
+      const saved = deferTrackSave(trackStore)
       const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
       await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
       controller.dispatch({ type: 'close-overlay' })
@@ -447,8 +471,7 @@ describe('AppController', () => {
   })
 
   it('rejects a signed but incomplete community circuit before writing it', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    const { controller, trackStore } = setupMarketplace()
     try {
       controller.dispatch({ type: 'open-track-market' })
       const source = createStarterTrack(asTrackId('incomplete-market-race'), 1)
@@ -460,8 +483,7 @@ describe('AppController', () => {
   })
 
   it('keeps Discover open on a failed race import and permits retry', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    const { controller, trackStore } = setupMarketplace()
     try {
       controller.dispatch({ type: 'open-track-market' })
       const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-storage-failure'), 1))
@@ -483,10 +505,7 @@ describe('AppController', () => {
     try {
       controller.dispatch({ type: 'open-track-market' })
       const content = await nearbyTestSigner()(createStarterTrack(asTrackId('market-account-change'), 1))
-      let finish!: (ok: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        finish = ok => { if (ok) trackStore.tracks.set(track.id, track); resolve(ok) }
-      }))
+      const finish = deferTrackSave(trackStore)
       const pending = controller.importMarketplaceTrack(content, 'market-owner', 4, () => true, 'A0Z19', 'race')
       await vi.waitFor(() => expect(trackStore.save).toHaveBeenCalledOnce())
       owner = 'another-owner'
@@ -525,17 +544,13 @@ describe('AppController', () => {
   })
 
   it('waits for marketplace persistence and rejects an account switch before the write starts', async () => {
-    const cloud = { snapshot: () => ({ userId: 'market-owner', trackBackupsAllowed: true }), accountEpoch: () => 4 } as unknown as CloudProgressPort
-    const { controller, trackStore } = setup(undefined, false, undefined, undefined, undefined, undefined, cloud)
+    const { controller, trackStore } = setupMarketplace()
     try {
       controller.dispatch({ type: 'open-nearby' })
       controller.dispatch({ type: 'open-track-market' })
       const source = { ...createStarterTrack(asTrackId('market-source'), 1), name: 'Market Shared' }
       const content = await nearbyTestSigner()(source)
-      let saved!: (value: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        saved = value => { if (value) trackStore.tracks.set(track.id, track); resolve(value) }
-      }))
+      const saved = deferTrackSave(trackStore)
       let settled = false
       let mountedView = true
       const mounted = () => mountedView
@@ -593,10 +608,7 @@ describe('AppController', () => {
       const nativeContent = await sign({ ...createStarterTrack(asTrackId('native-parser-source'), 1), name: 'Native Parse' })
       let finishParse!: (result: Awaited<ReturnType<typeof trackImport.parseSharedTrackImport>>) => void
       parse.mockImplementationOnce(() => new Promise(resolve => { finishParse = resolve }))
-      let finishWrite!: (saved: boolean) => void
-      trackStore.save.mockImplementationOnce(track => new Promise<boolean>(resolve => {
-        finishWrite = saved => { if (saved) trackStore.tracks.set(track.id, track); resolve(saved) }
-      }))
+      const finishWrite = deferTrackSave(trackStore)
       let marketMounted = true
       const marketplace = controller.importMarketplaceTrack(marketContent, 'market-owner', 7, () => marketMounted)
       const native = controller.importIncomingTrack(nativeContent)
@@ -1181,8 +1193,7 @@ describe('AppController', () => {
   })
 
   it('resumes unfinished and scored checkpoints and restores final standings without a race', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: (key) => values.delete(key) })
+    const store = memoryCupStore()
     const first = setup(undefined, false, store)
     first.controller.dispatch({ type: 'open-cup' })
     first.controller.dispatch({ type: 'start-cup' })
@@ -1190,7 +1201,7 @@ describe('AppController', () => {
     const resumed = setup(undefined, false, store)
     resumed.controller.dispatch({ type: 'resume-cup' })
     expect(resumed.raceSession.start).toHaveBeenCalledWith(CUP_CIRCUITS[0]?.track, expect.objectContaining({ car: 'blue', difficulty: 'normal' }))
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const afterScore = setup(undefined, false, store)
@@ -1207,9 +1218,8 @@ describe('AppController', () => {
   })
 
   it('keeps a completed Cup local when the player declines to publish', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const store = memoryCupStore()
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
@@ -1226,9 +1236,8 @@ describe('AppController', () => {
   })
 
   it.each(['success', 'failure'] as const)('publishes a completed Cup once from Finish and retains local data on %s', async outcome => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const store = memoryCupStore()
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createCup(), standings)
     for (let i = 1; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(advanceCup(cup), standings)
     store.save({ checkpoint: cup, bestPlacement: null })
@@ -1272,8 +1281,7 @@ describe('AppController', () => {
     const standings = [{ id: 'player', car: solo ? weeklyCup(week).car : 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
     let cup = recordCupResult(solo ? createSoloWeeklyCup(week) : createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 30, timeMs: 30000, mine: true } }))
     const cloud = { snapshot: () => ({ userId: '111' }), publishCupResult: publish } as unknown as CloudProgressPort
@@ -1291,11 +1299,10 @@ describe('AppController', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 1))
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createWeeklyCup('blue', 'normal', week, '111'), standings, Date.now())
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings, Date.now())
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn()
     const cloud = { snapshot: () => ({ userId: '222' }), publishCupResult: publish } as unknown as CloudProgressPort
@@ -1310,8 +1317,7 @@ describe('AppController', () => {
   })
 
   it('preserves multiple pending Cups across reloads and retries only the chosen result', async () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const finish = (ids: readonly string[], time: number) => {
       let cup = createCup('blue', 'normal', ids, '111')
       const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: time, lap: 1 }]
@@ -1343,8 +1349,7 @@ describe('AppController', () => {
   it('keeps a full closed-week archive from blocking a new account\'s Cup finish after UTC rollover', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(Date.UTC(2026, 11, 7))
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const standingsFor = (seconds: number) => [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: seconds, lap: 1 }]
     const closedWeek = Date.UTC(2026, 10, 30) / 86400000
     const closed: ReturnType<typeof recordCupResult>[] = []
@@ -1382,7 +1387,7 @@ describe('AppController', () => {
     const store = new BrowserCupRepository({ get: key => values.get(key) ?? null,
       set: (key, value) => { if (failSave) return false; values.set(key, value); return true },
       remove: key => values.delete(key) })
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '222')
     for (let round = 0; round < DEFAULT_CUP_TRACK_IDS.length; round++) cup = recordCupResult(round ? advanceCup(cup) : cup, standings)
     store.save({ checkpoint: cup, bestPlacement: null })
@@ -1412,7 +1417,7 @@ describe('AppController', () => {
       remove: key => values.delete(key),
     })
     let cup = createCup('blue', 'normal', DEFAULT_CUP_TRACK_IDS, '111')
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     for (let i = 0; i < DEFAULT_CUP_TRACK_IDS.length; i++) cup = recordCupResult(i ? advanceCup(cup) : cup, standings)
     store.save({ checkpoint: cup, bestPlacement: null })
     const publish = vi.fn(async () => ({ entries: [], personalBest: { name: 'Player', car: 'blue', points: 40, timeMs: 40000, mine: true } }))
@@ -1447,10 +1452,9 @@ describe('AppController', () => {
   })
 
   it('retains a publishable weekly finish after local completion, reload and starting another Cup', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: key => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: key => values.delete(key) })
+    const store = memoryCupStore()
     const week = Date.UTC(2026, 10, 30) / 86400000
-    const standings = [{ id: 'player', car: 'blue' as const, player: true, place: 1, finishTime: 10, lap: 1 }]
+    const standings = cupWinningStandings()
     let cup = recordCupResult(createWeeklyCup('blue', 'normal', week), standings)
     for (let i = 1; i < 3; i++) cup = recordCupResult(advanceCup(cup), standings)
     expect(completedCupSubmission(cup)?.week).toBe(week)
@@ -1536,8 +1540,7 @@ describe('AppController', () => {
   })
 
   it('loads and resumes the curated progression through its unique official tracks', () => {
-    const values = new Map<string, string>()
-    const store = new BrowserCupRepository({ get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); return true }, remove: (key) => values.delete(key) })
+    const store = memoryCupStore()
     const input = { steering: 0, throttle: 1, braking: false }
     const finish = (session: RaceSessionPort) => {
       session.advance(3.7, input)
