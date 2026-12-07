@@ -14,6 +14,7 @@ on:
       - 'qa/test-audit/*baseline*'
       - 'qa/test-audit/summarize-scope.mjs'
       - 'qa/test-audit/summarize-timing.mjs'
+      - 'qa/test-audit/aggregate-baseline.mjs'
 
 permissions:
   contents: read
@@ -94,6 +95,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: |
+          set -o pipefail
           mkdir -p qa/results/test-baseline
           report="$PWD/qa/results/test-baseline/$SUITE.json"
           start=$SECONDS
@@ -109,5 +111,30 @@ jobs:
         with:
           name: baseline-timing-${{ matrix.suite }}
           path: qa/results/test-baseline/
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate:
+    needs: [plan, mutation, timing]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: baseline-*
+          path: qa/results/test-baseline/input
+      - name: Combine scope evidence without hiding missing reports
+        run: |
+          set -o pipefail
+          node qa/test-audit/aggregate-baseline.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: baseline-aggregate
+          path: qa/results/test-baseline/aggregate.json
           if-no-files-found: error
           retention-days: 30

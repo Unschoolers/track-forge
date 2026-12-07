@@ -205,7 +205,9 @@ large files alone. Every wave has an explicit time budget; failure or an
 empty mutant result is not a clean baseline. Save the manifest and raw
 reports. Do not merge baselines across differing source revisions or scopes.
 
-Each successful shard publishes mutant identities (file, location, operator,
+The aggregate job combines available shard reports and timings into a single
+aggregate.json, checks each scope against the manifest, and fails visibly if
+any expected report is missing. Each successful shard publishes mutant identities (file, location, operator,
 replacement), statuses and per-test kill/coverage observations. A test with
 a unique kill in a scope must be retained unless a replacement catches that
 mutant. Shared-only kills are candidates for review, not independent proof

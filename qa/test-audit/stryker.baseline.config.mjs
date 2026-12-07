@@ -15,6 +15,7 @@ execFileSync('git', ['ls-files', '--error-unmatch', '--', ...sources], { stdio: 
 export default {
   ...base,
   mutate: sources,
+  ignorePatterns: ['qa/test-audit/node_modules/**', 'qa/results/**'],
   vitest: { ...base.vitest, configFile: 'qa/test-audit/vitest.baseline.config.mjs' },
   reporters: ['progress', 'clear-text', 'json'],
   jsonReporter: { fileName: 'qa/results/test-baseline/mutation.json' },
