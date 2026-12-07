@@ -39,7 +39,7 @@ describe('editor draft dirty state', () => {
     expect(editor.isDirty(null, undefined)).toBe(false)
   })
 
-  it('recognizes a successful save after the repository normalizes road and scenery fields', () => {
+  it('compares persisted content rather than timestamps, including after normalized saves', () => {
     let persisted: Track | undefined
     const store = { save: vi.fn((track: Track) => {
       persisted = decodeTrack(track, 500)
@@ -52,18 +52,14 @@ describe('editor draft dirty state', () => {
       scenery: [{ x: 10, y: 15, kind: 'grass-boulder' }],
     }
 
+    expect(session.isDirty(stored, stored)).toBe(false)
+    expect(session.isDirty({ ...stored, updatedAt: 500 }, stored)).toBe(false)
+    expect(session.isDirty({ ...stored, name: 'Unsaved change', updatedAt: 500 }, stored)).toBe(true)
     expect(session.isDirty(draft, stored)).toBe(true)
     expect(session.save(draft)).toBe(true)
     expect(persisted?.points.at(-1)).toHaveProperty('structure', 'surface')
     expect(session.isDirty(draft, persisted)).toBe(false)
     expect(session.isDirty({ ...draft, name: 'Changed again' }, persisted)).toBe(true)
-  })
-
-  it('ignores timestamp-only changes but detects edits to persisted content', () => {
-    expect(editor.isDirty({ ...stored, updatedAt: 500 }, stored)).toBe(false)
-    const changed = { ...stored, name: 'Unsaved change', updatedAt: 500 }
-    expect(editor.isDirty(changed, stored)).toBe(true)
-    expect(editor.isDirty(stored, stored)).toBe(false)
   })
 })
 
