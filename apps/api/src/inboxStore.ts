@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'node:crypto'
 import { decodeInboxMessage, INBOX_RETENTION_MS, INBOX_PAGE_SIZE, type InboxMessage, type InboxPage, type InboxEvent } from '../../../src/domain/progression/inbox.js'
+import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import type { RacerCardAward } from '../../../src/domain/progression/racerCards.js'
 import { weeklyCup, PODIUM_SETTLEMENT_GRACE_MS } from '../../../src/domain/race/cupLeaderboard.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -112,12 +113,16 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
 
 /** The receipt and wallet projection commit in the same player partition.
  * Retraction stops new authorizations; claims already authorized may finish. */
-export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<void> {
+export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<PaintTransaction> {
   // Resolve eligibility from the server-owned snapshot, never from client-submitted content.
   const row = (await projectMessages(config, userId, now, true)).find(candidate => candidate.id === id)
   if (row?.event?.kind !== 'admin-announcement') throw new HttpError(404, 'Gift unavailable.')
   const sourceId = 'inbox:' + row.event.announcementId
-  if (await readPaintTransaction(config, userId, 'paint:' + sourceId)) return
+  const receipt = await readPaintTransaction(config, userId, 'paint:' + sourceId)
+  if (receipt) {
+    if (receipt.type !== 'inbox-gift' || receipt.sourceId !== sourceId) throw new Error('Invalid gift receipt.')
+    return receipt
+  }
   const announcement = await liveAnnouncement(config, row.event.announcementId, now)
   if (!announcement || !Number.isInteger(announcement.sprayCans) || announcement.sprayCans < 1 || announcement.sprayCans > 100) throw new HttpError(409, 'Gift no longer available.')
   const count = announcement.sprayCans
@@ -127,4 +132,5 @@ export async function claimInboxGift(config: ApiConfig, userId: string, id: stri
     return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } }
   }, { type: 'inbox-gift', sourceId }, now)
   if (result.transaction?.type !== 'inbox-gift' || result.transaction.sourceId !== sourceId) throw new Error('Gift receipt was not committed.')
+  return result.transaction
 }
