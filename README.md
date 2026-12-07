@@ -115,11 +115,11 @@ points to a keystore with alias `androiddebugkey` and store/key passwords
 `android`. Use the original signing key to update an existing installation.
 Never commit or share private keys.
 
-The Android workflow compiles and verifies unsigned APKs on pushes to main,
+The Android workflow compiles and verifies unsigned APKs on native-relevant pushes to main,
 manual dispatch, and pull requests that may change native build inputs. Web-only
 pull requests still run the full JavaScript checks and production web build.
 Unsigned artifacts are for QA, not installation.
-Successful main-branch pushes and manual main builds sign and publish the APK
+Only explicit Actions → Frontend → Run workflow dispatches on main sign and publish the APK
 itself as a versioned [GitHub Release](https://github.com/Unschoolers/track-forge/releases)
 asset. [Download the latest APK directly](https://github.com/Unschoolers/track-forge/releases/latest/download/trackforge-debug.apk).
 Release downloads require no Actions ZIP and have no 30-day artifact expiry.

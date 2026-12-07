@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Supersede stale PR runs, not a release build when a test-only commit lands.
+  # Supersede stale PR runs without cancelling explicit release builds.
   group: android-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -459,7 +459,7 @@ jobs:
 
   sign-and-release:
     needs: [web-build, android, verify, windows, ai-matrix]
-    if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
     environment: android-signing
     concurrency:
       group: android-release-main

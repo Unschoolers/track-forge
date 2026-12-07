@@ -68,7 +68,7 @@ describe('Independent native targets', () => {
   })
 })
 
-describe('Main release eligibility', () => {
+describe('Explicit release eligibility', () => {
   const testPaths = ['tests/ui/a.test.ts', 'qa/browser/a.spec.mjs', 'qa/production/a.spec.mjs',
     'qa/lanes/fixture.json', 'docs/testing-guidelines.md', 'scripts/android-ci-native-required.d.mts', 'README.md', 'playwright.mobile.config.mjs']
   const diffOf = (paths: string[]) => () => paths.join('\0') + '\0'
@@ -91,11 +91,14 @@ describe('Main release eligibility', () => {
       .toEqual({ native: true, android: true, windows: true, release: false })
   })
 
-  it.each(['src/ui/game.ts', 'public/icon.png', 'package-lock.json', 'android/app/build.gradle',
-    'src-tauri/src/main.rs', 'scripts/android-build-policy.mjs', 'unknown/new-file'])(
-    'releases product or packaging changes alongside tests: %s', path => {
-      expect(buildPolicy('push', baseSha, diffOf([...testPaths, path]))).toEqual({ native: true, android: true, windows: true, release: true })
-    })
+  it.each([
+    ['src/ui/game.ts', false, false], ['public/icon.png', false, false],
+    ['package-lock.json', true, true], ['android/app/build.gradle', true, false],
+    ['src-tauri/src/main.rs', false, true], ['scripts/android-build-policy.mjs', true, false],
+    ['unknown/new-file', true, true],
+  ] as const)('verifies product or packaging changes without publishing: %s', (path, android, windows) => {
+    expect(buildPolicy('push', baseSha, diffOf([path]))).toEqual({ native: android || windows, android, windows, release: false })
+  })
 
   it('does not release a PR, including an unknown or failing diff, and permits explicit manual builds', () => {
     expect(buildPolicy('pull_request', baseSha, diffOf(['src/game.ts']))).toEqual({ native: false, android: false, windows: false, release: false })
@@ -141,6 +144,7 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow.match(/npm run lint/g)).toHaveLength(1)
   expect(workflow).toContain('needs: [web-build, android, verify, windows, ai-matrix]')
   expect(workflow).toContain("needs.web-build.outputs.release == 'true'")
+  expect(workflow).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
   expect(workflow).toContain('group: android-release-main')
   expect(workflow).toContain('github.event.pull_request.base.sha || github.event.before')
@@ -221,7 +225,7 @@ describe('Consolidated frontend QA selection', () => {
     const diff = () => 'apps/api/src/index.ts\0'
     expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
     expect(buildPolicy('pull_request', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
-    expect(buildPolicy('push', baseSha, () => 'apps/api/src/index.ts\0src/main.ts\0')).toEqual({ native: true, android: true, windows: true, release: true })
+    expect(buildPolicy('push', baseSha, () => 'apps/api/src/index.ts\0src/main.ts\0')).toEqual({ native: false, android: false, windows: false, release: false })
   })
 
   it('preserves deterministic AI, lane, browser and matched physics jobs', () => {
@@ -249,9 +253,10 @@ describe('Standalone admin release isolation', () => {
     expect(qaScope('pull_request', baseSha, diff(...paths))).toEqual({ lanes: false, mobile: false, physics: false })
     expect(onlyNonProductChanges({ status: 'ahead', files: paths.map(filename => ({ filename, status: 'modified' })) })).toBe(true)
   })
-  it('still releases mixed changes, including shared UI and admin-to-game renames', () => {
+  it('detects mixed product changes for release promotion without publishing on push', () => {
     for (const shared of ['src/ui/components/racerReveal.ts', 'src/styles/tokens.css', 'src/main.ts', 'package-lock.json']) {
-      expect(buildPolicy('push', baseSha, diff(...paths, shared)).release).toBe(true)
+      expect(buildPolicy('push', baseSha, diff(...paths, shared)).release).toBe(false)
+      expect(requiresRelease([...paths, shared])).toBe(true)
     }
     expect(onlyNonProductChanges({ status: 'ahead', files: [
       { filename: 'src/ui/admin/main.ts', previous_filename: 'src/ui/game.ts', status: 'renamed' },

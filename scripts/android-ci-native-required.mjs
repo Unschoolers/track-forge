@@ -72,8 +72,7 @@ export function onlyNonProductChanges(comparison) {
   return !requiresRelease(paths)
 }
 
-// Publication is a separate decision from verification. An uncertain push
-// must fail visibly rather than accidentally publishing a test-only change.
+// Only explicit dispatch publishes binaries. Main pushes verify the affected platforms.
 export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName === 'pull_request') {
     let scope
@@ -87,11 +86,10 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName === 'workflow_dispatch') return { native: true, android: true, windows: true, release: true }
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
-  const release = requiresRelease(paths)
-  const nativePaths = paths.filter(path => !adminOnlyPath.test(path) && /^(?:android\/|src-tauri\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$)/.test(path))
-  const { android, windows } = release ? { android: true, windows: true }
-    : nativePaths.length ? nativeScope(nativePaths) : { android: false, windows: false }
-  return { native: android || windows, android, windows, release }
+  const relevant = paths.filter(path => !nonProductPath.test(path) ||
+    /^(?:android\/|src-tauri\/|\.github\/workflows\/build\.yml$|scripts\/android-ci-native-required\.mjs$)/.test(path))
+  const scope = relevant.length ? nativeScope(relevant) : { android: false, windows: false }
+  return { ...scope, native: scope.android || scope.windows, release: false }
 }
 
 // These scopes replace separate PR workflows. Failed diff detection runs all
