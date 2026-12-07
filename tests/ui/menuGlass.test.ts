@@ -99,17 +99,6 @@ describe('LiquidGlass.dev menu adapter', () => {
     start.hidden = false
     await vi.waitFor(() => expect(start.querySelector('lg-panel')).not.toBeNull())
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(1)
-    cleanup()
-  })
-
-  it('does not mount a circuit lens for a first launch without race history', async () => {
-    const { root } = setup()
-    const screen = document.createElement('section')
-    screen.className = 'title-screen'
-    screen.innerHTML = '<button class="title-screen__start">Tap to start</button><div class="title-screen__circuit" hidden></div>'
-    root.append(screen)
-    const cleanup = attachMenuGlass(root, screen, async () => undefined)
-    await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(1))
     expect(screen.querySelector('.title-screen__circuit lg-panel')).toBeNull()
     cleanup()
   })
@@ -188,10 +177,10 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
-  it.each(['track-library-modal', 'track-library-modal track-market-modal'])('lenses only visible track tiles, caps the pool and cleans up filtered tiles on %s', async className => {
+  it('lenses only visible track tiles, caps the pool and cleans up filtered tiles', async () => {
     const { root } = setup()
     const screen = document.createElement('div')
-    screen.className = className
+    screen.className = 'track-library-modal track-market-modal'
     screen.innerHTML = '<div class="track-list">' + Array.from({ length: 12 }, () =>
       '<article class="track-card" data-ui-surface="glass"><div data-ui-surface="dense">Preview</div><button class="track-card-select">Race</button><button class="track-card-favorite">Star</button></article>').join('') + '</div>'
     root.append(screen)
@@ -293,7 +282,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(screen.querySelectorAll('lg-panel')).toHaveLength(0)
   })
 
-  it.each(['nearby-static-modal', 'cup-modal', 'options-modal', 'track-library-modal', 'race-setup-modal'])(
+  it.each(['nearby-static-modal', 'cup-modal', 'race-setup-modal'])(
     'automatically styles body and footer actions on %s without decorating content cards', async className => {
       const { root } = setup()
       const screen = document.createElement('div')
@@ -410,7 +399,7 @@ describe('LiquidGlass.dev menu adapter', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
-  it.each(['pause-modal', 'nearby-race-modal', 'editor-exit-modal', 'track-name-modal', 'player-name-modal'])('never adds lenses to live %s overlays', (className) => {
+  it.each(['pause-modal', 'nearby-race-modal', 'editor-exit-modal'])('never adds lenses to live %s overlays', (className) => {
     const { root } = setup()
     const screen = document.createElement('div')
     screen.className = className

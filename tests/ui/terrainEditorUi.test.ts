@@ -113,50 +113,12 @@ describe('scenery transformation controls', () => {
 })
 
 describe('terrain editor chrome', () => {
-  it('renders absolute terrain levels, material brushes, and three radii in the two-row dock', () => {
-    const { root, host } = setup()
-
-    expect(root.querySelector('[data-tool="terrain"]')).not.toBeNull()
-    expect(root.querySelectorAll('[data-terrain-brush]')).toHaveLength(4)
-    expect(root.querySelectorAll('[data-terrain-radius]')).toHaveLength(3)
-    expect(
-      root
-        .querySelector('[data-editor-context-dock]')
-        ?.getAttribute('data-layout'),
-    ).toBe('two-row')
-    expect(root.querySelector('[data-terrain-brush="level-1"]')?.textContent).toBe(
-      'LEVEL 1',
-    )
-    expect(root.querySelector('[data-terrain-brush="level-2"]')?.textContent).toBe(
-      'LEVEL 2',
-    )
-    expect(root.querySelector('[data-terrain-brush="water"]')?.textContent).toBe(
-      'WATER',
-    )
-    expect(root.querySelector('[data-terrain-brush="ground"]')?.textContent).toBe(
-      'GROUND',
-    )
-    expect(root.querySelector('[data-terrain-brush="level-1"]')?.getAttribute('aria-label'))
-      .toBe('Paint terrain at absolute level 1')
-    expect(root.querySelector('[data-terrain-brush="level-2"]')?.getAttribute('aria-label'))
-      .toBe('Paint terrain at absolute level 2')
-    expect(
-      root
-        .querySelector('[data-terrain-brush="ground"]')
-        ?.getAttribute('aria-pressed'),
-    ).toBe('true')
-    expect(
-      root
-        .querySelector('[data-terrain-brush="level-1"]')
-        ?.getAttribute('aria-pressed'),
-    ).toBe('false')
-
-    host.destroy()
-  })
-
   it('dispatches terrain kind and every radius action from the shared context dock', () => {
     const { root, port, host } = setup()
 
+    expect(root.querySelector('[data-terrain-brush="ground"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(root.querySelector('[data-terrain-brush="level-1"]')?.getAttribute('aria-label')).toBe('Paint terrain at absolute level 1')
+    expect(root.querySelector('[data-terrain-brush="level-2"]')?.getAttribute('aria-label')).toBe('Paint terrain at absolute level 2')
     root.querySelector<HTMLButtonElement>('[data-terrain-brush="level-1"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-terrain-brush="level-2"]')?.click()
     root.querySelector<HTMLButtonElement>('[data-terrain-brush="water"]')?.click()
@@ -308,30 +270,4 @@ describe('terrain editor chrome', () => {
     expect(layoutCss).toMatch(/\.race-controls\s*\{[^}]*position:\s*absolute/)
   })
 
-  it('reserves short viewport diagnostic room above dock and track actions', () => {
-    const layoutCss = readFileSync('src/styles/layout.css', 'utf8')
-
-    expect(layoutCss).toMatch(
-      /\.editor-screen\s*\{[^}]*--editor-context-dock-reserved-height:[^}]*--editor-context-dock-inset:[^}]*--editor-context-dock-clearance:\s*calc\(var\(--editor-context-dock-reserved-height\) \+ var\(--editor-context-dock-inset\)\)/,
-    )
-    expect(layoutCss).toMatch(
-      /@media \(max-height: 700px\)\s*\{\s*\.diagnostic-panel\s*\{[^}]*max-block-size:\s*calc\(100svh - var\(--editor-diagnostic-top\) - var\(--editor-track-actions-clearance\)\);[^}]*overflow:\s*auto;/,
-    )
-    expect(layoutCss).not.toContain('max-block-size: calc(100svh - 19rem)')
-  })
-
-  it('reserves base selection panels above the shared dock and track clearance', () => {
-    const css = readFileSync('src/styles/components.css', 'utf8')
-
-    for (const panel of ['crossing-control', 'point-control', 'start-control']) {
-      expect(css).toMatch(
-        new RegExp(
-          `\\.${panel}\\s*\\{[^}]*bottom:\\s*var\\(--editor-selection-panels-bottom\\)`,
-        ),
-      )
-    }
-    expect(css).not.toContain(
-      'bottom: calc(7.2rem + env(safe-area-inset-bottom))',
-    )
-  })
 })

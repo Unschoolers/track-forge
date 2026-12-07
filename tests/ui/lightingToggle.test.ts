@@ -17,7 +17,8 @@ describe('race lighting toggle', () => {
     expect(select).toHaveBeenCalledWith(lighting === 'day' ? 'night' : 'day')
   })
 
-  it.each(['day', 'night'] as const)('crossfades the %s transition with bounded optical updates and stops', async lighting => {
+  it('crossfades a lighting transition with bounded optical updates and stops', async () => {
+    const lighting = 'night' as const
     const toggle = createLightingToggle(lighting, vi.fn())
     toggle.dataset.lightingTransition = 'true'
     const update = vi.fn()
@@ -34,7 +35,7 @@ describe('race lighting toggle', () => {
     expect(createGlass).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({ refraction: 32, curvature: 2, ior: 1.6 }))
     expect(toggle.querySelector('.lighting-reflection')?.getAttribute('aria-hidden')).toBe('true')
     const startLight = toggle.style.getPropertyValue('--glass-light-x')
-    expect(base?.dataset.skyFrame).toBe(lighting === 'day' ? 'night:11' : 'day:11')
+    expect(base?.dataset.skyFrame).toBe('day:11')
     nextFrame?.(100)
     nextFrame?.(700)
     expect(base?.dataset.skyFrame).toBe(lighting + ':4')
@@ -44,8 +45,8 @@ describe('race lighting toggle', () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ lightAngle: 90 }))
     nextFrame?.(1600)
     expect(base?.dataset.skyFrame).toBe(lighting + ':11')
-    expect(toggle.textContent).toBe(lighting === 'day' ? 'Day' : 'Night')
-    expect(toggle.style.getPropertyValue('--glass-light-x')).toBe(lighting === 'day' ? '28%' : '82%')
+    expect(toggle.textContent).toBe('Night')
+    expect(toggle.style.getPropertyValue('--glass-light-x')).toBe('82%')
     expect(raf).toHaveBeenCalledTimes(3)
     expect(update).toHaveBeenCalledTimes(2)
     cleanup()

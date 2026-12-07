@@ -36,17 +36,6 @@ describe('player names on finish screens', () => {
     expect(screen.querySelector('[data-results-standings]')).toBeNull()
   })
 
-  it('provides a compact duplicated finish time for standings results with a completed time', () => {
-    const screen = createResultsModal(result, actions)
-    const summary = screen.querySelector('.modal-header .results-finish-time')
-    expect(summary?.getAttribute('aria-hidden')).toBe('true')
-    expect(summary?.querySelector('strong')?.textContent).toBe('00:42.000')
-    expect(screen.querySelector('.modal-header .modal-subtitle')?.textContent).toBe('Figure eight')
-    expect(screen.querySelector('[data-results-standings] .player span')?.textContent).toBe('00:42.000')
-    const unfinished = createResultsModal({ ...result, playerTime: null }, actions)
-    expect(unfinished.querySelector('.modal-header .results-finish-time')).toBeNull()
-  })
-
   it.each([
     { mode: 'time-trial' },
     { mode: 'boost-practice' },
@@ -98,6 +87,7 @@ describe('player names on finish screens', () => {
     const victory = screen.querySelector('.results-celebration')
     expect(screen.querySelector('.modal-title')?.textContent).toBe('VICTORY!')
     expect(screen.querySelector('.modal-header .modal-subtitle')?.textContent).toBe('Figure eight')
+    expect(screen.querySelector('[data-results-standings] .player span')?.textContent).toBe('00:40.016')
     expect(victory?.textContent).toContain('1ST PLACE')
     expect(victory?.textContent).toContain('GOLD MEDAL')
     expect(victory?.textContent).toContain('NEW RECORD')

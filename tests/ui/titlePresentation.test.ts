@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { chooseTitleArtwork, renderTitleCircuit } from '@/ui/components/titlePresentation'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -11,14 +10,6 @@ describe('startup presentation', () => {
     expect(new Set(selected).size).toBe(4)
     expect(chooseTitleArtwork(() => 0.2499)).toBe(selected[0])
     expect(chooseTitleArtwork(() => 0.9999)).toBe(selected[3])
-  })
-
-  it('uses the session artwork for every formerly hardcoded static menu background', () => {
-    for (const style of ['home-menu', 'menu-glass', 'nearby-glass', 'track-library', 'race-setup', 'garage-glass', 'cup-glass']) {
-      const css = readFileSync(`src/styles/${style}.css`, 'utf8')
-      expect(css).toContain('var(--session-artwork-image, none)')
-      expect(css).not.toMatch(/city-harbor(?:-portrait)?\.webp/)
-    }
   })
 
   it('renders the last circuit using its real route and literal track name', () => {

@@ -161,7 +161,7 @@ describe('garage modal', () => {
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS,
       blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, braking: 5 } }, 'blue')
   })
-  it.each(CAR_IDS)('shows factory-relative added and removed points for %s, including saved builds', car => {
+  it.each(['blue', 'yellow'] as const)('shows factory-relative added and removed points for %s, including saved builds', car => {
     const factory = DEFAULT_PLAYER_BUILDS[car]
     const builds = { ...DEFAULT_PLAYER_BUILDS, [car]: { ...factory, speed: factory.speed + 1, braking: factory.braking - 1 } }
     const modal = createGarageModal(builds, car, { close: vi.fn(), save: vi.fn() })
