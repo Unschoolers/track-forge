@@ -119,3 +119,15 @@
     transform: translateX(var(--card-foil-x, 8%));
   }
 }
+
+/* Shared static portrait artwork; no additional glass or animation. */
+.racer-portrait {
+  display: grid; place-items: center; flex: 0 0 2.25rem;
+  width: 2.25rem; height: 2.25rem; overflow: hidden; border-radius: 50%;
+  background: #31475d; color: #f5f8fc; font: 700 .85rem/1 var(--menu-control-font);
+}
+.racer-portrait-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.racer-portrait[data-rarity] { box-sizing: border-box; border: 2px solid #74b2eb; }
+.racer-portrait[data-rarity='Rare'] { border-color: #d4ecff; }
+.racer-portrait[data-rarity='Super Rare'] { border-color: #d6a8ff; }
+.racer-portrait[data-rarity='Legendary'] { border-color: #ffe096; }
