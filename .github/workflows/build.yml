@@ -292,10 +292,16 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Test Windows LAN handshake and native contracts
+        if: needs.web-build.outputs.release != 'true'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge
+      - name: Test Windows native contracts in release profile
+        if: needs.web-build.outputs.release == 'true'
         run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge
       - name: Compile portable Windows application with embedded game assets
+        if: needs.web-build.outputs.release == 'true'
         run: cargo build --manifest-path src-tauri/Cargo.toml --release
       - name: Validate and stage standalone Windows executable
+        if: needs.web-build.outputs.release == 'true'
         shell: pwsh
         run: |
           $exe = "src-tauri/target/release/trackforge.exe"
@@ -303,7 +309,7 @@ jobs:
           if ((Get-Item $exe).Length -lt 1MB) { throw "Windows executable is unexpectedly small" }
           $magic = Get-Content -Path $exe -AsByteStream -TotalCount 2
           if ($magic[0] -ne 0x4D -or $magic[1] -ne 0x5A) { throw "Windows executable is not a PE file" }
-          if ('${{ needs.web-build.outputs.release }}' -eq 'true') { Copy-Item $exe TrackForge.exe }
+          Copy-Item $exe TrackForge.exe
       - name: Upload portable Windows executable
         if: needs.web-build.outputs.release == 'true'
         id: exe
