@@ -17,6 +17,7 @@ import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, randomPlayerIdentity,
 import { normalizeCreatorId, normalizeDisplayName } from '@/domain/track/trackCreator'
 
 export const DEFAULT_PREFERENCES: Preferences = {
+  avatarPlacements: normalizeAvatarPlacements(undefined),
   car: 'blue',
   difficulty: 'normal',
   audioEnabled: true,
