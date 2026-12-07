@@ -13,9 +13,11 @@ import { cupPlayerName } from './playerNames.js'
 import { registerPodiumCandidate, settlePodium, WITHDRAWN_CUP_RANK } from './cupPodium.js'
 import { CUP_RANKING, cupScore, decodeCupSubmission, isCupBoard, isCupDifficulty, validCupName, isWeeklyCupId, weeklyCupId, weeklyCup, PODIUM_CUP_START, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, isWeeklyCupBoard, type CupSubmission, type CupBoardEntry } from '../../../src/domain/race/cupLeaderboard.js'
 import { isCarId } from '../../../src/domain/carId.js'
+import { cupLeaderboardAvatars } from './cupLeaderboardAvatars.js'
 
 interface CupRecord extends CupContent {
   leaderboardId: string
+  userId?: string
   kind: 'casual-cup-best'
   name: string
   car: CupSubmission['car']
@@ -26,10 +28,11 @@ interface CupRecord extends CupContent {
   _etag?: string
 }
 type CupRankRecord = Omit<Pick<CupRecord, 'id' | 'leaderboardId' | 'kind' | 'car' | 'timeMs' | '_etag'>, 'kind'> & { kind: string }
-const projection = 'c.id, c.kind, c.name, c.creatorKey, c.moderated, c._etag, c.car, c.points, c.timeMs'
-function entry(row: CupRecord, id: string, hidden: boolean): CupBoardEntry {
+const projection = 'c.id, c.kind, c.name, c.creatorKey, c.userId, c.moderated, c._etag, c.car, c.points, c.timeMs'
+function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEntry['avatar']): CupBoardEntry {
   const mine = row.id === id
   return { name: hidden ? 'Hidden racer' : row.name, car: row.car, points: row.points, timeMs: row.timeMs, mine,
+    ...(!hidden && avatar ? { avatar } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
 export async function cupLeaderboardHandler(request: HttpRequest, context: InvocationContext) {
@@ -191,7 +194,7 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
       // Register discovery before publishing so a successful result cannot lose its settlement path.
       if (board === SOLO_WEEKLY_BOARD && week !== undefined && week >= PODIUM_CUP_START) await registerPodiumCandidate(config, userId, week, difficulty)
       const registeredName = await cupPlayerName(config, userId, name)
-      const candidate: CupRecord = { id, leaderboardId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
+      const candidate: CupRecord = { id, leaderboardId, userId, kind: 'casual-cup-best', creatorKey, name: registeredName, car: run.car, ...cupScore(run), ...(ghosts ? { ghosts } : {}) }
       await saveCupCandidate(candidate)
       mutationAction = 'publish'
       // Eligibility is durable; cosmetics unlock after rollover through reward reconciliation.
@@ -216,15 +219,18 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
         const [before, after] = await Promise.all([adjacent(true), adjacent(false)])
         nearby = [...before.resources.reverse(), ...after.resources]
       }
-      const hidden = await hiddenForViewer([...top.resources, ...nearby, ...(mine ? [mine] : [])])
+      const visibleRows = [...top.resources, ...nearby, ...(mine ? [mine] : [])]
+      const hidden = await hiddenForViewer(visibleRows)
+      const avatars = await cupLeaderboardAvatars(config, visibleRows.filter(row => !hidden(row)), leaderboardId, userId)
+      const publicEntry = (row: CupRecord) => entry(row, id, hidden(row), avatars.get(row.id))
       const ranks = new Map<number, Promise<number>>()
       for (const row of nearby) if (!ranks.has(row.timeMs)) ranks.set(row.timeMs, count(row.timeMs))
       const neighbors = await Promise.all(nearby.map(async row => {
         const rank = ranks.get(row.timeMs)
         if (!rank) throw new Error('Missing leaderboard rank.')
-        return { ...entry(row, id, hidden(row)), rank: (await rank) + 1 }
+        return { ...publicEntry(row), rank: (await rank) + 1 }
       }))
-      return response(200, { ranking: CUP_RANKING, entries: top.resources.map(row => entry(row, id, hidden(row))), personalBest: mine ? entry(mine, id, hidden(mine)) : null,
+      return response(200, { ranking: CUP_RANKING, entries: top.resources.map(publicEntry), personalBest: mine ? publicEntry(mine) : null,
         personalRank, totalPlayers, neighbors, ...(weeklyReward ? { weeklyReward } : {}) }, origin)
     }
     const readSpecialResponse = async () => {

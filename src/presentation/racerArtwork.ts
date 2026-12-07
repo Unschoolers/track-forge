@@ -11,11 +11,27 @@ import yellow from '@/assets/avatars/s1-yellow.webp'
 import type { CarId } from '@/domain/carId'
 import { equippedOutfit, podiumOutfit, type OutfitSelection } from '@/domain/progression/outfits'
 
+import bluePortrait from '@/assets/avatars/portraits/s1-blue.webp'
+import blueLegendaryPortrait from '@/assets/avatars/portraits/s1-blue-legendary.webp'
+import redPortrait from '@/assets/avatars/portraits/s1-red.webp'
+import redLegendaryPortrait from '@/assets/avatars/portraits/s1-red-legendary.webp'
+import greenPortrait from '@/assets/avatars/portraits/s1-green.webp'
+import greenLegendaryPortrait from '@/assets/avatars/portraits/s1-green-legendary.webp'
+import yellowPortrait from '@/assets/avatars/portraits/s1-yellow.webp'
+import yellowLegendaryPortrait from '@/assets/avatars/portraits/s1-yellow-legendary.webp'
+
 const avatars: Record<CarId, string> = { blue, red, green, yellow }
 const legendary = { blue: blueLegendary, red: redLegendary, green: greenLegendary, yellow: yellowLegendary }
 export function racerArtwork(car: CarId, rarity?: RacerCardRarity): string {
   return rarity === 'Legendary' ? legendary[car] : avatars[car]
 }
+const portraits: Record<CarId, string> = { blue: bluePortrait, red: redPortrait, green: greenPortrait, yellow: yellowPortrait }
+const legendaryPortraits: Record<CarId, string> = { blue: blueLegendaryPortrait, red: redLegendaryPortrait, green: greenLegendaryPortrait, yellow: yellowLegendaryPortrait }
+
+export function racerPortrait(car: CarId, rarity?: RacerCardRarity): string {
+  return rarity === 'Legendary' ? legendaryPortraits[car] : portraits[car]
+}
+
 export function equippedRacerArtwork(car: CarId, progress: { readonly ownedOutfits?: readonly string[]; readonly equippedOutfits?: OutfitSelection; readonly avatarRewards?: readonly AvatarReward[] } | null | undefined): string | undefined {
   const outfit = equippedOutfit(progress?.equippedOutfits, car, progress?.ownedOutfits ?? [])
   if (outfit === podiumOutfit(car)) return racerArtwork(car)

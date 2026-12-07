@@ -9,6 +9,7 @@ import { PODIUM_CUP_START, weeklyCup } from '@/domain/race/cupLeaderboard'
 import { CAR_IDS, type CarId } from '@/domain/carId'
 import { CAR_SPECS } from '@/domain/config'
 import { racerArtwork } from '@/presentation/racerArtwork'
+import { createRacerPortrait } from '@/ui/components/racerPortrait'
 import { SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import type { QuestEvent } from '@/domain/progression/quests'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -28,7 +29,9 @@ function rewardTile(reward: RewardReveal, id: string, reveal: Reveal): HTMLEleme
   art.alt = CAR_SPECS[reward.car].name + ' ' + reward.rarity
   art.loading = 'lazy'
   const inspect = button('Reveal ' + CAR_SPECS[reward.car].name + ' · ' + reward.rarity, id, () => reveal(reward, inspect), 'tf-menu-action')
-  tile.append(art, inspect)
+  const portrait = createRacerPortrait(CAR_SPECS[reward.car].name, { car: reward.car, rarity: reward.kind === 'avatar' && reward.artwork === 'podium' ? 'Common' : reward.rarity })
+  portrait.setAttribute('title', 'Leaderboard portrait')
+  tile.append(art, portrait, inspect)
   return tile
 }
 
