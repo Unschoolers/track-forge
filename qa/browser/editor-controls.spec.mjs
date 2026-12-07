@@ -5,6 +5,9 @@ import { selectRaceLighting } from './race-lighting.mjs'
 import { EDITOR_FIXTURE_NAME, seedEditorFixture } from './editor-fixture.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
 
+// CSS layout and editing/persistence contracts use logical coordinates. High-DPI canvas and touch coverage remains in large-track-zoom and mobile.
+test.use({ deviceScaleFactor: 1 })
+
 function intersects(a, b) {
   return a.left < b.right - 1 && a.right > b.left + 1
     && a.top < b.bottom - 1 && a.bottom > b.top + 1

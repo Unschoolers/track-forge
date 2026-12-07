@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+// Storage transactions and migration do not require high-DPI rendering.
+test.use({ deviceScaleFactor: 1 })
+
 async function storagePage(page) {
   await page.route('**/storage-regression', route => route.fulfill({
     contentType: 'text/html',

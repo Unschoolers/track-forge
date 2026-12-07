@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
 
+// Cup navigation, CSS layout and countdown state do not require high-DPI rasterization.
+test.use({ deviceScaleFactor: 1 })
+
 test('championship scrolls and curated Cup starts on its first grid', async ({ page }) => {
   await test.step("Weekly and championship scrolling", async () => {
     await page.setViewportSize({ width: 320, height: 400 })

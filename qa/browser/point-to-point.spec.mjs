@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test'
 import { readSavedTracks } from './saved-tracks.mjs'
 import { enterTrackForge } from '../enter-game.mjs'
 
+// Checkpoint placement, persistence and results use logical coordinates; high-DPI touch is covered separately.
+test.use({ deviceScaleFactor: 1 })
+
 const trackId = 'mobile-open-route'
 
 test('persists an open route and displays its ordered finish splits', async ({ page }) => {
