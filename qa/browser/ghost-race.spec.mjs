@@ -5,6 +5,9 @@ import { enterTrackForge } from '../enter-game.mjs'
 import { selectRaceLaps, selectRaceMode } from './race-choice.mjs'
 import { seedOwnedTrack, OWNED_TRACK_NAME } from './owned-track.mjs'
 
+// Real file sharing, import and race setup are independent of physical pixel density.
+test.use({ deviceScaleFactor: 1 })
+
 async function setupRace(page) {
   await page.getByRole('button', { name: 'Race', exact: true }).click()
   await page.getByRole('button', { name: `Race ${OWNED_TRACK_NAME}`, exact: true }).click()

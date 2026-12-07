@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
+// Recovery and download contracts are independent of physical pixel density.
+test.use({ deviceScaleFactor: 1 })
+
 test('exports damaged rows and explicitly boots with healthy tracks while preserving the source row', async ({ page }) => {
   await page.route('**/storage-regression', route => route.fulfill({
     contentType: 'text/html',
