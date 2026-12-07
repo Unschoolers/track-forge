@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
+import { advanceCountdown } from './advance-countdown.mjs'
 import { selectRaceLighting } from './race-lighting.mjs'
 
 // This is a functional GPU-path smoke test, not a device throughput benchmark.
@@ -61,10 +62,12 @@ test('High storm renders in a real night race and retains weather on replay', as
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
   await expect.poll(() => page.evaluate(() => window.__trackForgeQa.snapshot().race?.setup)).toMatchObject({ car: 'red', lighting: 'night', weather: 'thunderstorm' })
   const original = await page.evaluate(() => window.__trackForgeQa.snapshot().race.setup)
+  const startElapsed = await advanceCountdown(page)
+  // Keep live storm frames after GO; only the countdown is accelerated.
   await expect.poll(async () => {
     expect(errors, 'Renderer errors before the race can advance').toEqual([])
     return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
-  }, { timeout: 20_000 }).toBeGreaterThan(1)
+  }, { timeout: 20_000 }).toBeGreaterThan(Math.max(1, startElapsed + 0.5))
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()
