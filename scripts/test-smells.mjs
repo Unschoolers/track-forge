@@ -39,11 +39,14 @@ const checker = new ESLint({
       sourceType: 'module', parser,
       parserOptions: {
         requireConfigFile: false,
-        babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins: ['typescript', 'jsx'] } },
+        babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins: ['typescript'] } },
       },
     },
     plugins: { vitest, sonarjs },
     rules,
+  }, {
+    files: ['**/*.{jsx,tsx}'],
+    languageOptions: { parserOptions: { babelOptions: { parserOpts: { plugins: ['typescript', 'jsx'] } } } },
   }],
 })
 
