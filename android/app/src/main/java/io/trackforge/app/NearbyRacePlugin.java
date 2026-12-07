@@ -66,6 +66,8 @@ public class NearbyRacePlugin extends Plugin {
     private final TransientPayloadWindow transientWindow = new TransientPayloadWindow();
     private final AdaptivePeerRates peerRates = new AdaptivePeerRates();
     private long droppedTransientPackets, failedTransientPackets, timedOutTransientPackets, deliveredTransientPackets;
+    private long poseBackpressureDrops, posePacingDrops, progressBackpressureDrops, progressPacingDrops;
+    private long nativePoseReceived, nativeProgressReceived;
     private ConnectionsClient client;
     private int generation;
     private final ArrayDeque<JSObject> events = new ArrayDeque<>();
@@ -164,6 +166,12 @@ public class NearbyRacePlugin extends Plugin {
             counters.put("connectedCount", connected.size()); counters.put("pendingSends", pendingSends.size());
             counters.put("pendingTransientPackets", transientWindow.pendingCount());
             counters.put("droppedTransientPackets", droppedTransientPackets);
+            counters.put("poseBackpressureDrops", poseBackpressureDrops);
+            counters.put("posePacingDrops", posePacingDrops);
+            counters.put("progressBackpressureDrops", progressBackpressureDrops);
+            counters.put("progressPacingDrops", progressPacingDrops);
+            counters.put("nativePoseReceived", nativePoseReceived);
+            counters.put("nativeProgressReceived", nativeProgressReceived);
             counters.put("failedTransientPackets", failedTransientPackets);
             counters.put("timedOutTransientPackets", timedOutTransientPackets);
             counters.put("deliveredTransientPackets", deliveredTransientPackets);
@@ -308,8 +316,18 @@ public class NearbyRacePlugin extends Plugin {
             if (transientPacket) {
                 long now = SystemClock.elapsedRealtime();
                 Set<String> eligible = transientWindow.available(recipients, progressPacket);
+                int busy = recipients.size() - eligible.size();
+                int beforePacing = eligible.size();
                 eligible.removeIf(endpoint -> !peerRates.canSend(endpoint, progressPacket, now));
-                droppedTransientPackets += recipients.size() - eligible.size();
+                int paced = beforePacing - eligible.size();
+                if (progressPacket) {
+                    progressBackpressureDrops += busy;
+                    progressPacingDrops += paced;
+                } else {
+                    poseBackpressureDrops += busy;
+                    posePacingDrops += paced;
+                }
+                droppedTransientPackets += busy + paced;
                 if (eligible.isEmpty()) { call.resolve(); return; }
                 for (String endpoint : eligible) peerRates.sent(endpoint, progressPacket, now);
                 Payload payload = Payload.fromBytes(bytes);
@@ -433,6 +451,8 @@ public class NearbyRacePlugin extends Plugin {
                 byte[] bytes = payload.asBytes();
                 if (bytes != null && bytes.length > 0 && bytes.length <= MAX_BYTES) {
                     receivedPackets++; receivedBytes += bytes.length;
+                    if (bytes[0] == 1 || bytes[0] == 3) nativePoseReceived++;
+                    else if (bytes[0] == 4) nativeProgressReceived++;
                     emit(active, "packet", id, "data", Base64.encodeToString(bytes, Base64.NO_WRAP));
                 }
             }
