@@ -95,12 +95,6 @@ describe('Car speed specialties on the Speed track', () => {
     expect(red.distance).toBeGreaterThan(blue.distance * 1.05)
   })
 
-  it('gives Green a distinctly slower launch than Red on asphalt', () => {
-    const red = drive('red', 'street', 1.5)
-    const green = drive('green', 'street', 1.5)
-    expect(green.distance).toBeLessThan(red.distance * 0.9)
-  })
-
   it.each(['street', 'dirt', 'ice'] as const)(
     'keeps Green between Blue and Yellow off the line on %s',
     surface => {
@@ -109,18 +103,15 @@ describe('Car speed specialties on the Speed track', () => {
       const yellow = drive('yellow', surface, 1.5)
       expect(green.distance).toBeLessThan(blue.distance)
       expect(green.distance).toBeGreaterThan(yellow.distance)
+      if (surface === 'street') {
+        const red = drive('red', surface, 1.5)
+        expect(green.distance).toBeLessThan(red.distance * 0.9)
+        expect(red.distance).toBeGreaterThan(blue.distance)
+        expect(green.distance).toBeGreaterThan(yellow.distance * 1.1)
+        expect(blue.distance).toBeGreaterThan(yellow.distance * 1.1)
+      }
     },
   )
-
-  it('keeps the heavy Yellow slower off the line than Green', () => {
-    const red = drive('red', 'street', 1.5)
-    const blue = drive('blue', 'street', 1.5)
-    const green = drive('green', 'street', 1.5)
-    const yellow = drive('yellow', 'street', 1.5)
-    expect(red.distance).toBeGreaterThan(blue.distance)
-    expect(green.distance).toBeGreaterThan(yellow.distance * 1.1)
-    expect(blue.distance).toBeGreaterThan(yellow.distance * 1.1)
-  })
 
   it('gives the off-road Yellow and versatile Green a speed advantage over Red on dirt', () => {
     const yellow = drive('yellow', 'dirt', 8)
