@@ -1675,7 +1675,7 @@ describe('AppController', () => {
   })
 
   it.each(['save', 'save-as', 'discard', 'cancel'] as const)(
-    'editor Race requests a save and handles %s without losing unsaved work',
+    'editor Race handles %s without losing unsaved work, including retry after a failed save',
     choice => {
       const { controller, trackStore, raceSession } = setup()
       controller.dispatch({ type: 'open-editor' })
@@ -1688,6 +1688,16 @@ describe('AppController', () => {
       expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
       expect(raceSession.start).not.toHaveBeenCalled()
 
+      if (choice === 'save') {
+        trackStore.save.mockReturnValueOnce(false)
+        controller.dispatch({ type: 'resolve-editor-exit', choice })
+        expect(controller.snapshot()).toMatchObject({
+          mode: 'editor', overlay: { type: 'editor-exit' }, notice: 'Save unavailable.',
+        })
+        expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
+        expect(trackStore.find(asTrackId('starter'))?.trees).not.toContainEqual({ x: 4, y: 5 })
+        expect(raceSession.start).not.toHaveBeenCalled()
+      }
       controller.dispatch({ type: 'resolve-editor-exit', choice })
       if (choice === 'save-as') {
         expect(controller.snapshot().overlay).toMatchObject({ type: 'track-name', purpose: 'save-as' })
@@ -1711,19 +1721,6 @@ describe('AppController', () => {
       expect(raceSession.start).not.toHaveBeenCalled()
     },
   )
-
-  it('keeps the editor and its draft if saving before Race fails', () => {
-    const { controller, trackStore } = setup()
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'editor', command: { type: 'add-tree', tree: { x: 4, y: 5 } } })
-    controller.dispatch({ type: 'race-current-track' })
-    trackStore.save.mockReturnValueOnce(false)
-    controller.dispatch({ type: 'resolve-editor-exit', choice: 'save' })
-    expect(controller.snapshot()).toMatchObject({
-      mode: 'editor', overlay: { type: 'editor-exit' }, notice: 'Save unavailable.',
-    })
-    expect(controller.snapshot().editor.trees).toContainEqual({ x: 4, y: 5 })
-  })
 
   it('keeps a conflicting editor draft and offers Save As without refreshing the stale baseline', () => {
     const { controller, trackStore } = setup()
