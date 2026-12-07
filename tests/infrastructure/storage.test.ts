@@ -212,6 +212,23 @@ it('keeps existing muted installs quiet and saves the two volumes independently'
   })
 })
 
+it('reloads the player identity and independent audio endpoints from one saved snapshot', () => {
+  const memory = new MemoryStore()
+  const repository = new BrowserPreferencesRepository(memory)
+  const profile = { ...repository.load(), displayName: 'CurveMaker', creatorId: 'local-creator-123' }
+  expect(repository.save({ ...profile, musicVolume: 0, soundEffectsVolume: 100 })).toBe(true)
+  const reloaded = new BrowserPreferencesRepository(memory)
+  expect(reloaded.load()).toMatchObject({
+    displayName: 'CurveMaker', creatorId: 'local-creator-123', musicVolume: 0, soundEffectsVolume: 100,
+  })
+  expect(reloaded.save({ ...reloaded.load(), musicVolume: 100, soundEffectsVolume: 0 })).toBe(true)
+  expect(new BrowserPreferencesRepository(memory).load()).toMatchObject({
+    displayName: 'CurveMaker', creatorId: 'local-creator-123', musicVolume: 100, soundEffectsVolume: 0,
+  })
+  expect(memory.values.get('trackforge-player-name-v1')).toBe('CurveMaker')
+  expect(memory.values.get('trackforge-creator-id-v1')).toBe('local-creator-123')
+})
+
 it('round-trips a validated display name and stable creator ID', () => {
   const store = new MemoryStore()
   const preferences = new BrowserPreferencesRepository(store)

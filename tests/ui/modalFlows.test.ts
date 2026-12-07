@@ -439,6 +439,67 @@ describe('modal application flows', () => {
     expect(document.activeElement).toBe(toggle)
   })
 
+  it('adds and removes a maximum-length favorite through the race library while preserving search and scroll', () => {
+    const restoreScrollBehavior = clampDetachedScrollTopForTest()
+    const track = { ...ready, name: 'A Long Track Title at Max Length', origin: 'local' as const }
+    const initial = { ...state({ type: 'track-library', purpose: 'race' }), tracks: [track] }
+    const { root, port, update, host } = setup(initial)
+    const click = (action: string) => {
+      const control = root.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)
+      if (!control) throw new Error('Missing control: ' + action)
+      control.click()
+    }
+    const cards = () => root.querySelectorAll('.track-card')
+    const search = () => root.querySelector<HTMLInputElement>('[aria-label="Search tracks"]')
+    const body = () => root.querySelector<HTMLElement>('.track-library-modal .modal-body')
+    try {
+      const total = cards().length
+      expect(total).toBeGreaterThan(1)
+      click('library-filter-favorites')
+      expect(cards()).toHaveLength(0)
+      expect(root.querySelector('.empty-state')?.textContent).toBeTruthy()
+      click('library-filter-all')
+      const add = root.querySelector<HTMLButtonElement>('[data-action="favorite-ready"]')
+      expect(add?.getAttribute('aria-label')).toBe('Add ' + track.name + ' to favorites')
+      add?.click()
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'toggle-track-favorite', id: track.id })
+      const favorited = { ...initial, preferences: { ...preferences, favoriteTrackIds: [track.id] } }
+      update(favorited)
+      click('library-filter-favorites')
+      expect(cards()).toHaveLength(1)
+      click('library-search-toggle')
+      const input = search()
+      if (!input) throw new Error('Missing search')
+      expect(document.activeElement).toBe(input)
+      input.value = 'No such track 42'
+      input.dispatchEvent(new Event('input'))
+      expect(cards()).toHaveLength(0)
+      input.value = track.name
+      input.dispatchEvent(new Event('input'))
+      expect(cards()).toHaveLength(1)
+      click('library-search-toggle')
+      expect(search()?.hidden).toBe(true)
+      expect(search()?.value).toBe('')
+      expect(cards()).toHaveLength(1)
+      const remove = root.querySelector<HTMLButtonElement>('[data-action="favorite-ready"]')
+      expect(remove?.getAttribute('aria-label')).toBe('Remove ' + track.name + ' from favorites')
+      const scroller = body()
+      if (!scroller) throw new Error('Missing library body')
+      scroller.scrollTop = 115
+      remove?.click()
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'toggle-track-favorite', id: track.id })
+      update(initial)
+      expect(cards()).toHaveLength(0)
+      expect(body()?.scrollTop).toBe(115)
+      click('library-filter-all')
+      expect(cards()).toHaveLength(total)
+    } finally {
+      host.destroy()
+      root.remove()
+      restoreScrollBehavior()
+    }
+  })
+
   it('quick filters all, personal and downloaded tracks in race selection', () => {
     const local = { ...ready, id: asTrackId('personal-track'), name: 'Personal Circuit', origin: 'local' as const }
     const downloaded = { ...ready, id: asTrackId('downloaded-track'), name: 'Downloaded Circuit', origin: 'imported' as const }
@@ -765,6 +826,48 @@ describe('modal application flows', () => {
       type: 'set-preferences',
       preferences: { ...preferences, musicVolume: 0 },
     })
+  })
+
+  it('commits independent music and effects endpoints and restores them in a fresh Options modal', () => {
+    const initial = state({ type: 'options', returnTo: 'home' })
+    const { root, port, update, host } = setup(initial)
+    const slider = (name: string) => {
+      const control = root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)
+      if (!control) throw new Error('Missing volume slider: ' + name)
+      return control
+    }
+    const commit = (name: string, value: string) => {
+      const control = slider(name)
+      control.value = value
+      control.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(control.getAttribute('aria-valuetext')).toBe(value + '%')
+      control.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    try {
+      root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
+      expect(slider('Music').value).toBe('100')
+      expect(slider('Sound Effects').value).toBe('100')
+      commit('Music', '0')
+      const muted = { ...preferences, musicVolume: 0 }
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: muted })
+      update({ ...initial, preferences: muted })
+      expect(slider('Sound Effects').value).toBe('100')
+      commit('Sound Effects', '0')
+      const silent = { ...muted, soundEffectsVolume: 0 }
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: silent })
+      update({ ...initial, preferences: silent })
+      commit('Music', '100')
+      const restored = { ...silent, musicVolume: 100 }
+      expect(port.dispatch).toHaveBeenLastCalledWith({ type: 'set-preferences', preferences: restored })
+      update(state())
+      update({ ...initial, preferences: restored })
+      root.querySelector<HTMLButtonElement>('[data-action="options-tab-audio"]')?.click()
+      expect(slider('Music').value).toBe('100')
+      expect(slider('Sound Effects').value).toBe('0')
+    } finally {
+      host.destroy()
+      root.remove()
+    }
   })
 
   it('retains the selected option focus and scroll position through a preferences update', () => {

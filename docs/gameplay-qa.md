@@ -39,7 +39,8 @@ Consolidate related journeys into named Playwright steps so that they share appl
 startup, while keeping browser-only assertions on touch input, rendering, persistence,
 navigation, audio, downloads, and responsive layout.
 
-- Home/Options, library filters/cards/scroll, race setup, and nearby lobby checks share their respective UI journeys.
+- Home/Options, library filters/cards/scroll, race setup, and nearby lobby checks share their respective UI journeys. Favorite add/remove and search behavior are covered by DomUiHost component tests; exercise the one-card/search layout once and the empty/full layout at each viewport instead of replaying identical mutations at every width.
+- Audio Options slider commits, reopening Options, stable player identity and independent volume persistence are tested at the component/repository boundaries. The browser audio scenario retains real onboarding, Web Audio unlock, mute/unmute, soundtrack transitions, pause and foreground/background behavior without a second application boot. Other browser journeys still exercise reload and persisted onboarding. No browser-only audio assertions are replaced with a fake sound backend.
 - Editor controls and themed scenery placement/save/reopen/race share one editor journey; Rally fit, pinch, and camera restoration share another.
 - Onboarding and audio lifecycle, arcade driving/minimap/multitouch, Cup navigation/start, open-route checkpoint/results, weather rendering/replay, and IndexedDB migration/recovery retain browser coverage.
 - Scenery undo/redo, environment switching and palette selection are also covered by application/component tests. Signed export/import round trips and stable signing identity are covered by focused tests; real download/import remains in the creator-ghost browser scenario.
