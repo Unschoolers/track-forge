@@ -43,6 +43,9 @@ export class NearbyRaceDiagnostics {
   private networkTelemetry = new NearbyNetworkTelemetry()
   private readonly replayTrace = new NearbyReplayTrace()
   private lastRaceDiagnostics: Record<string, unknown> | null = null
+  private readonly completedRounds: Record<string, unknown>[] = []
+  private archivedRound: number | null = null
+  private static readonly HISTORY_LIMIT = 5
   private lastFailure: Record<string, unknown> | null = null
   private static readonly TIMELINE_LIMIT = 100
 
@@ -53,18 +56,36 @@ export class NearbyRaceDiagnostics {
     this.diagnosticStart = this.now()
     this.diagnosticStartedAtUtc = new Date().toISOString()
     this.lastRaceDiagnostics = null
+    this.completedRounds.length = 0
+    this.archivedRound = null
     this.replayTrace.reset()
     this.networkTelemetry = new NearbyNetworkTelemetry()
     this.lastFailure = null
   }
 
-  finishRound(): void {
-    this.finishRoom()
-    this.networkTelemetry = new NearbyNetworkTelemetry()
+  /** Freeze the actual race before track selection or any round-state reset. */
+  archiveRound(details: Record<string, unknown> = {}): void {
+    const context = this.context()
+    if (context.purpose !== 'race' || context.phase !== 'racing' || this.archivedRound === context.round) return
+    const race = this.captureRaceDiagnostics()
+    if (!race) return
+    this.lastRaceDiagnostics = race
+    this.completedRounds.push({ ...details, race })
+    if (this.completedRounds.length > NearbyRaceDiagnostics.HISTORY_LIMIT) this.completedRounds.shift()
+    this.archivedRound = context.round
   }
 
-  finishRoom(): void {
-    this.lastRaceDiagnostics = this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics
+  finishRound(details: Record<string, unknown> = {}): void {
+    this.finishRoom(details)
+    this.networkTelemetry = new NearbyNetworkTelemetry()
+    this.archivedRound = null
+  }
+
+  finishRoom(details: Record<string, unknown> = {}): void {
+    this.archiveRound(details)
+    if (this.completedRounds.length === 0) {
+      this.lastRaceDiagnostics = this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics
+    }
     this.replayTrace.reset()
   }
 
@@ -91,6 +112,7 @@ export class NearbyRaceDiagnostics {
 
   report(counters: DiagnosticCounters): Record<string, unknown> {
     const context = this.context()
+    const archived = context.phase !== 'racing' ? this.completedRounds.at(-1) : undefined
     return {
       version: 2,
       exportedAtUtc: new Date().toISOString(),
@@ -101,7 +123,9 @@ export class NearbyRaceDiagnostics {
       counts: this.counts(context),
       timeline: this.timeline.map(entry => ({ ...entry })),
       ...counters,
-      race: this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics,
+      race: archived?.race ?? this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics,
+      completedRounds: [...this.completedRounds],
+      ...(archived ?? {}),
       lastFailure: this.lastFailure && { ...this.lastFailure },
     }
   }
