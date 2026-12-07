@@ -159,6 +159,9 @@ describe('Nearby sharing and rematch controls', () => {
         downloadDiagnostics: vi.fn(async () => true),
       })
       expect(modal.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Multiplayer')
+      expect(modal.querySelector('[data-action="nearby-download-diagnostics"], .car-picker, .car-stats, [data-action^="nearby-topper-"]')).toBeNull()
+      expect(modal.textContent).not.toContain('Your topper')
+      expect(modal.querySelector('[data-action="nearby-back"]')).not.toBeNull()
       const groups = [...modal.querySelectorAll('.nearby-entry-section')]
       expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Tracks', 'Race'])
       expect(groups.map(group => group.getAttribute('data-ui-surface'))).toEqual(['dense', 'dense'])

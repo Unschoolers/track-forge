@@ -250,15 +250,6 @@ describe('DomUiHost', () => {
     }
   })
 
-  it('derives one shared live geometry for an editor render', () => {
-    const { geometry } = setup('editor')
-
-    expect(geometry).toHaveBeenCalledOnce()
-    expect(geometry.mock.calls[0]?.[0]).toMatchObject({
-      points: track.points,
-    })
-  })
-
   it('reuses diagnostics across chrome updates and recomputes when editor inputs change', () => {
     const analyze = vi.spyOn(trackDiagnostics, 'analyzeTrack')
     const initial = snapshot('editor')
@@ -278,6 +269,8 @@ describe('DomUiHost', () => {
     host.mount()
     const update = (value: AppSnapshot) => listener?.(value)
     expect(analyze).toHaveBeenCalledOnce()
+    expect(geometry).toHaveBeenCalledOnce()
+    expect(geometry.mock.calls[0]?.[0]).toMatchObject({ points: track.points })
     const firstGeometry = geometry.mock.results[0]?.value
 
     update({ ...initial, editorUi: { ...initial.editorUi, grid: true } })

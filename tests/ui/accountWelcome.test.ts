@@ -28,13 +28,6 @@ it('does not request credentials or contact the API until the player opts in', (
   expect(transport).not.toHaveBeenCalled()
 })
 
-it('continues after successful Google authentication', async () => {
-  const { click, requestCredential, close } = mount()
-  click('welcome-google-sign-in')
-  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
-  expect(requestCredential).toHaveBeenCalledOnce()
-})
-
 it('keeps offline play available if sign-in fails', async () => {
   const { root, click, requestCredential, close } = mount()
   requestCredential.mockRejectedValueOnce(new Error('Google sign-in cancelled.'))
@@ -55,7 +48,9 @@ it('uses modal buttons with painted primary and secondary fallbacks, and support
   expect(primary.dataset.menuActionIntent).toBe('primary')
   requestCredential.mockRejectedValueOnce(new Error('Google sign-in cancelled.'))
   click('welcome-google-sign-in')
-  await vi.waitFor(() => expect(primary.disabled).toBe(false))
+  await vi.waitFor(() => expect(root.textContent).toContain('Google sign-in cancelled.'))
+  expect(close).not.toHaveBeenCalled()
+  expect(primary.disabled).toBe(false)
   expect(secondary.disabled).toBe(false)
   click('welcome-google-sign-in')
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())

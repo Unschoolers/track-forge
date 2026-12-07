@@ -224,17 +224,6 @@ describe('Weekly Cup hero rank', () => {
   })
 })
 
-it('shows a circular name initial in leaderboard rows', async () => {
-  const entry = { name: 'Émile', car: 'blue' as const, points: 30, timeMs: 80000, mine: false }
-  const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
-    ranking: CUP_RANKING, entries: [entry], personalBest: null,
-  })) } as unknown as CloudProgressPort
-  const panel = createCupLeaderboardPanel(cloud, 'normal')
-  await vi.waitFor(() => expect(panel.element.querySelector('.cup-leaderboard-avatar')?.textContent).toBe('É'))
-  expect(panel.element.querySelector('.cup-leaderboard-avatar')?.getAttribute('aria-hidden')).toBe('true')
-  panel.cleanup()
-})
-
 it('opens the Cup report controls and reloads after a server-side block', async () => {
   const target = { entryId: 'a'.repeat(64), revision: 'b'.repeat(64) }
   const row = { name: 'Public Racer', car: 'red' as const, points: 30, timeMs: 80000, mine: false, moderation: target }
@@ -290,7 +279,7 @@ it('keeps the personal block list in a collapsed secondary section and still all
 it('renders static earned portraits, preserves full long names and falls back on image failure', async () => {
   const row = { name: 'FreddieMercurycolossal42', car: 'yellow' as const, points: 30, timeMs: 80000, mine: true,
     avatar: { car: 'blue' as const, rarity: 'Legendary' as const } }
-  const other = { name: 'Other', car: 'yellow' as const, points: 30, timeMs: 90000, mine: false }
+  const other = { name: 'Émile', car: 'yellow' as const, points: 30, timeMs: 90000, mine: false }
   const cloud = { snapshot: () => ({ userId: '123' }), cupLeaderboard: vi.fn(async () => ({
     ranking: CUP_RANKING, entries: [row, other], personalBest: row,
   })) } as unknown as CloudProgressPort
@@ -302,7 +291,8 @@ it('renders static earned portraits, preserves full long names and falls back on
     expect(picture?.getAttribute('src')).toBe(racerPortrait('blue', 'Legendary'))
     expect(picture?.getAttribute('src')).not.toBe(racerArtwork('blue', 'Legendary'))
     expect(portraits[0]?.dataset.rarity).toBe('Legendary')
-    expect(portraits[1]?.textContent).toBe('O')
+    expect(portraits[1]?.textContent).toBe('É')
+    expect(portraits[1]?.getAttribute('aria-hidden')).toBe('true')
     expect(panel.element.querySelector<HTMLElement>('.cup-track-name')?.title).toBe('1. ' + row.name + ' (You)')
     expect(panel.element.querySelector('.cup-racer-name')?.textContent).toContain(row.name)
     expect(panel.element.querySelector('.cup-racer-time')?.textContent).toContain('01:20.000')

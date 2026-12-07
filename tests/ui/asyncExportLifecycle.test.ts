@@ -98,13 +98,22 @@ describe('async UI export teardown', () => {
     host.destroy()
   })
 
-  it('still displays a success notice when the host is mounted', async () => {
+  it('reports a rejected share and saves the same track while mounted', async () => {
+    const failure = new Error('Native share unavailable')
+    vi.mocked(exportTrack).mockClear()
     vi.mocked(exportTrack).mockResolvedValueOnce(true)
-    vi.mocked(shareTrack).mockResolvedValueOnce(false)
+    vi.mocked(shareTrack).mockRejectedValueOnce(failure)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { root, host } = setup()
-    root.querySelector<HTMLButtonElement>('[data-action="share-export"]')?.click()
-    await vi.waitFor(() => expect(root.textContent).toContain('Track file saved.'))
-    host.destroy()
+    try {
+      root.querySelector<HTMLButtonElement>('[data-action="share-export"]')?.click()
+      await vi.waitFor(() => expect(root.textContent).toContain('Track file saved.'))
+      expect(exportTrack).toHaveBeenCalledExactlyOnceWith(track, undefined)
+      expect(log).toHaveBeenCalledWith('Track Forge share failed:', failure)
+    } finally {
+      host.destroy()
+      log.mockRestore()
+    }
   })
 })
 
