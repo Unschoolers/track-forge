@@ -5,14 +5,15 @@ import { readFileSync } from 'node:fs'
 const adminOnlyPath = /^(?:apps\/admin\/|src\/ui\/admin\/|\.github\/workflows\/admin-pages\.yml$)/
 
 // QA code, test fixtures, CI orchestration and documentation do not ship in the application.
-const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
+const nonProductPath = /^(?:apps\/api\/|tests\/|qa\/|docs\/|README\.md$|AGENTS\.md$|playwright\.(?:mobile|production)\.config\.mjs$|android\/app\/src\/(?:test|androidTest)\/|src-tauri\/tests\/|\.github\/workflows\/|scripts\/android-ci-native-required\.mjs$|scripts\/android-ci-native-required\.d\.mts$)/
 
 // Platform-specific paths select only their owning native target. Shared bridge,
 // dependency, packaging and unknown paths conservatively select both targets.
 const androidPath = /^(?:android\/|capacitor\.config\.[^/]+$|scripts\/(?:android-build-policy\.mjs|VerifyApkSigner\.java|test-apk-signer\.sh|sign-play-bundle\.sh)$|\.github\/workflows\/play-aab\.yml$|src\/application\/androidBackNavigation\.ts$|src\/infrastructure\/multiplayer\/androidNearby\.ts$)/
 const windowsPath = /^(?:src-tauri\/|src\/infrastructure\/updates\/windowsPortableUpdate\.ts$)/
 const sharedBridge = /^src\/infrastructure\/(?:auth\/nativeCloudProgress\.ts|export\/trackExport\.ts|feedback\/hapticsAdapter\.ts|multiplayer\/(?:lanNearby|selectNearbyConnection)\.ts)$/
-const webOnly = /^(?:apps\/api\/|src\/|public\/|tests\/|qa\/(?:browser|production)\/|playwright\.(?:mobile|production)\.config\.mjs$|docs\/|README\.md$|index\.html$|trackforge\.html$)/
+const nativeCiPath = /^(?:\.github\/workflows\/build\.yml|scripts\/android-ci-native-required\.mjs)$/
+const webOnly = /^(?:src\/|public\/|index\.html$|trackforge\.html$)/
 
 export function nativeScope(paths) {
   let android = paths.length === 0
@@ -21,7 +22,8 @@ export function nativeScope(paths) {
     if (adminOnlyPath.test(path)) continue
     if (androidPath.test(path)) android = true
     else if (windowsPath.test(path)) windows = true
-    else if (sharedBridge.test(path) || !webOnly.test(path)) android = windows = true
+    else if (sharedBridge.test(path) || nativeCiPath.test(path)) android = windows = true
+    else if (!nonProductPath.test(path) && !webOnly.test(path)) android = windows = true
   }
   return { android, windows }
 }
@@ -86,9 +88,7 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   if (eventName === 'workflow_dispatch') return { native: true, android: true, windows: true, release: true }
   if (eventName !== 'push') throw new Error('Unsupported build event: ' + eventName)
   const paths = changedPaths(baseSha, diff)
-  const relevant = paths.filter(path => !nonProductPath.test(path) ||
-    /^(?:android\/|src-tauri\/|\.github\/workflows\/build\.yml$|scripts\/android-ci-native-required\.mjs$)/.test(path))
-  const scope = relevant.length ? nativeScope(relevant) : { android: false, windows: false }
+  const scope = paths.length ? nativeScope(paths) : { android: false, windows: false }
   return { ...scope, native: scope.android || scope.windows, release: false }
 }
 
