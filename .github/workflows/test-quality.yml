@@ -1,0 +1,57 @@
+name: Test quality audit
+
+# Diagnostic only; ordinary feature PRs and releases do not run this workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      mutation_source:
+        description: 'Production TS file under src/ (blank uses catch-up pilot)'
+        required: false
+        type: string
+      mutation_test:
+        description: 'Matching Vitest file under tests/ (blank uses catch-up pilot)'
+        required: false
+        type: string
+      run_mutation:
+        description: 'Run scoped mutation study'
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/test-quality.yml'
+      - 'scripts/test-smells.mjs'
+      - 'stryker.audit.config.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:audit:install
+      - name: Count structural and complexity smells
+        run: |
+          set -o pipefail
+          npm run test:smells | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run scoped mutation study
+        if: github.event_name == 'pull_request' || inputs.run_mutation
+        env:
+          MUTATION_SOURCE: ${{ inputs.mutation_source || 'src/domain/race/ai/catchUp.ts' }}
+          MUTATION_TEST: ${{ inputs.mutation_test || 'tests/domain/aiCatchUp.test.ts' }}
+        run: npm run test:mutation
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-quality-audit
+          path: qa/results/test-audit/
+          retention-days: 14
+          if-no-files-found: error
