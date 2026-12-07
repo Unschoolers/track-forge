@@ -496,7 +496,7 @@ export class DomUiHost implements UiHost {
             garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
             placeRacer: placement => {
               const preferences = this.controller.snapshot().preferences
-              const avatarPlacements = { ...normalizeAvatarPlacements(preferences.avatarPlacements), home: placement }
+              const avatarPlacements = normalizeAvatarPlacements({ home: placement })
               this.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
               return this.controller.snapshot().preferences.avatarPlacements === avatarPlacements
             },

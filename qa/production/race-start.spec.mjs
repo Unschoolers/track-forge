@@ -69,11 +69,12 @@ test('supports keyboard entry and reduced motion in portrait', async ({ page }) 
     page.locator('.title-screen__art').boundingBox(),
     startButton(page).boundingBox(),
   ])
-  expect(brand.y + brand.height).toBeLessThanOrEqual(art.y)
-  expect(art.y).toBeLessThan(action.y)
+  expect(brand.y + brand.height).toBeLessThan(action.y)
+  expect(art.y).toBeLessThanOrEqual(brand.y)
   expect(art.y + art.height).toBeGreaterThanOrEqual(action.y + action.height)
-  // The fade must begin at the photo itself, not the empty letterbox inside a
-  // larger object-fit container. Check both a regular and extra-tall phone.
+  await expect(page.locator('#title-screen [data-action="place-racer"], #title-screen .avatar-placement-toolbar')).toHaveCount(0)
+  // A full-bleed source keeps the artwork continuous behind the logo and glass
+  // controls on both ordinary and extra-tall phones.
   for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 920 }]) {
     await page.setViewportSize(viewport)
     const photo = page.locator('#title-artwork')
@@ -81,14 +82,15 @@ test('supports keyboard entry and reduced motion in portrait', async ({ page }) 
     const layout = await photo.evaluate(image => {
       const bounds = image.getBoundingClientRect()
       const style = getComputedStyle(image)
-      return { width: bounds.width, height: bounds.height, bottom: bounds.bottom,
-        naturalRatio: image.naturalWidth / image.naturalHeight, mask: style.maskImage }
+      return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+        fit: style.objectFit, position: style.objectPosition }
     })
-    const start = await startButton(page).boundingBox()
-    expect(layout.width / layout.height).toBeCloseTo(layout.naturalRatio, 2)
-    expect(layout.width).toBeLessThanOrEqual(viewport.width + 1)
-    expect(layout.bottom).toBeGreaterThanOrEqual(start.y + start.height)
-    expect(layout.mask).toContain('26%')
+    expect(layout.x).toBeCloseTo(0)
+    expect(layout.y).toBeCloseTo(0)
+    expect(layout.width).toBeCloseTo(viewport.width)
+    expect(layout.height).toBeCloseTo(viewport.height)
+    expect(layout.fit).toBe('cover')
+    expect(layout.position).toBe('50% 100%')
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(startButton(page).locator('lg-panel')).toHaveAttribute('refraction', '32')

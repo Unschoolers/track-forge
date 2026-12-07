@@ -33,5 +33,7 @@ export function normalizeAvatarPlacement(value: unknown): AvatarPlacement {
 
 export function normalizeAvatarPlacements(value: unknown): AvatarPlacements {
   const input = value && typeof value === 'object' ? value as Partial<AvatarPlacements> : {}
-  return { home: normalizeAvatarPlacement(input.home), start: normalizeAvatarPlacement(input.start) }
+  // Home is authoritative; retain the legacy pair on disk for rollback compatibility.
+  const shared = normalizeAvatarPlacement(input.home ?? input.start)
+  return { home: shared, start: shared }
 }

@@ -1,4 +1,3 @@
-import { normalizeAvatarPlacements, type AvatarPlacement } from '@/application/avatarPlacement'
 import { equippedRacerArtwork } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -305,13 +304,7 @@ export function startupRacerArtwork(): string | undefined {
   return equippedRacerArtwork(state.preferences.car, cloudProgress?.snapshot()?.progress)
 }
 export function startupAvatarPlacement() {
-  return controller.snapshot().preferences.avatarPlacements?.start
-}
-export function saveStartupAvatarPlacement(placement: AvatarPlacement): boolean {
-  const preferences = controller.snapshot().preferences
-  const avatarPlacements = { ...normalizeAvatarPlacements(preferences.avatarPlacements), start: placement }
-  controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
-  return controller.snapshot().preferences.avatarPlacements === avatarPlacements
+  return controller.snapshot().preferences.avatarPlacements?.home
 }
 export const startupGraphicsQuality = controller.snapshot().preferences.graphicsQuality ?? 'medium'
 

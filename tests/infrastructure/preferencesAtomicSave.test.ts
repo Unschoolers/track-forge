@@ -17,7 +17,7 @@ class FailingStore implements KeyValueStore {
 }
 
 describe('durable preferences snapshot', () => {
-  it('keeps independent avatar placement in the atomic snapshot and defaults older snapshots', () => {
+  it('keeps shared Home avatar placement in the atomic snapshot and defaults older snapshots', () => {
     const store = new FailingStore()
     const repo = new BrowserPreferencesRepository(store)
     expect(repo.save({ ...repo.load(), car: 'red' })).toBe(true)
@@ -30,10 +30,11 @@ describe('durable preferences snapshot', () => {
     expect(initial.avatarPlacements?.home.scale).toBe(.7)
     const avatarPlacements = { home: { x: .2, y: .4, scale: .5, hidden: true }, start: { x: .8, y: .9, scale: .9, hidden: false } }
     expect(repo.save({ ...initial, avatarPlacements })).toBe(true)
-    expect(new BrowserPreferencesRepository(store).load().avatarPlacements).toEqual(avatarPlacements)
+    const shared = { home: avatarPlacements.home, start: avatarPlacements.home }
+    expect(new BrowserPreferencesRepository(store).load().avatarPlacements).toEqual(shared)
     store.failed.add(STORAGE_KEYS.preferencesSnapshot)
     expect(repo.save(initial)).toBe(false)
-    expect(repo.load().avatarPlacements).toEqual(avatarPlacements)
+    expect(repo.load().avatarPlacements).toEqual(shared)
   })
   it('persists the selected neon color and accepts older snapshots', () => {
     const store = new FailingStore()

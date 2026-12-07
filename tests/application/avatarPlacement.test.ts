@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_AVATAR_PLACEMENT, normalizeAvatarPlacement, normalizeAvatarPlacements } from '@/application/avatarPlacement'
 
 describe('avatar placement', () => {
-  it('defaults to a smaller independent sticker on each screen', () => {
+  it('defaults to a single smaller sticker shared by both screens', () => {
     const result = normalizeAvatarPlacements(undefined)
     expect(result.home).toEqual(DEFAULT_AVATAR_PLACEMENT)
     expect(result.start).toEqual(DEFAULT_AVATAR_PLACEMENT)
-    expect(result.home).not.toBe(result.start)
+    expect(result.home).toBe(result.start)
   })
 
   it('bounds corrupt coordinates and scale without hiding the card by accident', () => {
@@ -14,8 +14,11 @@ describe('avatar placement', () => {
     expect(normalizeAvatarPlacement({ x: NaN, y: Infinity, scale: 0 })).toEqual({ ...DEFAULT_AVATAR_PLACEMENT, scale: .25 })
   })
 
-  it('preserves one valid screen when the other is missing', () => {
+  it('uses the Home placement for both screens even when legacy values differ', () => {
     const home = { x: .1, y: .2, scale: .4, hidden: true }
-    expect(normalizeAvatarPlacements({ home })).toEqual({ home, start: DEFAULT_AVATAR_PLACEMENT })
+    const start = { x: .9, y: .8, scale: .9, hidden: false }
+    expect(normalizeAvatarPlacements({ home, start })).toEqual({ home, start: home })
+    expect(normalizeAvatarPlacements({ home })).toEqual({ home, start: home })
+    expect(normalizeAvatarPlacements({ start })).toEqual({ home: start, start })
   })
 })
