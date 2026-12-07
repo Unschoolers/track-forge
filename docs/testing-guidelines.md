@@ -116,6 +116,12 @@ Use narrow `vitest run` first, then relevant suite(s). Browser and lane suites a
 
 If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, raise thresholds, silently catch errors, or weaken an assertion solely to turn CI green. If a test is flaky, preserve evidence, isolate the nondeterminism, and explain the replacement oracle before removal.
 
+### Vitest worker reuse
+
+The fast suite uses Vitest's `vmForks` pool to reuse worker processes and environment initialization while keeping a fresh VM context per test file. Do not globally disable isolation: UI, storage and adapter tests rely on independent mocks, DOM state and module state. Recycle workers at 768 MiB to bound accumulated VM memory; CI retains four workers. The dedicated AI matrix, benchmark scripts and targeted default Vitest invocations keep their original pool. No test selection or assertions change.
+
+Compare test totals, elapsed fast-suite time and worker recycling against the isolated baseline (Frontend run 47740921727), and inspect VM cross-realm errors or memory regressions before merging. If a test genuinely depends on a process-level boundary or incompatible external package, keep that test isolated rather than weakening the assertion. Repeated runs are required before claiming stable speedups; the memory threshold is an initial tuning choice, not a measured optimum.
+
 ## PR proof for a test refactor
 
 Include: affected contracts; removed/consolidated tests and preserved edge cases; exact commands and results; suite runtime comparison (same machine/runner); and remaining verification gaps. The unit of success is **regressions caught per maintenance minute and CI minute**, not a smaller green number. A refactor that retains or grows the unit suite while reducing expensive browser/integration runs can be an improvement.
