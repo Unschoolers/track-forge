@@ -153,7 +153,7 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(scripts['test:fast']).toContain('--exclude tests/domain/aiFourCarHardImprovements.test.ts')
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
   expect(workflow.match(/npm run lint/g)).toHaveLength(1)
-  expect(workflow).toContain('needs: [web-build, android, windows]')
+  expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
   expect(workflow).toContain("needs.web-build.outputs.release == 'true'")
   expect(workflow).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
@@ -326,4 +326,26 @@ it('skips matched physics for known non-simulation changes but keeps mixed gamep
   expect(scope('src/domain/progression/vehicleSkins.ts').physics).toBe(true)
   expect(scope('qa/optimization/worker.mjs').physics).toBe(true)
   expect(scope('package-lock.json').physics).toBe(true)
+})
+
+
+it('starts development browser shards independently of frontend verification while retaining release gates', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const scope = workflow.split('\n  browser-scope:\n')[1]?.split('\n  mobile-chromium:')[0] ?? ''
+  const mobile = workflow.split('\n  mobile-chromium:\n')[1]?.split('\n  production-smoke:')[0] ?? ''
+  const smoke = workflow.split('\n  production-smoke:\n')[1]?.split('\n  matched-physics:')[0] ?? ''
+  expect(scope).toContain("if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'")
+  expect(scope).toContain('node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"')
+  expect(scope).toContain('github.event.pull_request.base.sha || github.event.before')
+  expect(scope).toContain('git fetch --no-tags --depth=1 origin "$BASE_SHA"')
+  expect(scope).toContain('mobile: ${{ steps.changes.outputs.mobile }}')
+  expect(scope).not.toContain('npm ci')
+  expect(scope).not.toContain('needs:')
+  expect(mobile).toContain('needs: browser-scope')
+  expect(mobile).toContain("if: needs.browser-scope.outputs.mobile == 'true'")
+  expect(mobile).not.toContain('needs: web-build')
+  expect(smoke).toContain('needs: web-build')
+  expect(workflow).toContain('needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]')
+  expect(qaScope('workflow_dispatch', '')).toEqual({ lanes: true, mobile: true, physics: false })
+  expect(qaScope('push', baseSha)).toEqual({ lanes: false, mobile: false, physics: false })
 })
