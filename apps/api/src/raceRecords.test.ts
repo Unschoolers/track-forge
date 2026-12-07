@@ -126,3 +126,19 @@ it('allows only server-authorized stock public runs and rechecks access before p
   expect([...rows.values()][0]?.timeMicros).toBe(39_000_000)
   expect(createBlob).toHaveBeenCalledTimes(2)
 })
+
+it('requires an owned revision and trusted certificate before reusing a private verified best', async () => {
+  const { service, createBlob } = fixture()
+  const signer = new VerifiedGhostSigner(generateKeyPairSync('ed25519').privateKey)
+  const proof = { ...race(39), category: { ...category, difficulty: 'normal' as const, laps: 1 }, proofHash: digest('owned proof') }
+  const leaderboard = leaderboardIdentity(proof.category)
+  const fence = vi.fn(async () => {})
+  await expect(service.commitOwnedVerified({ ...proof, userId: '222' }, now, fence, signer)).rejects.toMatchObject({ status: 404 })
+  expect(createBlob).not.toHaveBeenCalled()
+  await service.commit(proof, now)
+  await expect(service.certifiedGhost('111', track.trackId, track.revision, leaderboard, signer.publicVerificationKey())).rejects.toMatchObject({ status: 409 })
+  expect(await service.commitOwnedVerified(proof, now, fence, signer)).toMatchObject({ improved: false })
+  const certified = await service.certifiedGhost('111', track.trackId, track.revision, leaderboard, signer.publicVerificationKey())
+  expect(verifyGhostCertificate(certified.record, certified.content, signer.publicVerificationKey())).toBe(true)
+  await expect(service.certifiedGhost('222', track.trackId, track.revision, leaderboard, signer.publicVerificationKey())).rejects.toMatchObject({ status: 404 })
+})

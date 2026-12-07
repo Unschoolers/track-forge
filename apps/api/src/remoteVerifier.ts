@@ -107,6 +107,8 @@ export class RemoteVerifier {
     this.circuit = new VerifierCircuit(now)
   }
 
+  requireConfigured(): void { this.config() }
+
   async verify(input: ReplayWorkerRequest): Promise<VerifiedProof> {
     return this.admission.run(() => this.circuit.run(async () => {
       try { return await exchange(input, this.config(), this.send) }

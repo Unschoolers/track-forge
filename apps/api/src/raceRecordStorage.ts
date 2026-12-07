@@ -3,6 +3,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import type { ApiConfig } from './config.js'
 import { cosmosTrackMetadata, cosmosGhostContent } from './trackStorage.js'
+import { TrackBackups } from './trackBackup.js'
 import { MAX_GHOST_BYTES, RankedRecords, type RankedRecord, type RankedRecordStore, type StoredRecord, type VerifiedRace } from './raceRecords.js'
 import { HttpError } from './http.js'
 import { TrackMarketplace, cosmosTrackMarketplace } from './trackMarketplace.js'
@@ -73,4 +74,16 @@ export async function commitPublicVerifiedRaceRecord(config: ApiConfig, race: Ve
   return rankedRecords(config).commitPublic(race, now, async () => {
     await requirePublicRaceRevision(config, race.userId, race.category.trackId, race.category.revision)
   }, configuredGhostSigner())
+}
+
+/** Exact owner-only private backup revision; never trust the caller's local ID
+ * or a client-supplied result. Shared publication authorization is separate. */
+export async function requireOwnedRaceRevision(config: ApiConfig, userId: string, trackId: string, revision: string) {
+  await requireAccountNotDeleting(config, userId)
+  const content = await new TrackBackups(cosmosTrackMetadata(config)).restore(userId, trackId, revision)
+  return { content }
+}
+export async function commitOwnedVerifiedRaceRecord(config: ApiConfig, race: VerifiedRace & { readonly proofHash: string }, now: number) {
+  if (!recordsEnabled()) throw new HttpError(503, 'Cloud service temporarily unavailable.')
+  return rankedRecords(config).commitOwnedVerified(race, now, () => requireAccountNotDeleting(config, race.userId), configuredGhostSigner())
 }

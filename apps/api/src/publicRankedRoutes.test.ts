@@ -4,6 +4,7 @@ import { getConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { HttpError } from './http.js'
 import { publicRankedRace } from './publicRankedRaceFactory.js'
+import { ownedTrackRace } from './ownedTrackRaceFactory.js'
 import { rankedSubmissionHandler } from './publicRankedRoutes.js'
 import { MAX_REPLAY_BYTES } from './replayContract.js'
 
@@ -11,6 +12,7 @@ vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 vi.mock('./publicRankedRaceFactory.js', () => ({ publicRankedRace: vi.fn() }))
+vi.mock('./ownedTrackRaceFactory.js', () => ({ ownedTrackRace: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
 const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
 const context = { error: vi.fn() } as unknown as InvocationContext
@@ -127,4 +129,17 @@ it('sheds excess ranked traffic before authentication and releases capacity on f
     await Promise.all([first, second])
   }
   expect((await first).status).toBe(200)
+})
+
+it('uses owned revision proof routes independently of the public ranked switch', async () => {
+  const { issue, submit } = enabled()
+  vi.stubEnv('TRACKFORGE_RANKED_ENABLED', 'false')
+  vi.mocked(ownedTrackRace).mockReturnValue({ issue, submit } as unknown as ReturnType<typeof ownedTrackRace>)
+  expect((await rankedSubmissionHandler('issue')(request(JSON.stringify(input)), context)).status).toBe(503)
+  expect((await rankedSubmissionHandler('issue', 'owned')(request(JSON.stringify(input)), context)).status).toBe(201)
+  expect((await rankedSubmissionHandler('submit', 'owned')(request(proof), context)).status).toBe(200)
+  expect(ownedTrackRace).toHaveBeenCalledTimes(2)
+  expect(publicRankedRace).not.toHaveBeenCalled()
+  expect(issue).toHaveBeenCalledExactlyOnceWith('111', trackId, revision, 'blue')
+  expect(submit).toHaveBeenCalledExactlyOnceWith('111', sessionId, proof)
 })
