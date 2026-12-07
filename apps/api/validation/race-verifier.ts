@@ -3,7 +3,7 @@ import { roadControlLength } from '@/domain/track/roadLength'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { EDITOR_LIMITS } from '@/domain/editor/editorGeometry'
 import { createRace } from '@/domain/race/raceFactory'
-import { recoverRacePlayer, stepRaceTick } from '@/domain/race/raceEngine'
+import { recoverRacePlayer, stepSoloReplayTick } from '@/domain/race/raceEngine'
 import { GhostRecording } from '@/application/race/ghostRecording'
 import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type ReplaySetup } from '../src/replayContract'
 
@@ -48,7 +48,7 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
         }
         const before = state.vehicles[0]
         const tick = state.tick + 1
-        const next = stepRaceTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
+        const next = stepSoloReplayTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
         state = next.state
         const player = state.vehicles[0]
         if (!player || !before) throw new Error('Missing replay player.')
