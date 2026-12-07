@@ -122,3 +122,15 @@ it('keeps solo weekly results separate and rejects AI categories or incomplete r
   expect(recordCupResult(next, [player])).toBe(next)
   expect(decodeCupSubmission({ ...run, rounds: [{ points: 6, timeMs: 1000 }, ...run!.rounds.slice(1)] })).toBeUndefined()
 })
+
+
+it('decodes only recognized public avatar artwork metadata without private identity', () => {
+  const row = { name: 'Racer', car: 'yellow', points: 30, timeMs: 90000, mine: true }
+  const valid = { ...row, avatar: { car: 'blue', rarity: 'Legendary', userId: 'private' } }
+  expect(decodeCupLeaderboard({ entries: [valid], personalBest: valid })?.entries[0]?.avatar)
+    .toEqual({ car: 'blue', rarity: 'Legendary' })
+  for (const avatar of [{ car: 'blue', rarity: 'unknown' }, { car: 'invalid', rarity: 'Legendary' }, 'https://example.com/image']) {
+    const invalid = { ...row, avatar }
+    expect(decodeCupLeaderboard({ entries: [invalid], personalBest: invalid })?.entries[0]).toEqual(row)
+  }
+})
