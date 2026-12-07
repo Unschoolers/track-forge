@@ -153,3 +153,22 @@ it('layers only an owned and equipped podium racer over the home artwork', () =>
   expect(render([], { blue: 'blue:podium-racer' }).querySelector('.home-racer-avatar')).toBeNull()
   expect(render(['blue:world-cup-racer'], { blue: 'blue:world-cup-racer' }).querySelector('.home-racer-avatar')).toBeNull()
 })
+
+it('offers direct placement only when a racer is equipped and edits the real home artwork', () => {
+  const placeRacer = vi.fn(() => true)
+  const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), placeRacer }
+  expect(createHomeScreen(state, actions).querySelector('[data-action="place-racer"]')).toBeNull()
+  const screen = createHomeScreen({ ...state, quests: {
+    ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:podium-racer'],
+    equippedOutfits: { blue: 'blue:podium-racer' },
+  } }, actions)
+  const image = screen.querySelector<HTMLImageElement>('.home-racer-avatar')
+  screen.querySelector<HTMLButtonElement>('[data-action="place-racer"]')?.click()
+  expect(screen.classList.contains('avatar-placement-active')).toBe(true)
+  expect(screen.querySelector('.tf-menu-media .home-racer-avatar')).toBe(image)
+  expect(screen.querySelectorAll('.home-racer-avatar')).toHaveLength(1)
+  screen.querySelector<HTMLButtonElement>('[data-action="avatar-smaller"]')?.click()
+  expect(placeRacer).not.toHaveBeenCalled()
+  screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')?.click()
+  expect(placeRacer).toHaveBeenCalledWith(expect.objectContaining({ scale: expect.closeTo(.65) }))
+})

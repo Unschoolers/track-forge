@@ -57,3 +57,16 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .avatar-placement-actions .tf-menu-action { text-shadow: none; }
 }
+
+/* Title shares menu tokens, but has no #app static menu ancestor. Paint remains
+   readable when the shared optical adapter is unavailable or disabled. */
+.title-screen :is(.avatar-place-trigger, .avatar-placement-actions .tf-menu-action):not([data-liquid-glass]) {
+  background: var(--tf-surface);
+  color: var(--tf-ink);
+  border-color: #8393a5;
+}
+.title-screen .avatar-placement-actions .tf-menu-action--primary:not([data-liquid-glass]) {
+  background: var(--tf-accent);
+  color: #20110a;
+}
+.title-screen.avatar-placement-active .title-racer-avatar { z-index: 1; }

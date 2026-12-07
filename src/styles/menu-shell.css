@@ -1,5 +1,5 @@
 /* Shared menu layout and material. Never apply optical effects to the live canvas. */
-.tf-menu {
+.tf-menu, .title-screen {
   --tf-ink: #f4f6f8;
   --tf-muted: #c1cad4;
   --tf-base: #0c1118;
@@ -11,6 +11,8 @@
   --tf-dock-inset: 6px;
   --tf-dock-radius: 2rem;
   --tf-motion: 160ms cubic-bezier(.2,.75,.3,1);
+}
+.tf-menu {
   position: relative;
   isolation: isolate;
   display: grid;

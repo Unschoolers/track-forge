@@ -111,7 +111,8 @@ export function attachAvatarPlacement(
   function preview(value: AvatarPlacement): void {
     draft = normalizeAvatarPlacement(value)
     applyAvatarPlacement(image, draft)
-    toggle.textContent = draft.hidden ? 'Show' : 'Hide'
+    const label = draft.hidden ? 'Show' : 'Hide'
+    if (toggleLabel.textContent !== label) toggleLabel.textContent = label
     toggle.setAttribute('aria-pressed', String(draft.hidden))
     smaller.disabled = draft.hidden
     larger.disabled = draft.hidden
@@ -124,6 +125,8 @@ export function attachAvatarPlacement(
   const done = createMenuAction('Done', 'avatar-done', finish, 'primary')
   const cancel = createMenuAction('Cancel', 'avatar-cancel', () => close())
   const toggle = createMenuAction('Hide', 'avatar-visibility', () => preview({ ...draft, hidden: !draft.hidden }))
+  const toggleLabel = element('span', '', 'Hide')
+  toggle.replaceChildren(toggleLabel)
   const reset = createMenuAction('Reset', 'avatar-reset', () => preview(DEFAULT_AVATAR_PLACEMENT))
   const smaller = createMenuAction('−', 'avatar-smaller', () => resize(-.05))
   smaller.setAttribute('aria-label', 'Make racer smaller')
@@ -150,8 +153,8 @@ export function attachAvatarPlacement(
     image.tabIndex = 0
     image.setAttribute('aria-label', 'Racer position. Arrow keys to move, plus or minus to resize.')
     preview(saved)
-    if (draft.hidden) toggle.focus()
-    else image.focus()
+    if (draft.hidden) toggle.focus({ preventScroll: true })
+    else image.focus({ preventScroll: true })
   }
   function close(): void {
     clearGestures()
