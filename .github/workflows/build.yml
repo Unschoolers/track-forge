@@ -344,9 +344,41 @@ jobs:
           REPORT_URL: ${{ steps.report.outputs.artifact-url }}
         run: printf '## AI lane checker\n\n[Download dot trails and JSON telemetry](%s).\n\nAutomatic checks fail for new errors or recoveries above fixture limits.\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
 
+  # Development browser tests consume source, not the built web artifact.
+  # Keep scope checks independent of the expensive frontend verification.
+  # Ordinary main pushes do not run this preflight or browser jobs.
+  browser-scope:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      mobile: ${{ steps.changes.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+      - name: Determine platform verification and release scope
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Multi-commit main pushes can exceed the shallow checkout. Retrieve
+          # the exact previous revision before deciding whether to publish.
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]] && ! git cat-file -e "$BASE_SHA^{commit}"; then
+            if [[ "$EVENT_NAME" == push ]]; then
+              git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            elif ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+              echo '::warning::PR base unavailable; policy will run all verification.'
+            fi
+          fi
+          node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"
+
   mobile-chromium:
-    needs: web-build
-    if: needs.web-build.outputs.mobile == 'true'
+    needs: browser-scope
+    if: needs.browser-scope.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -467,7 +499,7 @@ jobs:
           retention-days: 14
 
   sign-and-release:
-    needs: [web-build, android, windows]
+    needs: [web-build, android, windows, mobile-chromium, production-smoke, lanes]
     if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'
     environment: android-signing
     concurrency:
