@@ -1,0 +1,73 @@
+import { normalizeEditorSceneryChoice, type AppCommand, type AppSnapshot } from '@/application/appState'
+import type { EditorSession } from '@/application/editor/editorSession'
+import type { EditorCommand } from '@/domain/editor/editorState'
+import { isSharedTrack } from '@/domain/track/trackAccess'
+import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
+
+type EditState = Pick<AppSnapshot, 'editor' | 'editorUi' | 'currentTrack' | 'tracks'>
+type EditPatch = Partial<Pick<AppSnapshot, 'editor' | 'editorUi' | 'mode' | 'currentTrack' | 'tracks' | 'notice'>>
+
+/** Project a domain edit into application state without owning navigation or events. */
+export function projectEditorCommand(
+  state: EditState,
+  session: Pick<EditorSession, 'apply'>,
+  command: EditorCommand,
+): EditPatch | null {
+  const currentTrack = state.currentTrack
+  if (!currentTrack) return null
+  const result = session.apply(state.editor, currentTrack, command)
+  if ('rejection' in result) return { notice: result.rejection }
+  const { editor, track } = result
+  if (editor === state.editor) return null
+  const selection = state.editorUi.selectedScenery
+  const preservesScenerySelection = command.type === 'set-tree-season' || command.type === 'transform-scenery' || command.type === 'move-tree' || command.type === 'move-scenery-prop'
+  const editorUi = selection && !preservesScenerySelection && (editor.trees !== state.editor.trees || editor.scenery !== state.editor.scenery)
+    ? { ...state.editorUi, selectedScenery: null } : state.editorUi
+  if (!track) return { editor, editorUi }
+  return {
+    editorUi,
+    mode: 'editor',
+    currentTrack: track,
+    tracks: state.tracks.map(entry => entry.id === track.id ? track : entry),
+    editor,
+    notice: null,
+  }
+}
+
+type RotationCommand = Extract<AppCommand, { type: 'preview-scenery-rotation' }>
+type RotationState = Pick<AppSnapshot, 'mode' | 'overlay' | 'editorUi' | 'editor' | 'currentTrack' | 'sceneryRotationPreview'>
+type RotationPatch = Pick<AppSnapshot, 'sceneryRotationPreview'>
+
+/** Preview updates never touch the draft, history or persistence. */
+export function projectSceneryRotation(state: RotationState, command: RotationCommand): RotationPatch | null {
+  const { target, rotation } = command
+  const { selectedScenery, tool } = state.editorUi
+  if (state.mode !== 'editor' || state.overlay.type !== 'none' || tool !== 'tree' ||
+      isSharedTrack(state.currentTrack) || selectedScenery?.type !== target.type || selectedScenery.index !== target.index) return null
+  const item = target.type === 'tree' ? state.editor.trees[target.index] : state.editor.scenery[target.index]
+  if (!item || (rotation !== null && !normalizeSceneryTransform({ rotation }))) return null
+  if ((state.sceneryRotationPreview?.rotation ?? null) === rotation) return null
+  return { sceneryRotationPreview: rotation === null ? null : { target, rotation } }
+}
+
+/** Normalize editor presentation across mode and track transitions. */
+export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSnapshot): AppSnapshot {
+  if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
+  let editorUi = state.editorUi
+  const readOnly = state.mode === 'editor' && isSharedTrack(state.currentTrack)
+  const leavingPreview = previous.mode === 'editor' && isSharedTrack(previous.currentTrack) && !readOnly
+  if (readOnly && editorUi.tool !== 'pan') {
+    editorUi = { ...editorUi, tool: 'pan' }
+  } else if ((leavingPreview && editorUi.tool === 'pan') ||
+    (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
+    editorUi = { ...editorUi, tool: 'draw' }
+  }
+  if (editorUi.selectedScenery && (state.mode !== 'editor' || editorUi.tool !== 'tree' || readOnly ||
+    state.currentTrack?.id !== previous.currentTrack?.id || state.editor.environmentId !== previous.editor.environmentId)) {
+    editorUi = { ...editorUi, selectedScenery: null }
+  }
+  if (editorUi.sceneryChoice !== undefined) {
+    editorUi = { ...editorUi, sceneryChoice: normalizeEditorSceneryChoice(editorUi.sceneryChoice, state.editor.environmentId) }
+  }
+  return editorUi === state.editorUi ? state : { ...state, editorUi }
+}
