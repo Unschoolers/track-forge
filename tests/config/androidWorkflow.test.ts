@@ -160,7 +160,8 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).not.toContain('\n  ai-matrix:\n')
   expect(verifyJob).toContain('npm run verify:feature-lab -- "$BASE_SHA"')
   expect(verifyJob).toContain('node --test scripts/verify-feature-lab.test.mjs')
-  expect(verifyJob).toContain('run: npm run test:feature-lab')
+  // The complete fast suite already includes every Feature Lab component test.
+  expect(verifyJob).not.toContain('run: npm run test:feature-lab')
   expect(verifyJob).toContain('run: npm run build:admin')
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
