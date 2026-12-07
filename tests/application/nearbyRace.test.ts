@@ -9,6 +9,17 @@ import { gridPositionsForPlayer } from '@/domain/race/startGrid'
 import { nearbyCar as makeCar, nearbyPath as path, nearbyTrack as track, nearbyTestSigner } from '../fixtures/nearbyRace'
 import { NearbyNetwork } from '../fixtures/nearbyNetwork'
 
+async function hostRaceRoom(host: NearbyRace): Promise<void> {
+  host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
+  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+}
+
+async function joinRaceRoom(guest: NearbyRace): Promise<void> {
+  guest.scan('red')
+  await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
+  guest.connect('host')
+}
+
 async function readyEveryone(host: NearbyRace, guests: readonly NearbyRace[]): Promise<void> {
   host.start()
   await vi.waitFor(() => {
@@ -20,11 +31,8 @@ async function readyEveryone(host: NearbyRace, guests: readonly NearbyRace[]): P
 }
 
 async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<void> {
-  host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-  await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-  guest.scan('red')
-  await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-  guest.connect('host')
+  await hostRaceRoom(host)
+  await joinRaceRoom(guest)
   await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
   await readyEveryone(host, [guest])
   await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
@@ -48,12 +56,9 @@ describe('Nearby Arcade', () => {
     const [host, a, b, c] = devices
     assert(host && a && b && c)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (const guest of [a, b, c]) {
-        guest.scan('red')
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await joinRaceRoom(guest)
         await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       }
       await vi.waitFor(() => expect(host.snapshot().players).toBe(4), { interval: 5 })
@@ -120,12 +125,9 @@ describe('Nearby Arcade', () => {
     const first = new NearbyRace(network.endpoint('guest-a'), () => true)
     const second = new NearbyRace(network.endpoint('guest-b'), () => true)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (const guest of [first, second]) {
-        guest.scan('red')
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await joinRaceRoom(guest)
         await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       }
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
@@ -166,12 +168,9 @@ describe('Nearby Arcade', () => {
     const first = new NearbyRace(network.endpoint('guest-a'), () => true)
     const second = new NearbyRace(network.endpoint('guest-b'), () => true)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (const guest of [first, second]) {
-        guest.scan('red')
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await joinRaceRoom(guest)
         await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       }
       await vi.waitFor(() => expect(host.snapshot().players).toBe(3), { interval: 5 })
@@ -221,11 +220,8 @@ describe('Nearby Arcade', () => {
     const countdown = vi.fn()
     guest.onCountdown(countdown)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       await readyEveryone(host, [guest])
       await vi.waitFor(() => {
@@ -282,11 +278,8 @@ describe('Nearby Arcade', () => {
     const started = vi.fn()
     host.onStart(started)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -340,8 +333,7 @@ describe('Nearby Arcade', () => {
     const started = vi.fn()
     host.onStart(started)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (const device of [guest, leaver]) {
         device.scan('red')
         await vi.waitFor(() => expect(device.snapshot().rooms).toHaveLength(1), { interval: 5 })
@@ -382,11 +374,8 @@ describe('Nearby Arcade', () => {
     const host = new NearbyRace(network.endpoint('host'), () => true)
     const guest = new NearbyRace(network.endpoint('guest'), () => true)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -435,8 +424,7 @@ describe('Nearby Arcade', () => {
     const started = vi.fn()
     host.onStart(started)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (const device of [guest, leaver]) {
         device.scan('red')
         await vi.waitFor(() => expect(device.snapshot().rooms).toHaveLength(1), { interval: 5 })
@@ -472,11 +460,8 @@ describe('Nearby Arcade', () => {
     const host = new NearbyRace(network.endpoint('host'), () => true)
     const guest = new NearbyRace(network.endpoint('guest'), () => true)
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('idle'), { interval: 5, timeout: 2000 })
@@ -497,11 +482,8 @@ describe('Nearby Arcade', () => {
     host.onStart(start => hostStarts.push(start))
     guest.onStart(start => guestStarts.push(start))
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await hostRaceRoom(host)
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().canStart).toBe(true), { interval: 5 })
       host.start()
       await vi.waitFor(() => expect(guest.snapshot().lobbyPlayers).toHaveLength(2), { interval: 5 })
@@ -583,9 +565,7 @@ describe('Nearby Arcade', () => {
       expect(host.setLighting('night')).toBe(true)
       expect(host.snapshot().lighting).toBe('night')
       expect(first.lighting).toBe('day')
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       expect(guest.setLighting('day')).toBe(false)
       expect(guest.setLaps(1)).toBe(false)
@@ -626,8 +606,7 @@ describe('Nearby Arcade', () => {
     const car = ['blue', 'red', 'green', 'yellow'] as const
     devices.forEach((device, index) => { device.onStart(start => { starts.set(index, start) }) })
     try {
-      host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-      await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
+      await hostRaceRoom(host)
       for (let index = 1; index < devices.length; index++) {
         const guest = devices[index]!
         guest.scan(car[index % car.length]!)
@@ -894,11 +873,8 @@ describe('Nearby Arcade', () => {
       host.onStart(startHost)
       guest.onStart(startGuest)
       try {
-        host.host({ track, laps: 2, lighting: 'day', car: 'blue' })
-        await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-        guest.scan('red')
-        await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-        guest.connect('host')
+        await hostRaceRoom(host)
+        await joinRaceRoom(guest)
         await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
         host.start()
         const rejectingDevice = legacy === 'host' ? guest : host
@@ -1090,9 +1066,7 @@ describe('Nearby track sharing and rematches', () => {
       host.hostCup([track, nextTrack], 'blue', 2)
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
       expect(host.snapshot().cup).toMatchObject({ index: 0, total: 2, nextTrack: 'Final track' })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       await readyEveryone(host, [guest])
       await vi.waitFor(() => expect(guestStarts).toHaveLength(1), { interval: 5 })
@@ -1156,9 +1130,7 @@ describe('Nearby track sharing and rematches', () => {
     try {
       host.host({ track, car: 'blue', laps: 2, lighting: 'day' })
       await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
       await readyEveryone(host, [guest])
       await vi.waitFor(() => expect(guestStarts).toHaveLength(1), { interval: 5 })
@@ -1256,9 +1228,7 @@ it('keeps broadcasting guest poses after the host finishes and stops when all ra
     host.host({ track, laps: 1, lighting: 'day', car: 'blue' })
     await vi.waitFor(() => expect(host.snapshot().phase).toBe('hosting'), { interval: 5 })
     for (const [index, guest] of [first, second].entries()) {
-      guest.scan('red')
-      await vi.waitFor(() => expect(guest.snapshot().rooms).toHaveLength(1), { interval: 5 })
-      guest.connect('host')
+      await joinRaceRoom(guest)
       await vi.waitFor(() => expect(host.snapshot().players).toBe(index + 2), { interval: 5 })
     }
     await readyEveryone(host, [first, second])
