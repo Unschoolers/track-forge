@@ -126,21 +126,24 @@ export class RaceFrameDiagnostics {
     this.bitmapWork.push({ ...sample, afterFrame: this.count })
   }
 
-  report(runId: number | undefined) {
+  report(runId: number | undefined, sampleLimit = MAX_FRAME_SAMPLES) {
     if (this.runId === undefined || this.runId !== runId) return null
+    const stride = Math.max(1, Math.ceil(this.frames.length / sampleLimit))
+    const indices = Array.from({ length: Math.ceil(this.frames.length / stride) }, (_, i) => i * stride)
     return {
       version: 1,
+      sampleStride: stride,
       units: 'milliseconds',
       runStartedAtMs: this.runStart,
       columns: ['simulationTick', 'frameInterval', 'raceUpdate', 'simulation', 'renderSubmission'],
       frameCount: this.count,
       droppedFrames: this.dropped,
       // Keep an exported report stable even if a rematch resets the recorder.
-      frames: this.frames.slice(),
-      bitmapWork: this.bitmapWork.slice(),
+      frames: indices.map(index => this.frames[index]),
+      bitmapWork: this.bitmapWork.filter((_, index) => index % stride === 0),
       droppedBitmapWork: this.droppedBitmapWork,
       presentationColumns: PRESENTATION_COLUMNS,
-      presentationFrames: Array.from({ length: this.frames.length }, (_, index) => {
+      presentationFrames: indices.map(index => {
         const offset = index * PRESENTATION_COLUMNS.length
         return this.presentationValid[index] ? Array.from(this.presentationFrames.subarray(offset, offset + PRESENTATION_COLUMNS.length)) : null
       }),
