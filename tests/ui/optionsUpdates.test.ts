@@ -408,3 +408,42 @@ it('keeps debug card previews and manual track backups out of Profile even for a
   expect(backup).not.toHaveBeenCalled()
   expect(list).not.toHaveBeenCalled()
 })
+
+it('keeps the Options shell stable, restores tab scroll and exposes race settings only outside a race', () => {
+  native.current.mockReset().mockResolvedValue({ state: 'none' })
+  const preferences = { car: 'blue' as const, difficulty: 'normal' as const,
+    audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true }
+  const actions = { close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn() }
+  const render = (returnTo: 'home' | 'race') => createOptionsModal({
+    overlay: { type: 'options', returnTo }, preferences,
+  } as AppSnapshot, actions)
+  const root = render('home')
+  document.body.replaceChildren(root)
+  const body = root.querySelector<HTMLElement>('.modal-body')
+  const card = root.querySelector('.modal-card')
+  const footer = root.querySelector('.modal-footer')
+  if (!body || !card || !footer) throw new Error('Missing Options shell')
+  const tab = (name: string) => root.querySelector<HTMLButtonElement>(`[data-action="options-tab-${name}"]`)?.click()
+  tab('race')
+  root.querySelector<HTMLButtonElement>('[data-action="difficulty-hard"]')?.click()
+  expect(actions.preferences).toHaveBeenCalledWith({ ...preferences, difficulty: 'hard' })
+  tab('audio')
+  body.scrollTop = 123
+  tab('display')
+  expect(body.scrollTop).toBe(0)
+  expect(root.querySelector('#options-panel-display')?.textContent).toContain('Haptics')
+  expect(root.querySelector('#options-panel-audio')?.textContent).not.toContain('Haptics')
+  body.scrollTop = 48
+  tab('audio')
+  expect(body.scrollTop).toBe(123)
+  tab('display')
+  expect(body.scrollTop).toBe(48)
+  expect(root.querySelector('.modal-card')).toBe(card)
+  expect(root.querySelector('.modal-body')).toBe(body)
+  expect(root.querySelector('.modal-footer')).toBe(footer)
+  const paused = render('race')
+  expect(paused.querySelector('[data-action="options-tab-race"], [data-action="difficulty-hard"], [data-action="laps-increase"], [data-action="lighting-toggle"]')).toBeNull()
+  expect(paused.querySelector('input[aria-label="Music"]')).not.toBeNull()
+  expect(paused.querySelector('input[aria-label="Sound Effects"]')).not.toBeNull()
+  expect(paused.querySelector('[data-action="pedalMode-manual"]')).not.toBeNull()
+})
