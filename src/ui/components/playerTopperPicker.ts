@@ -56,7 +56,7 @@ export function createTopperSelector(
   colors.setAttribute('role', 'group')
   colors.setAttribute('aria-label', 'Topper color')
   for (const color of Object.keys(TOPPER_COLORS) as TopperColor[]) {
-    const choice = button(color[0]!.toUpperCase() + color.slice(1), `${actionPrefix}-topper-color-${color}`,
+    const choice = button(`${color.charAt(0).toUpperCase()}${color.slice(1)}`, `${actionPrefix}-topper-color-${color}`,
       () => change({ ...identity, color }), `setup-choice topper-choice topper-color-choice${color === identity.color ? ' active' : ''}`)
     choice.style.setProperty('--topper-choice-color', '#' + TOPPER_COLORS[color].toString(16).padStart(6, '0'))
     choice.setAttribute('aria-label', `${color} topper color`)

@@ -27,6 +27,12 @@ export function selectNearbyConnection(android?: NearbyTransport, lan?: NearbyTr
   let listener: ((event: NearbyEvent) => void) | undefined
   let unsubscribe: (() => void) | undefined
 
+  function selectedAdapter(): NearbyTransport {
+    const adapter = adapters.get(mode)
+    if (!adapter) throw new Error(`Unavailable Nearby connection mode: ${mode}`)
+    return adapter
+  }
+
   function attach() {
     unsubscribe?.()
     const selectedMode = mode
@@ -47,30 +53,30 @@ export function selectNearbyConnection(android?: NearbyTransport, lan?: NearbyTr
     },
     async host(name) {
       running = true
-      try { await adapters.get(mode)!.host(name) }
+      try { await selectedAdapter().host(name) }
       catch (error) { running = false; throw error }
     },
     async scan() {
       running = true
-      try { await adapters.get(mode)!.scan() }
+      try { await selectedAdapter().scan() }
       catch (error) { running = false; throw error }
     },
-    connect: id => adapters.get(mode)!.connect(id),
+    connect: id => selectedAdapter().connect(id),
     connectDirect: ip => {
       const adapter = adapters.get(mode)
       if (!adapter?.connectDirect) return Promise.reject(new Error('Direct IP is available only on local Wi-Fi.'))
       return adapter.connectDirect(ip)
     },
     hostAddress: () => adapters.get(mode)?.hostAddress?.() ?? null,
-    respond: (id, accepted) => adapters.get(mode)!.respond(id, accepted),
-    lock: () => adapters.get(mode)!.lock(),
-    send: (ids, bytes) => adapters.get(mode)!.send(ids, bytes),
+    respond: (id, accepted) => selectedAdapter().respond(id, accepted),
+    lock: () => selectedAdapter().lock(),
+    send: (ids, bytes) => selectedAdapter().send(ids, bytes),
     async stop() {
-      try { await adapters.get(mode)!.stop() }
+      try { await selectedAdapter().stop() }
       finally { running = false }
     },
-    diagnostics: () => adapters.get(mode)!.diagnostics?.() ?? Promise.resolve({ status: 'unavailable' }),
-    deliveryQuality: () => adapters.get(mode)!.deliveryQuality?.() ?? Promise.resolve({ status: 'unavailable' }),
+    diagnostics: () => selectedAdapter().diagnostics?.() ?? Promise.resolve({ status: 'unavailable' }),
+    deliveryQuality: () => selectedAdapter().deliveryQuality?.() ?? Promise.resolve({ status: 'unavailable' }),
   }
 
   const choices: readonly NearbyConnectionChoice[] = [

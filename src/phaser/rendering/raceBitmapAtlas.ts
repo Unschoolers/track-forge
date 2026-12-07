@@ -114,15 +114,18 @@ class AtlasLayer {
   constructor(private readonly scene: Phaser.Scene, private readonly depth: number) {}
 
   render(bounds: WorldBounds): void {
-    const grid = [bounds.left, bounds.top, bounds.right, bounds.bottom].map(v => Math.floor(v / GROUND_TILE_SIZE))
-    const signature = grid.join(':')
+    const left = Math.floor(bounds.left / GROUND_TILE_SIZE)
+    const top = Math.floor(bounds.top / GROUND_TILE_SIZE)
+    const right = Math.floor(bounds.right / GROUND_TILE_SIZE)
+    const bottom = Math.floor(bounds.bottom / GROUND_TILE_SIZE)
+    const signature = `${left}:${top}:${right}:${bottom}`
     if (this.signature === signature) return
     const tiles = visibleGroundTiles(bounds, 768)
     const frames = tiles.length ? tiles.flatMap(tile => {
       const frame = this.frames.get(tileKey(tile))
       return frame ? [frame] : []
     }) : Array.from(this.frames.values()).filter(({ tile }) =>
-      tile.x >= grid[0]! && tile.x <= grid[2]! && tile.y >= grid[1]! && tile.y <= grid[3]!)
+      tile.x >= left && tile.x <= right && tile.y >= top && tile.y <= bottom)
     groupRaceAtlasFrames(frames).forEach(({ tile, texture, frame }, i) => {
       let image = this.images[i]
       if (!image) {
@@ -271,9 +274,15 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
   const job = atlasJob(scene.textures, geometry, night, environment, snow)
   for (const _progress of prepareRaceAtlas(scene.textures, geometry, night, environment, snow)) { /* finish pending work */ }
   if (!job.available) return undefined
-  job.users++
   const layers = RACE_ATLAS_DEPTHS.map(depth => new AtlasLayer(scene, depth))
-  for (const frame of job.frames) layers[frame.layer]!.frames.set(tileKey(frame.tile), frame)
+  const bridgeLayer = layers[4]
+  if (!bridgeLayer) throw new Error('Missing race atlas bridge layer.')
+  for (const frame of job.frames) {
+    const layer = layers[frame.layer]
+    if (!layer) throw new Error(`Invalid race atlas layer: ${frame.layer}`)
+    layer.frames.set(tileKey(frame.tile), frame)
+  }
+  job.users++
   let destroyed = false
   const destroy = () => {
     if (destroyed) return
@@ -293,7 +302,7 @@ export function createRaceBitmapAtlas(scene: Phaser.Scene, geometry: TrackGeomet
     // to the deck group even though their rendering depth is independent.
     coverage: () => {
       const counts = layers.slice(0, 4).flatMap(layer => layer.coverage())
-      layers[4]!.coverage().forEach((value, i) => { counts[9 + i] = (counts[9 + i] ?? 0) + value })
+      bridgeLayer.coverage().forEach((value, i) => { counts[9 + i] = (counts[9 + i] ?? 0) + value })
       return counts
     },
     destroy,

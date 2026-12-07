@@ -31,7 +31,7 @@ export function weeklyCup(week: number) {
   const index = ((week - WEEKLY_CUP_START) / 7) % WEEKLY_TRACKS.length
   const event = weeklyCalendar.eventAt(week)
   const trackIds: string[] = event ? [...event.trackIds]
-    : Array.from({ length: 3 }, (_, offset) => WEEKLY_TRACKS[(index + offset) % WEEKLY_TRACKS.length]!)
+    : [...WEEKLY_TRACKS.slice(index), ...WEEKLY_TRACKS.slice(0, index)].slice(0, 3)
   const car = weeklyCalendar.featuredCar(week)
   return { week, trackIds, car, special: event?.kind === 'special' ? event.id : null,
     title: event?.title ?? 'Weekly World Cup', extraReward: event?.extraReward,

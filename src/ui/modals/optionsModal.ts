@@ -475,8 +475,9 @@ export function createOptionsModal(
     const instructions = element('p', 'modal-subtitle',
       'Portable update: download the new EXE in your browser, close TrackForge, then replace the old file. No installer is required; your saved tracks stay in your Windows profile.')
     const notesButton = createReleaseNotesButton(() => {
-      if (!notesTarget) return
-      openReleaseNotesView(frame.overlay, () => provider.changesSince(notesTarget!))
+      const target = notesTarget
+      if (!target) return
+      openReleaseNotesView(frame.overlay, () => provider.changesSince(target))
     })
     let notesTarget: string | null = null
     notesButton.hidden = true
@@ -550,12 +551,13 @@ export function createOptionsModal(
   }
   for (const tab of available) {
     const choice = button('', `options-tab-${tab}`, () => selectTab(tab), 'setup-choice')
-    choice.append(optionsTabIcon(tab), element('span', 'options-tab-label', tab[0]!.toUpperCase() + tab.slice(1)))
+    choice.append(optionsTabIcon(tab), element('span', 'options-tab-label', `${tab.charAt(0).toUpperCase()}${tab.slice(1)}`))
     choice.setAttribute('aria-label', tab === 'display' ? 'Display and feedback' : tab)
     choice.setAttribute('role', 'tab')
     choice.setAttribute('aria-controls', `options-panel-${tab}`)
     choice.id = `options-tab-${tab}`
-    const panel = tabSections.get(tab)!
+    const panel = tabSections.get(tab)
+    if (!panel) throw new Error(`Missing Options tab panel: ${tab}`)
     panel.id = `options-panel-${tab}`
     panel.setAttribute('role', 'tabpanel')
     panel.setAttribute('aria-labelledby', choice.id)

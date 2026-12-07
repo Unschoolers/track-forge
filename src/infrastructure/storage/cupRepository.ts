@@ -21,10 +21,11 @@ function migratedLineup(value: unknown): readonly string[] {
     : retained
 }
 function validStoredSoloCup(cup: CircuitCup): boolean {
+  const week = cup.weeklyId
   return (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
     (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
     (cup.leaderGhost === undefined || (cup.solo === true && cup.weeklyId !== undefined && (cup.leaderGhost === null || Boolean(decodeWeeklyLeaderGhost(cup.leaderGhost, cup.weeklyId))))) &&
-    (cup.roundGhosts === undefined || (cup.solo === true && cup.weeklyId !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, cup.weeklyId!, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs)))))
+    (cup.roundGhosts === undefined || (cup.solo === true && week !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, week, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs)))))
 }
 
 function validCup(value: unknown): value is CircuitCup {

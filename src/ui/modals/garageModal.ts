@@ -422,7 +422,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       function appendOtherOutfits(): void {
       for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && !groups.has(id))) {
         const equipped = current === outfitId
-        const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]!
+        const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]
+        if (label === undefined) throw new Error(`Invalid outfit ID: ${outfitId}`)
         const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
         action.disabled = equipped || !actions.outfit || Boolean(paintSnapshot?.readOnly)
         action.setAttribute('aria-pressed', String(equipped))

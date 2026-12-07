@@ -33,13 +33,14 @@ function cloneGhostRun(run: GhostRun): GhostRun {
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
+  const duration = run.time
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
   if (run.playerTuning !== undefined) {
     try { createPlayerTuning(run.playerTuning) }
     catch { return false } // Do not reinterpret malformed tuning as factory physics.
   }
   return (
     ['blue', 'red', 'green', 'yellow'].includes(run.car ?? '') &&
-    Number.isFinite(run.time) && (run.time ?? 0) > 0 &&
     Array.isArray(run.frames) && run.frames.length >= 2 &&
     run.frames.length <= MAX_GHOST_FRAMES &&
     run.frames[0]?.t === 0 && run.frames.at(-1)?.t === run.time &&
@@ -49,7 +50,7 @@ function validRun(value: unknown): value is GhostRun {
         (index === 0 || time >= splits[index - 1])))) &&
     run.frames.every((frame, index, frames) =>
       frame && [frame.t, frame.x, frame.y, frame.angle, frame.z].every(Number.isFinite) &&
-      frame.t >= 0 && frame.t <= run.time! &&
+      frame.t >= 0 && frame.t <= duration &&
       (index === 0 || frame.t > frames[index - 1].t) &&
       (frame.cut === undefined || typeof frame.cut === 'boolean') &&
       (frame.structureRunId === null || typeof frame.structureRunId === 'string'))
