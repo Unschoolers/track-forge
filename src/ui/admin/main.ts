@@ -261,8 +261,9 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
       const track = decoded.track
       target.append(element('h3', '', track.name), createTrackPreview(new TrackGeometryService().get(track).path, track.points[0], track.environmentId),
         element('p', 'admin-muted', track.creator?.name ?? 'Unknown author'))
+      const content = data.content
       const download = button('Save track for in-game review', 'admin-download', () => {
-        const url = URL.createObjectURL(new Blob([data.content!], { type: 'application/json' }))
+        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
         const link = element('a')
         link.href = url
         link.download = 'moderation-track.trackforge'

@@ -330,7 +330,9 @@ export class CloudProgressClient implements CloudProgressPort {
       if (owner && this.credentialRequest.owner === owner) return this.credentialRequest.promise
       return Promise.reject(new Error('A Google credential request is already in progress.'))
     }
-    const promise = owner ? this.identity.requestAutomaticCredential!() : this.identity.requestCredential()
+    if (owner && !this.identity.requestAutomaticCredential) return Promise.reject(new Error('Automatic Google sign-in is unavailable.'))
+    const promise = owner && this.identity.requestAutomaticCredential
+      ? this.identity.requestAutomaticCredential() : this.identity.requestCredential()
     const pending = owner ? { owner, promise } : { promise }
     this.credentialRequest = pending
     void promise.then(() => {

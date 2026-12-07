@@ -42,7 +42,7 @@ export function attachWeeklyCupHeroRank(modal: HTMLElement, cloud: CloudProgress
       try {
         const result = cloud.cupRank
           ? await cloud.cupRank(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
-          : await cloud.cupLeaderboard!(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
+          : await cloud.cupLeaderboard?.(SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, controller.signal, week)
         if (controller.signal.aborted) return
         if (cloud.snapshot()?.userId !== owner ||
             (ownerEpoch !== undefined && cloud.accountEpoch?.() !== ownerEpoch) || cloud.requiresReconnect?.()) {
@@ -160,7 +160,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
     }
   }
   async function showBlocked() {
-    const list = await cloud!.listBlockedCreators!()
+    if (!cloud?.listBlockedCreators) throw new Error('Blocked racers are unavailable.')
+    const list = await cloud.listBlockedCreators()
     if (!currentAccount()) return
     communitySafety.append(safetyPanel)
     safetyPanel.dataset.view = 'blocked'
@@ -171,7 +172,8 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       const actions = element('div', 'cup-track-actions')
       actions.append(element('bdi', '', racer.name), button('Unblock', 'cup-unblock-racer', () => {
         void runSafety(async () => {
-          await cloud!.unblockPublicCreator!(racer.key)
+          if (!cloud?.unblockPublicCreator) throw new Error('Unblocking racers is unavailable.')
+          await cloud.unblockPublicCreator(racer.key)
           if (!currentAccount()) return
           await request()
           await showBlocked()

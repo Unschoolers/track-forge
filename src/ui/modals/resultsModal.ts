@@ -472,7 +472,8 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
   const player = standings.find(driver => driver.id === 'player')
   const stats = element('div', 'cup-final-stats')
   const points = element('div')
-  points.append(element('small', '', 'Total points'), element('strong', '', String(player?.points ?? 0)))
+  const pointsLabel = element('small', '', 'Total points')
+  points.append(pointsLabel, element('strong', '', String(player?.points ?? 0)))
   const time = element('div')
   const times = cup.rounds.map(round => round.find(driver => driver.id === 'player')?.finishTimeMs)
   time.append(element('small', '', 'Total time'), element('strong', '', times.every(value => value !== undefined) && times.length
@@ -482,7 +483,7 @@ function appendChampionshipSummary(frame: ModalFrame, cup: CircuitCup, playerNam
     const score = element('div', 'cup-performance-score')
     score.append(element('small', '', 'Cup Score'), element('strong', '', cupPerformanceScore(cupScore(run).timeMs).toLocaleString('en-US')))
     stats.append(score, time)
-    points.querySelector('small')!.textContent = 'Local placement points'
+    pointsLabel.textContent = 'Local placement points'
     points.classList.add('cup-local-points')
     stats.append(points)
     frame.body.append(stats)

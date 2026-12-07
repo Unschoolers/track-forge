@@ -67,8 +67,8 @@ export function encodeProgress(slot: number, sequence: number, progress: number,
 
 export function decodeProgress(bytes: Uint8Array): ProgressPacket | null {
   if (bytes.length !== PROGRESS_BYTES || bytes[0] !== Packet.Progress) return null
-  const header = bytes[1]!
-  if (header & 0x80) return null
+  const header = bytes[1]
+  if (header === undefined || header & 0x80) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const progress = view.getFloat32(4, true)
   if (!Number.isFinite(progress) || Math.abs(progress) > 10_000_000) return null
@@ -301,11 +301,14 @@ export class RemoteGhost {
   pose(now: number): GhostPose | null {
     const target = this.presentationTarget(now)
     if (target === null) return null
+    const first = this.frames[0]
+    const last = this.frames.at(-1)
+    if (!first || !last) return null
     const previousTime = this.lastPresentationTime
     const dt = now - this.lastPresentationAt
     // Before the first buffered sample, wait for history instead of predicting
     // from a single stationary packet. This is startup, not a playback stall.
-    if (Number.isFinite(previousTime) || now - this.interpolationDelayMs >= this.frames[0]!.t) {
+    if (Number.isFinite(previousTime) || now - this.interpolationDelayMs >= first.t) {
       this.lastPresentationTime = target
       this.lastPresentationAt = Math.max(now, this.lastPresentationAt)
       if (Number.isFinite(dt) && dt > 0 && dt <= 500) {
@@ -315,7 +318,6 @@ export class RemoteGhost {
         this.metrics.minDelayMs = Math.min(this.metrics.minDelayMs, delay)
         this.metrics.maxDelayMs = Math.max(this.metrics.maxDelayMs, delay)
         if (target <= previousTime) this.metrics.clockHeldMs += dt
-        const last = this.frames.at(-1)!
         if (target > last.t) {
           this.metrics.predictionMs += dt
           const previous = this.frames.at(-2)

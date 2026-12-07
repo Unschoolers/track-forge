@@ -109,7 +109,8 @@ export function validLanIp(ip: string): boolean {
   const fields = ip.split('.')
   if (fields.length !== 4 || fields.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)) return false
   const [first, second] = fields.map(Number)
-  return first === 10 || (first === 172 && second! >= 16 && second! <= 31) ||
+  if (first === undefined || second === undefined) return false
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
     (first === 192 && second === 168) || (first === 169 && second === 254)
 }
 
@@ -310,13 +311,14 @@ export class NearbyRace {
   hostCup(tracks: readonly Track[], car: CarId, laps: number): void {
     if (this.phase !== 'idle' || !isRaceLapCount(laps) || tracks.length < 1 || tracks.length > 12 ||
         !tracks.every(track => this.validateTrack(track))) return
+    const first = tracks[0]
+    if (!first) return
     this.cupTracks = [...tracks]
     this.cupTotal = tracks.length
     this.cupLaps = laps
     this.cupIndex = 0
     this.scoredCupIndex = -1
     this.cupPoints.clear()
-    const first = tracks[0]!
     this.openHost({ track: first, car, lighting: first.lighting,
       laps: first.routeKind === 'point-to-point' ? 1 : laps }, 'race')
   }
@@ -401,7 +403,10 @@ export class NearbyRace {
     this.error = null
     this.setPhase('connecting')
     this.armTimeout('Could not connect to this LAN address. Check the host IP and firewall.')
-    this.perform('connect-direct', () => this.transport.connectDirect!(ip), this.generation)
+    this.perform('connect-direct', () => {
+      if (!this.transport.connectDirect) throw new Error('Direct LAN connection is unavailable.')
+      return this.transport.connectDirect(ip)
+    }, this.generation)
   }
 
   /** The host can select the next circuit without releasing any peer connection. */
@@ -1141,7 +1146,11 @@ export class NearbyRace {
     const shuffled = randomGridPositions(occupied.length, () =>
       (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32)
     const positions: (number | null)[] = Array(MAX_PLAYERS).fill(null)
-    occupied.forEach((slot, index) => { positions[slot] = shuffled[index]! })
+    occupied.forEach((slot, index) => {
+      const position = shuffled[index]
+      if (position === undefined) throw new Error('Missing shuffled Nearby grid position.')
+      positions[slot] = position
+    })
     this.stage(this.course, cars, identities, positions, names, paints, skins, neonColors)
     this.sendControl([...this.guests.keys()], { type: 'lineup', cars, identities, positions, round: this.round, paints, skins, neonColors,
       ...(names.some(name => name !== null) ? { names } : {}) })
