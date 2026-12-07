@@ -74,3 +74,25 @@ describe('race frame diagnostics', () => {
     expect(recorder.report(2)).toMatchObject({ frameCount: 0, frames: [], bitmapWork: [] })
   })
 })
+
+
+it('bounds archived samples without changing the full live report', () => {
+  let now = 100
+  const recorder = new RaceFrameDiagnostics(() => now)
+  for (let i = 0; i <= 10; i++) {
+    recorder.beginUpdate(1)
+    recorder.beginSimulation()
+    recorder.endSimulation()
+    recorder.endUpdate()
+    recorder.beginRender()
+    recorder.afterRender(now, i, true)
+    now += 16
+  }
+  const archived = recorder.report(1, 3)
+  expect(archived).toMatchObject({ frameCount: 10, sampleStride: 4 })
+  expect(archived?.frames.map(row => row?.[0])).toEqual([1, 5, 9])
+  expect(archived?.presentationFrames).toHaveLength(3)
+  expect(recorder.report(1)?.frames).toHaveLength(10)
+  recorder.beginUpdate(2)
+  expect(archived?.frames).toHaveLength(3)
+})

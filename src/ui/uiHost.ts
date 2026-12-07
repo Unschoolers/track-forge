@@ -283,7 +283,7 @@ export class DomUiHost implements UiHost {
       console.error('Could not estimate browser storage.', error)
       storage = { status: 'failed' }
     }
-    const report = { capturedAt, ...network, performance, storage }
+    const report = { capturedAt, ...network, performance: network.performance ?? performance, storage }
     const timestamp = capturedAt.replace(/[:.]/g, '-')
     return saveJsonFile({ filename: `trackforge-nearby-${timestamp}.json`, content: JSON.stringify(report, null, 2) })
   }
