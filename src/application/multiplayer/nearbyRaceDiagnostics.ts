@@ -113,7 +113,7 @@ export class NearbyRaceDiagnostics {
 
   report(counters: DiagnosticCounters): Record<string, unknown> {
     const context = this.context()
-    const archived = context.phase !== 'racing' ? this.completedRounds.at(-1) : undefined
+    const archived = context.phase !== 'racing' || this.archivedRound === context.round ? this.completedRounds.at(-1) : undefined
     return {
       version: 2,
       exportedAtUtc: new Date().toISOString(),
