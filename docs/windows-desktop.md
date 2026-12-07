@@ -25,9 +25,9 @@ The executable contains the web assets from the current `dist/` at the moment Ru
 
 ## CD and verification
 
-`.github/workflows/build.yml` keeps the existing Android compilation, signed APK, and release identity. On Windows-relevant PRs and main pushes, and every explicitly dispatched main release, the Windows job downloads the same web artifact and compiles a PE executable. Manual main release publication waits for JS verification, Android unit/compile/signing and the Windows job before attaching **both** `trackforge-debug.apk` and `TrackForge.exe` to the **same** release tag.
+`.github/workflows/build.yml` keeps the existing Android compilation, signed APK, and release identity. On Windows-relevant PRs and main pushes, the Windows job downloads the verified web artifact and compiles and runs the native Rust test binary using the default test profile. An explicitly dispatched release runs the native tests in release mode, compiles the portable PE executable, and validates it before publication. Manual main release publication waits for JS verification, Android unit/compile/signing and the Windows job before attaching **both** `trackforge-debug.apk` and `TrackForge.exe` to the **same** release tag.
 
-Windows-relevant PRs compile and validate the unsigned PE but do not upload the executable; only product releases stage and upload it. An existing release is supplemented idempotently if either file is missing. No signing credentials are exposed to the Windows job.
+Only explicit release builds compile, validate, stage and upload the standalone PE. PRs and main pushes still compile and run native tests, but do not package the game. An existing release is supplemented idempotently if either file is missing. No signing credentials are exposed to the Windows job.
 
 ### Manual acceptance before considering desktop release production-ready
 
