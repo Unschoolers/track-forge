@@ -33,6 +33,7 @@ interface DiagnosticCounters {
   readonly poseCounts: NearbyPoseSync['counts']
   readonly progressSendFailures: number
   readonly targetPoseHz: number
+  readonly synchronization?: unknown
 }
 
 /** Owns bounded diagnostic state, not room membership or race decisions. */
@@ -64,25 +65,25 @@ export class NearbyRaceDiagnostics {
   }
 
   /** Freeze the actual race before track selection or any round-state reset. */
-  archiveRound(details: Record<string, unknown> = {}): void {
+  archiveRound(details: () => Record<string, unknown> = () => ({})): void {
     const context = this.context()
     if (context.purpose !== 'race' || context.phase !== 'racing' || this.archivedRound === context.round) return
     const race = this.captureRaceDiagnostics()
     if (!race) return
     this.lastRaceDiagnostics = race
-    this.completedRounds.push({ ...details, race })
+    this.completedRounds.push({ ...details(), race })
     if (this.completedRounds.length > NearbyRaceDiagnostics.HISTORY_LIMIT) this.completedRounds.shift()
     this.archivedRound = context.round
   }
 
-  finishRound(details: Record<string, unknown> = {}): void {
-    this.finishRoom(details)
+  finishRound(): void {
+    this.finishRoom()
     this.networkTelemetry = new NearbyNetworkTelemetry()
     this.archivedRound = null
   }
 
-  finishRoom(details: Record<string, unknown> = {}): void {
-    this.archiveRound(details)
+  finishRoom(): void {
+    this.archiveRound()
     if (this.completedRounds.length === 0) {
       this.lastRaceDiagnostics = this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics
     }
