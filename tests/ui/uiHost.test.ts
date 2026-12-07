@@ -346,6 +346,8 @@ describe('DomUiHost', () => {
       purpose: 'race',
     })
     expect(port.dispatch).toHaveBeenNthCalledWith(3, { type: 'open-cup' })
+    root.querySelector<HTMLButtonElement>('[data-action="options"]')?.click()
+    expect(port.dispatch).toHaveBeenNthCalledWith(4, { type: 'open-options', returnTo: 'home' })
   })
 
   it('checks updates on Home, shows an actionable indicator, and does not check on each render', async () => {

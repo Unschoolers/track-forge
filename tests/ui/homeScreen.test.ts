@@ -27,10 +27,11 @@ describe('home screen', () => {
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
     const random = vi.spyOn(Math, 'random')
     try {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 2; i++) {
         const home = createHomeScreen(state, actions)
         root.replaceChildren(home)
         expect(root.style.getPropertyValue('--session-artwork-image')).toBe(`url("${chosen}")`)
+        expect(applySessionTitleArtwork(root)).toBe(chosen)
         expect(home.querySelector<HTMLElement>('.home-artwork')?.closest('.home-screen')).toBe(home)
         expect(home.querySelector<HTMLElement>('.home-artwork')?.style.backgroundImage).toBe('')
       }

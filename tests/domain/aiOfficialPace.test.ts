@@ -28,11 +28,15 @@ function finishTime(
     car,
     mode: 'solo',
     reversed: false,
-    seconds: 120,
+    seconds: course.name === 'Harbor Grid' && difficulty === 'hard' ? 75 : 120,
     laps: 1,
   })
   expect(run.vehicles[0]?.recoveries, `${course.name} / ${car} / ${difficulty}`).toBe(0)
   expect(run.stoppedReason, `${course.name} / ${car} / ${difficulty}`).toBe('finished')
+  if (course.name === 'Harbor Grid' && difficulty === 'hard') {
+    expect(run.issues.filter(issue => issue.code === 'invalid-state')).toEqual([])
+    expect(Number.isFinite(run.vehicles[0]?.finishedAt)).toBe(true)
+  }
   const finish = run.vehicles[0]?.finishedAt
   expect(finish, `${course.name} / ${car} / ${difficulty}`).toBeTypeOf('number')
   if (finish === null || finish === undefined) throw new Error('Finished race has no finish time')

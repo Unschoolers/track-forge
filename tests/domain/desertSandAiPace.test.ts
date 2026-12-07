@@ -25,7 +25,10 @@ function drive(car: 'green' | 'red', difficulty: 'hard' | 'normal', seed: number
 
 describe('Desert sand Hard AI: faster Green with real physical safety', () => {
   it.each([1, 4331])('beats its matched Normal solo time without recovery (seed %i)', seed => {
-    const hard = drive('green', 'hard', seed, 'solo').vehicles[0]
+    const hardRun = drive('green', 'hard', seed, 'solo')
+    const hard = hardRun.vehicles[0]
+    expect(hardRun.issues.filter(issue => issue.code === 'invalid-state')).toEqual([])
+    expect(Number.isFinite(hard?.finishedAt)).toBe(true)
     const normal = drive('green', 'normal', seed, 'solo').vehicles[0]
     if (!hard || !normal) throw new Error('Missing Green result')
     expect(hard.recoveries).toBe(0)
@@ -36,6 +39,9 @@ describe('Desert sand Hard AI: faster Green with real physical safety', () => {
   })
   it.each([1, 4331])('keeps Green clean and competitive behind the Red player slot (seed %i)', seed => {
     const run = drive('red', 'hard', seed, 'traffic')
+    expect(run.vehicles[0]?.finishedAt).not.toBeNull()
+    expect(Number.isFinite(run.vehicles[0]?.finishedAt)).toBe(true)
+    expect(run.issues.filter(issue => issue.code === 'invalid-state')).toEqual([])
     const green = run.vehicles.find(v => v.car === 'green')
     if (!green) throw new Error('Missing Green rival')
     expect(green.recoveries, JSON.stringify(run.issues)).toBe(0)

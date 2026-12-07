@@ -184,27 +184,6 @@ describe('modal application flows', () => {
     host.destroy()
   })
 
-  it('opens track selection and options from the home screen', () => {
-    const { root, port } = setup()
-
-    root.querySelector<HTMLButtonElement>('[data-action="race"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-action="editor"]')?.click()
-    root.querySelector<HTMLButtonElement>('[data-action="options"]')?.click()
-
-    expect(port.dispatch).toHaveBeenNthCalledWith(1, {
-      type: 'open-track-library',
-      purpose: 'race',
-    })
-    expect(port.dispatch).toHaveBeenNthCalledWith(2, {
-      type: 'open-track-library',
-      purpose: 'edit',
-    })
-    expect(port.dispatch).toHaveBeenNthCalledWith(3, {
-      type: 'open-options',
-      returnTo: 'home',
-    })
-  })
-
   it('keeps race readiness accessible without cluttering saved cards with times', async () => {
     const { root, port, host } = setup(
       state({ type: 'track-library', purpose: 'race' }),
@@ -812,22 +791,6 @@ describe('modal application flows', () => {
     expect(root.querySelector('[data-action="lighting-toggle"]')).toBeNull()
   })
 
-  it('commits a music slider change independently of sound effects', () => {
-    const { root, port } = setup(state({ type: 'options', returnTo: 'home' }))
-    const music = root.querySelector<HTMLInputElement>('input[aria-label="Music"]')
-    if (!music) throw new Error('Missing Music volume slider')
-
-    music.value = '0'
-    music.dispatchEvent(new Event('input', { bubbles: true }))
-    expect(port.dispatch).not.toHaveBeenCalled()
-    music.dispatchEvent(new Event('change', { bubbles: true }))
-
-    expect(port.dispatch).toHaveBeenCalledWith({
-      type: 'set-preferences',
-      preferences: { ...preferences, musicVolume: 0 },
-    })
-  })
-
   it('commits independent music and effects endpoints and restores them in a fresh Options modal', () => {
     const initial = state({ type: 'options', returnTo: 'home' })
     const { root, port, update, host } = setup(initial)
@@ -844,7 +807,9 @@ describe('modal application flows', () => {
     const commit = (name: string, value: string) => {
       const control = slider(name)
       control.value = value
+      const callsBeforeInput = vi.mocked(port.dispatch).mock.calls.length
       control.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(port.dispatch).toHaveBeenCalledTimes(callsBeforeInput)
       expect(control.getAttribute('aria-valuetext')).toBe(value + '%')
       control.dispatchEvent(new Event('change', { bubbles: true }))
     }

@@ -304,6 +304,9 @@ describe('LiquidGlass.dev menu adapter', () => {
       expect(screen.dataset.menuMaterial).toBe('static')
       await vi.waitFor(() => expect(screen.querySelectorAll('lg-panel')).toHaveLength(3))
       expect(screen.querySelector('.track-card lg-panel, .setup-choice lg-panel')).toBeNull()
+      if (className === 'cup-modal' || className === 'nearby-static-modal') {
+        expect(screen.querySelector('.modal-footer lg-panel')?.getAttribute('backdrop')).toBe(`.${className}`)
+      }
       cleanup()
     },
   )
@@ -405,17 +408,6 @@ describe('LiquidGlass.dev menu adapter', () => {
     const load = vi.fn(async () => undefined)
     attachMenuGlass(root, screen, load)()
     expect(load).not.toHaveBeenCalled()
-  })
-
-  it.each(['cup-modal', 'nearby-static-modal'])('uses static artwork for %s actions', async (className) => {
-    const { root } = setup()
-    const screen = document.createElement('div')
-    screen.className = className
-    screen.innerHTML = '<footer class="modal-footer"><button class="button">Back</button></footer>'
-    root.append(screen)
-    const cleanup = attachMenuGlass(root, screen, async () => undefined)
-    await vi.waitFor(() => expect(screen.querySelector('lg-panel')?.getAttribute('backdrop')).toBe(`.${className}`))
-    cleanup()
   })
 
   it.each(['pause-modal', 'nearby-race-modal', 'editor-exit-modal', 'track-name-modal', 'player-name-modal'])('never adds lenses to live %s overlays', (className) => {

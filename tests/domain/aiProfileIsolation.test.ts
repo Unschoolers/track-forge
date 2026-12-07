@@ -15,17 +15,19 @@ it('isolates AI profile candidates without changing any shared defaults', () => 
   const options = {
     path, trackName: track.name, seed: 11,
     difficulty: 'hard' as const, car: 'blue' as const,
-    mode: 'solo' as const, reversed: false, laps: 1, seconds: 60,
+    mode: 'solo' as const, reversed: false, laps: 1, seconds: 45,
   }
 
   const baseline = runLaneCheck(options)
   const alternate = runLaneCheck({
-    ...options,
+    ...options, seconds: 60,
     aiProfileOverrides: { blue: { ...CAR_DRIVING_PROFILES.blue, hardSteerGain: 0 } },
   })
-  const baselineAgain = runLaneCheck(options)
+  const baselineAgain = runLaneCheck({ ...options, seconds: 60 })
 
   expect(baseline.stoppedReason).toBe('finished')
+  expect(baseline.vehicles[0]?.recoveries).toBe(0)
+  expect(Number.isFinite(baseline.vehicles[0]?.finishedAt)).toBe(true)
   expect(baselineAgain.vehicles).toEqual(baseline.vehicles)
   expect(baselineAgain.issues).toEqual(baseline.issues)
   expect(CAR_DRIVING_PROFILES).toEqual(defaults)
