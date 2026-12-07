@@ -20,26 +20,27 @@ describe('paint rarity', () => {
     expect(featuredAt(start + 6 * week)).toBe('red')
   })
 
-  it.each(CAR_IDS)('gives each car 100 of 400 tickets and exact conditional odds with %s featured', featured => {
-    let ticket = 0
-    const inventory = addRandomCans(createPaintInventory(), 400, () => (ticket++ + .5) / 400, featured)
-    expect(paintTotal(inventory)).toBe(400)
+  it('keeps each palette ordered by rarity and its matching unlock cost', () => {
     for (const car of CAR_IDS) {
       const palette = CAR_PALETTE[car]
-      const rates = car === featured ? [68, 20, 9, 3] : [70, 20, 9, 1]
-      expect(palette.map(color => inventory[color])).toEqual(rates)
-      expect(palette.map(color => paintDropRate(car, color, featured))).toEqual(rates)
-      expect(palette.map(color => paintRarity(car, color))).toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
+      expect(palette.map(color => paintRarity(car, color)), car).toEqual(['Common', 'Uncommon', 'Rare', 'Super rare'])
+      expect(palette.map(color => paintUnlockCost(car, color)), car).toEqual([80, 50, 30, 15])
     }
   })
 
-  it.each(CAR_IDS)('restricts weekly drops to %s and preserves the boosted rates', featured => {
-    let ticket = 0
-    const inventory = addRandomCans(createPaintInventory(), 100, () => (ticket++ + .5) / 100, featured, true)
-    expect(paintTotal(inventory)).toBe(100)
+  it.each(CAR_IDS)('applies the featured %s drop rates to daily and restricted weekly rewards', featured => {
+    let dailyTicket = 0
+    let weeklyTicket = 0
+    const daily = addRandomCans(createPaintInventory(), 400, () => (dailyTicket++ + .5) / 400, featured)
+    const weekly = addRandomCans(createPaintInventory(), 100, () => (weeklyTicket++ + .5) / 100, featured, true)
+    expect(paintTotal(daily)).toBe(400)
+    expect(paintTotal(weekly)).toBe(100)
     for (const car of CAR_IDS) {
-      expect(CAR_PALETTE[car].map(color => inventory[color])).toEqual(car === featured ? [68, 20, 9, 3] : [0, 0, 0, 0])
-      expect(CAR_PALETTE[car].map(color => paintUnlockCost(car, color))).toEqual([80, 50, 30, 15])
+      const palette = CAR_PALETTE[car]
+      const rates = car === featured ? [68, 20, 9, 3] : [70, 20, 9, 1]
+      expect(palette.map(color => daily[color]), `daily/${car}`).toEqual(rates)
+      expect(palette.map(color => paintDropRate(car, color, featured)), `published/${car}`).toEqual(rates)
+      expect(palette.map(color => weekly[color]), `weekly/${car}`).toEqual(car === featured ? rates : [0, 0, 0, 0])
     }
   })
 
