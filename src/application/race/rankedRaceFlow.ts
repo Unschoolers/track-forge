@@ -1,5 +1,6 @@
 import type { Track, CarId } from '@/domain/model'
 import { isSharedTrack } from '@/domain/track/trackAccess'
+import { isSeededTrack } from '@/domain/track/trackCreator'
 import { personalHash, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
 import type { RankedRaceTicket, RankedRaceReceipt } from '@/application/progression/rankedRaceTransport'
@@ -21,8 +22,10 @@ type ActiveRun = {
   readonly runId: number
   readonly track: Track
   readonly controls?: readonly ReplayControl[]
+  readonly originalContent?: string
 }
-type Cloud = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'issueRankedRace' | 'submitRankedRace'>
+type Cloud = Pick<CloudProgressPort, 'snapshot' | 'accountEpoch' | 'issueRankedRace' | 'submitRankedRace' |
+  'issueOwnedGhostRace' | 'submitOwnedGhostRace' | 'backupTrack'>
 type Session = Pick<RaceSessionPort, 'snapshot' | 'startProofCapture' | 'proofCaptureResult'>
 
 function retryableSubmission(error: unknown): boolean {
@@ -57,34 +60,64 @@ export class RankedRaceFlow {
   }
 
   async begin(track: Track, publication: RankedPublication, car: CarId, isCurrent: () => boolean): Promise<void> {
+    const source = track.signedChallengeSource ?? track.signedSource
+    if (!isSharedTrack(track) || !source) throw new Error('Select a signed public circuit while connected.')
+    await this.beginCapture(track, source, car, isCurrent, false, async () => publication)
+  }
+
+  /** Use one exact pre-race export. Do not re-sign or regenerate it after
+   * the race; a new export could change the server revision digest. */
+  async beginOwned(track: Track, originalContent: string, car: CarId, isCurrent: () => boolean): Promise<void> {
+    const backup = this.cloud.backupTrack
+    if (isSharedTrack(track) || isSeededTrack(track) || !backup || !originalContent) throw new Error('Select an owned track while connected.')
+    await this.beginCapture(track, originalContent, car, isCurrent, true, async (owner, current) => {
+      const revision = await personalHash(originalContent)
+      const trackId = await personalHash(JSON.stringify([owner, track.id]))
+      if (!current()) throw new Error('Race selection changed.')
+      const saved = await backup.call(this.cloud, originalContent)
+      if (saved.revision !== revision || saved.trackId !== trackId) throw new Error('The backed-up circuit revision has changed.')
+      return { trackId, revision }
+    })
+  }
+
+  /** A verified owned best reference and its exact original source, available
+   * only for the current account and current completed capture. */
+  verifiedOwnedGhost() {
+    const active = this.active
+    if (!active || active.ticket.scope !== 'owned' || !active.originalContent ||
+        this.status.kind !== 'verified' || !this.matches(active, this.session.snapshot())) return undefined
+    return { originalContent: active.originalContent, ticket: active.ticket, receipt: this.status.receipt }
+  }
+
+  private async beginCapture(track: Track, source: string, car: CarId, isCurrent: () => boolean, owned: boolean,
+    prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
     if (this.operation || this.active) throw new Error('Another ranked race is active.')
-    const issue = this.cloud.issueRankedRace
+    const issue = owned ? this.cloud.issueOwnedGhostRace : this.cloud.issueRankedRace
+    const submit = owned ? this.cloud.submitOwnedGhostRace : this.cloud.submitRankedRace
     const start = this.session.startProofCapture
-    if (!issue || !start || !this.session.proofCaptureResult || !this.cloud.submitRankedRace) {
-      throw new Error('Ranked racing is unavailable on this device.')
-    }
+    if (!issue || !start || !this.session.proofCaptureResult || !submit) throw new Error('Race verification is unavailable on this device.')
     const owner = this.cloud.snapshot()?.userId
     const epoch = this.cloud.accountEpoch?.()
-    const source = track.signedChallengeSource ?? track.signedSource
-    if (!owner || epoch === undefined || !isSharedTrack(track) || !source || !isCurrent()) {
-      throw new Error('Select a signed public circuit while connected.')
-    }
+    if (!owner || epoch === undefined || !isCurrent()) throw new Error('Select a circuit while connected.')
     const operation = new AbortController()
     this.operation = operation
     this.publish({ kind: 'issuing' })
     const current = () => this.operation === operation && !operation.signal.aborted &&
       this.cloud.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch && isCurrent()
     try {
+      const publication = await prepare(owner, current)
+      if (!current()) return
       if (await personalHash(source) !== publication.revision) throw new Error('The circuit revision has changed.')
       if (!current()) return
       const ticket = await issue.call(this.cloud, { ...publication, car }, operation.signal)
       if (!current()) return
       requireMatchingTicket(ticket, owner, epoch, publication, car)
+      if ((ticket.scope === 'owned') !== owned) throw new Error('Race proof scope changed.')
       const previousRun = this.session.snapshot().runId
       start.call(this.session, track, ticket.session.setup)
       const race = this.session.snapshot()
       const runId = requireStartedCapture(race, previousRun, track, car, this.session.proofCaptureResult()?.status)
-      this.active = { ticket, runId, track }
+      this.active = { ticket, runId, track, ...(owned ? { originalContent: source } : {}) }
       this.publish({ kind: 'running' })
     } catch (error) {
       if (current()) this.publish({ kind: 'failed', message: message(error), retryable: false })
@@ -115,7 +148,7 @@ export class RankedRaceFlow {
     if (!active?.controls || this.operation ||
         (this.status.kind !== 'ready' && !(this.status.kind === 'failed' && this.status.retryable))) return
     if (!this.matches(active, this.session.snapshot())) { this.cancel(); return }
-    const submit = this.cloud.submitRankedRace
+    const submit = active.ticket.scope === 'owned' ? this.cloud.submitOwnedGhostRace : this.cloud.submitRankedRace
     if (!submit) throw new Error('Ranked submission unavailable.')
     const operation = new AbortController()
     this.operation = operation

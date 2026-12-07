@@ -114,3 +114,38 @@ it('does not submit an incomplete capture or apply a delayed receipt to a differ
   await pending
   expect(flow.snapshot()).toEqual({ kind: 'idle' })
 })
+
+it('backs up the exact owned track before capture and retains only its current verified reference', async () => {
+  const ownedTrack: Track = { ...createStarterTrack(asTrackId('owned-track'), 1), origin: 'local',
+    creator: { id: '111', name: 'Owner' } }
+  const source = 'exact signed owned snapshot'
+  const publication = { trackId: await personalHash(JSON.stringify(['111', ownedTrack.id])), revision: await personalHash(source) }
+  const ticket: RankedRaceTicket = { scope: 'owned', owner: '111', accountEpoch: 1, session: { ...publication,
+    sessionId: 'b21e4d60-4cb9-4da5-9dcb-2bd776086e55', physicsVersion: 'c'.repeat(64),
+    setup: { car: 'blue', laps: 1, seed: 7 }, issuedAt: 1, expiresAt: 900001 } }
+  const backup = vi.fn(async () => ({ ...publication, name: 'Owned', createdAt: 1, bytes: source.length }))
+  const issue = vi.fn(async () => ticket)
+  const submit = vi.fn(async () => receipt)
+  let race: RaceSessionSnapshot = { runId: 0, track: null, setup: null, state: null, standings: [], result: null,
+    telemetry: { phase: 'countdown', countdown: 3.7, elapsed: 0, position: 1, vehicleCount: 0, lap: 0, totalLaps: 0 } }
+  let capture: ProofCaptureResult | null = null
+  const flow = new RankedRaceFlow({ snapshot: (): CloudAccount => ({ userId: '111', progress: null }),
+    accountEpoch: () => 1, backupTrack: backup, issueOwnedGhostRace: issue, submitOwnedGhostRace: submit },
+    { snapshot: () => race, startProofCapture: (selected, setup) => {
+      race = { ...race, runId: 1, track: selected, setup: { car: setup.car, laps: 1, difficulty: 'normal', mode: 'time-trial' } }
+      capture = { status: 'recording' }
+    }, proofCaptureResult: () => capture }, vi.fn())
+  await flow.beginOwned(ownedTrack, source, 'blue', () => true)
+  expect(backup).toHaveBeenCalledExactlyOnceWith(source)
+  expect(issue).toHaveBeenCalledExactlyOnceWith({ ...publication, car: 'blue' }, expect.any(AbortSignal))
+  expect(flow.snapshot().kind).toBe('running')
+  expect(flow.verifiedOwnedGhost()).toBeUndefined()
+  capture = { status: 'complete', controls: [[120, 0, 1, 0, 0]] }
+  race = { ...race, result: { outcome: 'finished', trackId: ownedTrack.id, trackName: ownedTrack.name,
+    playerPlace: 1, playerTime: 2, newRecord: true, standings: [], highScores: [] } }
+  flow.observe(race)
+  await flow.submit()
+  expect(flow.verifiedOwnedGhost()).toEqual({ originalContent: source, ticket, receipt })
+  flow.cancel()
+  expect(flow.verifiedOwnedGhost()).toBeUndefined()
+})

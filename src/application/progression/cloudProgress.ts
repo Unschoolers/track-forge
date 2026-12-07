@@ -181,6 +181,8 @@ function credentialExpiry(token: string): number | null {
 }
 
 export interface CloudProgressPort {
+  issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
+  submitOwnedGhostRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
   submitRankedRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
@@ -584,20 +586,40 @@ export class CloudProgressClient implements CloudProgressPort {
     })
   }
 
-  async issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
+  issueRankedRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
+    return this.issueProofSession(input, false, signal)
+  }
+
+  issueOwnedGhostRace(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket> {
+    return this.issueProofSession(input, true, signal)
+  }
+
+  private async issueProofSession(input: RankedRaceRequest, owned: boolean, signal?: AbortSignal): Promise<RankedRaceTicket> {
     const request = rankedRequest(input)
     const accountEpoch = this.generation
-    return this.accountRequest('ranked/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const path = owned ? 'ghost-verification/sessions' : 'ranked/sessions'
+    return this.accountRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request) }, async (response, owner) => ({
       session: decodeRankedSession(await response.json(), request), owner, accountEpoch,
+      ...(owned ? { scope: 'owned' as const } : {}),
     }), signal)
   }
 
-  async submitRankedRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
+  submitRankedRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
+    return this.submitProofSession(ticket, controls, false, signal)
+  }
+
+  submitOwnedGhostRace(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt> {
+    return this.submitProofSession(ticket, controls, true, signal)
+  }
+
+  private async submitProofSession(ticket: RankedRaceTicket, controls: readonly ReplayControl[], owned: boolean, signal?: AbortSignal): Promise<RankedRaceReceipt> {
+    if ((ticket.scope === 'owned') !== owned) throw new Error('Race proof scope changed.')
     if (ticket.owner !== this.account?.userId || ticket.accountEpoch !== this.generation) throw new Error('Account changed.')
     signal?.throwIfAborted()
     const raw = encodeRankedProof(ticket.session, controls)
-    return this.accountRequest('ranked/sessions/' + ticket.session.sessionId + '/proof',
+    const path = owned ? 'ghost-verification/sessions/' : 'ranked/sessions/'
+    return this.accountRequest(path + ticket.session.sessionId + '/proof',
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw },
       async response => decodeRankedReceipt(await response.json()), signal)
   }
