@@ -62,6 +62,19 @@ function createScoreStore() {
   return { store, scores }
 }
 
+const finishFirstVehicle: RaceStep = (state) => ({
+  state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle, index) => ({
+    ...vehicle, finishedAt: index === 0 ? 12.5 : vehicle.finishedAt,
+  })) },
+  events: [{ type: 'race-finished', reason: 'finished' }],
+})
+
+function runToFirstTick(session: RaceSession) {
+  session.start(track, setup)
+  session.advance(3.7, noInput)
+  session.advance(0.02, noInput)
+}
+
 describe('RaceSession', () => {
   const parityCases = CAR_IDS.flatMap(car => SURFACE_IDS.map(surface => ({ car, surface })))
   it.each(parityCases)('matches server physics for $car on $surface with mixed frame cadence', async ({ car, surface }) => {
@@ -782,16 +795,9 @@ describe('RaceSession', () => {
   it('does not compare a modern result with an unclassified legacy time', () => {
     const { store, scores } = createScoreStore()
     scores.push({ time: 1, car: 'blue', difficulty: 'normal', recordedAt: 1 })
-    const step: RaceStep = (state) => ({
-      state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle, index) => ({
-        ...vehicle, finishedAt: index === 0 ? 12.5 : vehicle.finishedAt,
-      })) },
-      events: [{ type: 'race-finished', reason: 'finished' }],
-    })
+    const step = finishFirstVehicle
     const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
-    session.start(track, setup)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    runToFirstTick(session)
     expect(session.snapshot().result?.newRecord).toBe(true)
     expect(session.snapshot().result?.highScores.map((score) => score.time)).toEqual([12.5])
   })
@@ -802,25 +808,16 @@ describe('RaceSession', () => {
     scores.push({ time: 2, car: setup.car, difficulty: setup.difficulty, recordedAt: 1, category: { ...raceCategory(track, setup), laps: 99 } })
     const step: RaceStep = (state) => ({ state: { ...state, phase: 'finished', vehicles: state.vehicles.map((v) => v.player ? { ...v, finishedAt: 12.5 } : v) }, events: [{ type: 'race-finished', reason: 'finished' }] })
     const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback: createFeedback(), step })
-    session.start(track, setup)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    runToFirstTick(session)
     expect(session.snapshot().result?.previousBestTime).toBe(20)
   })
 
   it('reports a failed score write without announcing a record', () => {
     const store: ScoreStore = { forTrack: () => [], record: () => false, removeTrack: () => true }
     const feedback = createFeedback()
-    const step: RaceStep = (state) => ({
-      state: { ...state, phase: 'finished', vehicles: state.vehicles.map((vehicle, index) => ({
-        ...vehicle, finishedAt: index === 0 ? 12.5 : vehicle.finishedAt,
-      })) },
-      events: [{ type: 'race-finished', reason: 'finished' }],
-    })
+    const step = finishFirstVehicle
     const session = new RaceSession({ scoreStore: store, random: { next: () => 0.5 }, feedback, step })
-    session.start(track, setup)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    runToFirstTick(session)
     expect(session.snapshot().result).toMatchObject({ newRecord: false, scoreSaveFailed: true, highScores: [] })
     expect(feedback.handle).toHaveBeenCalledWith(expect.objectContaining({ type: 'finish', newRecord: false }))
   })
@@ -848,9 +845,7 @@ describe('RaceSession', () => {
       now: () => 250,
       step,
     })
-    session.start(track, setup)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    runToFirstTick(session)
     session.advance(0.02, noInput)
 
     expect(store.record).toHaveBeenCalledOnce()
@@ -948,9 +943,7 @@ describe('RaceSession', () => {
       now: () => 250,
       step,
     })
-    session.start(track, setup)
-    session.advance(3.7, noInput)
-    session.advance(0.02, noInput)
+    runToFirstTick(session)
     session.advance(0.02, noInput)
 
     expect(session.snapshot().result).toMatchObject({
