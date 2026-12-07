@@ -92,6 +92,18 @@ export function buildPolicy(eventName, baseSha, diff = execFileSync) {
   return { ...scope, native: scope.android || scope.windows, release: false }
 }
 
+// The dashboard imports shared source, UI, domain and bundled assets. Skip only
+// known unrelated paths; unknown inputs and missing history must build it.
+const adminUnrelatedPath = /^(?:apps\/api\/|android\/|src-tauri\/|docs\/|tests\/|qa\/|README\.md$|AGENTS\.md$|playwright\.(?:mobile|production)\.config\.mjs$)/
+export function adminScope(eventName, baseSha, diff = execFileSync) {
+  if (eventName === 'workflow_dispatch') return true
+  try { return changedPaths(baseSha, diff).some(path => !adminUnrelatedPath.test(path)) }
+  catch (error) {
+    console.warn('Could not determine admin scope; building dashboard.', error)
+    return true
+  }
+}
+
 // These scopes replace separate PR workflows. Failed diff detection runs all
 // regression checks instead of treating an uncertain change as irrelevant.
 export function qaScope(eventName, baseSha, diff = execFileSync) {
@@ -105,11 +117,12 @@ export function qaScope(eventName, baseSha, diff = execFileSync) {
   }
   const workflow = /^(?:\.github\/workflows\/build\.yml|scripts\/android-ci-native-required\.mjs)$/
   const common = /^(?:package(?:-lock)?\.json|vite\.config\.ts)$/
+  const nonPhysics = /^(?:src\/domain\/community\/|src\/domain\/progression\/(?:inbox|friends|outfits|racerCards|rewardReveal)\.ts$|src\/application\/progression\/(?:completeInbox|cloudRewardQueue|cloudHttp|cloudSyncRetry|deviceSession)\.ts$|src\/(?:application|infrastructure)\/updates\/|src\/infrastructure\/feedback\/)/
   const cloudOnly = /^(?:src\/application\/progression\/(?:cloudProgress|cloudActivityQueue|personalSync|startupCloudSync)\.ts|src\/infrastructure\/auth\/[^/]+\.ts)$/
   return {
     lanes: paths.some(path => workflow.test(path) || common.test(path) || /^(?:src\/domain\/|qa\/lanes\/|tests\/domain\/ai[^/]*\.test\.ts$)/.test(path)),
     mobile: paths.some(path => !adminOnlyPath.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/|qa\/|index\.html$|playwright\.(?:mobile|production)\.config\.mjs$)/.test(path))),
-    physics: paths.some(path => !cloudOnly.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/(?:domain|application|infrastructure|adapters)\/|qa\/(?:lanes|optimization|race-analysis)\/|tests\/(?:fixtures|domain)\/|tsconfig[^/]*\.json$)/.test(path))),
+    physics: paths.some(path => !cloudOnly.test(path) && !nonPhysics.test(path) && (workflow.test(path) || common.test(path) || /^(?:src\/(?:domain|application|infrastructure|adapters)\/|qa\/(?:lanes|optimization|race-analysis)\/|tests\/(?:fixtures|domain)\/|tsconfig[^/]*\.json$)/.test(path))),
   }
 }
 
@@ -120,5 +133,6 @@ if (process.argv[1]?.endsWith('/android-ci-native-required.mjs')) {
     const policy = buildPolicy(process.env.EVENT_NAME, process.env.BASE_SHA)
     for (const [name, enabled] of Object.entries(policy)) console.log(name + '=' + enabled)
     for (const [name, enabled] of Object.entries(qaScope(process.env.EVENT_NAME, process.env.BASE_SHA))) console.log(name + '=' + enabled)
+    console.log('admin=' + adminScope(process.env.EVENT_NAME, process.env.BASE_SHA))
   }
 }

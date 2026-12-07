@@ -1,13 +1,13 @@
 name: Admin dashboard
 on:
-  pull_request:
-  push:
-    branches: [main]
+  # Automatic deployment reuses the Frontend job's verified admin artifact.
+  # Keep this workflow for configuration-only changes and manual recovery.
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

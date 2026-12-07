@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { buildPolicy, nativeScope, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope } from '../../scripts/android-ci-native-required.mjs'
+import { buildPolicy, nativeScope, nativeRequired, onlyNonProductChanges, requiresNative, requiresRelease, qaScope, adminScope } from '../../scripts/android-ci-native-required.mjs'
 
 const baseSha = 'a'.repeat(40)
 
@@ -135,14 +135,19 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toMatch(/\n {2}push:\s*\n {4}branches: \[main\]\s*\n {2}pull_request:\s*\n {4}types:.*\n {2}workflow_dispatch:/)
   // Match the standalone web build, not the distinct build:admin script.
   expect(workflow.match(/^ +run: npm run build[ \t]*$/gm)).toHaveLength(1)
-  const verifyJob = workflow.split('\n  verify:\n')[1]?.split('\n  ai-matrix:')[0] ?? ''
+  const verifyJob = workflow.split('\n  web-build:\n')[1]?.split('\n  deploy-admin:')[0] ?? ''
+  expect(verifyJob.match(/npm ci/g)).toHaveLength(1)
+  expect(verifyJob).toContain('npm run test:ai:matrix')
+  expect(workflow).not.toContain('\n  verify:\n')
+  expect(workflow).not.toContain('\n  ai-matrix:\n')
   expect(verifyJob).toContain('npm run verify:feature-lab -- "$BASE_SHA"')
   expect(verifyJob).toContain('node --test scripts/verify-feature-lab.test.mjs')
-  expect(verifyJob).toContain('run: npm run test:feature-lab && npm run build:admin')
+  expect(verifyJob).toContain('run: npm run test:feature-lab')
+  expect(verifyJob).toContain('run: npm run build:admin')
   expect(workflow.match(/npm run test:fast -- --maxWorkers=4/g)).toHaveLength(1)
   expect(workflow.match(/npm run test:ai:matrix/g)).toHaveLength(1)
   expect(workflow.match(/npm run lint/g)).toHaveLength(1)
-  expect(workflow).toContain('needs: [web-build, android, verify, windows, ai-matrix]')
+  expect(workflow).toContain('needs: [web-build, android, windows]')
   expect(workflow).toContain("needs.web-build.outputs.release == 'true'")
   expect(workflow).toContain("if: github.ref == 'refs/heads/main' && needs.web-build.outputs.release == 'true' && github.event_name == 'workflow_dispatch'")
   expect(workflow).toContain('github.event.pull_request.number || github.run_id')
@@ -271,4 +276,47 @@ it('does not release the game when only admin authentication changes', () => {
   const diff = () => paths.join('\0') + '\0'
   expect(buildPolicy('push', baseSha, diff)).toEqual({ native: false, android: false, windows: false, release: false })
   expect(qaScope('pull_request', baseSha, diff)).toEqual({ lanes: false, mobile: false, physics: false })
+})
+
+
+describe('Scoped admin build and deployment', () => {
+  const scope = (...paths: string[]) => adminScope('pull_request', baseSha, () => paths.join('\0'))
+  it('skips unrelated API, documentation, test, QA and native-only changes', () => {
+    expect(scope('apps/api/src/index.ts', 'docs/README.md', 'tests/ui/adminAnnouncementPanel.test.ts',
+      'qa/browser/a.spec.mjs', 'android/app/build.gradle', 'src-tauri/Cargo.toml')).toBe(false)
+  })
+  it.each(['apps/admin/index.html', 'src/ui/admin/main.ts', 'src/styles/tokens.css',
+    'src/domain/progression/seasonalQuest.ts', 'src/assets/avatars/blue.webp', 'public/a.png',
+    'package-lock.json', '.github/workflows/admin-pages.yml', 'unknown/new-input'])('builds for %s', path => {
+    expect(scope(path)).toBe(true)
+    expect(adminScope('push', baseSha, () => path)).toBe(true)
+  })
+  it('builds for explicit dispatch and unknown diff', () => {
+    expect(adminScope('workflow_dispatch', '')).toBe(true)
+    expect(adminScope('pull_request', baseSha, () => { throw new Error('missing diff') })).toBe(true)
+  })
+  it('reuses the verified admin artifact and keeps the manual recovery workflow', () => {
+    const frontend = readFileSync('.github/workflows/build.yml', 'utf8')
+    const admin = readFileSync('.github/workflows/admin-pages.yml', 'utf8')
+    expect(frontend).toContain('if: steps.changes.outputs.admin == \'true\'')
+    expect(frontend).toContain('deploy-admin:\n    needs: web-build')
+    expect(frontend).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'")
+    expect(frontend).toContain('actions/upload-pages-artifact@v3')
+    expect(frontend).toContain('actions/deploy-pages@v4')
+    expect(admin).toContain('workflow_dispatch:')
+    expect(admin).not.toContain('pull_request:')
+    expect(admin).not.toContain('\n  push:')
+  })
+})
+
+it('skips matched physics for known non-simulation changes but keeps mixed gameplay checks', () => {
+  const paths = ['src/domain/progression/inbox.ts', 'src/domain/progression/friends.ts',
+    'src/domain/progression/rewardReveal.ts', 'src/application/progression/completeInbox.ts',
+    'src/infrastructure/updates/windowsPortableUpdate.ts', 'src/infrastructure/feedback/musicPlayer.ts']
+  const scope = (...files: string[]) => qaScope('pull_request', baseSha, () => files.join('\0'))
+  expect(scope(...paths).physics).toBe(false)
+  expect(scope(...paths, 'src/domain/race/vehiclePhysics.ts').physics).toBe(true)
+  expect(scope('src/domain/progression/vehicleSkins.ts').physics).toBe(true)
+  expect(scope('qa/optimization/worker.mjs').physics).toBe(true)
+  expect(scope('package-lock.json').physics).toBe(true)
 })
