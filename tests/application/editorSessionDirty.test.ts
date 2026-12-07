@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EditorSession } from '@/application/editor/editorSession'
+import { normalizeEditorPresentation, projectEditorCommand, projectSceneryRotation } from '@/application/editor/editorCommandProjection'
+import type { AppSnapshot, EditorUiState } from '@/application/appState'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -16,8 +18,20 @@ describe('editor draft dirty state', () => {
     ] } }
     const draft = createEditorState(challenged.points, challenged.trees, challenged.start,
       challenged.terrain, challenged)
-    const changed = editor.apply(draft, challenged, { type: 'set-route-kind', routeKind: 'point-to-point' })
-    expect('track' in changed ? changed.track?.creatorChallenge : undefined).toBeUndefined()
+    const editorUi: EditorUiState = {
+      tool: 'draw', surface: 'street', structure: 'overpass',
+      terrainBrush: { mode: 'raise', radius: 48 }, grid: false,
+      cameraRequest: null, selectedCrossing: null, selectedPoint: null,
+    }
+    const state = { editor: draft, currentTrack: challenged, tracks: [challenged], editorUi }
+    const changed = projectEditorCommand(state, editor, { type: 'set-route-kind', routeKind: 'point-to-point' })
+    expect(changed?.currentTrack?.routeKind).toBe('point-to-point')
+    expect(changed?.currentTrack).not.toHaveProperty('creatorChallenge')
+    expect(changed?.tracks).toEqual([changed?.currentTrack])
+    expect(changed?.editor?.routeKind).toBe('point-to-point')
+    expect(changed?.notice).toBeNull()
+    expect(state.currentTrack.creatorChallenge).toEqual(challenged.creatorChallenge)
+    expect(state.editor).toBe(draft)
   })
 
   it('treats a draft without a persisted baseline as unsaved, rather than silently losing it on exit', () => {
@@ -110,5 +124,54 @@ describe('editor gesture race revision', () => {
     expect(next.save()).toBe(true)
     expect(persisted.get(second.id)?.raceRevision).toBe(second.raceRevision ?? second.updatedAt)
     expect(persisted.get(first.id)?.raceRevision).toBe(committed)
+  })
+})
+
+describe('editor scenery preview', () => {
+  it('keeps rotation previews out of the draft and history until a single commit', () => {
+    const track = { ...stored, trees: [{ x: 4, y: 5 }] }
+    const save = vi.fn(() => true)
+    const session = new EditorSession({ save }, () => 500)
+    const target = { type: 'tree' as const, index: 0 }
+    const before: AppSnapshot = {
+      mode: 'editor', paused: false, overlay: { type: 'none' },
+      tracks: [track], currentTrack: track,
+      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
+      editorUi: {
+        tool: 'tree', surface: 'street', structure: 'overpass',
+        terrainBrush: { mode: 'raise', radius: 48 }, grid: false,
+        cameraRequest: null, selectedCrossing: null, selectedPoint: null, selectedScenery: target,
+      },
+      preferences: { car: 'blue', difficulty: 'normal', audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true },
+      scoresByTrack: {}, notice: null,
+    }
+    let state = before
+    function preview(rotation: number | null) {
+      const patch = projectSceneryRotation(state, { type: 'preview-scenery-rotation', target, rotation })
+      if (patch) state = { ...state, ...patch }
+    }
+    function edit(command: EditorCommand) {
+      const patch = projectEditorCommand(state, session, command)
+      if (!patch) throw new Error('Expected an editor change')
+      state = normalizeEditorPresentation(state, { ...state, ...patch })
+    }
+
+    preview(45)
+    preview(90)
+    expect(state.sceneryRotationPreview).toEqual({ target, rotation: 90 })
+    expect(state.editor).toBe(before.editor)
+    expect(state.currentTrack).toBe(before.currentTrack)
+    preview(null)
+    expect(state.sceneryRotationPreview).toBeNull()
+    preview(135)
+    edit({ type: 'transform-scenery', target, transform: { rotation: 135 } })
+    expect(state.sceneryRotationPreview).toBeNull()
+    expect(state.editor.trees[0]?.rotation).toBe(135)
+    expect(state.editor.history).toHaveLength(before.editor.history.length + 1)
+    edit({ type: 'undo' })
+    expect(state.editor.trees).toEqual(before.editor.trees)
+    preview(45)
+    expect(state.sceneryRotationPreview).toBeNull()
+    expect(save).not.toHaveBeenCalled()
   })
 })

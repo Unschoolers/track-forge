@@ -19,6 +19,8 @@ import type {
   TrackStore,
 } from '@/application/ports/storage'
 import { AppController } from '@/application/appController'
+import { EditorExitFlow } from '@/application/editor/editorExitFlow'
+import { EditorSession } from '@/application/editor/editorSession'
 import * as trackImport from '@/application/library/trackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -310,34 +312,6 @@ describe('AppController', () => {
     controller.dispatch({ type: 'claim-quest', claim: { period: 'daily', periodId: 0, reward: 'finish' } })
     expect(controller.snapshot().overlay.type).toBe('none')
     expect(save).not.toHaveBeenCalled()
-  })
-
-  it('keeps scenery rotation previews out of the draft and history until a single commit', () => {
-    const track = { ...createStarterTrack(asTrackId('rotation-preview'), 1), trees: [{ x: 4, y: 5 }] }
-    const { controller, trackStore } = setup(track)
-    controller.dispatch({ type: 'open-editor' })
-    controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
-    const target = { type: 'tree' as const, index: 0 }
-    controller.dispatch({ type: 'select-editor-scenery', target })
-    const before = controller.snapshot()
-    controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: 45 })
-    controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: 90 })
-    expect(controller.snapshot().sceneryRotationPreview).toEqual({ target, rotation: 90 })
-    expect(controller.snapshot().editor).toBe(before.editor)
-    expect(controller.snapshot().currentTrack).toBe(before.currentTrack)
-    expect(trackStore.save).not.toHaveBeenCalled()
-    controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: null })
-    expect(controller.snapshot().sceneryRotationPreview).toBeNull()
-    controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: 135 })
-    controller.dispatch({ type: 'editor', command: { type: 'transform-scenery', target, transform: { rotation: 135 } } })
-    expect(controller.snapshot().sceneryRotationPreview).toBeNull()
-    expect(controller.snapshot().editor.trees[0]?.rotation).toBe(135)
-    expect(controller.snapshot().editor.history).toHaveLength(before.editor.history.length + 1)
-    controller.dispatch({ type: 'editor', command: { type: 'undo' } })
-    expect(controller.snapshot().editor.trees).toEqual(before.editor.trees)
-    controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: 45 })
-    expect(controller.snapshot().sceneryRotationPreview).toBeNull()
-    controller.destroy()
   })
 
   it('rejects a modified signed file before saving and retains the verified original', async () => {
@@ -1619,6 +1593,9 @@ describe('AppController', () => {
   })
 
   it('retries a finished race and returns home from its results', () => {
+    const intercept = vi.spyOn(EditorExitFlow.prototype, 'intercept')
+    const discard = vi.spyOn(EditorSession.prototype, 'discardPendingSave')
+    onTestFinished(() => { intercept.mockRestore(); discard.mockRestore() })
     const { controller, raceSession } = setup(undefined, true)
     const input = { steering: 0, throttle: 1, braking: false }
     controller.dispatch({ type: 'start-race' })
@@ -1636,6 +1613,9 @@ describe('AppController', () => {
     controller.dispatch({ type: 'go-home' })
     expect(controller.snapshot()).toMatchObject({ mode: 'home', paused: false, overlay: { type: 'none' } })
     expect(raceSession.snapshot().state).toBeNull()
+    controller.destroy()
+    expect(intercept).not.toHaveBeenCalled()
+    expect(discard).not.toHaveBeenCalled()
   })
 
   it('cancels the rival finish window as soon as the player opens the track picker', () => {
@@ -2190,7 +2170,13 @@ describe('scenery persistence', () => {
       const placed = { kind: 'city-bus-stop' as const, x: 40, y: 40 }
       const moved = { ...placed, x: 86, y: 9 }
       controller.dispatch({ type: 'editor', command: { type: 'add-scenery-prop', prop: placed } })
+      controller.dispatch({ type: 'set-editor-tool', tool: 'tree' })
+      const target = { type: 'prop' as const, index: 0 }
+      controller.dispatch({ type: 'select-editor-scenery', target })
+      controller.dispatch({ type: 'preview-scenery-rotation', target, rotation: 45 })
+      expect(controller.snapshot().sceneryRotationPreview).toEqual({ target, rotation: 45 })
       controller.dispatch({ type: 'editor', command: { type: 'move-scenery-prop', index: 0, position: { x: moved.x, y: moved.y } } })
+      expect(controller.snapshot().sceneryRotationPreview).toBeNull()
       expect(controller.snapshot().editor.scenery).toEqual([moved])
       controller.dispatch({ type: 'editor', command: { type: 'undo' } })
       expect(controller.snapshot().editor.scenery).toEqual([placed])
@@ -2227,23 +2213,6 @@ describe('scenery persistence', () => {
     expect(controller.snapshot().currentTrack?.raceRevision).toBe(firstRevision + 1)
   })
 })
-
-it('discards an editor draft whose persisted record disappeared without trapping navigation', () => {
-  const { controller, trackStore } = setup()
-  controller.dispatch({ type: 'open-editor' })
-  const draft = controller.snapshot().currentTrack
-  if (!draft) throw new Error('Expected active editor track')
-  trackStore.tracks.delete(draft.id)
-
-  controller.dispatch({ type: 'go-home' })
-  expect(controller.snapshot().overlay.type).toBe('editor-exit')
-  controller.dispatch({ type: 'resolve-editor-exit', choice: 'discard' })
-  expect(controller.snapshot().mode).toBe('home')
-  expect(controller.snapshot().currentTrack).toBeNull()
-  expect(controller.snapshot().notice).toBeNull()
-  controller.destroy()
-})
-
 
 describe('cloud gameplay inventory', () => {
   function cloudFixture() {

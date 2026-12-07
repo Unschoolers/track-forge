@@ -14,10 +14,8 @@ import type { QuestSnapshot } from '@/application/progression/questService'
 import { getCarPaint, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
-import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
-import { normalizeEditorSceneryChoice } from '@/application/appState'
 import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race/raceRecords'
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
 import { decideTrackSelection, raceSetupFromSelection, retainRaceSetupReturn, restoreRaceSetup, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
@@ -63,6 +61,7 @@ import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { EditorSession } from '@/application/editor/editorSession'
 import { EditorExitFlow } from '@/application/editor/editorExitFlow'
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
+import { normalizeEditorPresentation, projectEditorCommand, projectSceneryRotation } from '@/application/editor/editorCommandProjection'
 import { isSeededTrack, normalizeDisplayName } from '@/domain/track/trackCreator'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
@@ -108,8 +107,8 @@ export class AppController {
   private incomingTrackImports: Promise<void> = Promise.resolve()
   private readonly importAvailabilityWaiters = new Set<() => void>()
   private destroyed = false
-  private readonly editorSession: EditorSession
-  private readonly editorExitFlow: EditorExitFlow
+  private editorSessionInstance: EditorSession | undefined
+  private editorExitFlowInstance: EditorExitFlow | undefined
   private beforeNearbyTrack: Track | null | undefined
   private readonly unsubscribeNearby: (() => void) | undefined
   private readonly unsubscribeNearbyStart: (() => void) | undefined
@@ -138,17 +137,6 @@ export class AppController {
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
     this.rankedFlow = dependencies.cloudProgress ? new RankedRaceFlow(dependencies.cloudProgress, dependencies.raceSession, status => this.onRankedStatus(status)) : undefined
-    this.editorSession = new EditorSession(dependencies.trackStore, this.now, dependencies.cloudProgress
-      ? (track, previous) => {
-        if (isSeededTrack(track) || isSharedTrack(track)) return
-        const ready = (candidate: Track): boolean => {
-          const { path } = dependencies.geometry.get(candidate)
-          return validateTrack(candidate, path.totalLength, path).ready
-        }
-        if (ready(track) && (!previous || !ready(previous))) {
-          this.recordQuestActivity({ kind: 'build', trackId: track.id })
-        }
-      } : undefined)
     this.library = new TrackLibraryService({
       trackStore: dependencies.trackStore,
       scoreStore: dependencies.scoreStore,
@@ -212,18 +200,6 @@ export class AppController {
       raceSession: dependencies.raceSession,
       geometry: dependencies.geometry,
     })
-    this.editorExitFlow = new EditorExitFlow({
-      snapshot: () => this.state,
-      update: (state) => this.update(state),
-      dispatch: (command) => this.dispatch(command),
-      editorSession: this.editorSession,
-      library: this.library,
-      trackStore: dependencies.trackStore,
-      librarySnapshot: () => this.librarySnapshot(),
-      creator: () => this.creator(),
-      applyTrackMutation: (result) => this.applyTrackMutation(result, true),
-      persist: (result, complete) => this.completePersistence(result, complete),
-    })
     dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
     dependencies.nearby?.setPaintProvider?.(car => getCarPaint(this.state.quests?.ledger.paintGarage, car).equipped)
     dependencies.nearby?.setNeonColorProvider?.(() => this.state.preferences.neonColor)
@@ -273,6 +249,39 @@ export class AppController {
       }
     })
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => this.handleRaceSnapshot(snapshot))
+  }
+
+  // Keep the lightweight snapshot available for existing consumers, but do not
+  // instantiate editor services on Home, race, or unrelated navigation paths.
+  private get editorSession(): EditorSession {
+    this.editorSessionInstance ??= new EditorSession(this.dependencies.trackStore, this.now, this.dependencies.cloudProgress
+      ? (track, previous) => {
+        if (isSeededTrack(track) || isSharedTrack(track)) return
+        const ready = (candidate: Track): boolean => {
+          const { path } = this.dependencies.geometry.get(candidate)
+          return validateTrack(candidate, path.totalLength, path).ready
+        }
+        if (ready(track) && (!previous || !ready(previous))) {
+          this.recordQuestActivity({ kind: 'build', trackId: track.id })
+        }
+      } : undefined)
+    return this.editorSessionInstance
+  }
+
+  private get editorExitFlow(): EditorExitFlow {
+    this.editorExitFlowInstance ??= new EditorExitFlow({
+      snapshot: () => this.state,
+      update: (state) => this.update(state),
+      dispatch: (command) => this.dispatch(command),
+      editorSession: this.editorSession,
+      library: this.library,
+      trackStore: this.dependencies.trackStore,
+      librarySnapshot: () => this.librarySnapshot(),
+      creator: () => this.creator(),
+      applyTrackMutation: (result) => this.applyTrackMutation(result, true),
+      persist: (result, complete) => this.completePersistence(result, complete),
+    })
+    return this.editorExitFlowInstance
   }
 
   private handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
@@ -555,7 +564,7 @@ export class AppController {
     // Do not allow another edit, navigation or share response to race a commit.
     const closeMarketDuringCommit = this.persistencePending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
-    if (this.editorExitFlow.intercept(command)) return
+    if (this.state.mode === 'editor' && this.editorExitFlow.intercept(command)) return
     if (this.dispatchRanked(command)) return
     if (this.dispatchGarage(command) || this.dispatchQuests(command) || this.dispatchCup(command) ||
         this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
@@ -1011,14 +1020,9 @@ case 'resolve-editor-exit':
         this.editorExitFlow.resolve(command.choice)
         break
 case 'preview-scenery-rotation': {
-        const { target, rotation } = command
-        const { selectedScenery, tool } = this.state.editorUi
-        if (this.state.mode !== 'editor' || this.state.overlay.type !== 'none' || tool !== 'tree' ||
-          isSharedTrack(this.state.currentTrack) || selectedScenery?.type !== target.type || selectedScenery.index !== target.index) break
-        const item = target.type === 'tree' ? this.state.editor.trees[target.index] : this.state.editor.scenery[target.index]
-        if (!item || (rotation !== null && !normalizeSceneryTransform({ rotation }))) break
-        if ((this.state.sceneryRotationPreview?.rotation ?? null) === rotation) break
-        this.state = { ...this.state, sceneryRotationPreview: rotation === null ? null : { target, rotation } }
+        const patch = projectSceneryRotation(this.state, command)
+        if (!patch) break
+        this.state = { ...this.state, ...patch }
         this.events.publish({ type: 'state-changed', snapshot: this.state })
         break
       }
@@ -1242,7 +1246,7 @@ case 'select-track-for-race':
     this.cupFlow.destroy()
     this.automaticSync?.abort(new Error('Synchronization stopped.'))
     this.clearFollowup()
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     this.events.clear()
     this.cloudSyncEvents.clear()
     this.unsubscribeRace?.()
@@ -1380,7 +1384,7 @@ case 'select-track-for-race':
   private selectTrack(id: TrackId): void {
     const track = this.library.select(id)
     if (!track) return
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     this.update({
       ...this.state,
       currentTrack: track,
@@ -1403,7 +1407,7 @@ case 'select-track-for-race':
       return
     }
     const track = source
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     const library = this.librarySnapshot()
     this.update({
       ...this.state,
@@ -1491,7 +1495,7 @@ case 'select-track-for-race':
       this.update({ ...this.state, notice: 'Nearby hosting is unavailable. Try again.' })
       return
     }
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     this.update({
       ...this.state,
       currentTrack: track,
@@ -1507,7 +1511,7 @@ case 'select-track-for-race':
   }
 
   private selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     this.update({
       ...this.state,
       overlay: raceSetupFromSelection(this.state.overlay),
@@ -1529,7 +1533,7 @@ case 'select-track-for-race':
       this.update({ ...this.state, notice: result.message })
       return
     }
-    this.editorSession.discardPendingSave()
+    this.editorSessionInstance?.discardPendingSave()
     const library = this.librarySnapshot()
     this.update({
       ...this.state,
@@ -1562,7 +1566,7 @@ case 'select-track-for-race':
         return
       }
       if (this.state.currentTrack?.id === id) {
-        this.editorSession.discardPendingSave()
+        this.editorSessionInstance?.discardPendingSave()
       }
       const tracks = this.library.list()
       const currentTrack =
@@ -2503,36 +2507,13 @@ case 'select-track-for-race':
   }
 
   private edit(command: EditorCommand): void {
-    const currentTrack = this.state.currentTrack
-    if (!currentTrack) return
-    const result = this.editorSession.apply(this.state.editor, currentTrack, command)
-    if ('rejection' in result) {
-      this.update({ ...this.state, notice: result.rejection })
-      return
-    }
-    const { editor, track } = result
-    if (editor === this.state.editor) return
-    const selection = this.state.editorUi.selectedScenery
-    const preservesScenerySelection = command.type === 'set-tree-season' || command.type === 'transform-scenery' || command.type === 'move-tree' || command.type === 'move-scenery-prop'
-    const editorUi = selection && !preservesScenerySelection && (editor.trees !== this.state.editor.trees || editor.scenery !== this.state.editor.scenery)
-      ? { ...this.state.editorUi, selectedScenery: null } : this.state.editorUi
-    if (!track) {
-      this.update({ ...this.state, editor, editorUi })
-      return
-    }
-    this.update({
-      ...this.state,
-      editorUi,
-      mode: 'editor',
-      currentTrack: track,
-      tracks: this.state.tracks.map((entry) => entry.id === track.id ? track : entry),
-      editor,
-      notice: null,
-    })
+    if (!this.state.currentTrack) return
+    const patch = projectEditorCommand(this.state, this.editorSession, command)
+    if (patch) this.update({ ...this.state, ...patch })
   }
 
   private update(state: AppSnapshot): void {
-    const normalizedEditor = this.normalizeEditorState(state)
+    const normalizedEditor = normalizeEditorPresentation(this.state, state)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
@@ -2540,27 +2521,6 @@ case 'select-track-for-race':
     const normalized = this.rankedPresentation(this.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
-  }
-
-  private normalizeEditorState(state: AppSnapshot): AppSnapshot {
-    if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
-    let editorUi = state.editorUi
-    const readOnly = state.mode === 'editor' && isSharedTrack(state.currentTrack)
-    const leavingPreview = this.state.mode === 'editor' && isSharedTrack(this.state.currentTrack) && !readOnly
-    if (readOnly && editorUi.tool !== 'pan') {
-      editorUi = { ...editorUi, tool: 'pan' }
-    } else if ((leavingPreview && editorUi.tool === 'pan') ||
-      (editorUi.tool === 'start' && state.editor.routeKind === 'point-to-point')) {
-      editorUi = { ...editorUi, tool: 'draw' }
-    }
-    if (editorUi.selectedScenery && (state.mode !== 'editor' || editorUi.tool !== 'tree' || readOnly ||
-      state.currentTrack?.id !== this.state.currentTrack?.id || state.editor.environmentId !== this.state.editor.environmentId)) {
-      editorUi = { ...editorUi, selectedScenery: null }
-    }
-    if (editorUi.sceneryChoice !== undefined) {
-      editorUi = { ...editorUi, sceneryChoice: normalizeEditorSceneryChoice(editorUi.sceneryChoice, state.editor.environmentId) }
-    }
-    return editorUi === state.editorUi ? state : { ...state, editorUi }
   }
 
   private restoreNearbyTrack(state: AppSnapshot, leavingRace: boolean): AppSnapshot {
