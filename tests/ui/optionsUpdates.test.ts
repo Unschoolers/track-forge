@@ -40,6 +40,25 @@ function showDownloadedUpdate() {
   return overlay
 }
 
+function showAvailableUpdate(version: string) {
+  const overlay = createOptionsModal({
+    overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
+    preferences: {
+      difficulty: 'normal', audioEnabled: true,
+      hapticsEnabled: true, dynamicZoomEnabled: true,
+    },
+  } as AppSnapshot, {
+    close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
+    previewVolume: vi.fn(), setVolume: vi.fn(),
+  }, { initialTab: 'updates', availableUpdate: {
+    version,
+    url: 'https://github.com/Unschoolers/track-forge/releases/latest',
+    apkUrl: `https://github.com/Unschoolers/track-forge/releases/download/${version}/trackforge-debug.apk`,
+  } })
+  document.body.replaceChildren(overlay)
+  return overlay
+}
+
 describe('comfort camera preference', () => {
   beforeEach(() => native.current.mockReset().mockResolvedValue({ state: 'none' }))
   it('offers comfort in Display from a paused race and preserves the dynamic zoom preference', () => {
@@ -112,26 +131,7 @@ describe('Play Store distribution', () => {
 describe('home update shortcut', () => {
   it('opens the Updates tab directly with a verified release ready to download', async () => {
     native.current.mockReset().mockResolvedValue({ state: 'none' })
-    const update = {
-      version: 'android-build-999-1',
-      url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-      apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
-    }
-    const overlay = createOptionsModal({
-      overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-      preferences: {
-        difficulty: 'normal',
-        audioEnabled: true,
-        hapticsEnabled: true,
-        dynamicZoomEnabled: true,
-      },
-    } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(),
-      preferences: vi.fn(),
-      previewVolume: vi.fn(),
-      setVolume: vi.fn(),
-    }, { initialTab: 'updates', availableUpdate: update })
-    document.body.replaceChildren(overlay)
+    const overlay = showAvailableUpdate('android-build-999-1')
 
     const tab = overlay.querySelector('[data-action="options-tab-updates"]')
     expect(tab?.getAttribute('aria-selected')).toBe('true')
@@ -146,21 +146,7 @@ describe('home update shortcut', () => {
       downloadId: 22, version: 'android-build-999-1',
       downloaded: 42, total: 42, state: 'complete',
     })
-    const overlay = createOptionsModal({
-      overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-      preferences: {
-        difficulty: 'normal', audioEnabled: true,
-        hapticsEnabled: true, dynamicZoomEnabled: true,
-      },
-    } as AppSnapshot, {
-      close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
-      previewVolume: vi.fn(), setVolume: vi.fn(),
-    }, { initialTab: 'updates', availableUpdate: {
-      version: 'android-build-999-1',
-      url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-      apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
-    } })
-    document.body.replaceChildren(overlay)
+    const overlay = showAvailableUpdate('android-build-999-1')
     await vi.waitFor(() => expect(overlay.querySelector('[data-action="install-update"]')).not.toBeNull())
     expect(overlay.querySelector('[data-action="download-update"]')).toBeNull()
   })
@@ -179,21 +165,7 @@ describe('release notes shortcut', () => {
       { tag_name: 'android-build-533-1', body: '' },
     ]), { status: 200 })) as typeof fetch
     try {
-      const overlay = createOptionsModal({
-        overlay: { type: 'options', returnTo: 'home', tab: 'updates' },
-        preferences: {
-          difficulty: 'normal', audioEnabled: true,
-          hapticsEnabled: true, dynamicZoomEnabled: true,
-        },
-      } as AppSnapshot, {
-        close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(),
-        previewVolume: vi.fn(), setVolume: vi.fn(),
-      }, { initialTab: 'updates', availableUpdate: {
-        version: 'android-build-535-1',
-        url: 'https://github.com/Unschoolers/track-forge/releases/latest',
-        apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-535-1/trackforge-debug.apk',
-      } })
-      document.body.replaceChildren(overlay)
+      const overlay = showAvailableUpdate('android-build-535-1')
       await vi.waitFor(() => expect(overlay.querySelector('[data-action="view-release-notes"]')).not.toBeNull())
       const icon = overlay.querySelector<HTMLButtonElement>('[data-action="view-release-notes"]')!
       expect(icon.querySelector('svg path')).not.toBeNull()
