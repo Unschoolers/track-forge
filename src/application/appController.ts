@@ -254,7 +254,7 @@ export class AppController {
   // Keep the lightweight snapshot available for existing consumers, but do not
   // instantiate editor services on Home, race, or unrelated navigation paths.
   private get editorSession(): EditorSession {
-    return this.editorSessionInstance ??= new EditorSession(this.dependencies.trackStore, this.now, this.dependencies.cloudProgress
+    this.editorSessionInstance ??= new EditorSession(this.dependencies.trackStore, this.now, this.dependencies.cloudProgress
       ? (track, previous) => {
         if (isSeededTrack(track) || isSharedTrack(track)) return
         const ready = (candidate: Track): boolean => {
@@ -265,10 +265,11 @@ export class AppController {
           this.recordQuestActivity({ kind: 'build', trackId: track.id })
         }
       } : undefined)
+    return this.editorSessionInstance
   }
 
   private get editorExitFlow(): EditorExitFlow {
-    return this.editorExitFlowInstance ??= new EditorExitFlow({
+    this.editorExitFlowInstance ??= new EditorExitFlow({
       snapshot: () => this.state,
       update: (state) => this.update(state),
       dispatch: (command) => this.dispatch(command),
@@ -280,6 +281,7 @@ export class AppController {
       applyTrackMutation: (result) => this.applyTrackMutation(result, true),
       persist: (result, complete) => this.completePersistence(result, complete),
     })
+    return this.editorExitFlowInstance
   }
 
   private handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
