@@ -167,6 +167,8 @@ describe('nearby pose synchronizer', () => {
     await flush()
     sync.update(player, 1, 'host', ['host'], racers)
     expect(sentAt).toEqual([0, 210])
+    expect(sync.counts.pacing).toMatchObject({ missedDeadlines: 5, maxAdmissionMs: 210, maxDispatchGapMs: 210 })
+    expect(sync.counts.pacing?.bridgeBlockedDeadlines).toBeGreaterThan(0)
     release?.()
     await flush()
   })
@@ -180,7 +182,8 @@ describe('nearby pose synchronizer', () => {
     sync.reset()
     complete?.()
     await flush()
-    expect(sync.counts).toEqual({ sent: 0, received: 0, sendFailed: 0, relayed: 0 })
+    expect(sync.counts).toEqual({ sent: 0, received: 0, sendFailed: 0, relayed: 0,
+      pacing: { missedDeadlines: 0, bridgeBlockedDeadlines: 0, maxAdmissionMs: 0, maxDispatchGapMs: 0 } })
     expect(sync.targetPoseHz).toBe(30)
     sync.update(player, 1, 'host', ['host'], racers)
     expect(sync.counts.sent).toBe(0)
@@ -241,4 +244,20 @@ it('relays active guests after the host finishes without generating a local pose
   sync.reset()
   sync.relayRemaining(['guest'], localRacers)
   expect(packets).toHaveLength(3)
+})
+
+
+it('releases the bridge gate in the first settlement microtask', async () => {
+  let now = 0
+  let release: (() => void) | undefined
+  const sync = new NearbyPoseSync(() => new Promise<void>(resolve => { release = resolve }), () => now)
+  sync.setStartAt(0)
+  sync.update(player, 1, 'host', ['host'], racers)
+  now = 34
+  release?.()
+  await Promise.resolve()
+  sync.update(player, 1, 'host', ['host'], racers)
+  expect(sync.counts.sent).toBe(2)
+  release?.()
+  await flush()
 })

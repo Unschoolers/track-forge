@@ -39,8 +39,24 @@ export interface PoseRacer {
   left?: boolean
 }
 
+interface PosePacingCounts {
+  missedDeadlines: number
+  bridgeBlockedDeadlines: number
+  maxAdmissionMs: number
+  maxDispatchGapMs: number
+}
+
+interface PoseCounts {
+  sent: number
+  received: number
+  sendFailed: number
+  relayed: number
+}
+
 export class NearbyPoseSync {
-  private readonly poseCounts = { sent: 0, received: 0, sendFailed: 0, relayed: 0 }
+  private readonly poseCounts: PoseCounts = { sent: 0, received: 0, sendFailed: 0, relayed: 0 }
+  private readonly pacing: PosePacingCounts = { missedDeadlines: 0, bridgeBlockedDeadlines: 0, maxAdmissionMs: 0, maxDispatchGapMs: 0 }
+  private nextBlockedAt = -Infinity
   private readonly latestPoses = new Map<number, { bytes: Uint8Array; receivedAt: number }>()
   private generation = 0
   private round = 0
@@ -57,11 +73,13 @@ export class NearbyPoseSync {
     private readonly observePose?: (slot: number, sequence: number, accepted: boolean, at: number) => void,
   ) {}
 
-  get counts() { return { ...this.poseCounts } }
+  get counts(): PoseCounts & { pacing?: PosePacingCounts } { return { ...this.poseCounts, pacing: { ...this.pacing } } }
   get targetPoseHz(): number { return Math.round(1000 / POSE_PERIOD_MS) }
 
   resetCounts(): void {
     Object.assign(this.poseCounts, { sent: 0, received: 0, sendFailed: 0, relayed: 0 })
+    Object.assign(this.pacing, { missedDeadlines: 0, bridgeBlockedDeadlines: 0, maxAdmissionMs: 0, maxDispatchGapMs: 0 })
+    this.nextBlockedAt = -Infinity
   }
 
   /** Invalidate any late send completions when a room closes. */
@@ -119,23 +137,39 @@ export class NearbyPoseSync {
   }
 
   private canSend(now: number, recipients: readonly string[]): boolean {
-    return !this.poseSending && recipients.length > 0 && now + 2 >= this.nextSendAt &&
-      now - this.lastSentAt >= POSE_PERIOD_MS / 2
+    if (!recipients.length || now + 2 < this.nextSendAt || now - this.lastSentAt < POSE_PERIOD_MS / 2) return false
+    if (!this.poseSending) return true
+    if (now + 2 >= this.nextBlockedAt) {
+      this.pacing.bridgeBlockedDeadlines++
+      this.nextBlockedAt = now + POSE_PERIOD_MS
+    }
+    return false
   }
 
   private dispatch(recipients: string[], bytes: Uint8Array, now: number): void {
     const deadline = Number.isFinite(this.nextSendAt) ? this.nextSendAt : now
     const periods = Math.max(1, Math.floor((now + 2 - deadline) / POSE_PERIOD_MS) + 1)
+    this.pacing.missedDeadlines += periods - 1
+    if (Number.isFinite(this.lastSentAt)) this.pacing.maxDispatchGapMs = Math.max(this.pacing.maxDispatchGapMs, now - this.lastSentAt)
     this.nextSendAt = deadline + periods * POSE_PERIOD_MS
+    this.nextBlockedAt = this.nextSendAt
     this.lastSentAt = now
     this.poseSending = true
     this.poseCounts.sent++
     const active = this.generation
-    void this.send(recipients, bytes)
-      .catch(() => {
-        if (active === this.generation) this.poseCounts.sendFailed++
-      })
-      .finally(() => { if (active === this.generation) this.poseSending = false })
+    // Release the admission gate in the first settlement microtask, not a
+    // catch/finally chain that can unnecessarily block the next update.
+    void this.send(recipients, bytes).then(
+      () => this.completeSend(active, now, false),
+      () => this.completeSend(active, now, true),
+    )
+  }
+
+  private completeSend(active: number, startedAt: number, failed: boolean): void {
+    if (active !== this.generation) return
+    this.pacing.maxAdmissionMs = Math.max(this.pacing.maxAdmissionMs, this.now() - startedAt)
+    if (failed) this.poseCounts.sendFailed++
+    this.poseSending = false
   }
 
   /** Only consume position traffic; leave control/track messages to the lobby. */

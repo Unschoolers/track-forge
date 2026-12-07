@@ -479,3 +479,7 @@ clamping, physics, AI, timing and score contracts unchanged. Legacy committed
 preference snapshots default to normal mode. Validate tight bends and recoveries
 on desktop and phone before further comfort tuning; closer framing can also
 increase apparent translation speed. Disable the toggle to restore normal mode.
+
+### Nearby delivery attribution (P0)
+
+Compare both devices on the same build and round. JS pose counters include missed cadence deadlines (including bridge stalls), observed bridge-blocked deadlines, maximum dispatch gap and maximum native admission duration. Bridge-blocked deadlines are a subset/indicator, not additive packet loss. Native session counters separate pose/progress backpressure drops from rate-policy drops and count received pose/progress payloads before the JS bridge. Native pose batches count as one payload, not one per slot. Compare per-round JS sequences and receive gaps; neither sequence gaps nor native transient skips establish radio loss alone. No wire changes or increased send windows. Keep 30 Hz target and existing reliable-control behavior. Device verification: compare two phones on Face 2 ecaF, capture both ends before/after, report receive-gap p95/max, deadline/admission statistics and native drop deltas; do not claim delivery improvement from synthetic tests alone.
