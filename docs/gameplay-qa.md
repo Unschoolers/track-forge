@@ -26,7 +26,7 @@ The planner prints estimated load for each shard. The initial snapshot is from
 [Frontend run 47127157753](https://github.com/Unschoolers/track-forge/actions/runs/47127157753):
 the slowest shard ran 4.5 minutes; replaying measured durations predicts about
 2.9 minutes with the same four runners. This is an estimate, not an after-run benchmark.
-Touch input and ramp rendering run in real time; frame-pacing sampling is opt-in. `npm ci` installs the pinned
+Touch input and actual GPU rendering remain live; deterministic ramp travel advances normal 60 Hz physics ticks between three real rendered checkpoints, checking grounding at every advanced tick. Frame-pacing sampling is opt-in. `npm ci` installs the pinned
 Playwright runner. The production smoke builds the game and starts a race
 through the same UI players use.
 Set `TRACKFORGE_CHROMIUM_EXECUTABLE` to a locally installed Chromium executable
@@ -68,8 +68,7 @@ Production smoke is separate from these 20 development scenarios.
 
 The QA bridge is available via `?qa` on the **Vite development server only**.
 Browser tests can advance an unattended race through the normal fixed-step
-simulation. The point-to-point results test uses this for its straight run. Several other tests use it for the countdown before observing real-time
-input, rendering or recovery. The production smoke checks the actual countdown and game bundle.
+simulation. The point-to-point results test uses this for its straight run. A bounded countdown helper advances only until GO in mobile touch, Cup intro and storm scenarios. The storm still advances in real rendered frames after GO; Cup layout is measured before advancing. The ramp scenario drives with the same input and fixed tick to each original position threshold, checks grounding every tick, pauses for the original GPU pixel assertions and resumes for the next segment. This checks sampled visibility, not continuous frame pacing; live touch and the opt-in performance benchmark retain real-time coverage. The production smoke checks the actual countdown and game bundle. No production physics, tick rate, scoring, AI tuning or renderer change is required.
 
 ## Drag steering and visible wheel feedback
 

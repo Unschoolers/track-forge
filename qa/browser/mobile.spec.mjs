@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
+import { advanceCountdown } from './advance-countdown.mjs'
 import { EDITOR_FIXTURE_NAME, seedEditorFixture } from './editor-fixture.mjs'
 import { contact, releaseTouches, touch } from './touch.mjs'
 
@@ -31,7 +32,7 @@ async function enterRace(page, { fastCountdown = false } = {}) {
   await page.getByRole('button', { name: 'Race ' + EDITOR_FIXTURE_NAME, exact: true }).click()
   await page.getByRole('button', { name: 'Start Race' }).click()
   await expect(page.locator('[data-screen="race"]')).toBeVisible()
-  if (fastCountdown) await page.evaluate(() => window.__trackForgeQa.advanceRace(3.7))
+  if (fastCountdown) await advanceCountdown(page)
   await expect.poll(async () => (await telemetry(page)).race?.phase, {
     timeout: 12_000,
   }).toBe('running')

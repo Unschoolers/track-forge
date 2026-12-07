@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { enterTrackForge } from '../enter-game.mjs'
+import { advanceCountdown } from './advance-countdown.mjs'
 
-// Drive through the transition at race speed and check both support and visibility.
+// Drive through the transition at normal physics speed, without real-time waits.
+// Check support on every advanced tick and visibility in actual GPU frames.
 async function blueBodyPixels(page, image) {
   return page.evaluate(async (base64) => {
     const bitmap = new Image()
@@ -72,32 +74,46 @@ for (const reversed of [true]) {
     })
     await page.getByRole('button', { name: 'Start Race' }).click()
     await expect(page.locator('[data-screen="race"]')).toBeVisible()
-    await page.evaluate(() => window.__trackForgeQa.advanceRace(3.7))
+    await advanceCountdown(page)
     for (const [stage, threshold] of [
       ['approach', reversed ? 1650 : -50],
       ['deck-entry', reversed ? 1350 : 250],
       ['deck-travel', reversed ? 950 : 650],
     ]) {
-      // A screenshot can take over a second under SwiftShader. Freeze physics
-      // at the intended ramp stage rather than capturing a moving later frame.
-      await expect.poll(() => page.evaluate(({ threshold, reversed }) => {
+      // Run the same normal physics ticks, with no renderer wait between
+      // ticks. Unlike frame polling, inspect grounding on every simulation
+      // tick. Freeze at the first crossing for the actual GPU screenshot.
+      const reached = await page.evaluate(({ threshold, reversed, stage }) => {
         const qa = window.__trackForgeQa
-        const race = qa.snapshot().race
-        if (race?.phase !== 'running' ||
-            !(reversed ? race.player.x < threshold : race.player.x > threshold)) return false
-        qa.pauseRace()
-        return true
-      }, { threshold, reversed }), { timeout: 20_000, intervals: [30, 40, 50] }).toBe(true)
+        qa.resumeRace()
+        for (let tick = 0; tick <= 20 * 60; tick++) {
+          const race = qa.snapshot().race
+          if (race?.phase !== 'running' || !race.player) {
+            throw new Error(stage + ': race ended before the target')
+          }
+          if (!race.player.grounded) {
+            throw new Error(stage + ': player became airborne at ' + JSON.stringify(race.player))
+          }
+          if (reversed ? race.player.x < threshold : race.player.x > threshold) {
+            qa.pauseRace()
+            return race.player.x
+          }
+          if (tick < 20 * 60) qa.advanceRace(1 / 60)
+        }
+        throw new Error(stage + ': target not reached in 20 simulated seconds')
+      }, { threshold, reversed, stage })
+      expect(reversed ? reached < threshold : reached > threshold).toBe(true)
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       const before = await page.evaluate(() => window.__trackForgeQa.snapshot().race)
+      expect(before.player.grounded).toBe(true)
       const image = await page.locator('#game-container canvas').screenshot({ scale: 'css' })
       await testInfo.attach(`${stage}.png`, { body: image, contentType: 'image/png' })
       const after = await page.evaluate(() => window.__trackForgeQa.snapshot().race)
       expect(after.player.x).toBeCloseTo(before.player.x, 5)
       expect(await blueBodyPixels(page, image), `${stage}: visible blue body at ${JSON.stringify(before.player)}`)
         .toBeGreaterThan(100)
-      await page.evaluate(() => window.__trackForgeQa.resumeRace())
     }
+    await page.evaluate(() => window.__trackForgeQa.resumeRace())
     expect(await page.evaluate(() => window.__rampAirborneFrames)).toBe(0)
     expect(errors).toEqual([])
   })
