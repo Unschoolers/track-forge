@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EditorSession } from '@/application/editor/editorSession'
+import { projectEditorCommand } from '@/application/editor/editorCommandProjection'
+import type { EditorUiState } from '@/application/appState'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
@@ -16,8 +18,20 @@ describe('editor draft dirty state', () => {
     ] } }
     const draft = createEditorState(challenged.points, challenged.trees, challenged.start,
       challenged.terrain, challenged)
-    const changed = editor.apply(draft, challenged, { type: 'set-route-kind', routeKind: 'point-to-point' })
-    expect('track' in changed ? changed.track?.creatorChallenge : undefined).toBeUndefined()
+    const editorUi: EditorUiState = {
+      tool: 'draw', surface: 'street', structure: 'overpass',
+      terrainBrush: { mode: 'raise', radius: 48 }, grid: false,
+      cameraRequest: null, selectedCrossing: null, selectedPoint: null,
+    }
+    const state = { editor: draft, currentTrack: challenged, tracks: [challenged], editorUi }
+    const changed = projectEditorCommand(state, editor, { type: 'set-route-kind', routeKind: 'point-to-point' })
+    expect(changed?.currentTrack?.routeKind).toBe('point-to-point')
+    expect(changed?.currentTrack).not.toHaveProperty('creatorChallenge')
+    expect(changed?.tracks).toEqual([changed?.currentTrack])
+    expect(changed?.editor?.routeKind).toBe('point-to-point')
+    expect(changed?.notice).toBeNull()
+    expect(state.currentTrack.creatorChallenge).toEqual(challenged.creatorChallenge)
+    expect(state.editor).toBe(draft)
   })
 
   it('treats a draft without a persisted baseline as unsaved, rather than silently losing it on exit', () => {
