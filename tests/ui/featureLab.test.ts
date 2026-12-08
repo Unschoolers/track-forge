@@ -9,7 +9,7 @@ import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/
 import { CAR_IDS } from '@/domain/carId'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
-import { WEEKLY_EVENTS } from '@/domain/race/weeklyEvents'
+import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 
@@ -169,4 +169,21 @@ it('previews the standard weekly lineup in order, including rotation wraparound'
     next.click()
   }
   expect(seen.size).toBe(tracks.length)
+})
+
+it('keeps the Feature Lab calendar and skin rewards linked to authoritative production definitions', () => {
+  const catalog = featureLabCatalog()
+  const registered = seasonalFeatureRegistry()
+  for (const event of catalog.weeklyEvents) {
+    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    expect(weeklyCalendar.eventAt(week)).toBe(event)
+    expect(registered.find(feature => feature.kind === 'weekly-cup' && feature.id === event.id)?.definition).toBe(event)
+    if (!event.extraReward) continue
+    const skin = catalog.skins.find(candidate => candidate.id === event.extraReward?.skinId)
+    if (!skin) throw new Error('Missing registered reward skin: ' + event.extraReward.skinId)
+    expect(skin.car).toBe(event.car)
+    const wrongCar = CAR_IDS.find(car => car !== skin.car)
+    if (!wrongCar) throw new Error('Missing alternate car')
+    expect(() => compileWeeklyEvents([{ ...event, car: wrongCar }])).toThrow('Invalid extra podium reward')
+  }
 })

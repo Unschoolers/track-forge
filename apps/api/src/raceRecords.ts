@@ -1,4 +1,4 @@
-import type { RankedRecord } from './rankedRecordTypes.js'
+import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 import { HttpError } from './http.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
