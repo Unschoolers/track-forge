@@ -925,7 +925,7 @@ export class DomUiHost implements UiHost {
           type: 'open-options',
           returnTo: 'race',
         }),
-      home: () => this.controller.dispatch({ type: 'go-home' }),
+      abandon: () => this.controller.dispatch({ type: 'abandon-race' }),
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
     })
   }

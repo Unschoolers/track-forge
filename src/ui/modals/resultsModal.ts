@@ -40,6 +40,7 @@ export function createResultsModal(
   const timeTrial = result.mode === 'time-trial'
   const boostPractice = result.mode === 'boost-practice'
   function resultHeadline(): string {
+  if (result.outcome === 'abandoned') return 'RACE ABANDONED'
   return result.outcome === 'water'
     ? 'SUNK'
       : result.ghostTime !== undefined && result.playerTime !== null
@@ -56,6 +57,7 @@ export function createResultsModal(
   const headline = resultHeadline()
   const hasStandings = result.ghostTime === undefined && !timeTrial && !boostPractice && result.standings.length > 0
   const frame = createModalFrame(result.featureLab ? 'FEATURE LAB · TEST COMPLETE' : headline, result.trackName, undefined, 'results-modal')
+  if (result.outcome === 'abandoned') frame.body.append(element('p', 'modal-subtitle', 'Did not finish · No time, ghost or reward saved.'))
   if (result.featureLab) frame.body.append(element('p', 'modal-subtitle', 'Preview only. No record, ghost or reward saved.'))
   frame.overlay.dataset.modal = 'results'
   frame.overlay.dataset.outcome = result.outcome
@@ -76,7 +78,7 @@ export function createResultsModal(
   }
   appendFinishTime()
   if (!cupAction) appendRankedStatus(frame, actions)
-  const finalCup = cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
+  const finalCup = result.outcome !== 'abandoned' && cupAction && cupAction.cup.index === cupRoundCount(cupAction.cup) - 1 && (!cupAction.cup.solo || cupAction.cup.rounds.length === cupRoundCount(cupAction.cup))
   function appendCarBuilds(): void {
   if (result.standings.length || result.ghostPlayerTuning) {
     const builds = element('details', 'results-builds')
@@ -204,7 +206,10 @@ export function createResultsModal(
     )
   }
   if (cupAction) {
-    if (finalCup) appendCupFinal(cupAction)
+    if (result.outcome === 'abandoned') {
+      frame.footer.append(button('RETRY', 'retry-race', actions.retry, 'button button-primary'),
+        button('LEAVE CUP', 'results-home', actions.home, 'button'))
+    } else if (finalCup) appendCupFinal(cupAction)
     else appendCupRound(cupAction)
     return frame.overlay
   }
