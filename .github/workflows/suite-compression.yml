@@ -20,7 +20,7 @@ permissions:
 jobs:
   compress:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -54,29 +54,63 @@ jobs:
           test -s qa/results/suite-compression/baseline.json
           test "$(find qa/results/suite-compression/baseline-traces -name '*.json.gz' | wc -l)" -eq 342
           find qa/results/suite-compression/baseline-traces -name '*.json.gz' | sort | sed -n '1,3p'
+      - name: Record an independent unchanged control
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- src apps tests
+          npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile=qa/results/suite-compression/control.json
+          mv qa/results/suite-compression/traces qa/results/suite-compression/control-traces
       - uses: actions/download-artifact@v7
         with:
           name: compression-patch
           run-id: 47951999419
           github-token: ${{ github.token }}
           path: qa/results/failed-compression
-      - name: Recover cases from failed coverage comparison
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-patch
+          run-id: 47953503168
+          github-token: ${{ github.token }}
+          path: qa/results/failed-recovery
+      - name: Generate and verify a recoverable compression batch
         id: plan
         shell: bash
         run: |
           set -euo pipefail
-          test -s qa/results/failed-compression/verification.json
-          node qa/test-audit/suite-compression.mjs plan qa/results/failed-compression/verification.json | tee -a "$GITHUB_STEP_SUMMARY"
-          git diff --check
-          git diff --stat -- tests
-      - name: Execute the physically reduced suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          start=$SECONDS
-          npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile=qa/results/suite-compression/candidate.json
-          echo "Candidate instrumented wall seconds: $((SECONDS-start))" | tee -a "$GITHUB_STEP_SUMMARY"
-          node qa/test-audit/suite-compression.mjs verify | tee -a "$GITHUB_STEP_SUMMARY"
+          dir=qa/results/suite-compression
+          mkdir -p "$dir/attempts"
+          recovery=(qa/results/failed-compression/verification.json qa/results/failed-recovery/verification.json)
+          for attempt in 1 2 3; do
+            git restore --worktree -- tests
+            GITHUB_OUTPUT= node qa/test-audit/suite-compression.mjs plan "${recovery[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            git diff --check
+            git diff --stat -- tests
+            cp "$dir/plan.json" "$dir/attempts/plan-$attempt.json"
+            cp "$dir/candidate.patch" "$dir/attempts/candidate-$attempt.patch"
+            verified=true
+            for repeat in 1 2; do
+              rm -rf "$dir/traces"
+              rm -f "$dir/verification.json"
+              npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile="$dir/candidate.json"
+              if node qa/test-audit/suite-compression.mjs verify | tee -a "$GITHUB_STEP_SUMMARY"; then
+                cp "$dir/verification.json" "$dir/attempts/verified-$attempt-$repeat.json"
+              else
+                test -s "$dir/verification.json"
+                node --input-type=module -e 'import {readFileSync} from "node:fs"; const r=JSON.parse(readFileSync(process.argv[1])); if(r.status!=="coverage-regression"||!r.lost.length) throw Error("Unclassified verification failure")' "$dir/verification.json"
+                cp "$dir/verification.json" "$dir/attempts/failed-$attempt-$repeat.json"
+                recovery+=("$dir/attempts/failed-$attempt-$repeat.json")
+                verified=false
+                break
+              fi
+            done
+            if [[ "$verified" == true ]]; then
+              node --input-type=module -e 'import {readFileSync,appendFileSync} from "node:fs"; const p=JSON.parse(readFileSync(process.argv[1])); appendFileSync(process.env.GITHUB_OUTPUT,"matrix="+JSON.stringify({include:p.portfolio.map(x=>({source:x.source}))})+"\n")' "$dir/plan.json"
+              exit 0
+            fi
+          done
+          echo "Changed-file trace preservation not established after three attempts"
+          exit 1
       - name: Validate candidate with the normal gates
         run: |
           npm run typecheck
@@ -95,6 +129,8 @@ jobs:
             qa/results/suite-compression/verification.json
             qa/results/suite-compression/baseline.json
             qa/results/suite-compression/candidate.json
+            qa/results/suite-compression/control.json
+            qa/results/suite-compression/attempts/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -102,6 +138,7 @@ jobs:
           name: compression-traces
           path: |
             qa/results/suite-compression/baseline-traces/
+            qa/results/suite-compression/control-traces/
             qa/results/suite-compression/traces/
           if-no-files-found: warn
 

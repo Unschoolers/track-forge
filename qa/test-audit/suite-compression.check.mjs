@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inventory, select, traceFiles, recoverSelection } from './suite-compression.mjs'
+import { inventory, select, traceFiles, recoverSelection, traceDifferences } from './suite-compression.mjs'
 
 function fixture(title, ranges, options = {}) {
   return { file: 'tests/domain/example.test.ts', title, name: title, start: 0, end: 1,
@@ -65,4 +65,11 @@ test('restores every deletion in files with lost features and reports unchanged-
   assert.deepEqual(recovered.restored, selected.slice(0, 2))
   assert.deepEqual(recovered.remaining, selected.slice(2))
   assert.deepEqual(recovered.unexplained, ['tests/c.test.ts'])
+})
+
+test('identifies trace differences between unchanged control executions by file', () => {
+  const before = new Map([['a', new Set(['x', 'y'])], ['b', new Set(['z'])]])
+  const after = new Map([['a', new Set(['x', 'new'])], ['b', new Set(['z'])]])
+  assert.deepEqual(traceDifferences(before, after), [{ file: 'a', range: 'y' }])
+  assert.deepEqual(traceDifferences(after, before), [{ file: 'a', range: 'new' }])
 })
