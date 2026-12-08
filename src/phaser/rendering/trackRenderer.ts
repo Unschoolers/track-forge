@@ -84,6 +84,11 @@ export function renderTrackGeometryBase(
 
 export type RaceTrackVisibility = UpdateRoadRibbonVisibility & { readonly bitmap?: MeadowBitmapRenderer }
 
+function fitsStaticCurbTexture(width: number, height: number, allocatedPixels: number): boolean {
+  return width > 0 && height > 0 && width <= 2048 && height <= 2048 &&
+    allocatedPixels + width * height <= 8 * 1024 * 1024
+}
+
 export function renderRaceTrackGeometryBase(
   scene: Phaser.Scene,
   geometry: TrackGeometry,
@@ -157,8 +162,7 @@ export function renderRaceTrackGeometryBase(
       const width = Math.ceil(bounds.right - bounds.left)
       const height = Math.ceil(bounds.bottom - bounds.top)
       const pixels = width * height
-      if (width > 0 && height > 0 && width <= 2048 && height <= 2048 &&
-        staticCurbTexturePixels + pixels <= 8 * 1024 * 1024) {
+      if (fitsStaticCurbTexture(width, height, staticCurbTexturePixels)) {
         const graphics = scene.add.graphics()
         const texture = `race-toy-curbs-${++nextToyCurbTexture}`
         try {

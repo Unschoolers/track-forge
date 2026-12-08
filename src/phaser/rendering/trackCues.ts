@@ -53,6 +53,10 @@ export function renderRecoveryCheckpoints(
   }
 }
 
+const CUE_APPROACH: Record<RoadTransitionCue['kind'], number> = {
+  'jump-lip': 12, 'ramp-entry': -14, 'ramp-exit': 14, surface: 0,
+}
+
 /** Surface changes and elevated-road thresholds get a compact transverse cue. */
 export function buildRoadTransitionCues(
   path: RoadPath,
@@ -73,10 +77,7 @@ export function buildRoadTransitionCues(
     const gate = jumpLip ?? roadGateGeometry(path, index + 1)
     if (!gate) continue
     const span = jumpLip ? { min: -ROAD_GEOMETRY.surfaceWidth / 2 + 3, max: ROAD_GEOMETRY.surfaceWidth / 2 - 3 } : roadGateSpan(path, index + 1, ROAD_GEOMETRY.surfaceWidth / 2 - 3)
-    const approachDirection = rampStart ? -1 : rampEnd ? 1 : 0
-    const approach = jumpLip ? 12 : rampStart || rampEnd
-      ? 14 * approachDirection
-      : 0
+    const approach = CUE_APPROACH[kind]
     const center = {
       x: gate.center.x + gate.tangent.x * approach,
       y: gate.center.y + gate.tangent.y * approach,

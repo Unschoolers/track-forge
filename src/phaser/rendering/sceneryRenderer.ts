@@ -44,26 +44,7 @@ export class SceneryRenderer {
     for (let index = 0; index < plan.sprites.length; index++) {
       const prop = plan.sprites[index]
       if (!prop) throw new Error('Missing scenery sprite presentation')
-      const scene = this.graphics.scene
-      const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material, prop) : undefined
-      const texture = native?.key ?? `trackforge-scenery-${prop.kind}-${night ? 'night' : 'day'}`
-      if (!native && !scene.textures.exists(texture)) {
-        const created = 'naturalWidth' in prop.image
-          ? scene.textures.addImage(texture, prop.image)
-          : scene.textures.addCanvas(texture, prop.image)
-        if (!created) throw new Error(`Could not register scenery artwork for ${prop.kind}`)
-      }
-      const depth = (this.foreground && isBuilding(prop.kind) ? this.foreground.depth : this.graphics.depth) + 0.01
-      let sprite = this.sprites[index]
-      if (!sprite) {
-        sprite = scene.add.image(prop.x, prop.y, texture, native?.frame).setDepth(depth)
-        this.sprites.push(sprite)
-      } else if (sprite.depth !== depth) {
-        sprite.setDepth(depth)
-      }
-      if (native) sprite.setTexture(texture, native.frame)
-      else sprite.setTexture(texture)
-      sprite.setPosition(prop.x, prop.y).setDisplaySize(prop.size, prop.size).setRotation(prop.rotation)
+      this.renderSprite(prop, index, night)
     }
     for (const sprite of this.sprites.splice(plan.sprites.length)) sprite.destroy()
 
@@ -71,6 +52,29 @@ export class SceneryRenderer {
     // rendering exception instead of leaving scenery missing indefinitely.
     this.key = key
     this.props = props
+  }
+
+  private renderSprite(prop: ReturnType<typeof buildSceneryRenderPlan>['sprites'][number], index: number, night: boolean): void {
+    const scene = this.graphics.scene
+    const native = this.resolveBitmap === resolveAtlas ? registerSceneryFrame(scene, prop.kind, night, this.material, prop) : undefined
+    const texture = native?.key ?? `trackforge-scenery-${prop.kind}-${night ? 'night' : 'day'}`
+    if (!native && !scene.textures.exists(texture)) {
+      const created = 'naturalWidth' in prop.image
+        ? scene.textures.addImage(texture, prop.image)
+        : scene.textures.addCanvas(texture, prop.image)
+      if (!created) throw new Error(`Could not register scenery artwork for ${prop.kind}`)
+    }
+    const depth = (this.foreground && isBuilding(prop.kind) ? this.foreground.depth : this.graphics.depth) + 0.01
+    let sprite = this.sprites[index]
+    if (!sprite) {
+      sprite = scene.add.image(prop.x, prop.y, texture, native?.frame).setDepth(depth)
+      this.sprites.push(sprite)
+    } else if (sprite.depth !== depth) {
+      sprite.setDepth(depth)
+    }
+    if (native) sprite.setTexture(texture, native.frame)
+    else sprite.setTexture(texture)
+    sprite.setPosition(prop.x, prop.y).setDisplaySize(prop.size, prop.size).setRotation(prop.rotation)
   }
 
   private drawPrimitives(graphics: Phaser.GameObjects.Graphics, primitives: readonly SceneryPrimitive[]): void {
