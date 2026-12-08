@@ -117,17 +117,22 @@ export class WheelMaterialSpray {
     const strength = Math.min(1, vehicle.speed / 240 + drift * .5) * wheel.coverage
     const births = snow ? Math.max(1, Math.round(count * (.3 + .7 * strength))) : count
     const c = Math.cos(vehicle.angle), s = Math.sin(vehicle.angle)
+    const velocityScale = snow ? .52 : 1
+    const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
+    const particleSize = snow ? .12 + strength * .20 + drift * .07 : .27 + strength * .48
+    const opacity = (snow ? .30 + strength * .30 : .45 + strength * .45) * (this.night ? .8 : 1)
+    const lifespan = snow ? 450 + strength * 350 : 240 + strength * 190
+    const lifespanVariance = snow ? 150 : 90
     for (let i = 0; i < births; i++) {
       if (this.emitter.getAliveParticleCount() >= this.profile.maxAlive) break
       const side = wheel.side * (25 + strength * 110) * (1 + drift * .55) * (.65 + this.random() * .65)
       const back = 15 + vehicle.speed * .19 + this.random() * 20
-      const wind = snow ? 16 + Math.sin(this.clock * 1.4) * 10 : 0
-      const vx = (-c * back - s * side) * (snow ? .52 : 1) + wind
-      const vy = (-s * back + c * side) * (snow ? .52 : 1)
-      this.size = (snow ? .12 + strength * .20 + drift * .07 : .27 + strength * .48) * (.7 + this.random() * .6)
-      this.opacity = (snow ? .30 + strength * .30 : .45 + strength * .45) * (this.night ? .8 : 1)
+      const vx = (-c * back - s * side) * velocityScale + wind
+      const vy = (-s * back + c * side) * velocityScale
+      this.size = particleSize * (.7 + this.random() * .6)
+      this.opacity = opacity
       this.angle = snow ? this.random() * 360 : Math.atan2(vy, vx) * 180 / Math.PI
-      this.emitter.setParticleLifespan(snow ? 450 + strength * 350 + this.random() * 150 : 240 + strength * 190 + this.random() * 90)
+      this.emitter.setParticleLifespan(lifespan + this.random() * lifespanVariance)
       const drop = this.emitter.emitParticleAt(wheel.x, wheel.y, 1)
       if (drop) { drop.velocityX = vx; drop.velocityY = vy }
     }

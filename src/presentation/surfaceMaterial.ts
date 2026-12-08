@@ -43,14 +43,19 @@ export function materialPatches(area: MaterialArea, options: MaterialOptions): r
   const spacing = Math.ceil(Math.max(Math.max(width, height) / 46, prop ? Math.max(12, Math.min(width, height) / 6) : 22))
   const random = createRainRandom(options.seed ?? 0x61c88647)
   const patches: MaterialPatch[] = []
+  const skipProbability = options.surface === 'road' ? .30 : .25
+  const radiusX = prop ? .40 : .75
+  const rangeX = prop ? .55 : .65
+  const radiusY = prop ? .22 : .45
+  const rangeY = prop ? .30 : .40
   for (let y = 0; y < height; y += spacing) {
     for (let x = 0; x < width; x += spacing) {
-      if (random() < (prop ? .25 : options.surface === 'ground' ? .25 : .30)) continue
+      if (random() < skipProbability) continue
       patches.push({
         x: area.x + x + random() * Math.min(spacing, width - x),
         y: area.y + y + random() * Math.min(spacing, height - y),
-        radiusX: spacing * (prop ? .40 + random() * .55 : .75 + random() * .65),
-        radiusY: spacing * (prop ? .22 + random() * .30 : .45 + random() * .40),
+        radiusX: spacing * (radiusX + random() * rangeX),
+        radiusY: spacing * (radiusY + random() * rangeY),
         angle: (random() - .5) * 1.6,
         opacity: .52 + random() * .43,
       })
@@ -171,21 +176,34 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     context.globalAlpha *= transform.opacity
   }
   // The cleaned 512px atlas contains sixteen padded 128px square cells.
-  const cellSize = 128
   const variantOffset = (options.seed ?? 0) >>> 0
   const ground = options.surface === 'ground'
   const road = options.surface === 'road'
   const patches = ground ? groundSnowDetail(area, options) : materialPatches(area, options)
-  if (ground) {
+  paintSnowUndercoat(context, area, options, patches)
+  stampSnowAtlas(context, options.snowImage, patches, { night: options.night, road, variantOffset })
+}
+
+function paintSnowUndercoat(context: CanvasRenderingContext2D, area: MaterialArea, options: MaterialOptions, patches: readonly MaterialPatch[]): void {
+  if (options.surface === 'ground') {
     // Neutral continuous undercoat, with localized shadows beneath the artwork.
     context.fillStyle = options.night ? 'rgba(145,166,184,.80)' : 'rgba(238,242,245,.80)'
     context.fillRect(area.x, area.y, area.width, area.height)
   }
   for (const patch of patches) {
-    if (ground) paintContactShadow(context, patch, options.night, false)
+    if (options.surface === 'ground') paintContactShadow(context, patch, options.night, false)
     else if (options.surface === 'prop') paintSnowBase(context, patch, options.night, 1, 1.25, 1.45)
-    else if (road) paintSnowBase(context, patch, options.night, .10, .85, .85)
+    else if (options.surface === 'road') paintSnowBase(context, patch, options.night, .10, .85, .85)
   }
+}
+
+function stampSnowAtlas(
+  context: CanvasRenderingContext2D, image: CanvasImageSource, patches: readonly MaterialPatch[],
+  { night, road, variantOffset }: { night: boolean; road: boolean; variantOffset: number },
+): void {
+  const cellSize = 128
+  const lightAlpha = night ? .7 : 1
+  const roadAlpha = road ? .85 : 1
   for (const [index, patch] of patches.entries()) {
     const cell = (index + variantOffset) % 16
     const x = cell % 4 * cellSize
@@ -193,9 +211,9 @@ function paintSnow(context: CanvasRenderingContext2D, area: MaterialArea, option
     context.save()
     context.translate(patch.x, patch.y)
     context.rotate(patch.angle)
-    context.globalAlpha *= patch.opacity * (options.night ? .7 : 1) * (ground ? 1 : road ? .85 : 1)
+    context.globalAlpha *= patch.opacity * lightAlpha * roadAlpha
     const radius = Math.sqrt(patch.radiusX * patch.radiusY) * (road ? .85 : 1)
-    context.drawImage(options.snowImage, x, y, cellSize, cellSize, -radius, -radius, radius * 2, radius * 2)
+    context.drawImage(image, x, y, cellSize, cellSize, -radius, -radius, radius * 2, radius * 2)
     context.restore()
   }
 }

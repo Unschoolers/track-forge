@@ -116,6 +116,29 @@ function renderHillSlope(
   }
 }
 
+function renderWater(graphics: Phaser.GameObjects.Graphics, primitive: Extract<import('@/phaser/rendering/terrainMesh').TerrainPrimitive, { kind: 'water' }>, night: boolean, palette: EnvironmentPalette): void {
+  graphics.fillStyle(palette.waterFill ?? (night ? 0x183f52 : 0x287c9c), 1)
+  for (const triangle of primitive.triangles) {
+    fillTriangle(graphics, triangle)
+  }
+  graphics.lineStyle(1.25, palette.waterRipple ?? (night ? 0x6c9baa : 0x9bd8e8), 0.34)
+  for (const line of primitive.texture) {
+    graphics.lineBetween(
+      line.start.x,
+      line.start.y,
+      line.end.x,
+      line.end.y,
+    )
+  }
+}
+
+function renderShoreline(graphics: Phaser.GameObjects.Graphics, primitive: Extract<import('@/phaser/rendering/terrainMesh').TerrainPrimitive, { kind: 'shoreline' }>, night: boolean, palette: EnvironmentPalette): void {
+  for (const band of shorelineBands(palette, night)) {
+    graphics.lineStyle(band.width, band.color, band.alpha)
+    for (const ring of primitive.rings) strokeRing(graphics, ring)
+  }
+}
+
 export function renderTerrainPrimitives(
   graphics: Phaser.GameObjects.Graphics,
   primitives: readonly import('@/phaser/rendering/terrainMesh').TerrainPrimitive[],
@@ -125,25 +148,10 @@ export function renderTerrainPrimitives(
   for (const primitive of primitives) {
     switch (primitive.kind) {
       case 'water':
-        graphics.fillStyle(palette.waterFill ?? (night ? 0x183f52 : 0x287c9c), 1)
-        for (const triangle of primitive.triangles) {
-          fillTriangle(graphics, triangle)
-        }
-        graphics.lineStyle(1.25, palette.waterRipple ?? (night ? 0x6c9baa : 0x9bd8e8), 0.34)
-        for (const line of primitive.texture) {
-          graphics.lineBetween(
-            line.start.x,
-            line.start.y,
-            line.end.x,
-            line.end.y,
-          )
-        }
+        renderWater(graphics, primitive, night, palette)
         break
       case 'shoreline':
-        for (const band of shorelineBands(palette, night)) {
-          graphics.lineStyle(band.width, band.color, band.alpha)
-          for (const ring of primitive.rings) strokeRing(graphics, ring)
-        }
+        renderShoreline(graphics, primitive, night, palette)
         break
       case 'hill-shadow':
         graphics.fillStyle(0x08120d, night ? 0.16 : 0.24)
@@ -262,10 +270,10 @@ function renderTerrainImpactContours(
   bounds: TerrainPreviewBounds,
   palette?: EnvironmentPalette,
 ): void {
+  const waterColor = palette?.waterShoreline ?? (night ? 0x9bd8e8 : 0x287c9c)
+  const hillColor = palette?.hillSlope ?? (night ? 0xb1d19f : 0x397a43)
   for (const contour of surface.contours) {
-    const color = contour.kind === 'water'
-      ? palette?.waterShoreline ?? (night ? 0x9bd8e8 : 0x287c9c)
-      : palette?.hillSlope ?? (night ? 0xb1d19f : 0x397a43)
+    const color = contour.kind === 'water' ? waterColor : hillColor
     graphics.lineStyle(2.5, color, 0.86)
     for (let index = 0; index < contour.points.length; index += 1) {
       const start = contour.points[index]

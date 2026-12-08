@@ -50,7 +50,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
 
   private stageVehicles(resolve: typeof getVehicleBitmap, garage: PaintGarage | undefined,
     nearbyPaints: readonly { car: CarId; paint: PaintChoice }[], night: boolean): void {
-    const { scene, metallic } = this
+    const { scene } = this
     for (const car of CAR_IDS) {
       const bitmap = resolve(car)
       if (!bitmap) continue
@@ -60,28 +60,40 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
       }
       this.sun?.texture(key, car)
       this.available.add(car)
-      for (const vehicleSkin of this.skins.values()) if (vehicleSkin.car === car) {
-        const key = skinTextureKey(vehicleSkin)
-        if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error('Could not register seasonal vehicle artwork: ' + vehicleSkin.id)
-        this.sun?.texture(key, 'vintage')
-      }
-      const equipped = getCarPaint(garage, car).equipped
-      this.playerPaints.set(car, equipped)
-      const paints = new Set([equipped, ...nearbyPaints.filter(choice => choice.car === car).map(choice => choice.paint)])
-      for (const paint of paints) {
-        if (paint === 'factory') continue
-        const paintedKey = paintTextureKey(car, paint)
-        if (!scene.textures.exists(paintedKey)) {
-          const artwork = createPaintedVehicleBitmap(bitmap, car, paint, night,
-            metallic ? mask => metallic.stage(paintedKey, mask) : undefined)
-          if (!scene.textures.addCanvas(paintedKey, artwork)) {
-            throw new Error(`Could not register vehicle paint for ${car}`)
-          }
-          this.paintKeys.add(paintedKey)
+      this.stageSkins(car)
+      this.stagePaints(car, bitmap, garage, nearbyPaints, night)
+    }
+  }
+
+  private stageSkins(car: CarId): void {
+    const { scene } = this
+    for (const vehicleSkin of this.skins.values()) {
+      if (vehicleSkin.car !== car) continue
+      const key = skinTextureKey(vehicleSkin)
+      if (!scene.textures.exists(key) && !scene.textures.addImage(key, vehicleSkin.bitmap)) throw new Error('Could not register seasonal vehicle artwork: ' + vehicleSkin.id)
+      this.sun?.texture(key, 'vintage')
+    }
+  }
+
+  private stagePaints(car: CarId, bitmap: NonNullable<ReturnType<typeof getVehicleBitmap>>, garage: PaintGarage | undefined,
+    nearbyPaints: readonly { car: CarId; paint: PaintChoice }[], night: boolean): void {
+    const { scene, metallic } = this
+    const equipped = getCarPaint(garage, car).equipped
+    this.playerPaints.set(car, equipped)
+    const paints = new Set([equipped, ...nearbyPaints.filter(choice => choice.car === car).map(choice => choice.paint)])
+    for (const paint of paints) {
+      if (paint === 'factory') continue
+      const paintedKey = paintTextureKey(car, paint)
+      if (!scene.textures.exists(paintedKey)) {
+        const artwork = createPaintedVehicleBitmap(bitmap, car, paint, night,
+          metallic ? mask => metallic.stage(paintedKey, mask) : undefined)
+        if (!scene.textures.addCanvas(paintedKey, artwork)) {
+          throw new Error(`Could not register vehicle paint for ${car}`)
         }
-        this.sun?.texture(paintedKey, car)
-        if (paint === equipped) this.playerPaintKeys.set(car, paintedKey)
+        this.paintKeys.add(paintedKey)
       }
+      this.sun?.texture(paintedKey, car)
+      if (paint === equipped) this.playerPaintKeys.set(car, paintedKey)
     }
   }
 

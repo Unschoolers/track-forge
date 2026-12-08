@@ -79,6 +79,22 @@ describe('environment material contracts', () => {
     }
   })
 
+  it.each([
+    ['desert', 'street', [0xeacda2, 0x484239], [0xb4a083, 0x24252a]],
+    ['desert', 'dirt', [0xffd899, 0x92633a, 0xffe6b2], [0xdbac73, 0x513923, 0xd7b47d]],
+    ['desert', 'ice', [0xf7ffff, 0x8cbec7, 0xffffff], [0xa4cfdf, 0x709bb2, 0x91bdc7]],
+    ['cityscape', 'street', [0x8b9296, 0x273238, 0x30383c], [0xb3b9bd, 0x111c24, 0x111c23]],
+    ['cityscape', 'dirt', [0xd8c9b2, 0x5e5c55, 0xe4d7ba], [0xb1aba0, 0x292f32, 0xc3bfb5]],
+    ['cityscape', 'ice', [0xf2ffff, 0xffffff, 0xa8dfe7], [0x9ecddd, 0x8ab9c8, 0x658d9f]],
+  ] as const)('preserves %s %s material palettes without shifting stroke geometry', (environment, surface, dayColors, nightColors) => {
+    const day = environmentRoadStrokes(environment, surface, from, to, false)
+    const night = environmentRoadStrokes(environment, surface, from, to, true)
+    expect([...new Set(day.map(stroke => stroke.color))]).toEqual(dayColors)
+    expect([...new Set(night.map(stroke => stroke.color))]).toEqual(nightColors)
+    expect(night.map(({ color: _color, ...stroke }) => stroke))
+      .toEqual(day.map(({ color: _color, ...stroke }) => stroke))
+  })
+
   it('leaves physics authority untouched and keeps malformed segments inert', () => {
     for (const surface of surfaces) {
       expect(roadColorsForEnvironment(surface, 'grass')).toBe(SURFACE_SPECS[surface])
