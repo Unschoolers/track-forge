@@ -44,6 +44,11 @@ export interface TrackLibraryViewState {
   readonly page?: number
 }
 
+function selectedLibraryScope(modal: HTMLElement): LibraryScope {
+  const scopes = ['downloaded', 'mine', 'official'] as const
+  return scopes.find(scope => modal.querySelector(`[data-action="library-filter-${scope}"]`)?.getAttribute('aria-pressed') === 'true') ?? 'all'
+}
+
 /** Capture the library's user-facing view without making its markup host policy. */
 export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryViewState {
   const search = modal.querySelector<HTMLInputElement>('.track-library-search')
@@ -54,11 +59,7 @@ export function captureTrackLibraryViewState(modal: HTMLElement): TrackLibraryVi
     filter: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-favorites"]')?.getAttribute('aria-pressed') === 'true'
       ? 'favorites'
       : 'all',
-    scope: modal.querySelector<HTMLButtonElement>('[data-action="library-filter-downloaded"]')?.getAttribute('aria-pressed') === 'true'
-      ? 'downloaded'
-      : modal.querySelector<HTMLButtonElement>('[data-action="library-filter-mine"]')?.getAttribute('aria-pressed') === 'true'
-        ? 'mine'
-        : modal.querySelector<HTMLButtonElement>('[data-action="library-filter-official"]')?.getAttribute('aria-pressed') === 'true' ? 'official' : 'all',
+    scope: selectedLibraryScope(modal),
     scrollTop: modal.querySelector<HTMLElement>('.modal-body')?.scrollTop ?? 0,
     environment: modal.querySelector<HTMLSelectElement>('.track-library-environment')?.value ?? 'all',
     ghostDuration: (modal.querySelector<HTMLSelectElement>('.track-library-ghost-duration')?.value as TrackLibraryViewState['ghostDuration']) ?? 'all',
@@ -134,10 +135,17 @@ interface TrackLibraryControls {
   readonly view: MutableLibraryView
 }
 
+function matchesLibraryScope(track: Track, scope: LibraryScope): boolean {
+  switch (scope) {
+    case 'official': return OFFICIAL_TRACK_IDS.has(track.id)
+    case 'mine': return !isSharedTrack(track) && !isSeededTrack(track)
+    case 'downloaded': return isSharedTrack(track)
+    default: return true
+  }
+}
+
 function matchesTrackLibraryFilters(track: Track, filters: LibraryTrackFilters): boolean {
-  if (filters.scope === 'official' && !OFFICIAL_TRACK_IDS.has(track.id)) return false
-  if (filters.scope === 'mine' && (isSharedTrack(track) || isSeededTrack(track))) return false
-  if (filters.scope === 'downloaded' && !isSharedTrack(track)) return false
+  if (!matchesLibraryScope(track, filters.scope)) return false
   if (filters.favoriteOnly && !filters.favorites.has(track.id)) return false
   if (filters.environment !== 'all' && normalizeTrackEnvironmentId(track.environmentId) !== filters.environment) return false
   if (filters.tags.size && ![...filters.tags].every(tag => track.tags?.includes(tag))) return false

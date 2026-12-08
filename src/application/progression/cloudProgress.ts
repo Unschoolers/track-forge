@@ -2,23 +2,166 @@ import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequ
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
 import { decodeFriend, decodeFriends, relationshipId, type Friend, type FriendAction } from '@/domain/progression/friends'
+import type { AvatarReward } from '@/domain/progression/seasonalFeature'
+import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
 import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
+import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
+import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import { decodeWeeklyLeaderGhost, type WeeklyLeaderGhost, type WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
+import { decodeCatalogPreview, type TrackCatalogPreview } from '@/domain/track/catalogPreview'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
-import { isTrackTag } from '@/domain/track/trackDiscovery'
+import { isTrackShortCode, isTrackTag, type TrackTagId } from '@/domain/track/trackDiscovery'
 import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmission } from '@/domain/progression/rewards'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
-import { SessionUnavailable } from './deviceSession'
-import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
+import { SessionUnavailable, type DeviceSessionDiagnostics } from './deviceSession'
+import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions, type CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import type { PaintChoice } from '@/domain/progression/carPaint'
-import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, isDigest, decodeTrackRevision } from './cloudProgressWire'
+import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
+import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
+import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
-export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
-export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, personalHash } from './cloudProgressWire'
+export interface CloudProgress {
+  readonly ledger: QuestLedger
+  readonly racerCards?: readonly RacerCardAward[]
+  readonly avatarRewards?: readonly AvatarReward[]
+  readonly ownedOutfits: readonly string[]
+  readonly equippedOutfits: OutfitSelection
+  readonly vintageSkin?: VintageSkinState
+  readonly revision: number
+  readonly legacyImported: boolean
+}
+export interface CloudAccount {
+  readonly userId: string
+  readonly featureLab?: boolean
+  readonly authOnly?: boolean
+  readonly inventoryEnabled?: boolean
+  readonly legacyImportAllowed?: boolean
+  readonly inboxAllowed?: boolean
+  readonly trackChallengesAllowed?: boolean
+  readonly friendsAllowed?: boolean
+  readonly accountDeletionAllowed?: boolean
+  readonly trackBackupsAllowed?: boolean
+  readonly personalRecordsAllowed?: boolean
+  readonly rankedRacingAllowed?: boolean
+  readonly progress: CloudProgress | null
+  readonly transaction?: PaintTransaction
+}
+
+export interface CupBoardContext { readonly board: CupBoard; readonly difficulty: DifficultyId; readonly week?: number }
+export type CupMutationAction = 'publish' | 'withdraw' | 'claim-reward'
+export interface CupMutationAcknowledgement {
+  readonly accepted: true
+  readonly action: CupMutationAction
+  readonly weeklyReward?: string
+}
+export type CupMutationResult = CupLeaderboard | CupMutationAcknowledgement
+
+export function decodeCupMutationAcknowledgement(value: unknown, action: CupMutationAction): CupMutationAcknowledgement | undefined {
+  if (!object(value) || value.accepted !== true || value.action !== action) return undefined
+  if (action === 'claim-reward') {
+    if (typeof value.weeklyReward !== 'string' || !/^(blue|red|green|yellow):(world-cup-racer|podium-racer|s1-(common|rare|super-rare|legendary))$/.test(value.weeklyReward)) return undefined
+    return { accepted: true, action, weeklyReward: value.weeklyReward }
+  }
+  return value.weeklyReward === undefined ? { accepted: true, action } : undefined
+}
+export function isCupMutationAcknowledgement(value: unknown, action: CupMutationAction): value is CupMutationAcknowledgement {
+  return decodeCupMutationAcknowledgement(value, action) !== undefined
+}
+export interface GoogleIdentityPort {
+  sessionDiagnostics?(): DeviceSessionDiagnostics
+  requestCredential(): Promise<string>
+  requestAutomaticCredential?(): Promise<string>
+  clearCredentialState(): Promise<void>
+}
+export interface RememberedCloudAccount {
+  read(): string | null
+  write(userId: string): boolean
+  clear(): boolean
+}
+
+export interface CloudTrackRevision {
+  readonly trackId: string
+  readonly revision: string
+  readonly name: string
+  readonly createdAt: number
+  readonly bytes: number
+}
+export interface CloudTrackPage {
+  readonly items: readonly CloudTrackRevision[]
+  readonly cursor?: string
+}
+
+/** Public marketplace metadata returned by the authenticated track catalog. */
+export type PublicTrackVote = -1 | 0 | 1
+export type PublicTrackSort = 'new' | 'top'
+export interface PublicTrackListing {
+  readonly trackId: string
+  /** SHA-256 digest of the exact UTF-8 content payload. */
+  readonly revision: string
+  readonly name: string
+  readonly author: string
+  readonly publishedAt: number
+  readonly isOwner: boolean
+  readonly score: number
+  readonly myVote: PublicTrackVote
+  readonly preview?: TrackCatalogPreview
+  readonly shortCode?: string
+  /** Creator ghost duration in seconds. */
+  readonly ghostTime?: number
+  readonly tags?: readonly TrackTagId[]
+}
+export interface PublicTrackFilters {
+  readonly creatorOf?: string
+  readonly environment?: string
+  readonly duration?: 'short' | 'medium' | 'long'
+  readonly tag?: readonly TrackTagId[]
+}
+export interface PublicTrackPage {
+  readonly items: readonly PublicTrackListing[]
+  readonly cursor?: string
+}
+export interface DownloadedPublicTrack extends PublicTrackListing { readonly content: string }
+
+export interface CasualActivity {
+  readonly id: string
+  readonly occurredAt: number
+  readonly event: QuestEvent
+}
+
+export type PersonalSyncKind = 'track' | 'score' | 'ghost'
+export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
+export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
+export type CloudSyncProgress = (fraction: number, phase: string) => void
+
+export interface CloudSyncInfo {
+  readonly pendingRewards?: number | null
+  readonly rewardIntegrity?: RewardIntegrity | null
+  readonly enabled: boolean
+  readonly busy: boolean
+  readonly lastAttempt: number | null
+  readonly lastSuccess: number | null
+  readonly lastError: string | null
+  readonly lastResult: string | null
+  readonly pendingActivities: number | null
+  readonly startupFollowupPending?: boolean
+  readonly nextRetryAt?: number | null
+  readonly phase?: string | null
+  readonly errorPhase?: string | null
+  readonly phaseDurationsMs?: Readonly<Record<string, number>>
+  readonly lastPause?: { readonly at: number; readonly phase: string | null; readonly reason: 'background' | 'offline' | 'navigation' | 'account' } | null
+}
+
+export interface CloudConnectionDiagnostics {
+  readonly credentialExpiresAt: number | null
+  readonly lastCredentialMs: number | null
+  readonly lastInventoryReadMs: number | null
+  readonly lastInventoryReadAt: number | null
+  readonly transport?: CloudHttpDiagnostics
+  readonly deviceSession?: DeviceSessionDiagnostics
+  readonly restorePending?: boolean
+  readonly lastAccountFailure?: { readonly route: 'session' | 'inventory'; readonly status: number | null }
+}
 
 const INVENTORY_FRESH_MS = 5 * 60_000
 
@@ -35,6 +178,74 @@ function credentialExpiry(token: string): number | null {
     // Opaque or malformed credential metadata cannot be used to predict expiry.
     return null
   }
+}
+
+export interface CloudProgressPort {
+  issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
+  submitOwnedGhostRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
+  issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
+  submitRankedRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
+  findPublicTrack?(localTrackId: string): Promise<PublicTrackListing | null>
+  publishPublicTrack?(localTrackId: string, content: string, policyVersion: string): Promise<PublicTrackListing>
+  unpublishPublicTrack?(trackId: string): Promise<void>
+  listPublicTracks?(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<PublicTrackPage>
+  votePublicTrack?(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing>
+  downloadPublicTrack?(trackId: string): Promise<DownloadedPublicTrack>
+  reportPublicTrack?(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void>
+  blockPublicCreator?(trackId: string): Promise<void>
+  listBlockedCreators?(): Promise<readonly BlockedCreator[]>
+  unblockPublicCreator?(creatorKey: string): Promise<void>
+  requestAccountDeletion?(): Promise<void>
+  reservePlayerName?(name: string, signal?: AbortSignal): Promise<string>
+  ensurePlayerName?(name: string, signal?: AbortSignal): Promise<string>
+  submitWeeklyReward?(submission: WeeklyRewardSubmission, signal?: AbortSignal): Promise<void>
+  reconcileRewards?(signal?: AbortSignal): Promise<RewardIntegrity>
+  cupLeaderboard?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupLeaderboard>
+  cupRank?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse>
+  moderateCupEntry?(board: CupBoardContext, target: CupEntryModeration,
+    action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void>
+  publishCupResult?(run: CupSubmission, name: string, signal?: AbortSignal, ghosts?: readonly WeeklyRoundGhost[]): Promise<CupMutationResult>
+  weeklyLeaderGhost?(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null>
+  withdrawCupResult?(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupMutationResult>
+  claimWeeklyCupReward?(week: number, difficulty: DifficultyId, signal?: AbortSignal): Promise<CupMutationResult>
+  inbox?(before?: string, signal?: AbortSignal, unreadOnly?: boolean): Promise<InboxPage>
+  friends?(signal?: AbortSignal): Promise<readonly Friend[]>
+  findFriend?(name: string, signal?: AbortSignal): Promise<string>
+  requestFriend?(name: string, signal?: AbortSignal): Promise<void>
+  creatorFriend?(trackId: string, request?: boolean, signal?: AbortSignal): Promise<Friend | null>
+  actOnFriend?(id: string, action: FriendAction, signal?: AbortSignal): Promise<void>
+  sendTrackChallenge?(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void>
+  downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
+  blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>
+  reportChallengeSender?(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void>
+  claimInboxGift?(id: string, signal?: AbortSignal): Promise<PaintTransaction | undefined>
+  markInboxRead?(id: string, signal?: AbortSignal): Promise<void>
+  paintHistory?(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage>
+  needsRefresh?(): boolean
+  needsCredentialRenewal?(): boolean
+  requiresReconnect?(): boolean
+  reconnect?(): Promise<CloudAccount>
+  connectionDiagnostics?(): CloudConnectionDiagnostics
+  listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
+  uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
+  downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
+  recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
+  backupTrack?(content: string): Promise<CloudTrackRevision>
+  listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
+  restoreTrackBackup?(trackId: string, revision: string): Promise<string>
+  restore?(signal?: AbortSignal): Promise<CloudAccount | undefined>
+  canRestore?(): boolean
+  rememberedUserId?(): string | null
+  accountEpoch?(): number
+  signIn(): Promise<CloudAccount>
+  refresh(signal?: AbortSignal, allowCredentialRequest?: boolean): Promise<CloudAccount>
+  initialize(legacy?: QuestLedger): Promise<CloudAccount>
+  acknowledgeRacerCard?(week: number): Promise<CloudAccount>
+  equipOutfit(car: CarId, outfitId: string, revealWeek?: number): Promise<CloudAccount>
+  snapshot(): CloudAccount | undefined
+  claim(claim: QuestClaim): Promise<CloudAccount>
+  paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
+  signOut(): Promise<void>
 }
 
 class ExpiredCredential extends Error {}
@@ -216,9 +427,7 @@ export class CloudProgressClient implements CloudProgressPort {
         if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
-        const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
-          (error instanceof TemporaryAccountFailure && !signal?.aborted ||
-            Boolean(signal?.aborted && this.token?.startsWith('tf1a.')))
+        const keepCredential = this.canReuseFailedCredential(expected, error, signal)
         this.account = undefined
         this.lastInventoryReadAt = null
         if (!keepCredential) {
@@ -229,6 +438,12 @@ export class CloudProgressClient implements CloudProgressPort {
       }
       throw error
     }
+  }
+
+  private canReuseFailedCredential(expected: string | undefined, error: unknown, signal?: AbortSignal): boolean {
+    if (expected === undefined || this.remembered?.read() !== expected) return false
+    if (signal?.aborted) return Boolean(this.token?.startsWith('tf1a.'))
+    return error instanceof TemporaryAccountFailure
   }
 
   async signOut(): Promise<void> {
@@ -418,9 +633,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
     if (search.length > 128) throw new Error('Search is too long.')
-    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}),
-      ...(filters.environment ? { environment: filters.environment } : {}), ...(filters.duration ? { duration: filters.duration } : {}),
-    })
+    const params = publicTrackSearchParams(cursor, sort, search, filters)
     if (filters.creatorOf !== undefined) {
       if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
       params.set('creatorOf', filters.creatorOf)
@@ -813,19 +1026,18 @@ export class CloudProgressClient implements CloudProgressPort {
       // Ranked session conflicts belong to the proof protocol, not inventory.
       // Preserve typed HTTP and decoding failures so callers can distinguish
       // a retryable claim conflict from a malformed server response.
-      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path === 'profile/name/ensure' || path === 'profile/name') throw error
+      if (preserveProtocolError(path)) throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
       }
       if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
-        const detail = error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+        const detail = accountFailureDetail(error)
         throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
       }
       // Preserve the validated domain error for callers; diagnostics contain only
       // the safe error category, not the exception message or response body.
-      if ((error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) &&
-          error.cause instanceof Error) throw error.cause
+      if (exposesDomainError(path, error)) throw error.cause
       throw error
     }
   }
@@ -835,10 +1047,15 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }
+  private allowsAction(action: string): boolean {
+    if (action === 'session') return true
+    if (this.mode === true) return false
+    return this.mode !== 'discover' || action === 'inventory' || Boolean(this.account && !this.account.authOnly)
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
-    if ((this.mode === true && action !== 'session') ||
-        (this.mode === 'discover' && action !== 'session' && action !== 'inventory' && (!this.account || this.account.authOnly))) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -867,6 +1084,63 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 }
 
+function preserveProtocolError(path: string): boolean {
+  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || ['profile/name/ensure', 'profile/name'].includes(path)
+}
+
+function accountFailureDetail(error: CloudHttpError): string {
+  return error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+}
+
+function exposesDomainError(path: string, error: CloudHttpError): boolean {
+  return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
+}
+
+function publicTrackSearchParams(cursor: string | undefined, sort: PublicTrackSort, search: string, filters: PublicTrackFilters): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries({ cursor, sort: sort === 'top' ? sort : undefined, q: search.trim(), environment: filters.environment, duration: filters.duration })) {
+    if (value) params.set(key, value)
+  }
+  return params
+}
+
+function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string, unknown>, keys: readonly K[]): Partial<Record<K, true>> {
+  const flags: Partial<Record<K, true>> = {}
+  for (const key of keys) if (value[key] === true) flags[key] = true
+  return flags
+}
+
+function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
+  const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
+  const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['featureLab', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
+  const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
+  const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
+  return { userId, progress, ...common, ...inventory, ...legacy, ...session, ...(transaction ? { transaction } : {}) }
+}
+
+async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
+  const value: unknown = await response.json()
+  if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
+    throw new Error('Invalid cloud account response.')
+  }
+  const expectedUserId = readExpectedUserId()
+  if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
+  if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+  if (action !== 'session' && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+  const progress = decodeProgress(value.progress)
+  if (progress === undefined) throw new Error('Invalid cloud inventory response.')
+  const transaction = decodeAccountTransaction(value.transaction, action, progress)
+  return { value, userId: value.userId, progress, transaction }
+}
+
+function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
+  if (raw === undefined) return undefined
+  const transaction = decodePaintTransaction(raw)
+  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : undefined
+  if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
+  return transaction
+}
+
 /** Credential Manager itself may outlive the boot budget. Ignore late results. */
 function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return pending
@@ -882,4 +1156,139 @@ function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Prom
       reject(error)
     })
   })
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export async function personalHash(content: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+function validatePublicTrackContent(content: string): void {
+  if (typeof content !== 'string' || !content.trim() || content.length > 2_000_000) throw new Error('Invalid public track content.')
+}
+interface PublicTrackWire extends Record<string, unknown> {
+  readonly trackId: string
+  readonly revision: string
+  readonly name: string
+  readonly author: string
+  readonly publishedAt: number
+  readonly isOwner: boolean
+}
+
+function isPublicTrackWire(value: unknown): value is PublicTrackWire {
+  return object(value) && isDigest(value.trackId) && isDigest(value.revision) &&
+    typeof value.name === 'string' && Boolean(value.name.trim()) && value.name.length <= 128 &&
+    typeof value.author === 'string' && Boolean(value.author.trim()) && value.author.length <= 64 &&
+    typeof value.publishedAt === 'number' && Number.isSafeInteger(value.publishedAt) && value.publishedAt >= 0 &&
+    typeof value.isOwner === 'boolean'
+}
+
+function isPublicTrackVote(value: unknown): value is PublicTrackVote {
+  return value === -1 || value === 0 || value === 1
+}
+
+function decodePublicVoteData(value: PublicTrackWire): { readonly score: number; readonly myVote: PublicTrackVote } {
+  const score = value.score ?? 0
+  const myVote = value.myVote ?? 0
+  if (typeof score !== 'number' || !Number.isSafeInteger(score) || !isPublicTrackVote(myVote)) {
+    throw new Error('Invalid public vote data.')
+  }
+  return { score, myVote }
+}
+
+function decodePublicTrackDiscovery(value: PublicTrackWire): Pick<PublicTrackListing, 'shortCode' | 'ghostTime' | 'tags'> {
+  const shortCode = value.shortCode
+  if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Invalid public track discovery metadata.')
+  const ghostTime = value.ghostTime
+  if (ghostTime !== undefined && (typeof ghostTime !== 'number' || !Number.isFinite(ghostTime) || ghostTime <= 0)) {
+    throw new Error('Invalid public track discovery metadata.')
+  }
+  const tags = decodePublicTrackTags(value.tags)
+  return { ...(typeof shortCode === 'string' ? { shortCode } : {}), ...(typeof ghostTime === 'number' ? { ghostTime } : {}),
+    ...(tags ? { tags } : {}) }
+}
+
+function decodePublicTrackTags(value: unknown): readonly TrackTagId[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 3) throw new Error('Invalid public track discovery metadata.')
+  const tags: TrackTagId[] = []
+  for (const candidate of value) {
+    if (!isTrackTag(candidate) || tags.includes(candidate)) throw new Error('Invalid public track discovery metadata.')
+    tags.push(candidate)
+  }
+  return tags
+}
+
+function decodePublicTrack(value: unknown): PublicTrackListing {
+  if (!isPublicTrackWire(value)) throw new Error('Invalid public track listing.')
+  const { score, myVote } = decodePublicVoteData(value)
+  const preview = decodeCatalogPreview(value.preview)
+  const discovery = decodePublicTrackDiscovery(value)
+  return { trackId: value.trackId, revision: value.revision, name: value.name, author: value.author,
+    publishedAt: value.publishedAt, isOwner: value.isOwner, score, myVote, ...(preview ? { preview } : {}), ...discovery }
+}
+function decodePersonalItem(value: unknown): PersonalSyncItem {
+  if (!object(value) || !isDigest(value.id) || !isDigest(value.hash) || typeof value.key !== 'string' ||
+      !value.key || value.key.length > 512 || typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt)) throw new Error('Invalid sync item.')
+  return { id: value.id, key: value.key, hash: value.hash, createdAt: value.createdAt }
+}
+function isDigest(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
+
+function decodeTrackRevision(value: unknown, userId: string): CloudTrackRevision {
+  if (!object(value) || value.userId !== userId || value.kind !== 'private-track-revision' ||
+      !isDigest(value.trackId) || !isDigest(value.revision) || value.id !== value.revision ||
+      typeof value.name !== 'string' || !value.name.trim() || value.name.length > 128 ||
+      typeof value.createdAt !== 'number' || !Number.isSafeInteger(value.createdAt) || value.createdAt < 0 ||
+      typeof value.bytes !== 'number' || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > 6_000_000) {
+    throw new Error('Invalid cloud track revision.')
+  }
+  return { trackId: value.trackId, revision: value.revision, name: value.name, createdAt: value.createdAt, bytes: value.bytes }
+}
+
+function validPeriod(value: unknown, period: QuestPeriod): boolean {
+  if (!object(value) || !Number.isSafeInteger(value.id) || !object(value.counts) ||
+      !Array.isArray(value.claimed) || !Array.isArray(value.builtTracks)) return false
+  const counts = value.counts
+  return QUEST_KINDS.every(kind => {
+    const count = counts[kind]
+    return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && count <= QUEST_RULES[kind][period].target
+  }) && value.claimed.every(reward => QUEST_REWARDS.some(candidate => candidate === reward)) &&
+    value.builtTracks.every(track => typeof track === 'string')
+}
+
+function validOwnedOutfits(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_COLLECTIBLE_OUTFITS &&
+    value.every(isCollectibleOutfit) && new Set(value).size === value.length
+}
+
+function validProgressRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+}
+
+/** Treat the server snapshot as untrusted wire data; never replace local storage. */
+function decodeProgress(value: unknown): CloudProgress | null | undefined {
+  if (value === null) return null
+  if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
+      !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
+  const ledger = value.ledger
+  const inventory = decodePaintInventory(ledger.inventory)
+  if (ledger.version !== 3 || !inventory || ledger.balance !== paintTotal(inventory) ||
+      !validPeriod(ledger.daily, 'daily') || !validPeriod(ledger.weekly, 'weekly')) return undefined
+  if (ledger.paintGarage !== undefined && !decodePaintGarage(ledger.paintGarage)) return undefined
+  const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
+  const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
+  if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined
+  const ownedOutfits: string[] = value.ownedOutfits
+  if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
+  const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
+  if (!avatarRewards) return undefined
+  return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+    ...(cards.length ? { racerCards: cards } : {}),
+    ...(avatarRewards.length ? { avatarRewards } : {}),
+    equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
+    ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
+    revision: value.revision, legacyImported: value.legacyImported }
 }

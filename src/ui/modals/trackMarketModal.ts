@@ -494,6 +494,9 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
     action.setAttribute('aria-label', (intent === 'race' ? 'Race ' : 'Save to library: ') + item.name)
     return action
   }
+  function canShowCardSafety(): boolean {
+    return Boolean(!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator)
+  }
   function renderCards(): void {
     list.replaceChildren()
     for (const item of items) {
@@ -546,7 +549,7 @@ export function createTrackMarketModal(client: CloudProgressPort | undefined, cl
       }
       if (!item.isOwner) {
         actions.append(importAction(item, 'race'), importAction(item, 'save'), votes)
-        if (!creator || canUseFriends() || marketClient.reportPublicTrack || marketClient.blockPublicCreator) {
+        if (canShowCardSafety()) {
           row.classList.add('market-card-with-safety')
           actions.append(safetyControls(item))
         }
