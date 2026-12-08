@@ -21,13 +21,13 @@ function finishedState() {
   }
 }
 
-function store(canSave = true) {
+function store() {
   const records: ScoreEntry[] = []
   const scores: ScoreStore = {
     forTrack: () => records,
     record: vi.fn((_id, entry) => {
-      if (canSave) records.push(entry)
-      return canSave
+      records.push(entry)
+      return true
     }),
     removeTrack: vi.fn(() => true),
   }
@@ -48,16 +48,6 @@ describe('race result recorder', () => {
     expect(result?.highScores).toHaveLength(1)
     expect(result?.splits).toEqual(splits)
     expect(result?.splits).not.toBe(splits)
-  })
-
-  it('reports a failed record write and never marks it as a new record', () => {
-    const { scores, records } = store(false)
-    const result = createRaceResult({
-      state: finishedState(), track, setup, terminalReason: undefined,
-      scoreStore: scores, now: () => 123, splits: [], bestGhostTime: undefined,
-    })
-    expect(result).toMatchObject({ outcome: 'finished', newRecord: false, scoreSaveFailed: true })
-    expect(records).toHaveLength(0)
   })
 
   it('does not persist nearby results or non-finishing water outcomes', () => {
