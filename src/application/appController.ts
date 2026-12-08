@@ -7,7 +7,7 @@ import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordin
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
-import { CloudHttpError } from '@/application/progression/cloudHttp'
+import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
 import { getCarPaint } from '@/domain/progression/carPaint'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
@@ -57,7 +57,7 @@ import { EditorSession } from '@/application/editor/editorSession'
 import { EditorExitFlow } from '@/application/editor/editorExitFlow'
 import { reduceEditorUi } from '@/application/editor/editorUiReducer'
 import { normalizeEditorPresentation, projectEditorCommand, projectSceneryRotation } from '@/application/editor/editorCommandProjection'
-import { isSeededTrack, normalizeDisplayName } from '@/domain/track/trackCreator'
+import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
 
 export interface AppControllerDependencies {
@@ -86,10 +86,10 @@ export class AppController {
   private readonly library: TrackLibraryService
   private state: AppSnapshot
   private readonly cloud: CloudGameCoordinator
+  private readonly identity: PlayerIdentityCoordinator
   private readonly cupFlow: CupFlow
   private readonly rankedFlow: RankedRaceFlow | undefined
   private rankedCandidate: MarketplaceRaceCandidate | undefined
-  private pendingCreatorId: string | undefined
   private readonly transactions: TrackLibraryTransactions
   private destroyed = false
   private editorSessionInstance: EditorSession | undefined
@@ -101,9 +101,6 @@ export class AppController {
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
-  private nameRegistrationKey: string | undefined
-  private nameRegistrationPending = false
-  private nameRegistrationFailed = false
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -146,6 +143,23 @@ export class AppController {
       update: state => this.update(state),
       isDestroyed: () => this.destroyed,
       librarySnapshot: () => this.librarySnapshot(),
+    })
+    this.identity = new PlayerIdentityCoordinator({
+      cloudProgress: dependencies.cloudProgress,
+      preferencesStore: dependencies.preferencesStore,
+      nearby: dependencies.nearby,
+      library: this.library,
+      createCreatorId: dependencies.createCreatorId,
+      isOnline: dependencies.isOnline,
+      snapshot: () => this.state,
+      update: state => this.update(state),
+      isDestroyed: () => this.destroyed,
+      cloudBusy: () => this.cloud.busy,
+      persistencePending: () => this.transactions.pending,
+      canRegister: () => this.cloud.canRunAutomaticSync(),
+      cloudOwner: () => this.cloud.cloudOwner(),
+      isEditorDirty: () => this.editorExitFlow.isDirty(),
+      persist: (result, complete) => this.transactions.completePersistence(result, complete),
     })
     const tracks = this.library.list()
     // New installations can race a built-in without persisting a legacy starter.
@@ -999,7 +1013,7 @@ case 'select-track-for-race':
               }
               break
       case 'set-player-name':
-              this.setPlayerName(command.name)
+              this.identity.setPlayerName(command.name)
               break
       case 'open-options':
               this.update({
@@ -1516,124 +1530,6 @@ case 'select-track-for-race':
     return creatorId && displayName ? { id: creatorId, name: displayName } : undefined
   }
 
-  /** One claim per connected account/name; retry transient failures on the next
-   * foreground/online follow-up, not on every UI render. */
-  private registerLocalPlayerName(): void {
-    const cloud = this.dependencies.cloudProgress
-    const account = cloud?.snapshot()
-    const name = normalizeDisplayName(this.state.preferences.displayName)
-    if (!cloud?.ensurePlayerName || !account || !name || this.nameRegistrationPending ||
-        this.cloud.busy || this.transactions.pending || !this.cloud.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
-    const epoch = cloud.accountEpoch?.()
-    const key = JSON.stringify([account.userId, epoch, name])
-    if (this.nameRegistrationKey === key) return
-    this.nameRegistrationKey = key
-    this.nameRegistrationPending = true
-    this.nameRegistrationFailed = false
-    const current = () => !this.destroyed && cloud.snapshot()?.userId === account.userId &&
-      cloud.accountEpoch?.() === epoch && this.state.preferences.displayName === name
-    const applicable = () => current() && this.cloud.canRunAutomaticSync() && !this.transactions.pending && !this.cloud.busy
-    void cloud.ensurePlayerName(name).then(accepted => {
-      if (!applicable()) {
-        this.nameRegistrationKey = undefined
-        return
-      }
-      if (accepted !== name) this.persistPlayerName(accepted, true, current)
-    }, (error: unknown) => {
-      if (!applicable()) {
-        this.nameRegistrationKey = undefined
-        return
-      }
-      const failure = error instanceof CloudHttpError ? error : undefined
-      if (failure?.status === 409 || failure?.status === 400) {
-        this.update({ ...this.state, overlay: { type: 'player-name', draft: name },
-          notice: failure.status === 409 ? 'That player name is already taken. Choose another to let friends find you.' :
-            'Choose a valid player name to let friends find you.' })
-      } else {
-        this.nameRegistrationFailed = true
-        console.error('Automatic player name registration failed', error)
-        this.update({ ...this.state, notice: 'Could not register your player name. Retry when connected.' })
-      }
-    }).finally(() => {
-      this.nameRegistrationPending = false
-      if (!this.nameRegistrationKey && !this.destroyed) queueMicrotask(() => this.registerLocalPlayerName())
-    })
-  }
-
-  private retryPlayerNameRegistration(): void {
-    if (this.nameRegistrationFailed) this.nameRegistrationKey = undefined
-    this.nameRegistrationFailed = false
-  }
-
-  private setPlayerName(value: string): void {
-    const name = normalizeDisplayName(value)
-    if (!name) {
-      this.update({ ...this.state, notice: 'Choose a name of 2–24 letters, numbers or simple punctuation.' })
-      return
-    }
-    const cloud = this.dependencies.cloudProgress
-    if (cloud?.reservePlayerName && this.cloud.cloudOwner()) {
-      const overlay = this.state.overlay
-      if (overlay.type !== 'player-name' || overlay.saving) return
-      if (!cloud.snapshot()?.userId || cloud.requiresReconnect?.() || !(this.dependencies.isOnline?.() ?? true)) {
-        this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Reconnect to reserve a unique player name.' })
-        return
-      }
-      const owner = cloud.snapshot()?.userId
-      const epoch = cloud.accountEpoch?.()
-      this.update({ ...this.state, overlay: { ...overlay, draft: name, saving: true }, notice: null })
-      void cloud.reservePlayerName(name).then(accepted => {
-        if (this.destroyed) return
-        if (cloud.snapshot()?.userId !== owner || cloud.accountEpoch?.() !== epoch) {
-          this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: 'Account changed. Retry your name.' })
-          return
-        }
-        this.update({ ...this.state, overlay: { ...overlay, draft: accepted }, notice: null })
-        this.persistPlayerName(accepted)
-      }, error => {
-        if (this.destroyed) return
-        this.update({ ...this.state, overlay: { ...overlay, draft: name }, notice: error instanceof CloudHttpError && error.status === 409
-          ? 'That player name is already taken. Choose another.' : 'Could not reserve your player name. Try again.' })
-      })
-      return
-    }
-    this.persistPlayerName(name)
-  }
-
-  private persistPlayerName(name: string, quiet = false, current: () => boolean = () => true): void {
-    const id = this.state.preferences.creatorId ?? this.pendingCreatorId ??
-      (this.dependencies.createCreatorId ?? (() => crypto.randomUUID()))()
-    this.pendingCreatorId = id
-    this.transactions.completePersistence(this.library.recredit({ id, name }), result => {
-      if (!current()) return
-      if (!result.ok) {
-        if (quiet) this.nameRegistrationFailed = true
-        this.update({ ...this.state, notice: 'Could not update track credits. Try again.' })
-        return
-      }
-      const preferences = { ...this.state.preferences, displayName: name, creatorId: id }
-      if (!this.dependencies.preferencesStore.save(preferences)) {
-        if (quiet) this.nameRegistrationFailed = true
-        this.update({ ...this.state, notice: 'Could not save your player name. Try again.' })
-        return
-      }
-      this.dependencies.nearby?.setDisplayName(name)
-      const tracks = this.library.list()
-      const storedTrack = tracks.find((track) => track.id === this.state.currentTrack?.id)
-      const currentTrack = storedTrack && this.state.currentTrack && this.state.mode === 'editor' && this.editorExitFlow.isDirty()
-        ? { ...this.state.currentTrack, ...(storedTrack.creator ? { creator: storedTrack.creator } : {}) }
-        : storedTrack ?? this.state.currentTrack
-      this.update({
-        ...this.state,
-        preferences,
-        tracks,
-        currentTrack,
-        overlay: this.state.overlay.type === 'player-name' ? this.state.overlay.returnTo ?? { type: 'none' } : this.state.overlay,
-        notice: quiet ? null : result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
-      })
-    })
-  }
-
   private setPreferences(
     preferences: Preferences,
   ): void {
@@ -1648,7 +1544,7 @@ case 'select-track-for-race':
 
   connectivityChanged(syncAllowed = true): void {
     if (this.destroyed) return
-    if (syncAllowed && (this.dependencies.isOnline?.() ?? true)) this.retryPlayerNameRegistration()
+    if (syncAllowed && (this.dependencies.isOnline?.() ?? true)) this.identity.retryPlayerNameRegistration()
     this.update({ ...this.state,
       ...(!this.cloud.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
     if (!(this.dependencies.isOnline?.() ?? true)) this.cloud.pauseAutomaticSync()
@@ -1676,9 +1572,9 @@ case 'select-track-for-race':
   }
 
   requestStartupFollowup(): void {
-    this.retryPlayerNameRegistration()
+    this.identity.retryPlayerNameRegistration()
     this.cloud.queueAutomaticSync(true)
-    this.registerLocalPlayerName()
+    this.identity.registerLocalPlayerName()
   }
 
   private recordNearbyQuestWin(): boolean {
@@ -1761,7 +1657,7 @@ case 'select-track-for-race':
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: state })
     if (state.mode === 'home' && state.overlay.type === 'none' && this.dependencies.cloudProgress?.ensurePlayerName) {
-      queueMicrotask(() => this.registerLocalPlayerName())
+      queueMicrotask(() => this.identity.registerLocalPlayerName())
     }
     this.cloud.scheduleFollowupAfterTransition(state, enteringHome, () => this.requestStartupFollowup())
   }
