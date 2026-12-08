@@ -189,7 +189,7 @@ Play is the default home destination and groups the existing Race, Race Again, C
 
 ### Results → Garage → rematch
 
-Ordinary solo race results expose Garage instead of Home. Change Track returns through the existing race browser. Garage opens the performance tab on the actual raced car; Save & race again commits all valid builds before restarting the same track, car, mode, laps, difficulty, lighting, weather and grid with the current allocation. Factory allocations clear old tuning overrides. Closing Garage returns to the same results without starting a new race; an unsuccessful save retains the draft and reports the error. Late finish notifications must not dismiss Garage or record another result. Cups, Nearby and unranked practice/Feature Lab retain their existing navigation and rules. The shared action/material components are unchanged.
+Ordinary solo race results use a top-left glass back chevron to open the existing race browser and a separate Home action in the footer. Garage remains available when the tuning route is supported. Garage opens the performance tab on the actual raced car; Save & race again commits all valid builds before restarting the same track, car, mode, laps, difficulty, lighting, weather and grid with the current allocation. Factory allocations clear old tuning overrides. Closing Garage returns to the same results without starting a new race; an unsuccessful save retains the draft and reports the error. Late finish notifications must not dismiss Garage or record another result. Cups and Nearby retain their dedicated navigation; unranked practice/Feature Lab retain their existing eligibility and reward rules. The shared action/material components are unchanged.
 
 ### Home action hierarchy correction
 

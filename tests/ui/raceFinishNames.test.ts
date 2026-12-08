@@ -72,7 +72,7 @@ describe('player names on finish screens', () => {
       ],
       highScores: [{ time: 40.016, car: 'blue' as const, difficulty: 'hard' as const, recordedAt: 10 }],
     }
-    const screen = createResultsModal(winning, actions, undefined, null, 'JulienQC')
+    const screen = createResultsModal(winning, { ...actions, changeTrack: vi.fn() }, undefined, null, 'JulienQC')
     const body = screen.querySelector('.modal-body')
     const footer = screen.querySelector('.modal-footer')
     const victory = screen.querySelector('.results-celebration')
@@ -88,7 +88,8 @@ describe('player names on finish screens', () => {
     expect(footer?.querySelector('[data-action="results-home"]')).not.toBeNull()
     expect(footer?.querySelector('[data-action="edit-race-track"]')).not.toBeNull()
     expect(footer?.querySelector('[data-action="retry-race"]')).not.toBeNull()
-    expect(footer?.querySelector('[data-action="change-track"]')).not.toBeNull()
+    expect(footer?.querySelector('[data-action="change-track"]')).toBeNull()
+    expect(screen.querySelector('.modal-header [data-action="change-track"]')).not.toBeNull()
   })
 
   it('keeps additional historical times available in a collapsed disclosure', () => {
