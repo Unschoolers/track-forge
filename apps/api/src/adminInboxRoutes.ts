@@ -5,6 +5,23 @@ import { HttpError, readBody, response } from './http.js'
 import { activePlayerIds } from './playerPresence.js'
 import { announcementCopy, announcementId, editAnnouncement, listAnnouncements, retractAnnouncement, sendAnnouncement } from './adminInboxStore.js'
 
+async function handleAnnouncementCommand(request: HttpRequest, config: ReturnType<typeof getConfig>, now: number, origin: string) {
+  const body = await readBody(request, 8192)
+  if (!announcementId(body.id)) throw new HttpError(400, 'Invalid announcement ID.')
+  if (body.action === 'retract') {
+    await retractAnnouncement(config, body.id, now)
+    return response(204, undefined, origin)
+  }
+  if (body.action === 'edit') {
+    if (Object.keys(body).length !== 6 || typeof body.previousTitle !== 'string' || typeof body.previousBody !== 'string') throw new HttpError(400, 'Invalid edit.')
+    const copy = announcementCopy(body.title, body.body, 0)
+    return response(200, await editAnnouncement(config, body.id, copy, { title: body.previousTitle, body: body.previousBody }, now), origin)
+  }
+  if (body.action !== 'send') throw new HttpError(400, 'Invalid announcement action.')
+  const copy = announcementCopy(body.title, body.body, body.sprayCans ?? 0)
+  return response(200, await sendAnnouncement(config, body.id, copy, now), origin)
+}
+
 export async function adminInboxHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -20,20 +37,7 @@ export async function adminInboxHandler(request: HttpRequest, context: Invocatio
       return response(200, { items, audience: audience.length }, origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-    const body = await readBody(request, 8192)
-    if (!announcementId(body.id)) throw new HttpError(400, 'Invalid announcement ID.')
-    if (body.action === 'retract') {
-      await retractAnnouncement(config, body.id, now)
-      return response(204, undefined, origin)
-    }
-    if (body.action === 'edit') {
-      if (Object.keys(body).length !== 6 || typeof body.previousTitle !== 'string' || typeof body.previousBody !== 'string') throw new HttpError(400, 'Invalid edit.')
-      const copy = announcementCopy(body.title, body.body, 0)
-      return response(200, await editAnnouncement(config, body.id, copy.title, copy.body, body.previousTitle, body.previousBody, now), origin)
-    }
-    if (body.action !== 'send') throw new HttpError(400, 'Invalid announcement action.')
-    const copy = announcementCopy(body.title, body.body, body.sprayCans ?? 0)
-    return response(200, await sendAnnouncement(config, body.id, copy.title, copy.body, copy.sprayCans, now), origin)
+    return await handleAnnouncementCommand(request, config, now, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Admin announcement operation failed', error instanceof Error ? error.name : 'Unknown error')
