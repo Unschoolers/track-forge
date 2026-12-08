@@ -27,5 +27,7 @@ jobs:
         run: |
           npm ci
           npm install --prefix qa/dependency-graph --package-lock=false --no-audit --no-fund
-      - name: Enforce zero circular dependencies
+      - name: Verify dependency graph rule regressions
+        run: node --test qa/dependency-graph/rules.test.mjs
+      - name: Enforce zero cycles and architecture boundary violations
         run: qa/dependency-graph/node_modules/.bin/depcruise --config qa/dependency-graph/config.mjs --output-type err src apps/api/src apps/api/validation apps/admin
