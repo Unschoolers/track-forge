@@ -15,6 +15,7 @@ import {
   type Tree,
 } from '@/domain/model'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
+import { decodeInboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { isTrackShortCode, normalizeTrackTags } from '@/domain/track/trackDiscovery'
 
@@ -183,8 +184,10 @@ function buildTrack(
   now: number,
   { name, points, trees, tags, shortCode, creator, creatorChallenge }: DecodedTrackContent,
 ): Track {
+  const inboxChallengeOrigin = decodeInboxChallengeOrigin(item, creatorChallenge !== undefined)
   return {
     id: asTrackId(id),
+    ...(inboxChallengeOrigin ? { inboxChallengeOrigin } : {}),
     name,
     ...(tags ? { tags } : {}),
     ...(shortCode ? { shortCode } : {}),
