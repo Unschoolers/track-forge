@@ -135,12 +135,11 @@ export async function purgeFriendStep(container: Container, owner: string): Prom
   const edge = row?.edges[0]
   if (!row || !edge) {
     if (!await purgeReverseReference(container, owner)) return false
-    if (row) {
-      const etag = row._etag
-      if (!etag) throw new Error('Missing friendship concurrency token.')
-      try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
-      catch (error) { if (!isNotFoundError(error)) throw error }
-    }
+    if (!row) return true
+    const etag = row._etag
+    if (!etag) throw new Error('Missing friendship concurrency token.')
+    try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
+    catch (error) { if (!isNotFoundError(error)) throw error }
     return true
   }
   const peer = await read(container, edge.peer)
