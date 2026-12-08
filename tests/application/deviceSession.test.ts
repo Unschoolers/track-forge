@@ -174,3 +174,21 @@ it('requires a durable device session on desktop instead of falling back to a Go
   expect(calls('/session')).toHaveLength(0)
   expect(await storage.read()).toBeUndefined()
 })
+
+it.each([
+  { upstream: null, expected: 503 },
+  { upstream: 403, expected: 403 },
+  { upstream: 410, expected: 410 },
+  { upstream: 500, expected: 503 },
+])('maps renewal failure $upstream to HTTP $expected without replaying the denied write', async ({ upstream, expected }) => {
+  const { create, transport, calls } = fixture()
+  const client = create()
+  await client.exchange('google', '123')
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  if (upstream === null) transport.mockRejectedValueOnce(new TypeError('offline'))
+  else transport.mockResolvedValueOnce(new Response(null, { status: upstream }))
+  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
+  expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(expected)
+  expect(calls('/refresh')).toHaveLength(1)
+  expect(calls('/claim')).toHaveLength(1)
+})
