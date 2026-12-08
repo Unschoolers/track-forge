@@ -1,5 +1,5 @@
 import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
-import type { Vector2 } from '@/domain/model'
+import type { Vector2 } from '../geometry/vector2.js'
 
 import type { TrackEnvironmentId } from './trackEnvironmentId.js'
 export { DEFAULT_TRACK_ENVIRONMENT_ID, normalizeTrackEnvironmentId, type TrackEnvironmentId } from './trackEnvironmentId.js'

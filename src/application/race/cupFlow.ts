@@ -298,6 +298,10 @@ case 'cup-discard-publication': {
     return this.validateCupTracks(weeklyCup(week).trackIds) && this.preserveStoredRewards() && this.preserveCompletedCheckpoint()
   }
 
+  private weeklyStartCurrent(controller: AbortController, overlay: AppSnapshot['overlay']): boolean {
+    return !controller.signal.aborted && this.state.overlay === overlay
+  }
+
   private async startWeekly(week: number): Promise<void> {
     if (this.weeklyStart || this.state.overlay.type !== 'cup') return
     const owner = this.weeklyOwner()
@@ -314,7 +318,7 @@ case 'cup-discard-publication': {
     this.update({ ...this.state, weeklyCupLoading: true, notice: null })
     try {
       const leader = await cloud.weeklyLeaderGhost(week, controller.signal)
-      if (controller.signal.aborted || this.state.overlay !== overlay) return
+      if (!this.weeklyStartCurrent(controller, overlay)) return
       if (this.weeklyOwner() !== owner || cloud.accountEpoch?.() !== epoch || week !== weeklyCupId(Date.now())) throw new Error('Account or week changed. Retry the Weekly Cup.')
       if (leader?.rounds.some(round => {
         const track = this.cupTrack(round.trackId)
@@ -323,7 +327,7 @@ case 'cup-discard-publication': {
       this.preCupTrack = this.state.currentTrack
       this.launchCupRace({ ...createSoloWeeklyCup(week, owner), leaderGhost: leader })
     } catch (error) {
-      if (!controller.signal.aborted && this.state.overlay === overlay) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not download the leader ghost.' })
+      if (this.weeklyStartCurrent(controller, overlay)) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Could not download the leader ghost.' })
     } finally {
       if (this.weeklyStart === controller) {
         this.weeklyStart = undefined

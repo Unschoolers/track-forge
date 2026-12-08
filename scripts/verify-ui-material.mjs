@@ -78,6 +78,11 @@ function inspectOpticalStyles(file, additions) {
   return failures
 }
 
+function inspectableUi(file) {
+  return file.startsWith('src/ui/') && file.endsWith('.ts') &&
+    file !== 'src/ui/dom.ts' && file !== 'src/ui/modals/modalFrame.ts'
+}
+
 // Inspect complete calls whose source ranges intersect added/changed lines,
 // not comments, strings, isolated diff fragments or untouched legacy calls.
 export function inspectUiDiff(diff, readSource = path => readFileSync(path, 'utf8')) {
@@ -101,7 +106,7 @@ export function inspectUiDiff(diff, readSource = path => readFileSync(path, 'utf
     }
   }
   for (const [file, additions] of changed) {
-    if (file.startsWith('src/ui/') && file.endsWith('.ts') && file !== 'src/ui/dom.ts' && file !== 'src/ui/modals/modalFrame.ts') {
+    if (inspectableUi(file)) {
       failures.push(...inspectCalls(file, readSource(file), additions))
     }
     if (file.startsWith('src/styles/') && file.endsWith('.css') && !sharedOpticalStyles.has(file)) {

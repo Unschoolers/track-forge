@@ -4,6 +4,20 @@ import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicle
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
 
+const NEUTRAL_PAINT: Partial<Record<PaintColor, readonly [number, number]>> = {
+  black: [12, .24], white: [135, .47], silver: [55, .72],
+}
+
+function hueChannels(hue: number, delta: number): readonly [number, number, number] {
+  const x = delta * (1 - Math.abs(hue % 2 - 1))
+  if (hue < 1) return [delta, x, 0]
+  if (hue < 2) return [x, delta, 0]
+  if (hue < 3) return [0, delta, x]
+  if (hue < 4) return [0, x, delta]
+  if (hue < 5) return [x, 0, delta]
+  return [delta, 0, x]
+}
+
 /** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
  * A supplied mask records the same body pixels before their hue changes. */
 export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray): void {
@@ -19,23 +33,21 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     const offset = ((hue - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
     if (mask) mask[i + 3] = alpha
-    if (paint === 'black' || paint === 'white' || paint === 'silver') {
+    const neutral = NEUTRAL_PAINT[paint]
+    if (neutral) {
       const luminance = .2126 * r + .7152 * g + .0722 * b
-      const shade = paint === 'black' ? 12 + luminance * .24 : paint === 'white' ? 135 + luminance * .47 : 55 + luminance * .72
+      const shade = neutral[0] + luminance * neutral[1]
       data[i] = shade
       data[i + 1] = shade
       data[i + 2] = shade
       continue
     }
     const newHue = ((target + offset + 360) % 360) / 60
-    const x = delta * (1 - Math.abs(newHue % 2 - 1))
-    const rgb = newHue < 1 ? [delta, x, 0] : newHue < 2 ? [x, delta, 0] :
-      newHue < 3 ? [0, delta, x] : newHue < 4 ? [0, x, delta] :
-        newHue < 5 ? [x, 0, delta] : [delta, 0, x]
+    const [red, green, blue] = hueChannels(newHue, delta)
     const saturation = paint === 'gold' ? .82 : 1
-    data[i] = (rgb[0] ?? 0) * saturation + min
-    data[i + 1] = (rgb[1] ?? 0) * saturation + min
-    data[i + 2] = (rgb[2] ?? 0) * saturation + min
+    data[i] = red * saturation + min
+    data[i + 1] = green * saturation + min
+    data[i + 2] = blue * saturation + min
   }
 }
 

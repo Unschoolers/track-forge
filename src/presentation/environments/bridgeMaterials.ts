@@ -1,6 +1,6 @@
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
+import type { BridgePrimitive } from './bridgePrimitives'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'
@@ -83,6 +83,37 @@ function appendVectorRoadDetails(
   }
 }
 
+type BridgeLinePainter = (start: Vector2, end: Vector2, width: number, color: number, alpha?: number) => void
+
+function appendBridgeLine(primitive: Extract<BridgePrimitive, { start: Vector2 }>, theme: BridgeTheme, palette: BridgePalette,
+  spec: ReturnType<typeof roadColorsForEnvironment>, night: boolean, line: BridgeLinePainter): void {
+  const { start, end } = primitive
+  switch (primitive.kind) {
+    case 'pillar':
+      line(start, end, 11, palette.face, 0.95)
+      line(start, end, 6, palette.support, 0.95)
+      break
+    case 'marking':
+      line(start, end, primitive.surface === 'street' ? 2.4 : 1.7, hex(night ? spec.nightStripe : spec.stripe), 0.8)
+      break
+    case 'wall': {
+      line(start, end, theme.railWidth, palette.rail)
+      line(start, end, Math.max(1, theme.railWidth - 2), palette.seam, 0.26)
+      line(start, end, 1.7, palette.highlight, 0.85)
+      const span = primitive.distanceSpan
+      const length = Math.hypot(end.x - start.x, end.y - start.y)
+      if (!span || length < 0.001) break
+      const nx = -(end.y - start.y) / length * (theme.railWidth / 2 - 0.6)
+      const ny = (end.x - start.x) / length * (theme.railWidth / 2 - 0.6)
+      for (const t of bridgeJointFractions(span[0], span[1], theme.railSpacing)) {
+        const p = lerp(start, end, t)
+        line({ x: p.x - nx, y: p.y - ny }, { x: p.x + nx, y: p.y + ny }, 2, palette.hardware)
+      }
+      break
+    }
+  }
+}
+
 /** Shared visual commands for Phaser graphics, bitmap overlays and flyover.
  * Bitmap surfaces retain the exact road texture; their base fill and vector
  * road-detail fallback are omitted, while the themed joints stay identical. */
@@ -144,31 +175,7 @@ export function bridgePaintCommands(
       }
     }
   } else {
-    const { start, end } = primitive
-    switch (primitive.kind) {
-      case 'pillar':
-        line(start, end, 11, palette.face, 0.95)
-        line(start, end, 6, palette.support, 0.95)
-        break
-      case 'marking':
-        line(start, end, primitive.surface === 'street' ? 2.4 : 1.7, hex(night ? spec.nightStripe : spec.stripe), 0.8)
-        break
-      case 'wall': {
-        line(start, end, theme.railWidth, palette.rail)
-        line(start, end, Math.max(1, theme.railWidth - 2), palette.seam, 0.26)
-        line(start, end, 1.7, palette.highlight, 0.85)
-        const span = primitive.distanceSpan
-        const length = Math.hypot(end.x - start.x, end.y - start.y)
-        if (!span || length < 0.001) break
-        const nx = -(end.y - start.y) / length * (theme.railWidth / 2 - 0.6)
-        const ny = (end.x - start.x) / length * (theme.railWidth / 2 - 0.6)
-        for (const t of bridgeJointFractions(span[0], span[1], theme.railSpacing)) {
-          const p = lerp(start, end, t)
-          line({ x: p.x - nx, y: p.y - ny }, { x: p.x + nx, y: p.y + ny }, 2, palette.hardware)
-        }
-        break
-      }
-    }
+    appendBridgeLine(primitive, theme, palette, spec, night, line)
   }
   return commands
 }

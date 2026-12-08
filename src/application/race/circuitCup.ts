@@ -1,7 +1,7 @@
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import type { CarId, DifficultyId } from '@/domain/model'
 import { CUP_POINTS, SOLO_WEEKLY_BOARD, SOLO_CUP_DIFFICULTY, cupBoardFor, decodeCupSubmission, isWeeklyCupId, matchesWeeklyCup, weeklyCup, weeklyCupId, type CupSubmission } from '@/domain/race/cupLeaderboard'
-import type { RaceStanding } from '@/application/race/raceSession'
+import type { RaceStanding } from '@/application/race/raceSessionTypes'
 import { OFFICIAL_CIRCUITS } from '@/domain/track/officialCircuits'
 import { randomGridPositions } from '@/domain/race/startGrid'
 

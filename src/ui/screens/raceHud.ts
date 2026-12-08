@@ -443,17 +443,18 @@ export function createRaceHud(
     setDisabledIfChanged(boost, !boostPractice || snapshot.state?.paused === true ||
       snapshot.telemetry.phase !== 'running' || boostSnapshot?.phase !== 'ready')
     if (!boostPractice) return
+    const boostPhase = boostSnapshot?.phase ?? 'charging'
     const boostCharge = Math.max(0, Math.min(1, boostSnapshot?.charge ?? 0))
     const chargePercent = Math.round(boostCharge * 100)
     setAttributeIfChanged(boostMeter, 'aria-valuenow', String(chargePercent))
-    setAttributeIfChanged(boostMeter, 'aria-valuetext', boostSnapshot?.phase === 'ready'
+    setAttributeIfChanged(boostMeter, 'aria-valuetext', boostPhase === 'ready'
       ? 'Ready' : `${chargePercent} percent charged`)
-    setAttributeIfChanged(boostMeter, 'data-phase', boostSnapshot?.phase ?? 'charging')
+    setAttributeIfChanged(boostMeter, 'data-phase', boostPhase)
     const fillTransform = `scaleX(${boostCharge})`
     if (boostFill.style.transform !== fillTransform) boostFill.style.transform = fillTransform
-    setTextIfChanged(boostStatus, boostSnapshot?.phase === 'active' ? 'BOOST ACTIVE' :
-      boostSnapshot?.phase === 'ready' ? 'BOOST READY' :
-        boostSnapshot?.phase === 'returning' ? 'RETURNING' : `CHARGING ${chargePercent}%`)
+    setTextIfChanged(boostStatus, boostPhase === 'active' ? 'BOOST ACTIVE' :
+      boostPhase === 'ready' ? 'BOOST READY' :
+        boostPhase === 'returning' ? 'RETURNING' : `CHARGING ${chargePercent}%`)
   }
   const updateDriftCue = (snapshot: RaceSessionSnapshot, player: RaceVehicle | undefined): void => {
     const cue = driftCue(player, snapshot.telemetry.phase, snapshot.state?.paused ?? false)
@@ -470,13 +471,7 @@ export function createRaceHud(
     raceBanner.classList.toggle('visible', showBanner)
     if ((!racing || !announcements.isActive(now)) && raceBanner.childNodes.length > 0) raceBanner.replaceChildren()
   }
-  const update = (snapshot: RaceSessionSnapshot): void => {
-    if (snapshot.runId !== lastRunId) {
-      lastRunId = snapshot.runId
-      announcements.reset()
-    }
-    const paused = snapshot.state?.paused ?? false
-    const phase = snapshot.telemetry.phase
+  const updateFpsSampling = (phase: RaceSessionSnapshot['telemetry']['phase'], paused: boolean): void => {
     const showFps = state.preferences.showFps === true
     const shouldSampleFps = showFps && phase === 'running' && !paused && !document.hidden
     setHiddenIfChanged(fps, !shouldSampleFps)
@@ -488,6 +483,15 @@ export function createRaceHud(
         fpsAnimationFrame = window.requestAnimationFrame(sampleFps)
       }
     }
+  }
+  const update = (snapshot: RaceSessionSnapshot): void => {
+    if (snapshot.runId !== lastRunId) {
+      lastRunId = snapshot.runId
+      announcements.reset()
+    }
+    const paused = snapshot.state?.paused ?? false
+    const phase = snapshot.telemetry.phase
+    updateFpsSampling(phase, paused)
     if ((previousPaused !== undefined && paused !== previousPaused) ||
       (previousPhase !== undefined && phase !== previousPhase && (phase === 'finished' || previousPhase === 'finished'))) {
       controls.reset()

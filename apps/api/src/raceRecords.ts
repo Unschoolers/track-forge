@@ -1,7 +1,8 @@
+import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 import { HttpError } from './http.js'
 import { digest, isDigest, type GhostContentStore, type TrackRevisionReader } from './trackBackup.js'
 import { leaderboardIdentity, type RankedCategory } from './rankedIdentity.js'
-import { verifyGhostCertificate, type VerifiedGhostCertificate, type VerifiedGhostSigner } from './verifiedGhostCertificate.js'
+import { verifyGhostCertificate, type VerifiedGhostSigner } from './verifiedGhostCertificate.js'
 import type { KeyObject } from 'node:crypto'
 
 export const MAX_GHOST_BYTES = 1_000_000
@@ -30,20 +31,7 @@ export interface VerifiedRace {
   readonly frames: readonly VerifiedGhostFrame[]
 }
 
-export interface RankedRecord {
-  readonly id: string
-  readonly leaderboardId: string
-  readonly kind: 'verified-best'
-  readonly userId: string
-  readonly category: RankedCategory
-  readonly sessionId: string
-  readonly finishedAt: number
-  readonly timeMicros: number
-  readonly ghostDigest: string
-  readonly ghostBytes: number
-  /** Older private preview rows may predate server certificates. */
-  readonly certificate?: VerifiedGhostCertificate
-}
+export type { RankedRecord } from './rankedRecordTypes.js'
 export type StoredRecord = RankedRecord & { readonly _etag: string }
 export interface RankedRecordStore {
   read(leaderboardId: string, id: string): Promise<StoredRecord | null>

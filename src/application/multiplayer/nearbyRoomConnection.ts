@@ -146,6 +146,21 @@ export class NearbyRoomConnection {
     }
   }
 
+  private onConnected(id: string): void {
+    if (!this.pendingPairs.delete(id)) return
+    if (id === this.hostId) {
+      this.ports.clearTimeout()
+      this.ports.setPhase('waiting')
+      if (this.purpose === 'share') this.ports.sendControl([id], { type: 'share-ready' })
+    } else if (this.phase === 'hosting') {
+      const slot = Array.from({ length: MAX_PLAYERS - 1 }, (_, index) => index + 1)
+        .find(candidate => ![...this.guests.values()].includes(candidate))
+      if (slot !== undefined) this.guests.set(id, slot)
+      this.ports.sendShareToReadyPeer(id)
+      this.ports.changed()
+    }
+  }
+
   onEvent(event: NearbyEvent): void {
     if (this.phase === 'idle') return
     if (event.type !== 'packet') this.ports.record('event', { event: event.type })
@@ -162,20 +177,7 @@ export class NearbyRoomConnection {
         if (this.rooms.delete(event.id)) this.ports.changed()
         break
       case 'pairing': this.onPairing(event.id); break
-      case 'connected':
-        if (!this.pendingPairs.delete(event.id)) break
-        if (event.id === this.hostId) {
-          this.ports.clearTimeout()
-          this.ports.setPhase('waiting')
-          if (this.purpose === 'share') this.ports.sendControl([event.id], { type: 'share-ready' })
-        } else if (this.phase === 'hosting') {
-          const slot = Array.from({ length: MAX_PLAYERS - 1 }, (_, index) => index + 1)
-            .find(candidate => ![...this.guests.values()].includes(candidate))
-          if (slot !== undefined) this.guests.set(event.id, slot)
-          this.ports.sendShareToReadyPeer(event.id)
-          this.ports.changed()
-        }
-        break
+      case 'connected': this.onConnected(event.id); break
       case 'disconnected':
         if (event.reason) this.ports.record('native_disconnect', { reason: event.reason })
         this.ports.disconnected(event.id)

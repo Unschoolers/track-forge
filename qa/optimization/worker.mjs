@@ -99,6 +99,12 @@ try {
     return { passingStudy, policy, drivingOverrides }
   }
 
+  function duelOptions(task) {
+    if (task.mode !== 'duel') return {}
+    return { duelOpponentCar: task.opponentCar,
+      ...(task.duelOpponentSpeedLimit !== undefined ? { duelOpponentSpeedLimit: task.duelOpponentSpeedLimit } : {}) }
+  }
+
   port.on('message', async message => {
     if (message.type !== 'trial') return
     const started = performance.now()
@@ -121,8 +127,7 @@ try {
         captureAiDecisions: task.aiDecisionTelemetry === true,
         mode: task.mode, startRatio: scenario.startRatio,
         ...(trialGrid ? { gridPositions: trialGrid } : {}),
-        ...(task.mode === 'duel' ? { duelOpponentCar: task.opponentCar,
-          ...(task.duelOpponentSpeedLimit !== undefined ? { duelOpponentSpeedLimit: task.duelOpponentSpeedLimit } : {}) } : {}),
+        ...duelOptions(task),
         laps: scenario.laps, seconds: scenario.seconds,
         ...(playerPhysics ? { playerPhysics } : {}),
         ...(passingStudy

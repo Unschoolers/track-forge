@@ -95,6 +95,30 @@ export function attachMenuGlass(
     panels.clear()
   }
 
+  const observeSurfaces = (targets: ReadonlySet<HTMLElement>): void => {
+    for (const surface of observed) {
+      if (targets.has(surface)) continue
+      visibilityObserver?.unobserve(surface)
+      observed.delete(surface)
+      intersecting.delete(surface)
+    }
+    if (visibilityObserver) for (const surface of targets) {
+      if (observed.has(surface)) continue
+      observed.add(surface)
+      visibilityObserver.observe(surface)
+    }
+  }
+
+  const removeStalePanels = (surfaces: ReadonlySet<HTMLElement>): void => {
+    for (const [surface, panel] of panels) {
+      if (surfaces.has(surface)) continue
+      panel.remove()
+      delete surface.dataset.liquidGlass
+      delete surface.dataset.liquidGlassKind
+      panels.delete(surface)
+    }
+  }
+
   const sync = () => {
     if (disposed || !loaded || preference.matches || !root.contains(screen)) return
     const lighting = screen.querySelector<HTMLButtonElement>('.lighting-toggle')
@@ -116,27 +140,11 @@ export function attachMenuGlass(
     const cardSet = new Set(cards)
     const scrollGroups = new Set(groups.filter(inScrollContainer))
     const targets = new Set([...cards, ...scrollGroups])
-    for (const surface of observed) {
-      if (targets.has(surface)) continue
-      visibilityObserver?.unobserve(surface)
-      observed.delete(surface)
-      intersecting.delete(surface)
-    }
-    if (visibilityObserver) for (const surface of targets) {
-      if (observed.has(surface)) continue
-      observed.add(surface)
-      visibilityObserver.observe(surface)
-    }
+    observeSurfaces(targets)
     const opticalGroups = groups.filter(group => !scrollGroups.has(group) || intersecting.has(group))
     const opticalCards = cards.filter(card => intersecting.has(card) && !groups.some(group => group.contains(card))).slice(0, 8)
     const surfaces = new Set([...opticalGroups, ...actions, ...opticalCards])
-    for (const [surface, panel] of panels) {
-      if (surfaces.has(surface)) continue
-      panel.remove()
-      delete surface.dataset.liquidGlass
-      delete surface.dataset.liquidGlassKind
-      panels.delete(surface)
-    }
+    removeStalePanels(surfaces)
     for (const surface of surfaces) {
       if (panels.get(surface)?.parentElement === surface) continue
       const group = groups.includes(surface)

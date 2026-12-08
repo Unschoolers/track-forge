@@ -471,13 +471,14 @@ export class DomUiHost implements UiHost {
       (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-market')
     const returningThroughDelete = state.overlay.type === 'track-delete' ||
       (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
+    const returningToLibrary = returningThroughSetup || returningThroughShare || returningThroughDelete || returningThroughDiscover
     const currentLibrary = this.previousOverlayType === 'track-library' &&
-      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare || returningThroughDelete || returningThroughDiscover)
+      (state.overlay.type === 'track-library' || returningToLibrary)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
       : null
     if (currentLibrary) {
       this.trackLibraryViewState = captureTrackLibraryViewState(currentLibrary)
-    } else if (!returningThroughSetup && !returningThroughShare && !returningThroughDelete && !returningThroughDiscover) this.trackLibraryViewState = undefined
+    } else if (!returningToLibrary) this.trackLibraryViewState = undefined
   }
 
   private captureNearbyLobbyView(state: AppSnapshot, lobbyTrack: Track | undefined): void {
@@ -546,22 +547,34 @@ export class DomUiHost implements UiHost {
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
-      case 'track-delete': return this.renderTrackDeleteOverlay(state.overlay, close)
-      case 'track-share': return this.renderTrackShareOverlay(state.overlay, close)
-      case 'track-market': return this.renderTrackMarketOverlay(state, close)
-      case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
+      case 'track-delete':
+      case 'track-share':
+      case 'track-market':
+      case 'track-publication':
+      case 'track-library':
+      case 'track-name': return this.renderTrackOverlay(state, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
       case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
       case 'results': return this.cupResults.renderResultsOverlay(state)
-      case 'track-library': return this.renderTrackLibraryOverlay(state, close)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
-      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
       case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
       case 'options': return this.renderOptionsOverlay(state, state.overlay, close)
       case 'pause': return this.renderPauseOverlay()
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
+    }
+  }
+
+  private renderTrackOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'track-delete': return this.renderTrackDeleteOverlay(state.overlay, close)
+      case 'track-share': return this.renderTrackShareOverlay(state.overlay, close)
+      case 'track-market': return this.renderTrackMarketOverlay(state, close)
+      case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
+      case 'track-library': return this.renderTrackLibraryOverlay(state, close)
+      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
+      default: throw new Error('Unexpected track overlay: ' + state.overlay.type)
     }
   }
 
@@ -852,11 +865,14 @@ export class DomUiHost implements UiHost {
           state.quests?.vintageSkin === 'equipped',
         )
       : undefined
-    if (currentTrack && geometry && flyover && !this.racePreparation) {
-      const snow = state.raceWeather === 'snowstorm'
-      const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
-      if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
+    const prepareFlyoverRace = () => {
+      if (currentTrack && geometry && flyover && !this.racePreparation) {
+        const snow = state.raceWeather === 'snowstorm'
+        const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
+        if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
+      }
     }
+    prepareFlyoverRace()
     return createRaceSetupModal(state, {
       close,
       lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
