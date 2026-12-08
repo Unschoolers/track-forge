@@ -13,12 +13,7 @@ export class LampSpacingIndex {
     for (let y = row - 1; y <= row + 1; y++) {
       for (let x = column - 1; x <= column + 1; x++) {
         const nearby = this.cells.get(`${x}:${y}`)
-        if (!nearby) continue
-        for (const other of nearby) {
-          if (Math.hypot(other.x - position.x, other.y - position.y) < MIN_LAMP_SPACING) {
-            return false
-          }
-        }
+        if (nearby?.some(other => Math.hypot(other.x - position.x, other.y - position.y) < MIN_LAMP_SPACING)) return false
       }
     }
     const key = `${column}:${row}`
