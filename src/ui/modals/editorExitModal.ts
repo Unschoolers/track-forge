@@ -12,6 +12,7 @@ export function createEditorExitModal(actions: {
     'You have changes that are not saved. What would you like to do?',
     actions.cancel,
     'editor-exit-modal',
+    'dismiss',
   )
   if (failure) {
     const error = element('p', 'editor-exit-error', failure)
