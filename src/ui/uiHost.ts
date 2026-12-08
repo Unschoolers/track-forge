@@ -123,6 +123,7 @@ export class DomUiHost implements UiHost {
   }
 
   destroy(): void {
+    this.cupResults.inboxReply.clear()
     this.inboxIndicator.destroy()
     this.unsubscribe?.()
     this.unsubscribe = undefined
@@ -585,7 +586,13 @@ export class DomUiHost implements UiHost {
       ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
       ...(cloud.downloadTrackChallenge && this.controller.importInboxChallenge ? { openChallenge: async (id, revision, signal) => {
         const content = await cloud.downloadTrackChallenge!(id, revision, signal)
-        if (current() && !signal.aborted) await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted)
+        if (current() && !signal.aborted) {
+          await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted)
+          const track = this.controller.snapshot().currentTrack
+          if (track && (track.signedChallengeSource ?? track.signedSource) === content &&
+              cloud.snapshot()?.userId === owner && cloud.accountEpoch?.() === epoch)
+            this.cupResults.inboxReply.remember({ id, content, owner, epoch })
+        }
       } } : {}),
       ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
       ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),
