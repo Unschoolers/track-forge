@@ -50,7 +50,7 @@ import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
-import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost } from './uiHostNavigation'
+import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost, withLockedFriendChallenge } from './uiHostNavigation'
 
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -836,6 +836,7 @@ export class DomUiHost implements UiHost {
     })
   }
   private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
+    state = withLockedFriendChallenge(state)
     const { currentTrack, preferences } = state
     const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
     const ghostSetup = {

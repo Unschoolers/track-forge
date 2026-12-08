@@ -6,13 +6,11 @@ import type { TrackCreator } from '@/domain/track/trackCreator'
 import type { TrackTagId } from '@/domain/track/trackDiscovery'
 
 export const SURFACE_IDS = ['street', 'dirt', 'ice'] as const
-export const DIFFICULTY_IDS = ['easy', 'normal', 'hard'] as const
-export const LIGHTING_MODES = ['day', 'night'] as const
+export { DIFFICULTY_IDS, LIGHTING_MODES, isDifficultyId, isLightingMode, type DifficultyId, type LightingMode } from './race/ghostRaceConditions.js'
+import type { LightingMode } from './race/ghostRaceConditions.js'
 export const TERRAIN_KINDS = ['hill', 'water'] as const
 
 export type SurfaceId = (typeof SURFACE_IDS)[number]
-export type DifficultyId = (typeof DIFFICULTY_IDS)[number]
-export type LightingMode = (typeof LIGHTING_MODES)[number]
 export type TerrainKind = (typeof TERRAIN_KINDS)[number]
 export type TerrainBrushKind = TerrainKind | 'hill2' | 'ground'
 export type RoadStructure = 'surface' | 'overpass' | 'jump'
@@ -117,16 +115,3 @@ export function isSurfaceId(value: unknown): value is SurfaceId {
   return typeof value === 'string' && SURFACE_IDS.some((id) => id === value)
 }
 
-export function isDifficultyId(value: unknown): value is DifficultyId {
-  return (
-    typeof value === 'string' &&
-    DIFFICULTY_IDS.some((id) => id === value)
-  )
-}
-
-export function isLightingMode(value: unknown): value is LightingMode {
-  return (
-    typeof value === 'string' &&
-    LIGHTING_MODES.some((mode) => mode === value)
-  )
-}

@@ -1,3 +1,4 @@
+import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { PaintColor } from '@/domain/progression/carPaint'
 import type { VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -7,6 +8,7 @@ import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import type { RaceVehicle } from '@/domain/race/raceState'
 
 export interface GhostSetup {
+  readonly conditions?: GhostRaceConditions
   readonly car: CarId
   readonly laps: number
   /** Metadata only; never part of the ghost identity. */
@@ -28,6 +30,7 @@ export interface GhostFrame {
   readonly cut?: boolean
 }
 export interface GhostRun {
+  readonly conditions?: GhostRaceConditions
   readonly playerTuning?: PlayerTuning
   readonly car: CarId
   readonly time: number

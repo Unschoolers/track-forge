@@ -413,3 +413,34 @@ it('offers optional reactions only on a winning direct reply and sends the selec
   expect(send).toHaveBeenCalledOnce()
   expect(createResultsModal({ ...result, playerTime: 62 }, actions).querySelector('[data-reaction]')).toBeNull()
 })
+
+it('shows read-only friend challenge settings and keeps garage and start available', () => {
+  const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
+    creatorChallenge: { car: 'red' as const, laps: 3 as const, time: 61.25, frames: [],
+      conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
+  const callbacks = { ...actions(), weather: vi.fn(), garage: vi.fn() }
+  const modal = createRaceSetupModal({ ...state, currentTrack: challenged }, callbacks)
+  expect(modal.textContent).toContain('Locked race settings')
+  expect(modal.textContent).toContain('3 laps')
+  expect(modal.textContent).toContain('Snowstorm')
+  expect(modal.textContent).toContain('Night')
+  expect(modal.querySelector('.car-picker, [data-action="mode-cycle"], [data-action="laps-increase"], [data-action="weather-toggle"], [data-action="lighting-toggle"]')).toBeNull()
+  modal.querySelector<HTMLButtonElement>('[data-action="setup-garage"]')?.click()
+  modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.click()
+  expect(callbacks.garage).toHaveBeenCalledOnce()
+  expect(callbacks.start).toHaveBeenCalledOnce()
+  expect(callbacks.preferences).not.toHaveBeenCalled()
+})
+
+it('renders older friend ghosts exactly like challenges with explicit default conditions', () => {
+  const ghost = { car: 'red' as const, laps: 3 as const, time: 61.25, frames: [] }
+  const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' }, creatorChallenge: ghost }
+  const explicit = { ...challenged, creatorChallenge: { ...ghost,
+    conditions: { difficulty: 'normal' as const, lighting: 'day' as const, weather: 'clear' as const } } }
+  const legacyModal = createRaceSetupModal({ ...state, currentTrack: challenged }, actions())
+  const explicitModal = createRaceSetupModal({ ...state, currentTrack: explicit }, actions())
+  expect(legacyModal.textContent).toBe(explicitModal.textContent)
+  expect(legacyModal.textContent).toContain('Clear')
+  expect(legacyModal.textContent).toContain('Day')
+  expect(legacyModal.textContent).not.toMatch(/older|legacy|unavailable/i)
+})

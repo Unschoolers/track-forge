@@ -1,3 +1,4 @@
+import { friendChallengeSetup } from './friendChallengeSetup'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { playerTuningForBuild } from '@/domain/race/playerTuning'
 import type { Preferences } from '@/application/ports/storage'
@@ -22,6 +23,11 @@ export function raceSetupFromPreferences(
   random: () => number,
   weather: WeatherId = DEFAULT_WEATHER,
 ): RaceSetup {
+  const locked = friendChallengeSetup(track)
+  if (locked) {
+    const tuning = playerTuningForBuild(locked.car, preferences.playerBuilds?.[locked.car])
+    return { ...locked, ...(tuning ? { playerTuning: tuning } : {}) }
+  }
   const open = track.routeKind === 'point-to-point'
   const selectedMode = preferences.raceMode ?? 'normal'
   const preferredMode = selectedMode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE

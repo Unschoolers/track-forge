@@ -1,9 +1,11 @@
+import { decodeGhostRaceConditions, LEGACY_GHOST_CONDITIONS, type GhostRaceConditions } from '../race/ghostRaceConditions.js'
 import { isRaceLapCount, type RaceLapCount } from '../race/raceLaps.js'
 import { isCarId, type CarId } from '../carId.js'
 
 export interface CreatorGhostChallenge {
   readonly car: CarId
   readonly laps: RaceLapCount
+  readonly conditions?: GhostRaceConditions
   readonly time: number
   readonly frames: readonly {
     readonly t: number
@@ -40,12 +42,14 @@ function finite(value: unknown): value is number {
 export function decodeCreatorGhostChallenge(value: unknown): CreatorGhostChallenge | undefined {
   const input = object(value)
   if (!input || !validChallengeHeader(input)) return undefined
+  const conditions = decodeGhostRaceConditions(input.conditions)
+  if (input.conditions !== undefined && !conditions) return undefined
   const frames = decodeChallengeFrames(input.frames, input.time)
   if (!frames) return undefined
   const splits = decodeChallengeSplits(input.splits, input.time)
   if (splits === null) return undefined
   return { car: input.car, laps: input.laps, time: input.time, frames,
-    ...(splits ? { splits } : {}) }
+    ...(splits ? { splits } : {}), ...(conditions ? { conditions } : {}) }
 }
 
 function validChallengeHeader(input: Record<string, unknown>): input is Record<string, unknown> & {
@@ -98,4 +102,13 @@ function decodeChallengeSplits(raw: unknown, time: number): number[] | null | un
 
 export function isCreatorGhostChallenge(value: unknown): value is CreatorGhostChallenge {
   return decodeCreatorGhostChallenge(value) !== undefined
+}
+
+/** Garage tuning is intentionally excluded. */
+export function matchesChallengeSettings(target: CreatorGhostChallenge, reply: CreatorGhostChallenge): boolean {
+  if (target.car !== reply.car || target.laps !== reply.laps) return false
+  if (target.conditions && !reply.conditions) return false
+  const expected = target.conditions ?? LEGACY_GHOST_CONDITIONS
+  const actual = reply.conditions ?? LEGACY_GHOST_CONDITIONS
+  return expected.difficulty === actual.difficulty && expected.lighting === actual.lighting && expected.weather === actual.weather
 }

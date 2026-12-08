@@ -1,3 +1,4 @@
+import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import type { AppSnapshot } from '@/application/appState'
 import type { Track, TrackId } from '@/domain/model'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
@@ -141,16 +142,17 @@ export class TrackSelectionFlow {
   }
 
   selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
+    const locked = friendChallengeSetup(track)
     this.dependencies.editor.discardPendingSave()
     this.dependencies.update({
       ...this.state,
       overlay: raceSetupFromSelection(this.state.overlay),
-      preferences,
+      preferences: locked ? { ...preferences, car: locked.car, raceMode: locked.mode, raceLaps: locked.laps } : preferences,
       currentTrack: track,
       ...this.dependencies.librarySnapshot(),
       editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
-      raceLighting: track.lighting,
-      raceWeather: DEFAULT_WEATHER,
+      raceLighting: locked?.lighting ?? track.lighting,
+      raceWeather: locked?.weather ?? DEFAULT_WEATHER,
       notice: null,
     })
   }

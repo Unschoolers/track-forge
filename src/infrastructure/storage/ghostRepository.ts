@@ -1,3 +1,4 @@
+import { decodeGhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore } from '@/application/ports/storage'
@@ -19,6 +20,7 @@ const MAX_RUNS = 20
 function cloneGhostRun(run: GhostRun): GhostRun {
   return {
     car: run.car,
+    ...(run.conditions ? { conditions: { ...run.conditions } } : {}),
     time: run.time,
     frames: run.frames.map(frame => ({
       t: frame.t, x: frame.x, y: frame.y, angle: frame.angle, z: frame.z,
@@ -39,6 +41,7 @@ function validSplits(value: GhostRun['splits'], duration: number): boolean {
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
+  if (run.conditions !== undefined && !decodeGhostRaceConditions(run.conditions)) return false
   const duration = run.time
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
   if (run.playerTuning !== undefined) {
@@ -216,6 +219,7 @@ export class BrowserGhostRepository implements GhostStore {
 
   record(track: Track, setup: GhostSetup, time: number, frames: readonly GhostFrame[], splits?: readonly number[]): boolean {
     const run = { car: setup.car, time, frames, ...(splits ? { splits } : {}),
+      ...(setup.conditions ? { conditions: setup.conditions } : {}),
       ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
     if (!validRun(run)) return false
     const { runs, migrationPending } = this.all()
