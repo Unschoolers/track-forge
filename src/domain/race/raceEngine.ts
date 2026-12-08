@@ -276,13 +276,17 @@ function advanceRoadProgress(
   const pathDistance = state.path.points[frame.progressIndex]?.distance ?? frame.prepared.pathDistance
   const roadPrepared = { ...frame.prepared, pathDistance }
   const withPath = previous
-    ? trackBridgeFall(previous, roadPrepared, context.onRoad, context.structureRunId, context.surfaceHeight, dt)
+    ? trackBridgeFall(previous, roadPrepared, { onRoad: context.onRoad, structureRunId: context.structureRunId, surfaceHeight: context.surfaceHeight }, dt)
     : roadPrepared
   let updated: RaceVehicle = { ...withPath, pathIndex: frame.progressIndex }
   let missedCheckpoint = state.missedCheckpoint
   if (previous) {
-    const progress = advanceArcadeTimingGate(state, previous, updated, elapsed, context.onRoad,
-      frame.wasOnRoad, vehicle.player ? onPlayerGateCrossing : undefined)
+    const progress = advanceArcadeTimingGate(
+      state,
+      previous,
+      updated,
+      { elapsed, onRoad: context.onRoad, wasOnRoad: frame.wasOnRoad, onCrossing: vehicle.player ? onPlayerGateCrossing : undefined },
+    )
     updated = progress.vehicle
     if (vehicle.player) missedCheckpoint = progress.missedCheckpoint
     else if (progress.missedCheckpoint || previous.missedCheckpoint) updated = { ...updated, missedCheckpoint: progress.missedCheckpoint }
@@ -604,8 +608,13 @@ function createAdvancedRaceState(
     tick: state.tick + 1, elapsed, phase: terminalReason ? 'finished' : 'running',
     ...(presentation === 'full' ? {
       cameraHints: updateRaceCameraHints(state, player, events, impactShake, dt),
-      effects: advanceRaceEffects(state.effects, vehicles, events, dt, random, state.tick,
-        vehicle => isVehicleAboveStructures(vehicle, state.path)),
+      effects: advanceRaceEffects(
+        state.effects,
+        vehicles,
+        events,
+        dt,
+        { random, tick: state.tick, isRaised: vehicle => isVehicleAboveStructures(vehicle, state.path) },
+      ),
     } : {}),
   }
 }

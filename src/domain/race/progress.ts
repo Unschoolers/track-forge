@@ -19,12 +19,10 @@ export function updateProgress(
   nextPathIndex: number,
   pathLength: number,
   elapsed: number,
-  totalLaps: number,
-  startPathIndex = 0,
-  reversed = false,
-  timingGates: readonly number[] = [],
-  closed = true,
-  physicalFinishEligible = true,
+  { totalLaps, startPathIndex = 0, reversed = false, timingGates = [], closed = true, physicalFinishEligible = true }: {
+    totalLaps: number; startPathIndex?: number | undefined; reversed?: boolean | undefined;
+    timingGates?: readonly number[] | undefined; closed?: boolean | undefined; physicalFinishEligible?: boolean | undefined
+  },
 ): RaceVehicle {
   if (pathLength <= 1 || vehicle.finishedAt !== null) return vehicle
   const directed = (index: number): number => closed
@@ -89,12 +87,10 @@ export function updateOpenRouteProgress(
   previous: RaceVehicle,
   vehicle: RaceVehicle,
   path: RoadPath,
-  nextPathIndex: number,
-  elapsed: number,
-  onRoadBefore: boolean,
-  onRoadAfter: boolean,
-  roadRadius: number,
-  timingGates: readonly number[] = [],
+  { nextPathIndex, elapsed, onRoadBefore, onRoadAfter, roadRadius, timingGates = [] }: {
+    nextPathIndex: number; elapsed: number; onRoadBefore: boolean; onRoadAfter: boolean;
+    roadRadius: number; timingGates?: readonly number[] | undefined
+  },
 ): RaceVehicle {
   const last = path.points.length - 1
   const result = { ...vehicle, pathIndex: Math.max(0, Math.min(last, nextPathIndex)) }
@@ -103,7 +99,7 @@ export function updateOpenRouteProgress(
   const finish = gate === timingGates.length + 1
   const position = timingGates[gate - 1] ?? last
   const radius = timingGateCrossingRadius(roadRadius, onRoadBefore && onRoadAfter)
-  if (roadGateCrossingFraction(path, previous, result, position, radius, false, roadRadius) === undefined) return result
+  if (roadGateCrossingFraction(path, previous, result, position, { roadRadius: radius, reversed: false, roadEnvelopeRadius: roadRadius }) === undefined) return result
   return finish
     ? { ...result, lap: previous.lap + 1, nextSector: 1, finishedAt: elapsed }
     : { ...result, nextSector: gate + 1 }
@@ -115,10 +111,15 @@ export function crossesRoadGate(
   previous: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex'> & Partial<Pick<RaceVehicle, 'z'>>,
   vehicle: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex'> & Partial<Pick<RaceVehicle, 'z'>>,
   gatePosition: number,
-  roadRadius: number,
-  reversed = false,
+  options: Pick<RoadGateCrossingOptions, 'roadRadius' | 'reversed'>,
 ): boolean {
-  return roadGateCrossingFraction(path, previous, vehicle, gatePosition, roadRadius, reversed) !== undefined
+  return roadGateCrossingFraction(path, previous, vehicle, gatePosition, options) !== undefined
+}
+
+interface RoadGateCrossingOptions {
+  roadRadius: number
+  reversed?: boolean | undefined
+  roadEnvelopeRadius?: number | undefined
 }
 
 /** Swept crossing time within this physics step; undefined for an invalid crossing. */
@@ -127,9 +128,7 @@ export function roadGateCrossingFraction(
   previous: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex'> & Partial<Pick<RaceVehicle, 'z'>>,
   vehicle: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex'> & Partial<Pick<RaceVehicle, 'z'>>,
   gatePosition: number,
-  roadRadius: number,
-  reversed = false,
-  roadEnvelopeRadius?: number,
+  { roadRadius, reversed = false, roadEnvelopeRadius }: RoadGateCrossingOptions,
 ): number | undefined {
   const count = path.points.length
   const sampleDistance = (index: number): number => {

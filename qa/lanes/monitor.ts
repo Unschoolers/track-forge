@@ -330,7 +330,7 @@ export class LaneMonitor {
 		const priorMiss = before?.player ? previous.missedCheckpoint : before?.missedCheckpoint
 		if (!before || !missed || priorMiss?.gate === missed.gate) return
 		const gateIndex = pendingTimingGateIndex(race, missed.gate)
-		const crossing = roadGateCrossingFraction(race.path, before, vehicle, gateIndex, Infinity, race.reversed)
+		const crossing = roadGateCrossingFraction(race.path, before, vehicle, gateIndex, { roadRadius: Infinity, reversed: race.reversed })
 		const geometry = roadGateGeometry(race.path, gateIndex)
 		this.issues.push({ ...sample, code: 'missed-gate', severity: 'warning', detail: JSON.stringify({
 			gate: missed.gate, gateIndex, crossing, geometry, onRoad,

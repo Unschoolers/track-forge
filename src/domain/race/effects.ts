@@ -58,9 +58,9 @@ export function advanceRaceEffects(
   vehicles: readonly RaceVehicle[],
   events: readonly RaceEffectEvent[],
   deltaSeconds: number,
-  random: RandomSource,
-  tick = 0,
-  isRaised: (vehicle: RaceVehicle) => boolean = () => false,
+  { random, tick = 0, isRaised = () => false }: {
+    random: RandomSource; tick?: number | undefined; isRaised?: ((vehicle: RaceVehicle) => boolean) | undefined
+  },
 ): RaceEffectsState {
   const dt = Math.max(0, deltaSeconds)
   const particles: RaceParticle[] = state.particles
@@ -76,9 +76,9 @@ export function advanceRaceEffects(
     .filter(({ life }) => life > 0)
   const previousTires: Record<string, readonly [Vector2, Vector2]> = {}
 
-  for (const vehicle of vehicles) {
-    emitVehicleEffects(state, vehicle, events, dt, tick, random, particles, skids, previousTires, isRaised)
-  }
+  const frame: EffectFrame = { events, dt, tick, random, isRaised }
+  const output: EffectOutput = { particles, skids, previousTires }
+  for (const vehicle of vehicles) emitVehicleEffects(state, vehicle, frame, output)
 
   emitEventEffects(events, vehicles, particles, isRaised)
 
@@ -92,20 +92,31 @@ export function advanceRaceEffects(
   }
 }
 
-function emitVehicleEffects(
-  state: RaceEffectsState, vehicle: RaceVehicle, events: readonly RaceEffectEvent[], dt: number, tick: number,
-  random: RandomSource, particles: RaceParticle[], skids: SkidMark[],
-  previousTires: Record<string, readonly [Vector2, Vector2]>, isRaised: (vehicle: RaceVehicle) => boolean,
-): void {
+interface EffectFrame {
+  events: readonly RaceEffectEvent[]
+  dt: number
+  tick: number
+  random: RandomSource
+  isRaised: (vehicle: RaceVehicle) => boolean
+}
+interface EffectOutput {
+  particles: RaceParticle[]
+  skids: SkidMark[]
+  previousTires: Record<string, readonly [Vector2, Vector2]>
+}
+
+function emitVehicleEffects(state: RaceEffectsState, vehicle: RaceVehicle, frame: EffectFrame, output: EffectOutput): void {
+  const { tick, random, isRaised } = frame
+  const { particles, skids, previousTires } = output
   const particleStart = particles.length
   const skidStart = skids.length
   const intensity = Math.min(1, vehicle.speed / 260 + vehicle.slip / 100)
   emitSurfaceParticles(vehicle, intensity, tick, random, particles)
   emitBoostTrail(vehicle, tick, particles)
   const tires = [rearTirePoint(vehicle, -1), rearTirePoint(vehicle, 1)] as const
-  emitSkidMarks(state, vehicle, events, dt, skids, tires)
+  emitSkidMarks(state, vehicle, frame, skids, tires)
   if (vehicle.grounded) previousTires[vehicle.id] = tires
-  markRaisedEmissions(vehicle, particleStart, skidStart, particles, skids, isRaised)
+  markRaisedEmissions(vehicle, { particleStart, skidStart }, output, isRaised)
 }
 
 function emitSurfaceParticles(vehicle: RaceVehicle, intensity: number, tick: number, random: RandomSource, particles: RaceParticle[]): void {
@@ -120,7 +131,7 @@ function emitSurfaceParticles(vehicle: RaceVehicle, intensity: number, tick: num
       (vehicle.braking || vehicle.slip > 14) && random.next() < 0.55) {
     particles.push(particle('ice', vehicle, random, 0.42, 2 + intensity))
   }
-  emitTireSmoke(vehicle, intensity, tick, random, particles, size)
+  emitTireSmoke(vehicle, intensity, tick, random, particles)
   if (vehicle.player && vehicle.speed > 215 && random.next() < 0.45) {
     const windIntensity = Math.min(1, (vehicle.speed - 215) / 150 + (activeBoost ? 0.25 : 0))
     particles.push(particle('speed-line', vehicle, random, 0.18 + 0.06 * windIntensity,
@@ -144,8 +155,9 @@ function emitBoostTrail(vehicle: RaceVehicle, tick: number, particles: RaceParti
 
 function emitTireSmoke(
   vehicle: RaceVehicle, intensity: number, tick: number, random: RandomSource,
-  particles: RaceParticle[], size: typeof EFFECT_SIZE[keyof typeof EFFECT_SIZE],
+  particles: RaceParticle[],
 ): void {
+  const size = EFFECT_SIZE[vehicle.car]
   if (vehicle.grounded && vehicle.braking && vehicle.speed > 70) {
     const smoke = particle('tire-smoke', vehicle, random, 0.38, 3.5 * size.smoke * intensity)
     if (vehicle.currentSurface === 'street') particles.push(smoke)
@@ -156,7 +168,7 @@ function emitTireSmoke(
 }
 
 function emitSkidMarks(
-  state: RaceEffectsState, vehicle: RaceVehicle, events: readonly RaceEffectEvent[], dt: number,
+  state: RaceEffectsState, vehicle: RaceVehicle, { events, dt }: EffectFrame,
   skids: SkidMark[], tires: readonly [Vector2, Vector2],
 ): void {
   const threshold = vehicle.currentSurface === 'ice' ? 17 : vehicle.currentSurface === 'dirt' ? 30 : 42
@@ -173,8 +185,8 @@ function emitSkidMarks(
 }
 
 function markRaisedEmissions(
-  vehicle: RaceVehicle, particleStart: number, skidStart: number, particles: RaceParticle[], skids: SkidMark[],
-  isRaised: (vehicle: RaceVehicle) => boolean,
+  vehicle: RaceVehicle, { particleStart, skidStart }: { particleStart: number; skidStart: number },
+  { particles, skids }: EffectOutput, isRaised: (vehicle: RaceVehicle) => boolean,
 ): void {
   if (particles.length === particleStart && skids.length === skidStart || !isRaised(vehicle)) return
   for (let index = particleStart; index < particles.length; index++) {

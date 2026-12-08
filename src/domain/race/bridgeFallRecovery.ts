@@ -12,9 +12,7 @@ export function hasBridgeFallExpired(seconds: number | undefined): boolean {
 export function trackBridgeFall(
   previous: RaceVehicle,
   current: RaceVehicle,
-  onRoad: boolean,
-  structureRunId: string | null,
-  surfaceHeight: number,
+  { onRoad, structureRunId, surfaceHeight }: { onRoad: boolean; structureRunId: string | null; surfaceHeight: number },
   dt: number,
 ): RaceVehicle {
   if (!current.player) return current

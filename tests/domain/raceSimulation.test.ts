@@ -154,7 +154,7 @@ describe('race simulation', () => {
       lap: 0,
       nextSector: 4 as const,
     }
-    const finished = updateProgress(nearEnd, 2, path.points.length, 12.5, 1, 0, false, authoredGates)
+    const finished = updateProgress(nearEnd, 2, path.points.length, 12.5, { totalLaps: 1, startPathIndex: 0, reversed: false, timingGates: authoredGates })
 
     expect(finished).toMatchObject({ lap: 1, finishedAt: 12.5 })
   })
@@ -176,10 +176,7 @@ describe('race simulation', () => {
         path.points.length - 3,
         path.points.length,
         4,
-        3,
-        0,
-        false,
-        authoredGates,
+        { totalLaps: 3, startPathIndex: 0, reversed: false, timingGates: authoredGates },
       ),
     ).toMatchObject({ lap: 1, finishedAt: null })
   })
@@ -198,10 +195,7 @@ describe('race simulation', () => {
       2,
       path.points.length,
       5,
-      1,
-      0,
-      false,
-      authoredGates,
+      { totalLaps: 1, startPathIndex: 0, reversed: false, timingGates: authoredGates },
     )
 
     expect(shortcut).toMatchObject({
@@ -353,7 +347,7 @@ describe('race simulation', () => {
     for (const [start, reversed] of [[0, false], [1, false], [length - 2, true]] as const) {
       const indexAt = (offset: number) => (start + (reversed ? -offset : offset) + length) % length
       const behind = { ...first, pathIndex: indexAt(-2) }
-      const crossed = updateProgress({ ...second, pathIndex: indexAt(-1) }, indexAt(1), length, 1, 3, start, reversed, authoredGates)
+      const crossed = updateProgress({ ...second, pathIndex: indexAt(-1) }, indexAt(1), length, 1, { totalLaps: 3, startPathIndex: start, reversed, timingGates: authoredGates })
       expect(crossed.lap).toBe(0)
       expect(rankVehicles([behind, crossed], length, start, reversed).map(({ id }) => id)).toEqual([second.id, first.id])
       const earlier = { ...first, pathIndex: indexAt(2) }

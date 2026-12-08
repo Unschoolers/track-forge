@@ -25,11 +25,12 @@ function directedProgress(index: number, count: number, start: number, reversed:
 
 /** Do not equate a large nearest-road jump with passing a checkpoint. */
 function passedCircuitGateByProgress(
-  count: number, startIndex: number, reversed: boolean,
-  gateIndex: number, finish: boolean, previousIndex: number, currentIndex: number,
+  race: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, gateIndex: number, finish: boolean,
 ): boolean {
-  const before = directedProgress(previousIndex, count, startIndex, reversed)
-  const after = directedProgress(currentIndex, count, startIndex, reversed)
+  const { startPathIndex: startIndex, reversed } = race
+  const count = race.path.points.length
+  const before = directedProgress(previous.pathIndex, count, startIndex, reversed)
+  const after = directedProgress(vehicle.pathIndex, count, startIndex, reversed)
   const advance = (after - before + count) % count
   const window = Math.max(2, Math.min(12, Math.floor(count / 16)))
   if (advance === 0 || advance > window) return false
@@ -66,10 +67,10 @@ function passedStageFinish(path: RaceState['path'], vehicle: RaceVehicle): boole
 }
 
 function passedPendingTimingGate(race: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, position: number, finish: boolean): boolean {
-  const { path, startPathIndex, reversed } = race
+  const { path } = race
   if (!path.closed) return finish ? passedStageFinish(path, vehicle) : vehicle.pathIndex > position + 2
   if (previous.recoveryAnchorIndex !== undefined || vehicle.recoveryAnchorIndex !== undefined) return false
-  return passedCircuitGateByProgress(path.points.length, startPathIndex, reversed, position, finish, previous.pathIndex, vehicle.pathIndex)
+  return passedCircuitGateByProgress(race, previous, vehicle, position, finish)
 }
 
 function confirmedGateBypass(race: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, position: number, finish: boolean): boolean {
@@ -81,10 +82,9 @@ export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
   vehicle: RaceVehicle,
-  elapsed: number,
-  onRoad: boolean,
-  wasOnRoad: () => boolean,
-  onCrossing?: (fraction: number) => void,
+  { elapsed, onRoad, wasOnRoad, onCrossing }: {
+    elapsed: number; onRoad: boolean; wasOnRoad: () => boolean; onCrossing?: ((fraction: number) => void) | undefined
+  },
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
   const { path, reversed } = race
   const missedCheckpoint = previous.player ? race.missedCheckpoint : previous.missedCheckpoint
@@ -100,7 +100,7 @@ export function advanceArcadeTimingGate(
   while (gate <= finishGate) {
     const finish = gate === finishGate
     const position = pendingTimingGateIndex(race, gate)
-    const crossing = roadGateCrossingFraction(path, previous, vehicle, position, radius, reversed, ROAD_GEOMETRY.onRoadRadius)
+    const crossing = roadGateCrossingFraction(path, previous, vehicle, position, { roadRadius: radius, reversed, roadEnvelopeRadius: ROAD_GEOMETRY.onRoadRadius })
     if (crossing === undefined || crossing <= lastCrossing) break
     onCrossing?.(crossing)
     lastCrossing = crossing
@@ -114,7 +114,7 @@ export function advanceArcadeTimingGate(
   if (gate !== previous.nextSector) vehicle = { ...vehicle, nextSector: gate }
   const finish = gate === finishGate
   const position = pendingTimingGateIndex(race, gate)
-  const crossedLine = crossesRoadGate(path, previous, vehicle, position, Infinity, reversed)
+  const crossedLine = crossesRoadGate(path, previous, vehicle, position, { roadRadius: Infinity, reversed })
   const confirmedBypass = confirmedGateBypass(race, previous, vehicle, position, finish)
   // The infinite extension of a stripe can intersect the incoming asphalt
   // of a sharp bend. That alone is not a missed gate while still on the road.
