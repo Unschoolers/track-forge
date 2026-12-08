@@ -129,23 +129,7 @@ function compareRivalSafety(baseline, candidate, reasons) {
   return recoveriesReduced
 }
 
-export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allowPhysicsRevisionChange = false, requireZeroRecoveries = false } = {}) {
-  const old = driver(baseline)
-  const current = driver(candidate)
-  if (!old || !current || old.car_type !== current.car_type)
-    throw new Error('Missing comparable driver row')
-  if (simulationContextDiffers(old, current, allowPhysicsRevisionChange))
-    throw new Error('Non-comparable simulations: context mismatch')
-
-  const reasons = []
-  if (old.finished_seconds === null)
-    reasons.push('baseline did not finish')
-  if (current.finished_seconds === null)
-    reasons.push('candidate did not finish')
-  if (requireZeroRecoveries && current.recoveries > 0)
-    reasons.push(`driver recovered ${current.recoveries} times`)
-  if (current.recoveries > old.recoveries)
-    reasons.push(`driver recovery count increased from ${old.recoveries} to ${current.recoveries}`)
+function auditRecoveryEvents(baseline, candidate, reasons) {
   // Recovery events are still errors in raw telemetry. The matched count gate
   // permits existing debt only, never a new recovery or unrelated engine error.
   const recoveryEvents = record => {
@@ -165,6 +149,26 @@ export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allo
     if (!row || count > row.recoveries || count > (oldRecoveryEvents.get(id) ?? 0))
       reasons.push(`new or unaccounted recovery event: ${id}`)
   }
+}
+
+export function evaluatePair(baseline, candidate, { maxSlowdownSeconds = 1, allowPhysicsRevisionChange = false, requireZeroRecoveries = false } = {}) {
+  const old = driver(baseline)
+  const current = driver(candidate)
+  if (!old || !current || old.car_type !== current.car_type)
+    throw new Error('Missing comparable driver row')
+  if (simulationContextDiffers(old, current, allowPhysicsRevisionChange))
+    throw new Error('Non-comparable simulations: context mismatch')
+
+  const reasons = []
+  if (old.finished_seconds === null)
+    reasons.push('baseline did not finish')
+  if (current.finished_seconds === null)
+    reasons.push('candidate did not finish')
+  if (requireZeroRecoveries && current.recoveries > 0)
+    reasons.push(`driver recovered ${current.recoveries} times`)
+  if (current.recoveries > old.recoveries)
+    reasons.push(`driver recovery count increased from ${old.recoveries} to ${current.recoveries}`)
+  auditRecoveryEvents(baseline, candidate, reasons)
   const recoveriesReduced = compareRivalSafety(baseline, candidate, reasons)
   const improvement = old.finished_seconds === null || current.finished_seconds === null
     ? null : (old.finished_seconds - current.finished_seconds) / old.finished_seconds

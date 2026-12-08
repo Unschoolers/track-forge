@@ -23,6 +23,20 @@ function validateStudyOptions({ cars, focus, workers, trials, seeds }) {
     throw new Error('--seeds requires nonnegative integers')
 }
 
+function validateStudyFocus({ reference, baselineOnly, focus, gameplayImprovement, holdoutFiles, tune, playerLaps, behaviorPreserving, args }) {
+  if (reference && (baselineOnly || focus !== 'driving'))
+    throw new Error('--reference is for driving recalibration only')
+  if (gameplayImprovement && !reference) throw new Error('--gameplay-improvement requires a matched reference')
+  if (holdoutFiles.some(file => !file || file.startsWith('--')) || new Set(holdoutFiles).size !== holdoutFiles.length)
+    throw new Error('--holdout-track requires distinct track JSON paths')
+  if (((tune || playerLaps) && focus !== 'balance') || (holdoutFiles.length && !tune && !playerLaps))
+    throw new Error('--tune, --player-laps and --holdout-track are for balance studies only')
+  if (focus === 'balance' && (args.includes('--cars') || args.includes('--scenarios') || (tune && baselineOnly)))
+    throw new Error('Balance uses all four cars and the fixed six benchmark scenarios')
+  if (behaviorPreserving && (reference || focus !== 'driving'))
+    throw new Error('--behavior-preserving is for driving comparisons without recalibration')
+}
+
 function options(args) {
   const take = (key, fallback) => {
     const i = args.indexOf('--' + key)
@@ -45,18 +59,8 @@ function options(args) {
   const gameplayImprovement = args.includes('--gameplay-improvement')
   if (args.includes('--help')) return { help: true }
   validateStudyOptions({ cars, focus, workers, trials, seeds })
-  if (reference && (baselineOnly || focus !== 'driving'))
-    throw new Error('--reference is for driving recalibration only')
-  if (gameplayImprovement && !reference) throw new Error('--gameplay-improvement requires a matched reference')
   const holdoutFiles = args.flatMap((arg, i) => arg === '--holdout-track' ? [args[i + 1]] : [])
-  if (holdoutFiles.some(file => !file || file.startsWith('--')) || new Set(holdoutFiles).size !== holdoutFiles.length)
-    throw new Error('--holdout-track requires distinct track JSON paths')
-  if (((tune || playerLaps) && focus !== 'balance') || (holdoutFiles.length && !tune && !playerLaps))
-    throw new Error('--tune, --player-laps and --holdout-track are for balance studies only')
-  if (focus === 'balance' && (args.includes('--cars') || args.includes('--scenarios') || (tune && baselineOnly)))
-    throw new Error('Balance uses all four cars and the fixed six benchmark scenarios')
-  if (behaviorPreserving && (reference || focus !== 'driving'))
-    throw new Error('--behavior-preserving is for driving comparisons without recalibration')
+  validateStudyFocus({ reference, baselineOnly, focus, gameplayImprovement, holdoutFiles, tune, playerLaps, behaviorPreserving, args })
   return { cars, focus, workers, trials, seeds, out, scenarioIds, baselineOnly, reference, gameplayImprovement, behaviorPreserving, tune, playerLaps, tunePlayerPilot, holdoutFiles,
     sampleTelemetry: !args.includes('--no-telemetry') }
 }
