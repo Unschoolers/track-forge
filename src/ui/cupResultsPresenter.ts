@@ -5,7 +5,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
 import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { garageRematchAvailable } from '@/application/race/raceSetup'
 import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
@@ -86,7 +86,7 @@ export class CupResultsPresenter {
     const pending = pendingCupPublications(state.cupProgress)
     if (!pending.length) return
     const body = modal.querySelector('.modal-body')
-    const list = element('section', 'cup-pending-results')
+    const list = createUiSurface('section', 'cup-pending-results', 'dense')
     list.append(element('h3', 'cup-lineup-heading', 'Saved results · ' + pending.length))
     const cloud = this.runtime.cloudProgress
     const owner = cloud?.snapshot()?.userId
