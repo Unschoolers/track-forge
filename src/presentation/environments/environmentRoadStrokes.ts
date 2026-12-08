@@ -8,13 +8,13 @@ import { meadowRoadTileStrokes } from './meadowRoadTile'
 type RoadPoint = Pick<RoadPathPoint, 'x' | 'y' | 'distance'>
 
 const DESERT_COLORS = {
-  day: [0xeacda2, 0x484239, 0xffd899, 0x92633a, 0xffe6b2, 0xf7ffff, 0x8cbec7, 0xffffff],
-  night: [0xb4a083, 0x24252a, 0xdbac73, 0x513923, 0xd7b47d, 0xa4cfdf, 0x709bb2, 0x91bdc7],
+  day: { shoulder: 0xeacda2, crack: 0x484239, ripple: 0xffd899, rut: 0x92633a, grain: 0xffe6b2, glint: 0xf7ffff, scuff: 0x8cbec7, seam: 0xffffff },
+  night: { shoulder: 0xb4a083, crack: 0x24252a, ripple: 0xdbac73, rut: 0x513923, grain: 0xd7b47d, glint: 0xa4cfdf, scuff: 0x709bb2, seam: 0x91bdc7 },
 } as const
 
 const CITY_COLORS = {
-  day: [0x8b9296, 0x273238, 0x30383c, 0xd8c9b2, 0x5e5c55, 0xe4d7ba, 0xf2ffff, 0xffffff, 0xa8dfe7],
-  night: [0xb3b9bd, 0x111c24, 0x111c23, 0xb1aba0, 0x292f32, 0xc3bfb5, 0x9ecddd, 0x8ab9c8, 0x658d9f],
+  day: { aggregate: 0x8b9296, tar: 0x273238, seam: 0x30383c, gravel: 0xd8c9b2, scrape: 0x5e5c55, grit: 0xe4d7ba, glint: 0xf2ffff, edge: 0xffffff, crossing: 0xa8dfe7 },
+  night: { aggregate: 0xb3b9bd, tar: 0x111c24, seam: 0x111c23, gravel: 0xb1aba0, scrape: 0x292f32, grit: 0xc3bfb5, glint: 0x9ecddd, edge: 0x8ab9c8, crossing: 0x658d9f },
 } as const
 
 type DrawStroke = (offsets: readonly [number, number, number, number], color: number, alpha: number, width: number) => void
@@ -23,19 +23,19 @@ function desertMaterialStrokes(draw: DrawStroke, surface: SurfaceId, jitter: num
   const colors = DESERT_COLORS[night ? 'night' : 'day']
   if (surface === 'street') {
     // Pale dust trapped at the shoulder, fine heat-weathered cracks.
-    draw([-15, -31, 16, -31], colors[0], 0.4, 2)
-    draw([-15, 31, 16, 31], colors[0], 0.4, 2)
-    draw([-8, jitter, 6, jitter - 5], colors[1], 0.34, 1.5)
+    draw([-15, -31, 16, -31], colors.shoulder, 0.4, 2)
+    draw([-15, 31, 16, 31], colors.shoulder, 0.4, 2)
+    draw([-8, jitter, 6, jitter - 5], colors.crack, 0.34, 1.5)
   } else if (surface === 'dirt') {
     // Wind-sculpted sand ripples across the track, plus ruts.
-    draw([0, -26, -3, 25], colors[2], 0.48, 1.8)
-    draw([4, -24, 1, 25], colors[3], 0.28, 1.6)
-    draw([-9, jitter, 5, jitter], colors[4], 0.43, 1.4)
+    draw([0, -26, -3, 25], colors.ripple, 0.48, 1.8)
+    draw([4, -24, 1, 25], colors.rut, 0.28, 1.6)
+    draw([-9, jitter, 5, jitter], colors.grain, 0.43, 1.4)
   } else {
     // Pale reflective salt/ice crust stays unmistakably slippery.
-    draw([-19, jitter, 18, jitter + 2], colors[5], 0.72, 2)
-    draw([-3, -13, 7, -6], colors[6], 0.45, 1.4)
-    if (mark % 3 === 0) draw([0, -23, 0, 23], colors[7], 0.35, 1.3)
+    draw([-19, jitter, 18, jitter + 2], colors.glint, 0.72, 2)
+    draw([-3, -13, 7, -6], colors.scuff, 0.45, 1.4)
+    if (mark % 3 === 0) draw([0, -23, 0, 23], colors.seam, 0.35, 1.3)
   }
 }
 
@@ -43,19 +43,19 @@ function cityMaterialStrokes(draw: DrawStroke, surface: SurfaceId, jitter: numbe
   const colors = CITY_COLORS[night ? 'night' : 'day']
   if (surface === 'street') {
     // Tar seams and sparse tiny road aggregate; no repeated tile grid.
-    draw([-8, jitter, 7, jitter + 1], colors[0], 0.3, 1.2)
-    draw([-4, jitter - 9, 3, jitter - 11], colors[1], 0.35, 1.8)
-    if (mark % 3 === 0) draw([0, -29, 0, 29], colors[2], 0.38, 2.3)
+    draw([-8, jitter, 7, jitter + 1], colors.aggregate, 0.3, 1.2)
+    draw([-4, jitter - 9, 3, jitter - 11], colors.tar, 0.35, 1.8)
+    if (mark % 3 === 0) draw([0, -29, 0, 29], colors.seam, 0.38, 2.3)
   } else if (surface === 'dirt') {
     // Construction gravel, grit and rough scrape marks.
-    draw([-12, jitter - 8, 12, jitter - 4], colors[3], 0.38, 2.4)
-    draw([-4, jitter + 8, 3, jitter + 11], colors[4], 0.48, 2.6)
-    draw([4, jitter - 18, 9, jitter - 21], colors[5], 0.42, 1.4)
+    draw([-12, jitter - 8, 12, jitter - 4], colors.gravel, 0.38, 2.4)
+    draw([-4, jitter + 8, 3, jitter + 11], colors.scrape, 0.48, 2.6)
+    draw([4, jitter - 18, 9, jitter - 21], colors.grit, 0.42, 1.4)
   } else {
     // Long sharp glints make frozen urban pavement read as slick.
-    draw([-19, jitter, 18, jitter + 1], colors[6], 0.74, 2.1)
-    draw([-8, -21, 11, -21], colors[7], 0.44, 1.5)
-    if (mark % 4 === 0) draw([-3, -28, 3, 28], colors[8], 0.3, 1.4)
+    draw([-19, jitter, 18, jitter + 1], colors.glint, 0.74, 2.1)
+    draw([-8, -21, 11, -21], colors.edge, 0.44, 1.5)
+    if (mark % 4 === 0) draw([-3, -28, 3, 28], colors.crossing, 0.3, 1.4)
   }
 }
 
