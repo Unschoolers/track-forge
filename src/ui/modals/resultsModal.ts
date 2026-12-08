@@ -232,7 +232,8 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
-  const shareChallengeResult = completed ? actions.shareChallengeResult : undefined
+  const shareChallengeResult = completed && result.playerTime !== null && result.ghostTime !== undefined &&
+    result.ghostTime - result.playerTime >= 0.0005 ? actions.shareChallengeResult : undefined
   const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
   const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
