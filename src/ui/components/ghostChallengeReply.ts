@@ -4,7 +4,7 @@ import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { Track, CreatorGhostChallenge } from '@/domain/model'
 import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
-import { button, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 
 interface Source {
   readonly id: string
@@ -34,6 +34,7 @@ export class InboxGhostReply {
   action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined): GhostReplyAction | undefined {
     const source = this.source
     if (!source || !this.matches(track) || !cloud?.replyTrackChallenge) return undefined
+    const sendReply = cloud.replyTrackChallenge.bind(cloud)
     const current = () => this.source === source && cloud.snapshot()?.userId === source.owner && cloud.accountEpoch?.() === source.epoch
     if (!current()) return undefined
     const prior = this.actions.get(result)
@@ -50,7 +51,7 @@ export class InboxGhostReply {
           if (!current()) throw new Error('Challenge account changed.')
           content ??= await serializeSharedTrack(track, ghost)
           if (!current()) throw new Error('Challenge account changed.')
-          await cloud.replyTrackChallenge!(source.id, content, submittedReaction)
+          await sendReply(source.id, content, submittedReaction)
           action.status = 'sent'
         } catch (error) {
           console.error('Challenge reply failed', error)
@@ -64,7 +65,7 @@ export class InboxGhostReply {
 }
 
 export function createGhostReplyControls(action: GhostReplyAction) {
-  const reactions = element('div', 'results-secondary')
+  const reactions = createUiSurface('div', 'ghost-reaction-picker')
   reactions.setAttribute('role', 'group')
   reactions.setAttribute('aria-label', 'Optional reaction')
   const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace' }
@@ -88,7 +89,6 @@ export function createGhostReplyControls(action: GhostReplyAction) {
     for (const choice of reactions.querySelectorAll('button')) {
       const selected = choice.dataset.reaction === action.reaction
       choice.setAttribute('aria-pressed', String(selected))
-      choice.style.opacity = action.reaction && !selected ? '0.55' : ''
       choice.disabled = action.status !== 'ready'
     }
     send.disabled = action.status === 'sending' || action.status === 'sent'
