@@ -32,21 +32,29 @@ function indexRoad(ribbon: readonly RoadRibbonSample[]): Map<string, RoadRibbonS
   return cells
 }
 
+interface NearestRoadCandidate {
+  distance: number
+  sample?: RoadRibbonSample
+}
+
+function considerRoadBucket(source: ReflectionSource, samples: readonly RoadRibbonSample[], best: NearestRoadCandidate): void {
+  for (const sample of samples) {
+    const distance = (source.x - sample.center.x) ** 2 + (source.y - sample.center.y) ** 2
+    if (distance >= best.distance) continue
+    best.distance = distance
+    best.sample = sample
+  }
+}
+
 function nearestRoad(source: ReflectionSource, cells: Map<string, RoadRibbonSample[]>): RoadRibbonSample | undefined {
   const radius = HALF_ROAD + source.size * 1.5
-  let bestDistance = radius * radius
-  let best: RoadRibbonSample | undefined
+  const best: NearestRoadCandidate = { distance: radius * radius }
   for (let y = Math.floor((source.y - radius) / CELL); y <= Math.floor((source.y + radius) / CELL); y++) {
     for (let x = Math.floor((source.x - radius) / CELL); x <= Math.floor((source.x + radius) / CELL); x++) {
-      for (const sample of cells.get(key(x, y)) ?? []) {
-        const distance = (source.x - sample.center.x) ** 2 + (source.y - sample.center.y) ** 2
-        if (distance >= bestDistance) continue
-        bestDistance = distance
-        best = sample
-      }
+      considerRoadBucket(source, cells.get(key(x, y)) ?? [], best)
     }
   }
-  return best
+  return best.sample
 }
 
 /** Stylized top-down mirror about the nearest asphalt edge, not a shadow or

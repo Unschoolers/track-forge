@@ -50,6 +50,22 @@ function trackBounds(points: readonly Vector2[]) {
   }
 }
 
+function appendBandGaps(
+  areas: ViewportArea[],
+  controls: readonly ViewportArea[],
+  band: ViewportArea,
+): void {
+  const { top, bottom, right: rightEdge } = band
+  let left = band.left
+  for (const control of controls) {
+    if (control.bottom <= top || control.top >= bottom) continue
+    const right = Math.min(control.left, rightEdge)
+    if (right > left) areas.push({ left, right, top, bottom })
+    left = Math.max(left, control.right)
+  }
+  if (rightEdge > left) areas.push({ left, right: rightEdge, top, bottom })
+}
+
 function clearFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
   const margin = Math.min(80, viewport.height / 4)
   const fallback = { left: 0, right: viewport.width, top: margin, bottom: viewport.height - margin }
@@ -72,14 +88,7 @@ function clearFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
   for (const top of tops) {
     for (const bottom of bottoms) {
       if (bottom <= top) continue
-      let left = horizontalMargin
-      for (const control of controls) {
-        if (control.bottom <= top || control.top >= bottom) continue
-        const right = Math.min(control.left, rightEdge)
-        if (right > left) areas.push({ left, right, top, bottom })
-        left = Math.max(left, control.right)
-      }
-      if (rightEdge > left) areas.push({ left, right: rightEdge, top, bottom })
+      appendBandGaps(areas, controls, { left: horizontalMargin, right: rightEdge, top, bottom })
     }
   }
   return areas.length ? areas : [fallback]

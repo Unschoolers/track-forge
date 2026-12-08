@@ -120,6 +120,37 @@ function scanRowEdges(rings: readonly (readonly Vector2[])[], top: number, botto
   return intersections
 }
 
+function appendScanRowTriangles(
+  triangles: TerrainTriangle[],
+  intersections: readonly ScanEdge[],
+  top: number,
+  bottom: number,
+  tileSize: number,
+): void {
+  for (let index = 0; index < intersections.length - 1; index += 2) {
+    const left = intersections[index]
+    const right = intersections[index + 1]
+    if (!left || !right || right.middle <= left.middle) continue
+    const topWidth = right.top - left.top
+    const bottomWidth = right.bottom - left.bottom
+    const columnCount = Math.ceil(Math.max(topWidth, bottomWidth) / tileSize) || 1
+    for (let column = 0; column < columnCount; column += 1) {
+      // Preserve existing grid quad alignment and hill height sampling;
+      // angled sides instead interpolate each end of the trapezoid.
+      const xAt = (edge: number, width: number, i: number): number =>
+        topWidth === bottomWidth && Number.isFinite(tileSize)
+          ? edge + Math.min(width, i * tileSize)
+          : edge + width * i / columnCount
+      const topLeft = { x: xAt(left.top, topWidth, column), y: top }
+      const topRight = { x: xAt(left.top, topWidth, column + 1), y: top }
+      const bottomLeft = { x: xAt(left.bottom, bottomWidth, column), y: bottom }
+      const bottomRight = { x: xAt(left.bottom, bottomWidth, column + 1), y: bottom }
+      if (topRight.x > topLeft.x) triangles.push([topLeft, topRight, bottomRight])
+      if (bottomRight.x > bottomLeft.x) triangles.push([topLeft, bottomRight, bottomLeft])
+    }
+  }
+}
+
 /** Both Phaser's triangle batches and the bitmap tile painter must cover
  * precisely the same polygon, including diagonal edges and island holes.
  * The midpoint determines the edge ordering, not the shape of the fill. */
@@ -142,28 +173,7 @@ function tessellateTerrainComponent(
       const bottom = Math.min(levelBottom, top + tileSize)
       const sampleY = (top + bottom) / 2
       const intersections = scanRowEdges(rings, top, bottom, sampleY)
-      for (let index = 0; index < intersections.length - 1; index += 2) {
-        const left = intersections[index]
-        const right = intersections[index + 1]
-        if (!left || !right || right.middle <= left.middle) continue
-        const topWidth = right.top - left.top
-        const bottomWidth = right.bottom - left.bottom
-        const columnCount = Math.ceil(Math.max(topWidth, bottomWidth) / tileSize) || 1
-        for (let column = 0; column < columnCount; column += 1) {
-          // Preserve existing grid quad alignment and hill height sampling;
-          // angled sides instead interpolate each end of the trapezoid.
-          const xAt = (edge: number, width: number, i: number): number =>
-            topWidth === bottomWidth && Number.isFinite(tileSize)
-              ? edge + Math.min(width, i * tileSize)
-              : edge + width * i / columnCount
-          const topLeft = { x: xAt(left.top, topWidth, column), y: top }
-          const topRight = { x: xAt(left.top, topWidth, column + 1), y: top }
-          const bottomLeft = { x: xAt(left.bottom, bottomWidth, column), y: bottom }
-          const bottomRight = { x: xAt(left.bottom, bottomWidth, column + 1), y: bottom }
-          if (topRight.x > topLeft.x) triangles.push([topLeft, topRight, bottomRight])
-          if (bottomRight.x > bottomLeft.x) triangles.push([topLeft, bottomRight, bottomLeft])
-        }
-      }
+      appendScanRowTriangles(triangles, intersections, top, bottom, tileSize)
     }
   }
   return triangles
