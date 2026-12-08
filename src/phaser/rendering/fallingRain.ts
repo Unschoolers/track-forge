@@ -141,6 +141,7 @@ export class FallingPrecipitation {
     const delta = Math.max(0, Math.min(.1, deltaSeconds))
     this.clock += delta
     const overscan = height * (this.style.windRatio + this.style.gust + .03)
+    const dimensions = { width, height, overscan }
     for (const layer of this.layers) {
       const { emitter, profile } = layer
       emitter.setPosition(camera.scrollX + camera.width / 2, camera.scrollY + camera.height / 2)
@@ -157,28 +158,27 @@ export class FallingPrecipitation {
       layer.carry += profile.rate * this.intensity * delta * (inflow?.rateFactor ?? 1)
       const births = Math.floor(layer.carry)
       layer.carry -= births
-      this.emitInflow(layer, { width, height, overscan }, births, inflow)
+      this.emitInflow(layer, dimensions, births, inflow)
     }
   }
 
   private seedLayer(layer: RainLayer, width: number, height: number): void {
+    if (layer.seeded) return
     const { emitter, profile } = layer
-  if (!layer.seeded) {
     const count = Math.min(profile.maxAlive, Math.round(profile.rate * height / profile.speed * this.intensity))
     for (let i = 0; i < count; i++) {
       emitter.emitParticleAt((layer.random() - .5) * width, (layer.random() - .5) * height, 1)
     }
     layer.seeded = true
   }
-  }
 
   private emitInflow(layer: RainLayer, { width, height, overscan }: { width: number; height: number; overscan: number }, births: number, inflow: ReturnType<typeof snowInflow> | undefined): void {
     const { emitter } = layer
-  for (let i = 0; i < births; i++) {
-    if (!inflow) emitter.emitParticleAt(-width / 2 - overscan + layer.random() * (width + overscan), -height / 2 - 35, 1)
-    else if (layer.random() < inflow.topFraction) emitter.emitParticleAt((layer.random() - .5) * (width + 2 * SNOW_MARGIN), -height / 2 - SNOW_MARGIN, 1)
-    else emitter.emitParticleAt(-width / 2 - SNOW_MARGIN, (layer.random() - .5) * height, 1)
-  }
+    for (let i = 0; i < births; i++) {
+      if (!inflow) emitter.emitParticleAt(-width / 2 - overscan + layer.random() * (width + overscan), -height / 2 - 35, 1)
+      else if (layer.random() < inflow.topFraction) emitter.emitParticleAt((layer.random() - .5) * (width + 2 * SNOW_MARGIN), -height / 2 - SNOW_MARGIN, 1)
+      else emitter.emitParticleAt(-width / 2 - SNOW_MARGIN, (layer.random() - .5) * height, 1)
+    }
   }
 
   destroy(): void {
