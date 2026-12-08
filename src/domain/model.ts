@@ -25,10 +25,8 @@ export function normalizeRouteKind(value: unknown): RouteKind {
 
 export type TrackId = string & { readonly __trackId: unique symbol }
 
-export interface Vector2 {
-  readonly x: number
-  readonly y: number
-}
+export type { Vector2 } from './geometry/vector2.js'
+import type { Vector2 } from './geometry/vector2.js'
 
 export interface TrackPoint extends Vector2 {
   readonly surface: SurfaceId

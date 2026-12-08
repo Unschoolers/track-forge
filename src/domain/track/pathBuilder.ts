@@ -2,47 +2,22 @@ import { distance } from '@/domain/geometry/math'
 import { ROAD_GEOMETRY, TRACK_CLOSE_DISTANCE } from '@/domain/config'
 import type {
   RouteKind,
-  RoadStructure,
-  SurfaceId,
   TerrainMap,
   TrackPoint,
   Vector2,
 } from '@/domain/model'
 import {
   compileTerrainSurface,
-  type TerrainSurface,
 } from '@/domain/terrain/terrainSurface'
 import {
   detectTrackCrossings,
-  type TrackCrossing,
 } from '@/domain/track/crossings'
 import {
   buildRoadSurfaceProfile,
-  type RoadSurfaceProfile,
 } from '@/domain/track/roadSurface'
 
-export interface RoadPathPoint extends Vector2 {
-  readonly surface: SurfaceId
-  readonly distance: number
-  readonly segment: number
-  readonly sectionId: string
-  readonly structure: RoadStructure
-}
-
-export interface RoadPath {
-  readonly points: readonly RoadPathPoint[]
-  readonly totalLength: number
-  readonly closed: boolean
-  readonly terrainSurface: TerrainSurface
-  readonly roadSurface: RoadSurfaceProfile
-  readonly crossings: readonly TrackCrossing[]
-}
-
-export interface NearestPathPoint {
-  readonly index: number
-  readonly point: RoadPathPoint
-  readonly distance: number
-}
+import type { RoadPath, RoadPathPoint, NearestPathPoint } from './roadPathTypes'
+export type { RoadPath, RoadPathPoint, NearestPathPoint } from './roadPathTypes'
 
 interface PathControl {
   readonly point: TrackPoint
