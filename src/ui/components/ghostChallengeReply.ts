@@ -6,36 +6,26 @@ import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/prog
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 
-interface Source {
-  readonly id: string
-  readonly content: string
-  readonly owner: string
-  readonly epoch: number | undefined
-}
-
 export interface GhostReplyAction {
   reaction: RaceReaction | undefined
   status: 'ready' | 'sending' | 'sent' | 'failed'
   send(): Promise<void>
 }
 
-/** Session-only binding to the exact downloaded signed challenge, not its track name. */
+/** Only the account that downloaded this signed inbox ghost can reply to its message. */
 export class InboxGhostReply {
-  private source: Source | undefined
   private readonly actions = new WeakMap<RaceResult, GhostReplyAction>()
 
-  remember(source: Source): void { this.source = source }
-  clear(): void { this.source = undefined }
-
   matches(track: Track): boolean {
-    return !!this.source && (track.signedChallengeSource ?? track.signedSource) === this.source.content
+    return track.origin === 'imported' && !!track.inboxChallengeOrigin && !!track.signedSource && !!track.creatorChallenge
   }
 
   action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined): GhostReplyAction | undefined {
-    const source = this.source
+    const source = track.inboxChallengeOrigin
     if (!source || !this.matches(track) || !cloud?.replyTrackChallenge) return undefined
     const sendReply = cloud.replyTrackChallenge.bind(cloud)
-    const current = () => this.source === source && cloud.snapshot()?.userId === source.owner && cloud.accountEpoch?.() === source.epoch
+    const epoch = cloud.accountEpoch?.()
+    const current = () => cloud.snapshot()?.userId === source.owner && cloud.accountEpoch?.() === epoch
     if (!current()) return undefined
     const prior = this.actions.get(result)
     if (prior) return prior
