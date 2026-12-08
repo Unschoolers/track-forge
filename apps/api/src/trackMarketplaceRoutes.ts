@@ -80,6 +80,16 @@ async function manageBlockedCreator(request: HttpRequest, origin: string | undef
   return response(204, undefined, origin)
 }
 
+function decodeMarketplaceFilters(query: HttpRequest['query']): PublicTrackFilters {
+  const tags = query.getAll('tag')
+  const normalizedTags = tags.length ? normalizeTrackTags(tags) : undefined
+  if (tags.length > 3 || (tags.length > 0 && (!normalizedTags || normalizedTags.length !== tags.length))) throw new HttpError(400, 'Invalid track tag filter.')
+  const duration = query.get('duration') ?? undefined
+  if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
+  const environment = query.get('environment') ?? undefined
+  return { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
+}
+
 async function listMarketplaceTracks(request: HttpRequest, origin: string | undefined,
   marketplace: MarketplaceService, userId: string) {
   if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
@@ -91,13 +101,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
   const search = request.query.get('q')?.trim() ?? ''
   if (search.length > 128) throw new HttpError(400, 'Search is too long.')
-  const tags = request.query.getAll('tag')
-  const normalizedTags = tags.length ? normalizeTrackTags(tags) : undefined
-  if (tags.length > 3 || (tags.length > 0 && (!normalizedTags || normalizedTags.length !== tags.length))) throw new HttpError(400, 'Invalid track tag filter.')
-  const duration = request.query.get('duration') ?? undefined
-  if (duration !== undefined && duration !== 'short' && duration !== 'medium' && duration !== 'long') throw new HttpError(400, 'Invalid ghost duration filter.')
-  const environment = request.query.get('environment') ?? undefined
-  const filters: PublicTrackFilters = { ...(environment ? { environment } : {}), ...(duration ? { duration } : {}), ...(normalizedTags ? { tags: normalizedTags } : {}) }
+  const filters = decodeMarketplaceFilters(request.query)
   const creatorOf = request.query.get('creatorOf')
   const page = creatorOf !== null
     ? await marketplace.listByCreator(userId, creatorOf, cursor, sort, search, filters)
@@ -216,13 +220,21 @@ async function inspectCommunityReport(config: ApiConfig, report: Report) {
   return response(200, { trackId: report.trackId, revision: report.revision, content })
 }
 
+function isContentHide(action: ReviewAction): boolean {
+  return action === 'track-hidden' || action === 'cup-entry-hidden'
+}
+
+function validateReviewDecision(report: Report, action: ReviewAction): void {
+  if ((action === 'track-hidden' && report.cupBoardId) || (action === 'cup-entry-hidden' && !report.cupBoardId))
+    throw new HttpError(400, 'This decision does not match the reported content.')
+  if (action === 'creator-suspended' && report.cupLegacy) throw new HttpError(409, 'Legacy Cup entries cannot be tied to a creator account. Hide the entry instead.')
+}
+
 async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typeof cosmosPublicContentSafety>,
   reporter: string, reportId: string, initial: Report | undefined, action: ReviewAction) {
   let report = initial
   if (!report) throw new HttpError(404, 'Report not found.')
-  if ((action === 'track-hidden' && report.cupBoardId) || (action === 'cup-entry-hidden' && !report.cupBoardId))
-    throw new HttpError(400, 'This decision does not match the reported content.')
-  if (action === 'creator-suspended' && report.cupLegacy) throw new HttpError(409, 'Legacy Cup entries cannot be tied to a creator account. Hide the entry instead.')
+  validateReviewDecision(report, action)
   if (report.review === action) return response(204)
   if (report.review !== 'pending') throw new HttpError(409, 'Report was already reviewed.')
   if (!report.requestedReview) {
@@ -244,7 +256,7 @@ async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typ
   } catch (error) {
     // A stale revision never gets modified; release this claim so the
     // operator can dismiss it or review the creator instead.
-    if (error instanceof HttpError && error.status === 409 && (action === 'track-hidden' || action === 'cup-entry-hidden')) {
+    if (error instanceof HttpError && error.status === 409 && isContentHide(action)) {
       await safety.reviewState(report, { review: 'pending' })
     }
     throw error

@@ -11,16 +11,24 @@ function isRacerRarity(value: unknown): value is RacerCardRarity {
   return RACER_CARD_RARITIES.some(rarity => rarity === value)
 }
 
+function boundedInteger(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+}
+
+function validTitle(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(value.trim()) && value.length <= 80
+}
+
 export function decodeSeasonalQuestFeatures(value: unknown): SeasonalFeature<'seasonal-quest'>[] {
   if (!Array.isArray(value) || value.length > MAX_EVENTS) throw new Error('Invalid seasonal catalog.')
   const ids = new Set<string>()
   return value.map(event => {
     if (!object(event) || typeof event.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(event.id) ||
-        ids.has(event.id) || typeof event.title !== 'string' || !event.title.trim() || event.title.length > 80 ||
-        typeof event.startsAt !== 'number' || !Number.isSafeInteger(event.startsAt) || event.startsAt < 0 ||
-        typeof event.endsAt !== 'number' || !Number.isSafeInteger(event.endsAt) ||
-        event.endsAt <= event.startsAt || event.endsAt > 8_640_000_000_000_000 || event.endsAt - event.startsAt > 90 * DAY_MS ||
-        typeof event.target !== 'number' || !Number.isSafeInteger(event.target) || event.target < 1 || event.target > 1000 ||
+        ids.has(event.id) || !validTitle(event.title) ||
+        !boundedInteger(event.startsAt, 0, Number.MAX_SAFE_INTEGER) ||
+        !boundedInteger(event.endsAt, event.startsAt + 1, 8_640_000_000_000_000) ||
+        event.endsAt - event.startsAt > 90 * DAY_MS ||
+        !boundedInteger(event.target, 1, 1000) ||
         !QUEST_KINDS.some(kind => kind === event.activity) || !isCollectibleOutfit(event.outfitId) ||
         (event.rarity !== undefined && !isRacerRarity(event.rarity))) {
       throw new Error('Invalid seasonal event definition.')
@@ -59,8 +67,7 @@ export function decodeAvatarRewards(value: unknown, owned: readonly string[]): A
   const ids = new Set<string>()
   for (const reward of value) {
     if (!object(reward) || !isCollectibleOutfit(reward.outfitId) || !owned.includes(reward.outfitId) ||
-        ids.has(reward.outfitId) || typeof reward.label !== 'string' || !reward.label.trim() ||
-        reward.label.length > 80 || !isRacerRarity(reward.rarity)) return undefined
+        ids.has(reward.outfitId) || !validTitle(reward.label) || !isRacerRarity(reward.rarity)) return undefined
     ids.add(reward.outfitId)
     rewards.push({ outfitId: reward.outfitId, label: reward.label, rarity: reward.rarity })
   }

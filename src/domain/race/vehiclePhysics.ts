@@ -156,15 +156,18 @@ function applyBoostActivation(vehicle: RaceVehicle, input: DriverInput, stockMax
   return { ...vehicle, vx: boostedLongitudinal * headingX - lateral * headingY, vy: boostedLongitudinal * headingY + lateral * headingX }
 }
 
+function isIdleBoost(boost: BoostInput | undefined): boolean {
+  return Boolean(boost && !boost.active && boost.speedCeilingMultiplier === 1 && !boost.activated)
+}
+
 function resolveDriftTap(
   vehicle: RaceVehicle, input: DriverInput, context: VehicleStepContext, motion: VehicleMotionSetup,
   boost: BoostInput | undefined,
 ): DriftTapState {
   const tuning = BRAKE_TAP_DRIFT_TUNING
-  const available = motion.humanDriver && !!boost && !boost.active && boost.speedCeilingMultiplier === 1 &&
-    !boost.activated && vehicle.grounded && context.onRoad && context.surface !== 'grass'
-  const headingX = available ? Math.cos(vehicle.angle) : 0
-  const headingY = available ? Math.sin(vehicle.angle) : 0
+  const available = motion.humanDriver && isIdleBoost(boost) && vehicle.grounded && context.onRoad && context.surface !== 'grass'
+  const heading = available ? { x: Math.cos(vehicle.angle), y: Math.sin(vehicle.angle) } : { x: 0, y: 0 }
+  const { x: headingX, y: headingY } = heading
   const forward = vehicle.vx * headingX + vehicle.vy * headingY
   const sideways = -vehicle.vx * headingY + vehicle.vy * headingX
   const slip = available ? Math.atan2(sideways, forward) : 0
@@ -173,9 +176,11 @@ function resolveDriftTap(
   const steeringDirection = Math.sign(input.steering)
   const turning = Math.abs(input.steering) >= tuning.minimumSteering
   const previousHeld = previousTap?.heldSeconds ?? 0
-  const validPress = canDrift && turning && (previousHeld === 0 || previousTap?.direction === steeringDirection)
+  const driftTurn = canDrift && turning
+  const sameDirection = previousTap?.direction === steeringDirection
+  const validPress = driftTurn && (previousHeld === 0 || sameDirection)
   const heldSeconds = nextTapHeldSeconds(input, validPress, previousHeld, motion.dt, tuning.maximumTapSeconds)
-  const tapReleased = canDrift && !input.braking && turning && previousTap?.direction === steeringDirection &&
+  const tapReleased = driftTurn && !input.braking && sameDirection &&
     previousHeld > 0 && previousHeld <= tuning.maximumTapSeconds + 1e-9
   const assistSeconds = nextTapAssistSeconds(canDrift, input, turning, tapReleased, previousTap, steeringDirection, motion.dt, tuning.assistSeconds)
   return { heldSeconds, assistSeconds, steeringDirection, assisting: assistSeconds > 0, slip }

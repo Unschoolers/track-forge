@@ -30,20 +30,25 @@ interface Verifier {
 export async function createRaceProofSession(userId: string, trackId: string, revision: string,
   car: ReplaySetup['car'], laps: number, now: number): Promise<RaceProofSession> {
   const setup = { car, laps, seed: randomBytes(4).readUInt32LE(0) }
-  if (!/^[0-9]{1,128}$/.test(userId) || !isDigest(trackId) || !isDigest(revision) ||
+  if (!validUserId(userId) || !isDigest(trackId) || !isDigest(revision) ||
       !Number.isSafeInteger(now) || now < 0 || !validSetup(setup)) throw new Error('Invalid race session.')
   return Object.freeze({ sessionId: randomUUID(), userId, trackId, revision, physicsVersion: await physicsVersion(),
     issuedAt: now, expiresAt: now + 15 * 60_000, setup: Object.freeze(setup) })
 }
 
+const validUserId = (id: string) => /^[0-9]{1,128}$/.test(id)
+function validSessionWindow(session: RaceProofSession, now: number): boolean {
+  return Number.isSafeInteger(now) && Number.isSafeInteger(session.issuedAt) && session.issuedAt >= 0 &&
+    Number.isSafeInteger(session.expiresAt) && session.expiresAt === session.issuedAt + 15 * 60_000 &&
+    now >= session.issuedAt && now < session.expiresAt
+}
+
 /** Pure verification. No HTTP route, record write, or reward grant.
  * Trusted session is supplied by the server, not decoded from the proof. */
 export async function verifyRaceProof(session: RaceProofSession, userId: string, content: string, raw: string, now: number) {
-  if (session.userId !== userId || !/^[0-9]{1,128}$/.test(userId) || !Number.isSafeInteger(now) ||
-      !Number.isSafeInteger(session.issuedAt) || session.issuedAt < 0 ||
-      !Number.isSafeInteger(session.expiresAt) || session.expiresAt !== session.issuedAt + 15 * 60_000 ||
+  if (session.userId !== userId || !validUserId(userId) || !validSessionWindow(session, now) ||
       !/^[a-f0-9-]{36}$/.test(session.sessionId) || !isDigest(session.trackId) ||
-      !isDigest(session.revision) || !validSetup(session.setup) || now < session.issuedAt || now >= session.expiresAt) throw new Error('Invalid or expired race session.')
+      !isDigest(session.revision) || !validSetup(session.setup)) throw new Error('Invalid or expired race session.')
   if (session.physicsVersion !== await physicsVersion()) throw new Error('Race physics version changed.')
   if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES ||
       digest(content) !== session.revision) throw new Error('Race track revision changed.')

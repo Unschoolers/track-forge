@@ -1,6 +1,6 @@
 import type { SeasonalFeature } from '../progression/seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
-import { VEHICLE_SKINS } from '../progression/vehicleSkins.js'
+import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
 
 const DAY_MS = 86_400_000
 export const WEEKLY_ROTATION_FEATURE = {
@@ -9,8 +9,18 @@ export const WEEKLY_ROTATION_FEATURE = {
   preview: { mode: 'calendar' },
 } as const satisfies SeasonalFeature<'weekly-rotation'>
 export const WEEKLY_CUP_START = WEEKLY_ROTATION_FEATURE.definition.startWeek
-import type { WeeklyEventDefinition } from './weeklyEventDefinition.js'
+import type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
 export type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
+/** A podium reward must be registered for the featured car and a real podium position. */
+export function validCupReward(value: unknown, car: CarId | undefined): value is CupReward {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { skinId, topRank } = value as Record<string, unknown>
+  return typeof skinId === 'string' && Object.hasOwn(VEHICLE_SKINS, skinId) &&
+    VEHICLE_SKINS[skinId as VehicleSkinId].car === car &&
+    typeof topRank === 'number' && Number.isSafeInteger(topRank) && topRank >= 1 && topRank <= 3
+}
+
+
 
 /** Append future events here. Never edit an active or historical week. */
 export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
@@ -42,13 +52,12 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
       throw new Error('Invalid or duplicate weekly event: ' + event.id)
     if (event.trackIds.length !== 3 || new Set(event.trackIds).size !== 3 || event.trackIds.some(id => !/^official-[a-z0-9-]+$/.test(id)))
       throw new Error('Cup needs three distinct immutable tracks: ' + event.id)
-    if ((event.kind !== 'special' && event.kind !== 'standard') || (event.kind === 'special' && !isCarId(event.car)) ||
-        (event.car !== undefined && !isCarId(event.car))) throw new Error('Invalid featured car: ' + event.id)
-    if (event.extraReward) {
-      const { skinId, topRank } = event.extraReward
-      if (!Object.hasOwn(VEHICLE_SKINS, skinId) || VEHICLE_SKINS[skinId].car !== event.car ||
-          !Number.isSafeInteger(topRank) || topRank < 1 || topRank > 3)
-        throw new Error('Invalid extra podium reward: ' + event.id)
+    if ((event.kind !== 'special' && event.kind !== 'standard') ||
+        ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
+      throw new Error('Invalid featured car: ' + event.id)
+    }
+    if (event.extraReward && !validCupReward(event.extraReward, event.car)) {
+      throw new Error('Invalid extra podium reward: ' + event.id)
     }
     ids.add(event.id)
     entries.set(week, event)

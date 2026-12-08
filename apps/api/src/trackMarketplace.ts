@@ -79,10 +79,13 @@ export interface TrackMarketplaceStore {
 export function publicTrackId(userId: string, localTrackId: string): string {
   return digest(JSON.stringify(['public-track-v1', userId, localTrackId]))
 }
+function nonemptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
 function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVote = 0): PublicTrackListing {
   const { trackId, revision, name, author, authorVerified, publishedAt, userId, shortCode, ghostTime } = row
   if (row.kind !== 'public-track' || row.id !== 'published' || !isDigest(trackId) || !isDigest(revision) ||
-      typeof name !== 'string' || !name || typeof author !== 'string' || !author || !Number.isSafeInteger(publishedAt)) {
+      !nonemptyString(name) || !nonemptyString(author) || !Number.isSafeInteger(publishedAt)) {
     throw new Error('Invalid public track listing.')
   }
   const score = row.score ?? 0
@@ -91,10 +94,14 @@ function listing(row: PublicTrackMetadata, owner: string, myVote: PublicTrackVot
   if (row.ghostTime !== undefined && !validGhostTime(row.ghostTime)) throw new Error('Invalid public track ghost time.')
   const tags = row.tags === undefined ? undefined : normalizeTrackTags(row.tags)
   if (row.tags !== undefined && !tags) throw new Error('Invalid public track tags.')
-  const preview = decodeCatalogPreview(row.preview)
-  return { trackId, ...(shortCode ? { shortCode } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}),
-    ...(tags ? { tags } : {}), revision, name, author, authorVerified: authorVerified === true,
-    publishedAt, isOwner: userId === owner, score, myVote, ...(preview ? { preview } : {}) }
+  return { trackId, ...listingDiscovery(shortCode, ghostTime, tags, decodeCatalogPreview(row.preview)),
+    revision, name, author, authorVerified: authorVerified === true,
+    publishedAt, isOwner: userId === owner, score, myVote }
+}
+function listingDiscovery(shortCode: string | undefined, ghostTime: number | undefined,
+  tags: readonly TrackTagId[] | undefined, preview: TrackCatalogPreview | undefined) {
+  return { ...(shortCode ? { shortCode } : {}), ...(ghostTime !== undefined ? { ghostTime } : {}),
+    ...(tags ? { tags } : {}), ...(preview ? { preview } : {}) }
 }
 const isShortCode = isTrackShortCode
 function validGhostTime(value: unknown): value is number { return classifyGhostDuration(value) !== 'unknown' }
@@ -247,6 +254,22 @@ export class TrackMarketplace {
   }
 }
 
+function verifiedPublicationRetry(committed: PublicTrackRow | null, userId: string, revision: string): PublicTrackRow {
+  if (!committed || committed.userId !== userId) throw new HttpError(409, 'Public track changed. Retry publishing.')
+  if (committed.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
+  if (committed.revision !== revision) throw new HttpError(409, 'Public track changed. Retry publishing.')
+  return committed
+}
+
+function publicationDiscovery(discovery: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'> | undefined, existing: PublicTrackRow | null,
+  preview: TrackCatalogPreview | undefined) {
+  const ghostTime = discovery?.ghostTime
+  const tags = discovery ? normalizeTrackTags(discovery.tags) : existing?.tags
+  return { name: discovery?.name ?? existing?.name ?? 'Unknown track',
+    ...listingDiscovery(undefined, validGhostTime(ghostTime) ? ghostTime : undefined, tags, preview),
+    discoveryVersion: 1 as const }
+}
+
 function publicTrackWriteEtag(existing: PublicTrackRow, userId: string, localTrackId: string): string {
   if (existing.userId !== userId || existing.localTrackId !== localTrackId || existing.kind !== 'public-track' || !existing._etag) {
     throw new Error('Public track ownership record is invalid.')
@@ -269,14 +292,10 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       const existing = await read(trackId)
       if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
       const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
-      const tags = discovery ? normalizeTrackTags(discovery.tags) : existing?.tags
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
-        shortCode, name: discovery?.name ?? existing?.name ?? 'Unknown track', author, authorVerified, publishedAt: now,
-        ...(validGhostTime(discovery?.ghostTime) ? { ghostTime: discovery.ghostTime } : {}),
-        ...(tags ? { tags } : {}),
-        discoveryVersion: 1,
+        shortCode, ...publicationDiscovery(discovery, existing, preview), author, authorVerified, publishedAt: now,
         score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
-        voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), ...(preview ? { preview } : {}), payload: encodeContent(content, MAX_TRACK_BYTES) }
+        voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), payload: encodeContent(content, MAX_TRACK_BYTES) }
       ensureDocumentFits(row)
       try {
         if (existing) {
@@ -286,10 +305,7 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
       } catch (error) {
         if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
         const committed = await read(trackId)
-        if (!committed || committed.userId !== userId) throw new HttpError(409, 'Public track changed. Retry publishing.')
-        if (committed.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
-        if (committed.revision !== revision) throw new HttpError(409, 'Public track changed. Retry publishing.')
-        return committed
+        return verifiedPublicationRetry(committed, userId, revision)
       }
       return row
     },
@@ -401,14 +417,18 @@ function ownsPublicCode(index: PublicCodeIndex | null, code: string, trackId: st
     index.ownerTrackId === trackId && index.userId === userId
 }
 
+function validatePublicCodeClaim(claim: PublicCodeClaim, trackId: string, userId: string, publishedCode?: string): void {
+  if (claim.id !== PUBLIC_CODE_CLAIM_ID || claim.kind !== 'public-track-code-claim' || claim.trackId !== trackId ||
+      claim.userId !== userId || !isShortCode(claim.code) || (publishedCode && publishedCode !== claim.code)) throw new Error('Invalid public track code claim.')
+}
+
 /** Index creation is the uniqueness lock. The candidate sequence is deterministic so a retry
  * can recover an index write whose response was lost before its per-track claim was written. */
 export async function reservePublicTrackCode(container: Container, trackId: string, userId: string, publishedCode?: string,
   candidateForAttempt: (trackId: string, attempt: number) => string = codeCandidate): Promise<string> {
   const claim = await readPublicCodeClaim(container, trackId)
   if (claim) {
-    if (claim.id !== PUBLIC_CODE_CLAIM_ID || claim.kind !== 'public-track-code-claim' || claim.trackId !== trackId ||
-        claim.userId !== userId || !isShortCode(claim.code) || (publishedCode && publishedCode !== claim.code)) throw new Error('Invalid public track code claim.')
+    validatePublicCodeClaim(claim, trackId, userId, publishedCode)
     const index = await readPublicCodeIndex(container, claim.code)
     if (!ownsPublicCode(index, claim.code, trackId, userId)) throw new Error('Public track code index is inconsistent.')
     return claim.code
@@ -443,6 +463,32 @@ function legacyPublicationEtag(row: PublicTrackRow): string {
   return row._etag
 }
 
+function verifiedDiscovery(validation: Awaited<ReturnType<typeof validatePublication>>): validation is ReadyPublication {
+  return validation.valid && validation.signatureVerified && validation.creatorGhostVerified
+}
+
+async function backfillReplacement(container: Container, row: PublicTrackRow, validation: ReadyPublication): Promise<PublicTrackRow> {
+  const track = validation.track
+  const shortCode = await reservePublicTrackCode(container, row.trackId, row.userId, row.shortCode)
+  const ghostTime = track.creatorChallenge?.time
+  const replacement: PublicTrackRow = { ...row, name: track.name.trim().slice(0, 128),
+    ...listingDiscovery(shortCode, validGhostTime(ghostTime) ? ghostTime : undefined, normalizeTrackTags(track.tags), validation.preview), discoveryVersion: 1 }
+  ensureDocumentFits(replacement)
+  return replacement
+}
+
+async function replaceDiscoveryRow(container: Container, row: PublicTrackRow, replacement: PublicTrackRow, etag: string): Promise<boolean> {
+  try {
+    await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
+      accessCondition: { type: 'IfMatch', condition: etag },
+    }))
+    return true
+  } catch (error) {
+    if (isPreconditionFailedError(error) || isNotFoundError(error)) return false
+    throw error
+  }
+}
+
 export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean, cursor?: string,
   validate: typeof validatePublication = validatePublication): Promise<{ readonly inspected: number; readonly updated: number; readonly skipped: number; readonly conflicts: number; readonly cursor?: string }> {
   if (!Number.isSafeInteger(maxItems) || maxItems < 1 || maxItems > 100) throw new Error('Discovery backfill page limit must be from 1 to 100.')
@@ -467,32 +513,20 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
       const content = decodeContent(row.payload, MAX_TRACK_BYTES)
       if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
       const validation = await validate(content)
-      if (!validation.valid || !validation.signatureVerified || !validation.creatorGhostVerified) {
+      if (!verifiedDiscovery(validation)) {
         skipped++
         invalidTrackIds.push(row.trackId)
         continue
       }
-      const track = validation.track
       if (!apply) { updated++; continue }
-      const shortCode = await reservePublicTrackCode(container, row.trackId, row.userId, row.shortCode)
-      const tags = normalizeTrackTags(track.tags)
-      const replacement: PublicTrackRow = { ...row, shortCode, name: track.name.trim().slice(0, 128),
-        ...(validGhostTime(track.creatorChallenge?.time) ? { ghostTime: track.creatorChallenge.time } : {}),
-        ...(tags ? { tags } : {}), ...(validation.preview ? { preview: validation.preview } : {}), discoveryVersion: 1 }
-      ensureDocumentFits(replacement)
-      try {
-        await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
-          accessCondition: { type: 'IfMatch', condition: etag },
-        }))
-        updated++
-      } catch (error) {
-        if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+      const replacement = await backfillReplacement(container, row, validation)
+      if (await replaceDiscoveryRow(container, row, replacement, etag)) updated++
+      else {
         skipped++
         conflicts++
       }
     }
-    if (page.continuationToken) cursor = page.continuationToken
-    else cursor = undefined
+    cursor = page.continuationToken || undefined
   }
   if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
   return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
@@ -643,23 +677,35 @@ function filterScope(sort: PublicTrackSort, search: string, filters: PublicTrack
 function makeCatalogCursor(sort: PublicTrackSort, search: string, filters: PublicTrackFilters, phase: number, token?: string): string {
   return JSON.stringify({ version: 1, scope: filterScope(sort, search, filters), phase, ...(token ? { token } : {}) })
 }
+type RawCatalogCursor = { version?: unknown; scope?: unknown; phase?: unknown; token?: unknown }
+function validCursorPosition(value: RawCatalogCursor, limit: number): value is RawCatalogCursor & { phase: number; token?: string } {
+  return typeof value.phase === 'number' && Number.isInteger(value.phase) && value.phase >= 0 && value.phase < limit &&
+    (value.token === undefined || typeof value.token === 'string')
+}
+function cursorPosition(value: { phase: number; token?: string }): { phase: number; token?: string } {
+  return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+}
 function parseCatalogCursor(cursor: string | undefined, sort: PublicTrackSort, search: string,
   filters: PublicTrackFilters): { phase: number; token?: string } {
   if (!cursor) return { phase: 0 }
-  let value: { version?: unknown; scope?: unknown; phase?: unknown; token?: unknown }
+  let value: RawCatalogCursor
   try { value = JSON.parse(cursor) } catch { value = {} }
   if (value.version === 1) {
-    if (value.scope !== filterScope(sort, search, filters) || typeof value.phase !== 'number' || !Number.isInteger(value.phase) ||
-        value.phase < 0 || value.phase >= (sort === 'top' ? topPhases.length : 1) ||
-        (value.token !== undefined && typeof value.token !== 'string')) throw new HttpError(400, 'Marketplace filters changed. Start a new page sequence.')
-    return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+    if (value.scope !== filterScope(sort, search, filters) || !validCursorPosition(value, sort === 'top' ? topPhases.length : 1))
+      throw new HttpError(400, 'Marketplace filters changed. Start a new page sequence.')
+    return cursorPosition(value)
   }
   if (filters.creatorOwner) throw new HttpError(400, 'Invalid creator catalog cursor.')
-  if (sort === 'top' && typeof value.phase === 'number' && Number.isInteger(value.phase) && value.phase >= 0 && value.phase < topPhases.length &&
-      (value.token === undefined || typeof value.token === 'string')) return { phase: value.phase, ...(typeof value.token === 'string' ? { token: value.token } : {}) }
+  if (sort === 'top' && validCursorPosition(value, topPhases.length)) return cursorPosition(value)
   if (search || filters.environment || filters.duration || filters.tags?.length) throw new HttpError(400, 'Invalid marketplace cursor.')
   return { phase: 0, token: cursor }
 }
+
+const durationPredicates = {
+  short: ' AND c.ghostTime > 0 AND c.ghostTime < 60',
+  medium: ' AND c.ghostTime >= 60 AND c.ghostTime <= 180',
+  long: ' AND c.ghostTime > 180',
+} as const
 
 async function fetchCatalogPage(container: Container, sort: PublicTrackSort, search: string, phase: number,
   token?: string, filters: PublicTrackFilters = {}): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
@@ -667,9 +713,7 @@ async function fetchCatalogPage(container: Container, sort: PublicTrackSort, sea
   const predicates = [
     ...(filters.creatorOwner ? [' AND c.userId = @creatorOwner'] : []),
     ...(filters.environment ? [' AND c.preview.environmentId = @environment'] : []),
-    ...(filters.duration === 'short' ? [' AND c.ghostTime > 0 AND c.ghostTime < 60'] : []),
-    ...(filters.duration === 'medium' ? [' AND c.ghostTime >= 60 AND c.ghostTime <= 180'] : []),
-    ...(filters.duration === 'long' ? [' AND c.ghostTime > 180'] : []),
+    ...(filters.duration ? [durationPredicates[filters.duration]] : []),
     ...(filters.tags ?? []).map((_, index) => ' AND ARRAY_CONTAINS(c.tags, @tag' + index + ')'),
   ].join('')
   const code = isShortCode(search) ? search : undefined

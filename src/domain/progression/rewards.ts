@@ -41,8 +41,18 @@ export interface RewardIntegrity {
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
-function count(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+function count(value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum
+}
+
+function decodeAuditCounts(audited: boolean, missingReceipts: unknown, missingOutfits: unknown):
+  Pick<RewardIntegrity, 'audited' | 'missingReceipts' | 'missingOutfits'> | undefined {
+  if (audited) {
+    if (!count(missingReceipts) || !count(missingOutfits)) return undefined
+    return { audited, missingReceipts, missingOutfits }
+  }
+  if (missingReceipts !== null || missingOutfits !== null) return undefined
+  return { audited, missingReceipts, missingOutfits }
 }
 function decodeRewardIntegrityEntry(entry: unknown): RewardIntegrity['recent'][number] | undefined {
   if (!object(entry) || typeof entry.id !== 'string' || entry.id.length > 128 || !entry.id.startsWith('reward:') ||
@@ -56,13 +66,14 @@ function decodeRewardIntegrityEntry(entry: unknown): RewardIntegrity['recent'][n
 }
 
 export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefined {
-  if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled) || value.sampled > 25 ||
-      !count(value.pending) || value.pending > 25 || typeof value.audited !== 'boolean' ||
-      (value.audited ? (!count(value.missingReceipts) || !count(value.missingOutfits)) : (value.missingReceipts !== null || value.missingOutfits !== null)) ||
+  if (!object(value) || !count(value.recovered) || !count(value.failed) || !count(value.sampled, 25) ||
+      !count(value.pending, 25) || typeof value.audited !== 'boolean' ||
       (value.inventoryRevision !== null && !count(value.inventoryRevision)) ||
       !count(value.currentQuestEntitlements) || !count(value.completedSeasonal) ||
       typeof value.complete !== 'boolean' || typeof value.pendingMore !== 'boolean' ||
       !Array.isArray(value.recent) || value.recent.length !== value.sampled) return undefined
+  const audit = decodeAuditCounts(value.audited, value.missingReceipts, value.missingOutfits)
+  if (!audit) return undefined
   const recent: RewardIntegrity['recent'][number][] = []
   for (const raw of value.recent as unknown[]) {
     const entry = decodeRewardIntegrityEntry(raw)
@@ -70,7 +81,6 @@ export function decodeRewardIntegrity(value: unknown): RewardIntegrity | undefin
     recent.push(entry)
   }
   return { recovered: value.recovered, failed: value.failed, sampled: value.sampled, complete: value.complete, pending: value.pending,
-    pendingMore: value.pendingMore, audited: value.audited, missingReceipts: value.missingReceipts as number | null,
-    missingOutfits: value.missingOutfits as number | null, inventoryRevision: value.inventoryRevision,
+    pendingMore: value.pendingMore, ...audit, inventoryRevision: value.inventoryRevision,
     currentQuestEntitlements: value.currentQuestEntitlements, completedSeasonal: value.completedSeasonal, recent }
 }
