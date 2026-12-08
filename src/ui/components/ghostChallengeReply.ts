@@ -1,3 +1,4 @@
+import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import type { RaceResult } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
@@ -23,6 +24,7 @@ export class InboxGhostReply {
   action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined): GhostReplyAction | undefined {
     const source = track.inboxChallengeOrigin
     if (!source || !this.matches(track) || !cloud?.replyTrackChallenge) return undefined
+    if (!track.creatorChallenge || ghost.laps !== track.creatorChallenge.laps || !beatsGhost(ghost.time, track.creatorChallenge.time)) return undefined
     const sendReply = cloud.replyTrackChallenge.bind(cloud)
     const epoch = cloud.accountEpoch?.()
     const current = () => cloud.snapshot()?.userId === source.owner && cloud.accountEpoch?.() === epoch
