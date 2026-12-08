@@ -228,6 +228,12 @@ application.start()
 // Android sends system Back through this cancelable event. When game navigation
 // handles it, preventDefault suppresses the native exit confirmation.
 const onAndroidBack = (event: Event): void => {
+  const back = uiRoot.querySelector<HTMLButtonElement>('[data-navigation-screen] .modal-back')
+  if (back) {
+    event.preventDefault()
+    back.click()
+    return
+  }
   if (handleAndroidBack(controller.snapshot(), (command) => controller.dispatch(command))) {
     event.preventDefault()
   }
