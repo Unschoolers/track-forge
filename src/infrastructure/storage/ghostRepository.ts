@@ -140,7 +140,7 @@ export class BrowserGhostRepository implements GhostStore {
 
   private cachedBank(source: string | null): { runs: Record<string, GhostRun>; migrationPending: boolean } | undefined {
     const cache = this.cache
-    if (cache && source === cache.source {
+    if (cache && source === cache.source) {
       const legacySource = cache.legacyDependent ? this.storage.get(LEGACY_STORAGE_KEY) : undefined
       if (!cache.migrationPending && (!cache.legacyDependent || legacySource === cache.legacySource)) {
         return { runs: cache.runs, migrationPending: false }
