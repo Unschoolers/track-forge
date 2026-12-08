@@ -145,6 +145,25 @@ function maskFor(
   )
 }
 
+function visitComponent(mask: ReadonlySet<string>, components: Map<string, number>, start: string,
+  component: number, offsets: readonly { column: number; row: number }[]): void {
+  const pending = [start]
+  components.set(start, component)
+  while (pending.length > 0) {
+    const key = pending.pop()
+    if (!key) continue
+    const [columnText, rowText] = key.split(':')
+    const column = Number(columnText)
+    const row = Number(rowText)
+    for (const offset of offsets) {
+      const neighbor = `${column + offset.column}:${row + offset.row}`
+      if (!mask.has(neighbor) || components.has(neighbor)) continue
+      components.set(neighbor, component)
+      pending.push(neighbor)
+    }
+  }
+}
+
 function componentLookup(mask: ReadonlySet<string>): ReadonlyMap<string, number> {
   const components = new Map<string, number>()
   const offsets = [
@@ -156,21 +175,7 @@ function componentLookup(mask: ReadonlySet<string>): ReadonlyMap<string, number>
   let component = 0
   for (const start of [...mask].sort()) {
     if (components.has(start)) continue
-    const pending = [start]
-    components.set(start, component)
-    while (pending.length > 0) {
-      const key = pending.pop()
-      if (!key) continue
-      const [columnText, rowText] = key.split(':')
-      const column = Number(columnText)
-      const row = Number(rowText)
-      for (const offset of offsets) {
-        const neighbor = `${column + offset.column}:${row + offset.row}`
-        if (!mask.has(neighbor) || components.has(neighbor)) continue
-        components.set(neighbor, component)
-        pending.push(neighbor)
-      }
-    }
+    visitComponent(mask, components, start, component, offsets)
     component += 1
   }
   return components
@@ -400,119 +405,94 @@ function smoothstepDerivative(value: number): number {
   return 6 * value * (1 - value)
 }
 
-function compileBoundaryDistance(
-  edges: readonly BoundaryEdge[],
-  mask: ReadonlySet<string>,
-  cellSize: number,
-): BoundaryDistanceLookup {
-  const buckets = new Map<string, BoundaryEdge[]>()
-  for (const edge of edges) {
-    const minimumColumn = Math.floor(
-      Math.min(edge.start.x, edge.end.x) / cellSize,
-    )
-    const maximumX = Math.max(edge.start.x, edge.end.x)
-    const maximumColumn =
-      edge.start.x === edge.end.x
-        ? Math.floor(maximumX / cellSize)
-        : Math.ceil(maximumX / cellSize) - 1
-    const minimumRow = Math.floor(
-      Math.min(edge.start.y, edge.end.y) / cellSize,
-    )
-    const maximumY = Math.max(edge.start.y, edge.end.y)
-    const maximumRow =
-      edge.start.y === edge.end.y
-        ? Math.floor(maximumY / cellSize)
-        : Math.ceil(maximumY / cellSize) - 1
-    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-      for (let row = minimumRow; row <= maximumRow; row += 1) {
-        const key = `${column}:${row}`
-        const contents = buckets.get(key)
-        if (contents) contents.push(edge)
-        else buckets.set(key, [edge])
+type SegmentBuckets<T extends RoadSegment> = ReadonlyMap<string, readonly T[]>
+
+function addSegment<T extends RoadSegment>(buckets: Map<string, T[]>, key: string, segment: T): void {
+  const contents = buckets.get(key)
+  if (contents) contents.push(segment)
+  else buckets.set(key, [segment])
+}
+
+interface BucketBounds {
+  minimumColumn: number
+  maximumColumn: number
+  minimumRow: number
+  maximumRow: number
+}
+
+function indexSegment<T extends RoadSegment>(buckets: Map<string, T[]>, segment: T, bounds: BucketBounds): void {
+  for (let column = bounds.minimumColumn; column <= bounds.maximumColumn; column += 1) {
+    for (let row = bounds.minimumRow; row <= bounds.maximumRow; row += 1) {
+      addSegment(buckets, `${column}:${row}`, segment)
+    }
+  }
+}
+
+interface NearestSegment {
+  squared: number
+  offsetX: number
+  offsetY: number
+}
+
+function considerSegment(position: Vector2, segment: RoadSegment, nearest: NearestSegment): void {
+  const segmentX = segment.end.x - segment.start.x
+  const segmentY = segment.end.y - segment.start.y
+  const lengthSquared = segmentX * segmentX + segmentY * segmentY
+  const ratio = lengthSquared <= 0.000_001
+    ? 0
+    : clamp(((position.x - segment.start.x) * segmentX + (position.y - segment.start.y) * segmentY) / lengthSquared, 0, 1)
+  const offsetX = position.x - (segment.start.x + segmentX * ratio)
+  const offsetY = position.y - (segment.start.y + segmentY * ratio)
+  const distanceSquared = offsetX * offsetX + offsetY * offsetY
+  if (distanceSquared >= nearest.squared) return
+  nearest.squared = distanceSquared
+  nearest.offsetX = offsetX
+  nearest.offsetY = offsetY
+}
+
+function nearestBucketDistance(buckets: SegmentBuckets<RoadSegment>, position: Vector2,
+  coordinate: { column: number; row: number }, radius: number): DistanceSample {
+  const nearest = { squared: Number.POSITIVE_INFINITY, offsetX: 0, offsetY: 0 }
+  for (let column = coordinate.column - radius; column <= coordinate.column + radius; column += 1) {
+    for (let row = coordinate.row - radius; row <= coordinate.row + radius; row += 1) {
+      for (const segment of buckets.get(`${column}:${row}`) ?? []) {
+        considerSegment(position, segment, nearest)
       }
     }
   }
+  const distance = Math.sqrt(nearest.squared)
+  const gradient = Number.isFinite(distance) && distance > 0.000_001
+    ? { x: nearest.offsetX / distance, y: nearest.offsetY / distance }
+    : { x: 0, y: 0 }
+  return { distance, gradient }
+}
+
+function boundaryBucketBounds(edge: BoundaryEdge, cellSize: number): BucketBounds {
+  const maximumX = Math.max(edge.start.x, edge.end.x)
+  const maximumY = Math.max(edge.start.y, edge.end.y)
   return {
-    sampleAt(position: Vector2, maximumDistance: number): DistanceSample {
+    minimumColumn: Math.floor(Math.min(edge.start.x, edge.end.x) / cellSize),
+    maximumColumn: edge.start.x === edge.end.x ? Math.floor(maximumX / cellSize) : Math.ceil(maximumX / cellSize) - 1,
+    minimumRow: Math.floor(Math.min(edge.start.y, edge.end.y) / cellSize),
+    maximumRow: edge.start.y === edge.end.y ? Math.floor(maximumY / cellSize) : Math.ceil(maximumY / cellSize) - 1,
+  }
+}
+
+function compileBoundaryDistance(edges: readonly BoundaryEdge[], mask: ReadonlySet<string>, cellSize: number): BoundaryDistanceLookup {
+  const buckets = new Map<string, BoundaryEdge[]>()
+  for (const edge of edges) indexSegment(buckets, edge, boundaryBucketBounds(edge, cellSize))
+  return {
+    sampleAt(position, maximumDistance) {
       const coordinate = cellAt(position, cellSize)
       const inside = mask.has(terrainCellKey(coordinate))
-      let nearestSquared = Number.POSITIVE_INFINITY
-      let nearestOffsetX = 0
-      let nearestOffsetY = 0
-      const bucketRadius = Math.ceil(maximumDistance / cellSize)
-      for (
-        let column = coordinate.column - bucketRadius;
-        column <= coordinate.column + bucketRadius;
-        column += 1
-      ) {
-        for (
-          let row = coordinate.row - bucketRadius;
-          row <= coordinate.row + bucketRadius;
-          row += 1
-        ) {
-          for (const edge of buckets.get(`${column}:${row}`) ?? []) {
-            const segmentX = edge.end.x - edge.start.x
-            const segmentY = edge.end.y - edge.start.y
-            const lengthSquared =
-              segmentX * segmentX + segmentY * segmentY
-            const ratio =
-              lengthSquared <= 0.000_001
-                ? 0
-                : clamp(
-                    ((position.x - edge.start.x) * segmentX +
-                      (position.y - edge.start.y) * segmentY) /
-                      lengthSquared,
-                    0,
-                    1,
-                  )
-            const offsetX =
-              position.x - (edge.start.x + segmentX * ratio)
-            const offsetY =
-              position.y - (edge.start.y + segmentY * ratio)
-            const distanceSquared =
-              offsetX * offsetX + offsetY * offsetY
-            if (distanceSquared >= nearestSquared) continue
-            nearestSquared = distanceSquared
-            nearestOffsetX = offsetX
-            nearestOffsetY = offsetY
-          }
-        }
-      }
-      const distance = Math.sqrt(nearestSquared)
-      const direction =
-        Number.isFinite(distance) && distance > 0.000_001
-          ? {
-              x: nearestOffsetX / distance,
-              y: nearestOffsetY / distance,
-            }
-          : { x: 0, y: 0 }
-      if (inside) {
-        return { distance, gradient: direction }
-      }
-      return {
-        distance: -distance,
-        gradient: { x: -direction.x, y: -direction.y },
-      }
+      const sample = nearestBucketDistance(buckets, position, coordinate, Math.ceil(maximumDistance / cellSize))
+      if (inside) return sample
+      return { distance: -sample.distance, gradient: { x: -sample.gradient.x, y: -sample.gradient.y } }
     },
   }
 }
 
-function compileRoadDistance(
-  centerPath: readonly Vector2[],
-  closed: boolean,
-): RoadDistanceLookup {
-  const bucketSize = ROAD_GEOMETRY.edgeWidth
-  const bucketRadius = Math.ceil(
-    (ROAD_GEOMETRY.edgeWidth + WORLD_ELEVATION.cellSize) /
-      bucketSize,
-  )
-  const buckets = new Map<string, RoadSegment[]>()
-  const add = (column: number, row: number, segment: RoadSegment): void => {
-    const key = `${column}:${row}`
-    const contents = buckets.get(key)
-    if (contents) contents.push(segment)
-    else buckets.set(key, [segment])
-  }
+function roadSegments(centerPath: readonly Vector2[], closed: boolean): RoadSegment[] {
   const segments: RoadSegment[] = []
   for (let index = 0; index < centerPath.length - 1; index += 1) {
     const start = centerPath[index]
@@ -527,25 +507,10 @@ function compileRoadDistance(
   if (centerPath.length === 1 && centerPath[0]) {
     segments.push({ start: centerPath[0], end: centerPath[0] })
   }
-  for (const segment of segments) {
-    const minimumColumn = Math.floor(
-      Math.min(segment.start.x, segment.end.x) / bucketSize,
-    )
-    const maximumColumn = Math.floor(
-      Math.max(segment.start.x, segment.end.x) / bucketSize,
-    )
-    const minimumRow = Math.floor(
-      Math.min(segment.start.y, segment.end.y) / bucketSize,
-    )
-    const maximumRow = Math.floor(
-      Math.max(segment.start.y, segment.end.y) / bucketSize,
-    )
-    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-      for (let row = minimumRow; row <= maximumRow; row += 1) {
-        add(column, row, segment)
-      }
-    }
-  }
+  return segments
+}
+
+function createRoadRegionLookup(buckets: SegmentBuckets<RoadSegment>, bucketSize: number, bucketRadius: number): RoadDistanceLookup['regionAt'] {
   // Match sampleAt's bucket traversal and per-bucket segment order exactly.
   // A tie in nearest distance must retain the same gradient. Compute these
   // identities lazily for rendering only; the physics query stays unchanged.
@@ -561,84 +526,41 @@ function compileRoadDistance(
     bucketSignatures.set(key, signature)
     return signature
   }
+  return position => {
+    const { column, row } = cellAt(position, bucketSize)
+    const key = `${column}:${row}`
+    const cached = regions.get(key)
+    if (cached) return cached
+    const signatures: string[] = []
+    for (let x = column - bucketRadius; x <= column + bucketRadius; x++) {
+      for (let y = row - bucketRadius; y <= row + bucketRadius; y++) {
+        signatures.push(signatureFor(`${x}:${y}`))
+      }
+    }
+    const region = { key, signature: signatures.join(';') }
+    regions.set(key, region)
+    return region
+  }
+}
+
+function compileRoadDistance(centerPath: readonly Vector2[], closed: boolean): RoadDistanceLookup {
+  const bucketSize = ROAD_GEOMETRY.edgeWidth
+  const bucketRadius = Math.ceil((ROAD_GEOMETRY.edgeWidth + WORLD_ELEVATION.cellSize) / bucketSize)
+  const buckets = new Map<string, RoadSegment[]>()
+  const segments = roadSegments(centerPath, closed)
+  for (const segment of segments) {
+    indexSegment(buckets, segment, {
+      minimumColumn: Math.floor(Math.min(segment.start.x, segment.end.x) / bucketSize),
+      maximumColumn: Math.floor(Math.max(segment.start.x, segment.end.x) / bucketSize),
+      minimumRow: Math.floor(Math.min(segment.start.y, segment.end.y) / bucketSize),
+      maximumRow: Math.floor(Math.max(segment.start.y, segment.end.y) / bucketSize),
+    })
+  }
   return {
-    regionAt(position: Vector2): RoadInfluenceRegion {
-      const column = Math.floor(position.x / bucketSize)
-      const row = Math.floor(position.y / bucketSize)
-      const key = `${column}:${row}`
-      const cached = regions.get(key)
-      if (cached) return cached
-      const signatures: string[] = []
-      for (let x = column - bucketRadius; x <= column + bucketRadius; x++) {
-        for (let y = row - bucketRadius; y <= row + bucketRadius; y++) {
-          signatures.push(signatureFor(`${x}:${y}`))
-        }
-      }
-      const region = { key, signature: signatures.join(';') }
-      regions.set(key, region)
-      return region
-    },
-    sampleAt(position: Vector2): DistanceSample {
-      if (segments.length === 0) {
-        return {
-          distance: Number.POSITIVE_INFINITY,
-          gradient: { x: 0, y: 0 },
-        }
-      }
-      const centerColumn = Math.floor(position.x / bucketSize)
-      const centerRow = Math.floor(position.y / bucketSize)
-      let nearestSquared = Number.POSITIVE_INFINITY
-      let nearestOffsetX = 0
-      let nearestOffsetY = 0
-      for (
-        let column = centerColumn - bucketRadius;
-        column <= centerColumn + bucketRadius;
-        column += 1
-      ) {
-        for (
-          let row = centerRow - bucketRadius;
-          row <= centerRow + bucketRadius;
-          row += 1
-        ) {
-          for (const segment of buckets.get(`${column}:${row}`) ?? []) {
-            const segmentX = segment.end.x - segment.start.x
-            const segmentY = segment.end.y - segment.start.y
-            const lengthSquared =
-              segmentX * segmentX + segmentY * segmentY
-            const ratio =
-              lengthSquared <= 0.000_001
-                ? 0
-                : clamp(
-                    ((position.x - segment.start.x) * segmentX +
-                      (position.y - segment.start.y) * segmentY) /
-                      lengthSquared,
-                    0,
-                    1,
-                  )
-            const offsetX =
-              position.x - (segment.start.x + segmentX * ratio)
-            const offsetY =
-              position.y - (segment.start.y + segmentY * ratio)
-            const distanceSquared =
-              offsetX * offsetX + offsetY * offsetY
-            if (distanceSquared >= nearestSquared) continue
-            nearestSquared = distanceSquared
-            nearestOffsetX = offsetX
-            nearestOffsetY = offsetY
-          }
-        }
-      }
-      const distance = Math.sqrt(nearestSquared)
-      return {
-        distance,
-        gradient:
-          Number.isFinite(distance) && distance > 0.000_001
-            ? {
-                x: nearestOffsetX / distance,
-                y: nearestOffsetY / distance,
-              }
-            : { x: 0, y: 0 },
-      }
+    regionAt: createRoadRegionLookup(buckets, bucketSize, bucketRadius),
+    sampleAt(position) {
+      if (segments.length === 0) return { distance: Number.POSITIVE_INFINITY, gradient: { x: 0, y: 0 } }
+      return nearestBucketDistance(buckets, position, cellAt(position, bucketSize), bucketRadius)
     },
   }
 }
@@ -695,6 +617,47 @@ function compileTerrainField(terrain: TerrainMap): CompiledTerrainField {
   return field
 }
 
+function sampleHillLayer(
+  distanceLookup: BoundaryDistanceLookup,
+  position: Vector2,
+  road: DistanceSample,
+  roadBlend: number,
+): TerrainHeightSample {
+  const blendRatio =
+    (road.distance - ROAD_GEOMETRY.edgeWidth) /
+    WORLD_ELEVATION.cellSize
+  const maximumBoundaryDistance =
+    roadBlend > 0
+      ? WORLD_ELEVATION.roadSlopeRun
+      : WORLD_ELEVATION.naturalSlopeRun
+  const boundary = distanceLookup.sampleAt(position, maximumBoundaryDistance)
+  const inside = Math.max(0, boundary.distance)
+  if (inside <= 0) {
+    return { height: 0, gradient: { x: 0, y: 0 } }
+  }
+  const naturalRatio = clamp(inside / WORLD_ELEVATION.naturalSlopeRun, 0, 1)
+  const roadRatio = clamp(inside / WORLD_ELEVATION.roadSlopeRun, 0, 1)
+  const naturalHeight = naturalRatio * WORLD_ELEVATION.levelHeight
+  const roadHeight = roadRatio * WORLD_ELEVATION.levelHeight
+  const naturalDerivative = inside < WORLD_ELEVATION.naturalSlopeRun
+    ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.naturalSlopeRun
+    : 0
+  const roadDerivative = inside < WORLD_ELEVATION.roadSlopeRun
+    ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.roadSlopeRun
+    : 0
+  const boundaryDerivative = naturalDerivative +
+    (roadDerivative - naturalDerivative) * roadBlend
+  const blendDerivative = -smoothstepDerivative(blendRatio) / WORLD_ELEVATION.cellSize
+  const roadDerivativeScale = (roadHeight - naturalHeight) * blendDerivative
+  return {
+    height: naturalHeight + (roadHeight - naturalHeight) * roadBlend,
+    gradient: {
+      x: boundary.gradient.x * boundaryDerivative + road.gradient.x * roadDerivativeScale,
+      y: boundary.gradient.y * boundaryDerivative + road.gradient.y * roadDerivativeScale,
+    },
+  }
+}
+
 export function compileTerrainSurface(
   terrain: TerrainMap,
   centerPath: readonly Vector2[],
@@ -713,46 +676,6 @@ export function compileTerrainSurface(
   let roadDistance: RoadDistanceLookup | undefined
   const kindAt = (position: Vector2) => field.lookup.get(terrainCellKey(cellAt(position, terrain.cellSize)))
   const materialAt = (position: Vector2): TerrainMaterial => waterAt(field, position, terrain.cellSize) ? 'water' : 'grass'
-  const sampleHillLayer = (
-    distanceLookup: BoundaryDistanceLookup,
-    position: Vector2,
-    road: DistanceSample,
-    roadBlend: number,
-  ): TerrainHeightSample => {
-    const blendRatio =
-      (road.distance - ROAD_GEOMETRY.edgeWidth) /
-      WORLD_ELEVATION.cellSize
-    const maximumBoundaryDistance =
-      roadBlend > 0
-        ? WORLD_ELEVATION.roadSlopeRun
-        : WORLD_ELEVATION.naturalSlopeRun
-    const boundary = distanceLookup.sampleAt(position, maximumBoundaryDistance)
-    const inside = Math.max(0, boundary.distance)
-    if (inside <= 0) {
-      return { height: 0, gradient: { x: 0, y: 0 } }
-    }
-    const naturalRatio = clamp(inside / WORLD_ELEVATION.naturalSlopeRun, 0, 1)
-    const roadRatio = clamp(inside / WORLD_ELEVATION.roadSlopeRun, 0, 1)
-    const naturalHeight = naturalRatio * WORLD_ELEVATION.levelHeight
-    const roadHeight = roadRatio * WORLD_ELEVATION.levelHeight
-    const naturalDerivative = inside < WORLD_ELEVATION.naturalSlopeRun
-      ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.naturalSlopeRun
-      : 0
-    const roadDerivative = inside < WORLD_ELEVATION.roadSlopeRun
-      ? WORLD_ELEVATION.levelHeight / WORLD_ELEVATION.roadSlopeRun
-      : 0
-    const boundaryDerivative = naturalDerivative +
-      (roadDerivative - naturalDerivative) * roadBlend
-    const blendDerivative = -smoothstepDerivative(blendRatio) / WORLD_ELEVATION.cellSize
-    const roadDerivativeScale = (roadHeight - naturalHeight) * blendDerivative
-    return {
-      height: naturalHeight + (roadHeight - naturalHeight) * roadBlend,
-      gradient: {
-        x: boundary.gradient.x * boundaryDerivative + road.gradient.x * roadDerivativeScale,
-        y: boundary.gradient.y * boundaryDerivative + road.gradient.y * roadDerivativeScale,
-      },
-    }
-  }
   const heightSampleAt = (position: Vector2): TerrainHeightSample => {
     if (kindAt(position) !== 'hill') {
       return {
