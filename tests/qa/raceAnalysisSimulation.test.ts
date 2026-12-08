@@ -51,6 +51,16 @@ function selectAnalysisCars(selection: unknown, recordedCar: string | undefined)
   return selectedCars
 }
 
+function analysisSettings(options: ReturnType<typeof JSON.parse>, exportJson: ReturnType<typeof readAnalysisExport>['exportJson']) {
+  const difficulty: DifficultyId = options.difficulty ?? exportJson.setup?.difficulty ?? 'hard'
+  const mode = options.mode ?? (exportJson.setup && exportJson.setup.mode !== 'ghost' && exportJson.setup.mode !== 'time-trial' ? 'traffic' : 'solo')
+  const laps = options.laps ?? exportJson.setup?.laps ?? 2
+  const seconds = options.seconds ?? 110
+  const gridPositions = options.gridPositions ?? exportJson.setup?.gridPositions
+  const seeds: readonly number[] = options.seeds ?? [options.seed ?? 1]
+  return { difficulty, mode, laps, seconds, gridPositions, seeds }
+}
+
 diagnostic('simulates exported geometry with deterministic AI driving', () => {
   if (!exportedPath) throw new Error('TRACKFORGE_ANALYSIS_TRACK is required')
   const { exportJson, track } = readAnalysisExport(exportedPath)
@@ -59,12 +69,7 @@ diagnostic('simulates exported geometry with deterministic AI driving', () => {
   expect(authoredCheckpointsForPath(path)).toEqual(track.recoveryCheckpoints ?? [])
   const startRatio = analysisStartRatio(exportJson, track, options, path)
   const selectedCars = selectAnalysisCars(options.cars, exportJson.setup?.car)
-  const difficulty: DifficultyId = options.difficulty ?? exportJson.setup?.difficulty ?? 'hard'
-  const mode = options.mode ?? (exportJson.setup && exportJson.setup.mode !== 'ghost' && exportJson.setup.mode !== 'time-trial' ? 'traffic' : 'solo')
-  const laps = options.laps ?? exportJson.setup?.laps ?? 2
-  const seconds = options.seconds ?? 110
-  const gridPositions = options.gridPositions ?? exportJson.setup?.gridPositions
-  const seeds: readonly number[] = options.seeds ?? [options.seed ?? 1]
+  const { difficulty, mode, laps, seconds, gridPositions, seeds } = analysisSettings(options, exportJson)
   const outputs = []
   for (const seed of seeds) {
     for (const carName of selectedCars) {
