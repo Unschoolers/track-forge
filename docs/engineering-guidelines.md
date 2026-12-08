@@ -14,6 +14,19 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 ## TypeScript and module boundaries
 
+The **Code quality** CI workflow adds three production-source checks over `src`, `apps/api/src` and `apps/admin/src`: Dependency Cruiser rejects all detected circular dependencies (including type-only edges) and outward domain/application imports, SonarJS rejects cognitive complexity above 15, and jscpd rejects duplicated-line percentages at or above 3% (minimum 50 tokens and 5 lines per clone). Third-party vendor code, build outputs and test/spec sources are excluded from these production metrics; declarations are excluded from cognitive complexity and duplication. Keep the existing architecture regression tests. No inline suppression or duplication-ignore markers should be used to hide authored code.
+
+Run the same checks from the repository root after `npm ci` and `npm install --prefix qa/code-quality --package-lock=false`:
+
+```sh
+qa/code-quality/node_modules/.bin/depcruise --config qa/code-quality/dependencies.mjs --output-type err src apps/api/src apps/admin/src
+node qa/code-quality/cognitive.mjs
+qa/code-quality/node_modules/.bin/jscpd --config qa/code-quality/duplication.json --output qa/results/code-quality/duplication src apps/api/src apps/admin/src
+node qa/code-quality/verify-duplication.mjs
+```
+
+The isolated analysis toolchain pins TypeScript 6 for tools requiring its classic JS API; the production TypeScript 7 compiler and runtime dependencies remain unchanged.
+
 - Maximum cyclomatic complexity is 30 per JavaScript or TypeScript function (ESLint classic scoring). `npm run verify:complexity` checks the repository; Frontend CI and `npm run verify` enforce the same limit. Backend CI also runs `npm run verify:complexity -- --api` before packaging, covering API code, shared domain code and shared application sources used by the backend. Fix violations at their behavioral owner without weakening tests or suppressing the rule.
 
 - Respect strict `tsconfig.json`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noUnusedLocals`, and typed imports. Avoid `any`, non-null assertions, and `as` on untrusted input.
