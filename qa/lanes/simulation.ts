@@ -185,12 +185,16 @@ function createPlayerInput(
 	const vehicle = race.vehicles[0]
 	if (!vehicle?.player) throw new Error('Missing calibration player')
 	let planned = false
-	stepAiVehicle({ ...vehicle, ai: pilot }, options.path, { ahead: null, nearby: [] },
-		options.difficulty, 1 / 60, random, race.reversed, undefined, undefined,
-		options.aiProfileOverrides?.[vehicle.car], undefined, 'compact', raceVehicleContext(race, vehicle), undefined, {
+	stepAiVehicle(
+	  { ...vehicle, ai: pilot },
+	  options.path,
+	  { ahead: null, nearby: [] },
+	  options.difficulty,
+	  { deltaSeconds: 1 / 60, random, reversed: race.reversed, hardProfileOverride: options.aiProfileOverrides?.[vehicle.car], aiAiTrafficMode: 'compact', resolvedContext: raceVehicleContext(race, vehicle), playerPlan: {
 			physics: options.playerPhysics,
 			receive: (nextControl, nextPilot) => { control = nextControl; pilot = nextPilot; planned = true },
-		})
+		} },
+	)
 	if (!planned) throw new Error('Calibration controller did not produce inputs')
 	return { input: control, pilot }
 }

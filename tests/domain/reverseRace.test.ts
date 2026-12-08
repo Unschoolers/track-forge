@@ -137,9 +137,7 @@ describe('reverse races', () => {
       path,
       getTrafficState(car, [], path),
       'normal',
-      0.2,
-      { next: () => 0.5 },
-      true,
+      { deltaSeconds: 0.2, random: { next: () => 0.5 }, reversed: true },
     )
     expect(Math.abs(requireFixture(stepped.ai).steer)).toBeLessThan(0.4)
   })

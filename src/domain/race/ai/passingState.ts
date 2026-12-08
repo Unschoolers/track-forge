@@ -19,8 +19,9 @@ export function advancePassingState(
   ai: AiDriverState,
   traffic: TrafficState,
   difficulty: DifficultyId,
-  deltaSeconds: number,
-  policy: CarPassingPolicy = CAR_PASSING_POLICIES[vehicle.car],
+  { deltaSeconds, policy = CAR_PASSING_POLICIES[vehicle.car] }: {
+    deltaSeconds: number; policy?: CarPassingPolicy | undefined
+  },
 ): AiDriverState {
   const tuning = AI_OVERTAKE[difficulty]
   const ahead = traffic.ahead

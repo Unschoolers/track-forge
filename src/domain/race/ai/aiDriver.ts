@@ -193,8 +193,13 @@ function pursuitHeading(
     context.surface === 'street' &&
     context.nearest.distance < ROAD_GEOMETRY.onRoadRadius * 0.62 &&
     Math.abs(slipAngle) < 0.12
-      ? plannedApexCut(path, targetIndex, reversed, difficulty, vehicle.car,
-        roadOffset, lateralVelocity, vehicle.speed)
+      ? plannedApexCut(
+        path,
+        targetIndex,
+        reversed,
+        difficulty,
+        { car: vehicle.car, currentRoadOffset: roadOffset, currentLateralVelocity: lateralVelocity, speed: vehicle.speed },
+      )
       : { x: 0, y: 0 }
   // This controls an intended racing line, never the actual friction,
   // road support or checkpoint collision geometry.
@@ -333,24 +338,30 @@ function reportAiDecision(
   })
 }
 
+interface AiStepOptions {
+  readonly deltaSeconds: number
+  readonly random?: RandomSource | undefined
+  readonly reversed?: boolean | undefined
+  readonly speedLimit?: number | undefined
+  readonly catchUp?: SpeedAssist | undefined
+  readonly hardProfileOverride?: CarDrivingProfile | undefined
+  readonly passingPolicyOverride?: CarPassingPolicy | undefined
+  /** Test-only comparison switch; all production AI rivals use compact clearance. */
+  readonly aiAiTrafficMode?: 'legacy' | 'compact' | undefined
+  readonly resolvedContext?: VehicleStepContext | undefined
+  readonly observeDecision?: AiDecisionObserver | undefined
+  /** Offline player calibration: plan inputs without stepping an AI vehicle. */
+  readonly playerPlan?: { readonly physics: PlayerPhysicsOverride; readonly receive: (input: DriverInput, ai: AiDriverState) => void } | undefined
+}
+
 export function stepAiVehicle(
   vehicle: RaceVehicle,
   path: RoadPath,
   traffic: TrafficState,
   difficulty: DifficultyId,
-  deltaSeconds: number,
-  random: RandomSource = { next: () => 0.5 },
-  reversed = false,
-  speedLimit = Number.POSITIVE_INFINITY,
-  catchUp?: SpeedAssist,
-  hardProfileOverride?: CarDrivingProfile,
-  passingPolicyOverride?: CarPassingPolicy,
-  /** Test-only comparison switch; all production AI rivals use compact clearance. */
-  aiAiTrafficMode: 'legacy' | 'compact' = 'compact',
-  resolvedContext?: VehicleStepContext,
-  observeDecision?: AiDecisionObserver,
-  /** Offline player calibration: plan inputs without stepping an AI vehicle. */
-  playerPlan?: { readonly physics: PlayerPhysicsOverride; readonly receive: (input: DriverInput, ai: AiDriverState) => void },
+  { deltaSeconds, random = { next: () => 0.5 }, reversed = false, speedLimit = Number.POSITIVE_INFINITY,
+    catchUp, hardProfileOverride, passingPolicyOverride, aiAiTrafficMode = 'compact',
+    resolvedContext, observeDecision, playerPlan }: AiStepOptions,
 ): RaceVehicle {
   if (playerPlan && !vehicle.player) throw new Error('Player plan requires a player vehicle')
   if (path.points.length === 0) return vehicle
@@ -374,8 +385,13 @@ export function stepAiVehicle(
   let ai = vehicle.ai ?? createAiDriverState(vehicle.lane)
   // An AI dot may influence short-range speed, but only the player
   // can trigger a large lane-changing overtake in Arcade.
-  ai = advancePassingState(vehicle, ai, passingTraffic, difficulty, deltaSeconds,
-    passingPolicyOverride ?? CAR_PASSING_POLICIES[vehicle.car])
+  ai = advancePassingState(
+    vehicle,
+    ai,
+    passingTraffic,
+    difficulty,
+    { deltaSeconds, policy: passingPolicyOverride ?? CAR_PASSING_POLICIES[vehicle.car] },
+  )
   ai = advanceMistake(ai, difficulty, deltaSeconds, random)
 
   const context = resolvedContext ?? getVehicleStepContext(path, vehicle)
@@ -385,8 +401,12 @@ export function stepAiVehicle(
   const frame: PursuitFrame = { vehicle, path, context, difficulty, reversed, direction }
   const motion = driverRoadMotion(vehicle, context)
   const { slipAngle, roadOffset, lateralVelocity } = motion
-  const corner = planCornerTactics(path, context.nearest.index, reversed,
-    vehicle.speed, slipAngle, roadOffset, ROAD_GEOMETRY.onRoadRadius, lateralVelocity)
+  const corner = planCornerTactics(
+    path,
+    context.nearest.index,
+    reversed,
+    { speed: vehicle.speed, slipAngle, roadOffset, roadRadius: ROAD_GEOMETRY.onRoadRadius, lateralVelocity },
+  )
   const { sweep, racingPace } = pavementPace(frame, arcadePavement)
   const { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex } = planPursuitTarget(frame, hardProfile, tuning, { arcadePavement, sweep, racingPace }, corner)
   const target = path.points[targetIndex]

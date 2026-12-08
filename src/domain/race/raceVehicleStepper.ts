@@ -76,16 +76,7 @@ export function advanceVehicle(
       race.path,
       getTrafficState(vehicle, race.vehicles, race.path, race.reversed),
       race.difficulty,
-      deltaSeconds,
-      random,
-      race.reversed,
-      race.aiVehicleSpeedLimits?.[vehicle.id] ?? Number.POSITIVE_INFINITY,
-      catchUp,
-      race.aiProfileOverrides?.[vehicle.car],
-      race.aiPassingPolicyOverrides?.[vehicle.car],
-      race.aiAiTrafficMode,
-      previousContext,
-      observeAiDecision,
+      { deltaSeconds, random, reversed: race.reversed, speedLimit: race.aiVehicleSpeedLimits?.[vehicle.id] ?? Number.POSITIVE_INFINITY, catchUp, hardProfileOverride: race.aiProfileOverrides?.[vehicle.car], passingPolicyOverride: race.aiPassingPolicyOverrides?.[vehicle.car], aiAiTrafficMode: race.aiAiTrafficMode, resolvedContext: previousContext, observeDecision: observeAiDecision },
     )
   }
   const nextContext = raceVehicleContext(race, moved, previousContext)

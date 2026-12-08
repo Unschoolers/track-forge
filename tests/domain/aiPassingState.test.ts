@@ -32,13 +32,13 @@ describe('AI overtake decision policy', () => {
     const approaching = observation(30)
     const traffic: TrafficState = { ahead: approaching, nearby: [approaching] }
     const follow = createAiDriverState(0, 'opportunist')
-    const started = advancePassingState(vehicle, follow, traffic, 'normal', 0.05)
+    const started = advancePassingState(vehicle, follow, traffic, 'normal', { deltaSeconds: 0.05 })
     expect(started).toMatchObject({
       phase: 'passing', passTargetId: other.id, holdRemaining: expect.any(Number),
     })
     expect(started.targetLane).not.toBe(0)
     expect(follow.phase).toBe('follow')
-    expect(advancePassingState(vehicle, follow, { ahead: null, nearby: [] }, 'normal', 0.05).phase).toBe('follow')
+    expect(advancePassingState(vehicle, follow, { ahead: null, nearby: [] }, 'normal', { deltaSeconds: 0.05 }).phase).toBe('follow')
   })
 
   it('applies Red-only abandon timing without changing Yellow passing behavior', () => {
@@ -50,16 +50,26 @@ describe('AI overtake decision policy', () => {
     const target = observation(80, 0)
     const traffic: TrafficState = { ahead: target, nearby: [target] }
     const redVehicle = { ...vehicle, car: 'red' as const, lane: 24 }
-    expect(advancePassingState(redVehicle, passing, traffic, 'hard', 0.1, CAR_PASSING_POLICIES.red))
-      .toEqual(advancePassingState(redVehicle, passing, traffic, 'hard', 0.1))
+    expect(advancePassingState(redVehicle, passing, traffic, 'hard', { deltaSeconds: 0.1, policy: CAR_PASSING_POLICIES.red }))
+      .toEqual(advancePassingState(redVehicle, passing, traffic, 'hard', { deltaSeconds: 0.1 }))
     const red = { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 }
-    const redResult = advancePassingState({ ...vehicle, car: 'red', lane: 24 },
-      passing, traffic, 'hard', 0.1, red)
+    const redResult = advancePassingState(
+      { ...vehicle, car: 'red', lane: 24 },
+      passing,
+      traffic,
+      'hard',
+      { deltaSeconds: 0.1, policy: red },
+    )
     expect(redResult.phase).toBe('rejoin')
     expect(redResult.targetLane).toBe(0)
 
-    const yellowResult = advancePassingState({ ...vehicle, car: 'yellow', lane: 24 },
-      passing, traffic, 'hard', 0.1)
+    const yellowResult = advancePassingState(
+      { ...vehicle, car: 'yellow', lane: 24 },
+      passing,
+      traffic,
+      'hard',
+      { deltaSeconds: 0.1 },
+    )
     expect(yellowResult.phase).toBe('passing')
     expect(yellowResult.targetLane).toBe(24)
     expect(CAR_PASSING_POLICIES.yellow.abandonAfterSeconds).toBe(8)
@@ -78,17 +88,32 @@ describe('AI overtake decision policy', () => {
       passLane: 24, targetLane: 24, holdRemaining: 0, clearTime: 0.2,
       passTargetId: other.id, passElapsed: 3,
     }
-    const blocked = advancePassingState({ ...vehicle, lane: 24 }, passing,
-      { ahead: null, nearby: [observation(2, 0)] }, 'normal', 0.3)
+    const blocked = advancePassingState(
+      { ...vehicle, lane: 24 },
+      passing,
+      { ahead: null, nearby: [observation(2, 0)] },
+      'normal',
+      { deltaSeconds: 0.3 },
+    )
     expect(blocked.phase).toBe('passing')
     expect(blocked.targetLane).toBe(24)
 
-    const rejoin = advancePassingState({ ...vehicle, lane: 24 }, passing,
-      { ahead: null, nearby: [] }, 'normal', 0.3)
+    const rejoin = advancePassingState(
+      { ...vehicle, lane: 24 },
+      passing,
+      { ahead: null, nearby: [] },
+      'normal',
+      { deltaSeconds: 0.3 },
+    )
     expect(rejoin.phase).toBe('rejoin')
     expect(rejoin.targetLane).toBe(0)
-    const followed = advancePassingState({ ...vehicle, lane: 0 }, rejoin,
-      { ahead: null, nearby: [] }, 'normal', 0.1)
+    const followed = advancePassingState(
+      { ...vehicle, lane: 0 },
+      rejoin,
+      { ahead: null, nearby: [] },
+      'normal',
+      { deltaSeconds: 0.1 },
+    )
     expect(followed.phase).toBe('follow')
     expect(followed.cooldownRemaining).toBeGreaterThan(0)
   })

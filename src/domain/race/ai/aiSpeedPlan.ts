@@ -82,10 +82,11 @@ function baseCurveTarget({ vehicle, path, context, direction, arcadePavement, sw
       (RACING_PAVEMENT_CORNER_PACE + sweep * RACING_PAVEMENT_SWEEP_PACE) * racingPace : 1
   // Brake for the tightest upcoming bend, not just one moving pursuit point.
   const cornerTarget = safeEntrySpeedAhead(
-    path, context.nearest.index, reversed, tuning.cornerSafety,
-    car, tuning.pace * vehicle.aiPace, vehicle.car, true, fastCorners,
-    true, difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined,
-    playerPhysics,
+    path,
+    context.nearest.index,
+    reversed,
+    tuning.cornerSafety,
+    { car, pace: tuning.pace * vehicle.aiPace, carId: vehicle.car, useSharpBendSafety: true, fastCorners, useAutomaticCornerPlanning: true, iceApexPaceScale: difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined, playerPhysics },
   ) * cornerPace
   let curveSpeed = cornerTarget
   // A tight pavement hairpin may need more entry caution than an ordinary

@@ -51,10 +51,15 @@ describe('Arcade non-colliding AI cars have point-sized traffic awareness', () =
     const ai = observation(rival, 30)
     const humanAhead = observation(player, 30)
     const aroundAi = compactAiTraffic({ ahead: ai, nearby: [ai] })
-    expect(advancePassingState(driver, aiState,
-      { ...aroundAi, ahead: null }, 'hard', 0.05).phase).toBe('follow')
+    expect(advancePassingState(
+      driver,
+      aiState,
+      { ...aroundAi, ahead: null },
+      'hard',
+      { deltaSeconds: 0.05 },
+    ).phase).toBe('follow')
     const aroundPlayer = compactAiTraffic({ ahead: humanAhead, nearby: [humanAhead] })
-    expect(advancePassingState(driver, aiState, aroundPlayer, 'hard', 0.05).phase).toBe('passing')
+    expect(advancePassingState(driver, aiState, aroundPlayer, 'hard', { deltaSeconds: 0.05 }).phase).toBe('passing')
   })
   it.each(['red', 'blue', 'green', 'yellow'] as const)('uses compact rivals for %s in every difficulty', car => {
     {
@@ -63,10 +68,20 @@ describe('Arcade non-colliding AI cars have point-sized traffic awareness', () =
         for (const speed of [50, 80, 120]) {
           const slowerAi = observation({ ...rival, speed }, 30)
           const slowerHuman = observation({ ...player, speed }, 30)
-          const aroundAi = stepAiVehicle(aiDriver, path, { ahead: slowerAi, nearby: [slowerAi] },
-            difficulty, 1 / 60, undefined, false, Infinity)
-          const aroundHuman = stepAiVehicle(aiDriver, path, { ahead: slowerHuman, nearby: [slowerHuman] },
-            difficulty, 1 / 60, undefined, false, Infinity)
+          const aroundAi = stepAiVehicle(
+            aiDriver,
+            path,
+            { ahead: slowerAi, nearby: [slowerAi] },
+            difficulty,
+            { deltaSeconds: 1 / 60, reversed: false, speedLimit: Infinity },
+          )
+          const aroundHuman = stepAiVehicle(
+            aiDriver,
+            path,
+            { ahead: slowerHuman, nearby: [slowerHuman] },
+            difficulty,
+            { deltaSeconds: 1 / 60, reversed: false, speedLimit: Infinity },
+          )
           expect(aroundAi.ai?.phase).toBe('follow')
           expect(aroundHuman.ai?.phase).toBe('passing')
         }
