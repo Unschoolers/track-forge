@@ -197,6 +197,7 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
   const localSource = { ...source }
   delete localSource.signedSource
   delete localSource.signedChallengeSource
+  delete localSource.inboxChallengeOrigin
   const track = decodeTrack({
     ...localSource,
     ...(creatorChallenge ? { creatorChallenge } : {}),
