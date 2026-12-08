@@ -78,24 +78,11 @@ function nearestRoadSegment(path: RoadStructurePath, index: number, position: Ve
     : { index, ratio: after.ratio }
 }
 
-export function buildRoadSurfaceProfile(
-  path: RoadStructurePath,
-  terrainSurface: TerrainSurface,
-): RoadSurfaceProfile {
-  const structure = buildRoadStructureProfile(path)
-  const composed = path.points.map((point, index) => {
-    const terrainHeight = terrainSurface.heightAt(point)
-    const relative = structure.at(index)
-    return {
-      terrainHeight,
-      structureHeight: relative.height,
-      height: terrainHeight + relative.height,
-      material: terrainSurface.materialAt(point),
-      structureRunId: relative.runId,
-    }
-  })
-  const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
-  const jumpLips = structure.runs.flatMap((run): JumpLip[] => {
+type StructureProfile = ReturnType<typeof buildRoadStructureProfile>
+type ComposedSurfaceSample = Omit<RoadSurfaceSample, 'grade'>
+
+function buildJumpLips(path: RoadStructurePath, terrainSurface: TerrainSurface, structure: StructureProfile): JumpLip[] {
+  return structure.runs.flatMap((run): JumpLip[] => {
     if (run.kind !== 'jump' || run.length <= 0) return []
     const afterIndex = run.endIndex + 1 < path.points.length ? run.endIndex + 1 : path.closed ? 0 : -1
     const before = path.points[run.endIndex]
@@ -112,7 +99,14 @@ export function buildRoadSurfaceProfile(
       height, grade,
     }]
   })
-  const calculateGrade = (pathIndex: number): number => {
+}
+
+function createGradeSampler(
+  path: RoadStructurePath,
+  composed: readonly ComposedSurfaceSample[],
+  jumpRuns: ReadonlyMap<string, StructureProfile['runs'][number]>,
+): (pathIndex: number) => number {
+  return (pathIndex: number): number => {
     if (path.points.length < 2) return 0
     const index = sampleIndex(path, pathIndex)
     const beforeIndex = sampleIndex(path, index - 3)
@@ -137,6 +131,27 @@ export function buildRoadSurfaceProfile(
     }
     return Math.atan2(after.height - before.height, horizontalDistance)
   }
+}
+
+export function buildRoadSurfaceProfile(
+  path: RoadStructurePath,
+  terrainSurface: TerrainSurface,
+): RoadSurfaceProfile {
+  const structure = buildRoadStructureProfile(path)
+  const composed = path.points.map((point, index) => {
+    const terrainHeight = terrainSurface.heightAt(point)
+    const relative = structure.at(index)
+    return {
+      terrainHeight,
+      structureHeight: relative.height,
+      height: terrainHeight + relative.height,
+      material: terrainSurface.materialAt(point),
+      structureRunId: relative.runId,
+    }
+  })
+  const jumpRuns = new Map(structure.runs.filter(run => run.kind === 'jump').map(run => [run.id, run]))
+  const jumpLips = buildJumpLips(path, terrainSurface, structure)
+  const calculateGrade = createGradeSampler(path, composed, jumpRuns)
   const samples: readonly RoadSurfaceSample[] = composed.map(
     (sample, index) => ({ ...sample, grade: calculateGrade(index) }),
   )
