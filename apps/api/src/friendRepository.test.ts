@@ -48,38 +48,38 @@ function store() {
 
 it('commits mutual pending edges exactly once under crossing and concurrent requests, then requires recipient consent', async () => {
   const { container } = store()
-  await Promise.all([mutateFriendship(container, '111', '222', 'request', now), mutateFriendship(container, '222', '111', 'request', now)])
+  await Promise.all([mutateFriendship(container, '111', '222', now, { action: 'request' }), mutateFriendship(container, '222', '111', now, { action: 'request' })])
   const a = (await friendEdges(container, '111', now))[0]!
   const b = (await friendEdges(container, '222', now))[0]!
   expect(a.id).toBe(b.id)
   expect([a.state, b.state].sort()).toEqual(['incoming', 'outgoing'])
   const sender = a.state === 'outgoing' ? '111' : '222'
   const receiver = sender === '111' ? '222' : '111'
-  await expect(mutateFriendship(container, sender, receiver, 'accept', now, a.id)).rejects.toMatchObject({ status: 403 })
-  await mutateFriendship(container, receiver, sender, 'accept', now, a.id)
+  await expect(mutateFriendship(container, sender, receiver, now, { action: 'accept', expected: a.id })).rejects.toMatchObject({ status: 403 })
+  await mutateFriendship(container, receiver, sender, now, { action: 'accept', expected: a.id })
   expect(await friendEdges(container, sender, now)).toMatchObject([{ id: a.id, state: 'accepted' }])
   expect(await friendEdges(container, receiver, now)).toMatchObject([{ id: a.id, state: 'accepted' }])
-  await mutateFriendship(container, sender, receiver, 'remove', now, a.id)
+  await mutateFriendship(container, sender, receiver, now, { action: 'remove', expected: a.id })
   expect(await friendEdges(container, sender, now)).toEqual([])
   expect(await friendEdges(container, receiver, now)).toEqual([])
 })
 
 it('rejects stale accept after expiry and a replacement request, and limits new requests', async () => {
   const { container } = store()
-  await mutateFriendship(container, '111', '222', 'request', now)
+  await mutateFriendship(container, '111', '222', now, { action: 'request' })
   const old = (await friendEdges(container, '111', now))[0]!
   const later = now + FRIEND_REQUEST_MS
   expect(await friendEdges(container, '222', later)).toEqual([])
-  await mutateFriendship(container, '111', '222', 'request', later)
-  await expect(mutateFriendship(container, '222', '111', 'accept', later, old.id)).rejects.toMatchObject({ status: 409 })
-  for (let i = 0; i < 9; i++) await mutateFriendship(container, '111', String(300 + i), 'request', later)
-  await expect(mutateFriendship(container, '111', '999', 'request', later)).rejects.toMatchObject({ status: 429 })
+  await mutateFriendship(container, '111', '222', later, { action: 'request' })
+  await expect(mutateFriendship(container, '222', '111', later, { action: 'accept', expected: old.id })).rejects.toMatchObject({ status: 409 })
+  for (let i = 0; i < 9; i++) await mutateFriendship(container, '111', String(300 + i), later, { action: 'request' })
+  await expect(mutateFriendship(container, '111', '999', later, { action: 'request' })).rejects.toMatchObject({ status: 429 })
 })
 
 it('erases both sides including expired reverse references independently pruned from the owner list', async () => {
   const { container, rows } = store()
-  await mutateFriendship(container, '111', '222', 'request', now)
-  await mutateFriendship(container, '111', '333', 'request', now + FRIEND_REQUEST_MS)
+  await mutateFriendship(container, '111', '222', now, { action: 'request' })
+  await mutateFriendship(container, '111', '333', now + FRIEND_REQUEST_MS, { action: 'request' })
   for (let i = 0; i < 6; i++) if (await purgeFriendStep(container, '111')) break
   expect([...rows.values()].some(row => row.owner === '111' || row.edges.some(edge => edge.peer === '111'))).toBe(false)
 })
@@ -87,9 +87,9 @@ it('erases both sides including expired reverse references independently pruned 
 it('rechecks authorization before the transactional write', async () => {
   const { container } = store()
   let calls = 0
-  await expect(mutateFriendship(container, '111', '222', 'request', now, undefined, async () => {
+  await expect(mutateFriendship(container, '111', '222', now, { action: 'request', authorize: async () => {
     if (++calls > 1) throw new Error('Blocked')
-  })).rejects.toThrow('Blocked')
+  } })).rejects.toThrow('Blocked')
   expect(await friendEdges(container, '111', now)).toEqual([])
   expect(await friendEdges(container, '222', now)).toEqual([])
 })
