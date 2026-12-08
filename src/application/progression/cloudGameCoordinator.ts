@@ -23,6 +23,7 @@ interface CloudGameDependencies {
   readonly update: (state: AppSnapshot) => void
   readonly isDestroyed: () => boolean
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
+}
 
 export class CloudGameCoordinator {
   private readonly cloudSyncEvents = new EventBus<void>()
