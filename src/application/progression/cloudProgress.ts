@@ -427,9 +427,7 @@ export class CloudProgressClient implements CloudProgressPort {
         if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
-        const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
-          (error instanceof TemporaryAccountFailure && !signal?.aborted ||
-            Boolean(signal?.aborted && this.token?.startsWith('tf1a.')))
+        const keepCredential = this.canReuseFailedCredential(expected, error, signal)
         this.account = undefined
         this.lastInventoryReadAt = null
         if (!keepCredential) {
@@ -440,6 +438,12 @@ export class CloudProgressClient implements CloudProgressPort {
       }
       throw error
     }
+  }
+
+  private canReuseFailedCredential(expected: string | undefined, error: unknown, signal?: AbortSignal): boolean {
+    if (expected === undefined || this.remembered?.read() !== expected) return false
+    if (signal?.aborted) return Boolean(this.token?.startsWith('tf1a.'))
+    return error instanceof TemporaryAccountFailure
   }
 
   async signOut(): Promise<void> {
@@ -629,9 +633,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
     if (search.length > 128) throw new Error('Search is too long.')
-    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}),
-      ...(filters.environment ? { environment: filters.environment } : {}), ...(filters.duration ? { duration: filters.duration } : {}),
-    })
+    const params = publicTrackSearchParams(cursor, sort, search, filters)
     if (filters.creatorOf !== undefined) {
       if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
       params.set('creatorOf', filters.creatorOf)
@@ -1024,19 +1026,18 @@ export class CloudProgressClient implements CloudProgressPort {
       // Ranked session conflicts belong to the proof protocol, not inventory.
       // Preserve typed HTTP and decoding failures so callers can distinguish
       // a retryable claim conflict from a malformed server response.
-      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path === 'profile/name/ensure' || path === 'profile/name') throw error
+      if (preserveProtocolError(path)) throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
       }
       if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
-        const detail = error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+        const detail = accountFailureDetail(error)
         throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
       }
       // Preserve the validated domain error for callers; diagnostics contain only
       // the safe error category, not the exception message or response body.
-      if ((error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) &&
-          error.cause instanceof Error) throw error.cause
+      if (exposesDomainError(path, error)) throw error.cause
       throw error
     }
   }
@@ -1046,10 +1047,15 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }
+  private allowsAction(action: string): boolean {
+    if (action === 'session') return true
+    if (this.mode === true) return false
+    return this.mode !== 'discover' || action === 'inventory' || Boolean(this.account && !this.account.authOnly)
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
-    if ((this.mode === true && action !== 'session') ||
-        (this.mode === 'discover' && action !== 'session' && action !== 'inventory' && (!this.account || this.account.authOnly))) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -1078,37 +1084,61 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 }
 
+function preserveProtocolError(path: string): boolean {
+  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || ['profile/name/ensure', 'profile/name'].includes(path)
+}
+
+function accountFailureDetail(error: CloudHttpError): string {
+  return error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+}
+
+function exposesDomainError(path: string, error: CloudHttpError): boolean {
+  return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
+}
+
+function publicTrackSearchParams(cursor: string | undefined, sort: PublicTrackSort, search: string, filters: PublicTrackFilters): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries({ cursor, sort: sort === 'top' ? sort : undefined, q: search.trim(), environment: filters.environment, duration: filters.duration })) {
+    if (value) params.set(key, value)
+  }
+  return params
+}
+
+function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string, unknown>, keys: readonly K[]): Partial<Record<K, true>> {
+  const flags: Partial<Record<K, true>> = {}
+  for (const key of keys) if (value[key] === true) flags[key] = true
+  return flags
+}
+
 function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
-  return { userId, progress,
-    ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
-    ...(transaction ? { transaction } : {}),
-    ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
-    ...('trackChallengesAllowed' in value && value.trackChallengesAllowed === true ? { trackChallengesAllowed: true } : {}),
-    ...('friendsAllowed' in value && value.friendsAllowed === true ? { friendsAllowed: true } : {}),
-    ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
-    ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
-    ...(action !== 'session' && 'rankedRacingAllowed' in value && value.rankedRacingAllowed === true ? { rankedRacingAllowed: true } : {}),
-    ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
-    ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
-    ...(discover && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+  const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
+  const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['featureLab', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
+  const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
+  const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
+  return { userId, progress, ...common, ...inventory, ...legacy, ...session, ...(transaction ? { transaction } : {}) }
 }
 
 async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
   const value: unknown = await response.json()
-  if (typeof value !== 'object' || value === null || !('userId' in value) ||
-      typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
+  if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
   }
   const expectedUserId = readExpectedUserId()
   if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
-  if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
-  if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+  if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+  if (action !== 'session' && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
   const progress = decodeProgress(value.progress)
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
-  const rawTransaction = 'transaction' in value ? value.transaction : undefined
-  const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
-  if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
+  const transaction = decodeAccountTransaction(value.transaction, action, progress)
   return { value, userId: value.userId, progress, transaction }
+}
+
+function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
+  if (raw === undefined) return undefined
+  const transaction = decodePaintTransaction(raw)
+  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : undefined
+  if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
+  return transaction
 }
 
 /** Credential Manager itself may outlive the boot budget. Ignore late results. */
@@ -1229,14 +1259,20 @@ function validPeriod(value: unknown, period: QuestPeriod): boolean {
     value.builtTracks.every(track => typeof track === 'string')
 }
 
+function validOwnedOutfits(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_COLLECTIBLE_OUTFITS &&
+    value.every(isCollectibleOutfit) && new Set(value).size === value.length
+}
+
+function validProgressRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+}
+
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
 function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
-  if (!object(value) || !object(value.ledger) || !Array.isArray(value.ownedOutfits) ||
-      value.ownedOutfits.length > MAX_COLLECTIBLE_OUTFITS || !value.ownedOutfits.every(isCollectibleOutfit) ||
-      new Set(value.ownedOutfits).size !== value.ownedOutfits.length ||
-      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 1 ||
-      typeof value.legacyImported !== 'boolean') return undefined
+  if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
+      !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
   const ledger = value.ledger
   const inventory = decodePaintInventory(ledger.inventory)
   if (ledger.version !== 3 || !inventory || ledger.balance !== paintTotal(inventory) ||
