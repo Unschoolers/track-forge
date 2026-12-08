@@ -77,32 +77,38 @@ export class TrackLibraryFlow {
                 this.openTrackMarket()
               }
               break
-      case 'open-track-publication': {
-              const returnTo = this.state.overlay
-              if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu') break
-              const track = returnTo.type === 'editor-menu' ? this.state.currentTrack : this.library.list().find(item => item.id === command.track.id)
-              if (!track || isSeededTrack(track) || isSharedTrack(track)) break
-              if (returnTo.type === 'editor-menu' && this.dependencies.editor.isDirty()) {
-                this.dependencies.update({ ...this.state, notice: 'Save your track before publishing.' })
-                break
-              }
-              this.dependencies.update({ ...this.state, overlay: { type: 'track-publication', track, returnTo }, notice: null })
-              break
-            }
-      case 'open-track-share': {
-              const returnTo = this.state.overlay
-              if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu' && returnTo.type !== 'results' && returnTo.type !== 'friends') break
-              if (isSeededTrack(command.track)) {
-                this.dependencies.update({ ...this.state, notice: 'Built-in tracks cannot be shared.' })
-                break
-              }
-              this.dependencies.update({ ...this.state, overlay: { type: 'track-share', track: command.track, challenge: command.challenge, friendId: command.friendId, returnTo }, notice: null })
-              break
-            }
+      case 'open-track-publication':
+        this.openPublication(command)
+        break
+      case 'open-track-share':
+        this.openShare(command)
+        break
       default:
         return false
     }
     return true
+  }
+
+  private openPublication(command: Extract<AppCommand, { type: 'open-track-publication' }>): void {
+    const returnTo = this.state.overlay
+    if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu') return
+    const track = returnTo.type === 'editor-menu' ? this.state.currentTrack : this.library.list().find(item => item.id === command.track.id)
+    if (!track || isSeededTrack(track) || isSharedTrack(track)) return
+    if (returnTo.type === 'editor-menu' && this.dependencies.editor.isDirty()) {
+      this.dependencies.update({ ...this.state, notice: 'Save your track before publishing.' })
+      return
+    }
+    this.dependencies.update({ ...this.state, overlay: { type: 'track-publication', track, returnTo }, notice: null })
+  }
+
+  private openShare(command: Extract<AppCommand, { type: 'open-track-share' }>): void {
+    const returnTo = this.state.overlay
+    if (returnTo.type !== 'track-library' && returnTo.type !== 'editor-menu' && returnTo.type !== 'results' && returnTo.type !== 'friends') return
+    if (isSeededTrack(command.track)) {
+      this.dependencies.update({ ...this.state, notice: 'Built-in tracks cannot be shared.' })
+      return
+    }
+    this.dependencies.update({ ...this.state, overlay: { type: 'track-share', track: command.track, challenge: command.challenge, friendId: command.friendId, returnTo }, notice: null })
   }
 
   dispatchLibraryNavigation(command: AppCommand): boolean {
