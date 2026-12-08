@@ -19,14 +19,17 @@ function isCurrentDay(row: Presence, now: number): boolean {
   return Math.floor(row.lastConnectedAt / DAY) >= Math.floor(now / DAY)
 }
 
+async function readPresence(item: ReturnType<ReturnType<typeof cosmosContainer>['item']>): Promise<Presence | undefined> {
+  try { return (await withCosmosRetry(() => item.read<Presence>())).resource }
+  catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
+}
+
 /** At most one write per UTC day. Authentication must already have succeeded. */
 export async function notePlayerConnection(config: ApiConfig, userId: string, now: number): Promise<void> {
   const players = cosmosContainer(config, 'players')
   const item = players.item('inbox-presence', userId)
   for (let attempt = 0; attempt < 3; attempt++) {
-    let row: Presence | undefined
-    try { row = (await withCosmosRetry(() => item.read<Presence>())).resource }
-    catch (error) { if (!isNotFoundError(error)) throw error }
+    const row = await readPresence(item)
     if (row) {
       validatePresence(row, userId)
       if (isCurrentDay(row, now)) return
