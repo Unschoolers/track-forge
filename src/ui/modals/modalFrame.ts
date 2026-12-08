@@ -12,6 +12,7 @@ export function createModalFrame(
   subtitle: string,
   close: (() => void) | undefined,
   className = '',
+  navigation: 'back' | 'dismiss' | 'screen' = 'back',
 ): ModalFrame {
   const overlay = element(
     'div',
@@ -20,8 +21,9 @@ export function createModalFrame(
   // The dialog card is a static optical source, even above a live race/editor.
   overlay.dataset.uiMaterial = 'glass'
   const dialog = element('section', 'modal-card')
-  dialog.setAttribute('role', 'dialog')
-  dialog.setAttribute('aria-modal', 'true')
+  dialog.setAttribute('role', navigation === 'screen' ? 'region' : 'dialog')
+  if (navigation === 'screen') dialog.dataset.navigationScreen = 'true'
+  else dialog.setAttribute('aria-modal', 'true')
   dialog.setAttribute('aria-label', title)
   const header = element('header', 'modal-header')
   const heading = element('div')
@@ -31,9 +33,11 @@ export function createModalFrame(
   )
   header.append(heading)
   if (close) {
-    const closeButton = button('×', 'close-dialog', close, 'modal-close')
-    closeButton.setAttribute('aria-label', 'Close')
-    header.append(closeButton)
+    const dismiss = navigation === 'dismiss'
+    const closeButton = button(dismiss ? '×' : '←', 'close-dialog', close, 'modal-close')
+    closeButton.setAttribute('aria-label', dismiss ? 'Close' : 'Back')
+    if (dismiss) header.append(closeButton)
+    else { closeButton.classList.add('modal-back'); header.prepend(closeButton) }
   }
   const body = element('div', 'modal-body')
   const footer = element('footer', 'modal-footer')
