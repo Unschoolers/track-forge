@@ -32,6 +32,25 @@ src/main.ts (composition root: dependencies, lifecycle, capabilities)
 | `ui/`, `styles/` | Accessible DOM controls, interaction affordances, design tokens | Authoritative physics or geometry |
 | `qa/`, `tests/` | Contract tests, lane simulation, browser/device verification | Hidden production behavior or test-only shortcuts in releases |
 
+## Application controller ownership
+
+`AppController` owns the application snapshot, ordered command routing, transition effects and subscriptions. Feature coordinators receive narrow typed ports and request updates through that single owner; they do not maintain another application snapshot.
+
+| Feature boundary | Owner |
+| --- | --- |
+| Cloud inventory, quest receipts and synchronization | `progression/cloudGameCoordinator.ts` |
+| Player name reservation and creator credits | `progression/playerIdentityCoordinator.ts` |
+| Native/marketplace/inbox imports and shared write gate | `library/trackLibraryTransactions.ts` |
+| Track selection, mutations and sharing | `library/trackLibraryFlow.ts` |
+| Lazy draft services and editor commands | `editor/editorGameCoordinator.ts` |
+| Nearby lobby/race and transfer lifecycle | `multiplayer/nearbyGameCoordinator.ts` |
+| Ranked eligibility and proof lifecycle | `race/rankedGameCoordinator.ts` |
+| Solo race setup, lifecycle and results | `race/raceGameCoordinator.ts` |
+| Garage customization and rematch | `race/garageFlow.ts` |
+| Cross-feature mode and overlay returns | `appNavigation.ts` |
+
+Preserve the public controller API and editor-exit interception before command dispatch. Use the shared transaction owner for asynchronous library writes, retaining account-epoch guards and the marketplace-close exception. Attach live subscriptions only after the snapshot and feature wiring are ready. Rotation previews intentionally publish without running the full transition pipeline. Storage, physics and protocol contracts are unchanged.
+
 ## Important flows
 
 **Editor:** pointer input (`phaser/input/editorInput.ts`) → controller/editor session; editor toolbox chrome is reduced in `application/editor/editorUiReducer.ts` → `domain/editor/editorState.ts` command/history → geometry through `TrackGeometryService` → invalidation-aware render. Command rejection must remain visible; undo/redo must restore geometry and terrain correctly. Camera view should not jump after unrelated editor changes.

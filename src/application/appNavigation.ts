@@ -1,0 +1,236 @@
+import type { AppCommand, AppSnapshot } from './appState'
+import type { Preferences, PreferencesStore } from './ports/storage'
+import type { TrackLibraryService } from './library/trackLibraryService'
+import type { TrackLibraryFlow } from './library/trackLibraryFlow'
+import type { EditorGameCoordinator } from './editor/editorGameCoordinator'
+import type { NearbyRace } from './multiplayer/nearbyRace'
+import type { NearbyGameCoordinator } from './multiplayer/nearbyGameCoordinator'
+import type { RaceGameCoordinator } from './race/raceGameCoordinator'
+import type { CupFlow } from './race/cupFlow'
+import type { PlayerIdentityCoordinator } from './progression/playerIdentityCoordinator'
+import type { CloudGameCoordinator } from './progression/cloudGameCoordinator'
+import { retainRaceSetupReturn, restoreRaceSetup } from './race/trackSelectionPolicy'
+
+interface AppNavigationDependencies {
+  readonly preferencesStore: PreferencesStore
+  readonly nearby: NearbyRace | undefined
+  readonly library: Pick<TrackLibraryService, 'select'>
+  readonly trackFlow: Pick<TrackLibraryFlow, 'openEditor' | 'selectTrackForRace' | 'librarySnapshot'>
+  readonly editor: Pick<EditorGameCoordinator, 'cancelExit'>
+  readonly nearbyFlow: Pick<NearbyGameCoordinator, 'activeRace' | 'closeNearbyOverlay'>
+  readonly race: Pick<RaceGameCoordinator, 'resolveLastRace'>
+  readonly cupFlow: Pick<CupFlow, 'previousTrack'>
+  readonly identity: Pick<PlayerIdentityCoordinator, 'setPlayerName'>
+  readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'clearError'>
+  readonly hasPersonalSync: boolean
+  readonly snapshot: () => AppSnapshot
+  readonly update: (state: AppSnapshot) => void
+  readonly dispatch: (command: AppCommand) => void
+}
+
+/** Cross-feature navigation and overlay return rules; never owns game state. */
+export class AppNavigation {
+  constructor(private readonly dependencies: AppNavigationDependencies) {}
+
+  private get state(): AppSnapshot { return this.dependencies.snapshot() }
+
+  dispatchModeNavigation(command: AppCommand): boolean {
+    switch (command.type) {
+      case 'go-home':
+        this.dependencies.update({
+          ...this.state,
+          mode: 'home',
+          raceAgainTrackName: this.dependencies.race.resolveLastRace()?.track.name,
+          currentTrack: this.state.cup ? this.dependencies.cupFlow.previousTrack : this.state.currentTrack,
+          cup: null,
+          paused: false,
+          overlay: { type: 'none' },
+          notice: null,
+        })
+        break
+      case 'open-editor':
+        this.dependencies.trackFlow.openEditor()
+        break
+      case 'race-current-track':
+        if (this.state.mode === 'editor' && this.state.currentTrack) {
+          // Resolve the ID now, after any Save As, not before the save dialog.
+          this.dependencies.trackFlow.selectTrackForRace(this.state.currentTrack.id)
+        }
+        break
+      default:
+        return false
+    }
+    return true
+  }
+
+  dispatch(command: AppCommand): boolean {
+    switch (command.type) {
+      case 'open-inbox-action':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'inbox') {
+          const action = command.action
+          if (action.kind === 'view-friends') {
+            this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
+            break
+          }
+          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
+            ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
+          this.dependencies.cloud.refreshCloudGameplay()
+        }
+        break
+      case 'open-inbox':
+      case 'open-friends':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
+          this.dependencies.update({ ...this.state, overlay: { type: command.type === 'open-friends' ? 'friends' : 'inbox' }, notice: null })
+        }
+        break
+      case 'open-app-exit':
+              if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
+                this.dependencies.update({ ...this.state, overlay: { type: 'app-exit' }, notice: null })
+              }
+              break
+      case 'close-overlay':
+              this.closeOverlay()
+              break
+      case 'open-player-name':
+              if (this.state.overlay.type === 'options') {
+                this.dependencies.update({ ...this.state, overlay: { type: 'player-name', returnTo: this.state.overlay }, notice: null })
+              } else if (this.state.mode === 'home' && !this.state.preferences.displayName) {
+                this.dependencies.update({ ...this.state, overlay: { type: 'player-name' }, notice: null })
+              }
+              break
+      case 'set-player-name':
+              this.dependencies.identity.setPlayerName(command.name)
+              break
+      case 'open-options':
+              this.dependencies.update({
+                ...this.state,
+                overlay: {
+                  type: 'options',
+                  returnTo: command.returnTo,
+                  ...retainRaceSetupReturn(this.state.overlay, command.returnTo),
+                  ...(command.tab ? { tab: command.tab } : {}),
+                },
+                notice: null,
+              })
+              break
+      case 'set-preferences':
+              this.setPreferences(command.preferences)
+              break
+      default:
+        return false
+    }
+    return true
+  }
+
+  private closeOverlay(): void {
+    const overlay = this.state.overlay
+    if (this.closePrimaryOverlay(overlay) || this.dependencies.nearbyFlow.closeNearbyOverlay(overlay) ||
+      this.closeCupOverlay(overlay) || this.closeNameAndPauseOverlay(overlay) ||
+      this.closeTrackLibraryOverlay(overlay) || this.closeRaceSetupAndOptions(overlay)) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+  }
+
+  private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type === 'garage') {
+      const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
+      this.dependencies.update({ ...this.state, overlay: next, notice: null })
+      return true
+    }
+    if (overlay.type === 'editor-exit') {
+      this.dependencies.editor.cancelExit()
+      return true
+    }
+    if (overlay.type === 'track-market') {
+      const next: AppSnapshot['overlay'] = overlay.returnTo === 'race-library' ? { type: 'track-library', purpose: 'race' }
+        : overlay.returnTo === 'home' ? { type: 'none' } : { type: 'nearby' }
+      this.dependencies.update({ ...this.state, ...this.dependencies.trackFlow.librarySnapshot(), overlay: next, notice: null })
+      return true
+    }
+    if (overlay.type === 'track-publication') {
+      const track = this.dependencies.library.select(overlay.track.id)
+      this.dependencies.update({ ...this.state, ...this.dependencies.trackFlow.librarySnapshot(),
+        ...(track?.shortCode && this.state.currentTrack?.id === track.id ? { currentTrack: { ...this.state.currentTrack, shortCode: track.shortCode } } : {}),
+        overlay: overlay.returnTo, notice: null })
+      return true
+    }
+    if (overlay.type === 'track-share' || overlay.type === 'track-delete') {
+      this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      return true
+    }
+    return false
+  }
+
+  private closeCupOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type === 'cup-final' || overlay.type === 'results') {
+      this.dependencies.dispatch({ type: 'go-home' })
+      return true
+    }
+    if (overlay.type !== 'cup') return false
+    const next = overlay.returnTo === 'nearby' ? { type: 'nearby' as const } : overlay.view ? { type: 'cup' as const } : { type: 'none' as const }
+    this.dependencies.update({ ...this.state, overlay: next, notice: null })
+    return true
+  }
+
+  private closeNameAndPauseOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type === 'player-name') {
+      if (overlay.saving) return true
+      if (overlay.returnTo) this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      else if (this.state.preferences.displayName) this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
+      return true
+    }
+    if (overlay.type === 'track-name') {
+      this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
+      return true
+    }
+    if (overlay.type === 'pause' && this.dependencies.nearbyFlow.activeRace) {
+      this.dependencies.dispatch({ type: 'resume-race' })
+      return true
+    }
+    return false
+  }
+
+  private closeTrackLibraryOverlay(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type !== 'track-library') return false
+    if (overlay.purpose === 'cup') {
+      this.dependencies.update({ ...this.state, overlay: { type: 'cup', ...(overlay.cupReturnTo ? { returnTo: overlay.cupReturnTo } : {}), ...(overlay.cupView ? { view: overlay.cupView } : {}) }, notice: null })
+      return true
+    }
+    if (overlay.purpose === 'nearby') {
+      this.dependencies.update({ ...this.state, overlay: { type: 'results' }, notice: null })
+      return true
+    }
+    if (overlay.purpose === 'nearby-host') {
+      this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
+      return true
+    }
+    return false
+  }
+
+  private closeRaceSetupAndOptions(overlay: AppSnapshot['overlay']): boolean {
+    if (overlay.type === 'race-setup') {
+      this.dependencies.update({
+        ...this.state,
+        overlay: this.state.mode === 'editor' ? { type: 'none' } : overlay.returnTo ?? { type: 'track-library', purpose: 'race' },
+        notice: null,
+      })
+      return true
+    }
+    if (overlay.type !== 'options') return false
+    this.dependencies.cloud.clearError()
+    const next = overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'race' ? { type: 'pause' as const } : overlay.returnTo === 'editor' ? { type: 'editor-menu' as const } : { type: 'none' as const }
+    this.dependencies.update({ ...this.state, ...(this.state.mode === 'home' && this.dependencies.hasPersonalSync ? this.dependencies.trackFlow.librarySnapshot() : {}), overlay: next, notice: null })
+    return true
+  }
+
+  private setPreferences(
+    preferences: Preferences,
+  ): void {
+    if (!this.dependencies.preferencesStore.save(preferences)) {
+      this.dependencies.update({ ...this.state, notice: 'Preferences could not be saved on this device.' })
+      return
+    }
+    this.dependencies.nearby?.setIdentity(preferences.playerIdentity)
+    this.dependencies.nearby?.setDisplayName(preferences.displayName)
+    this.dependencies.update({ ...this.state, preferences })
+  }
+}

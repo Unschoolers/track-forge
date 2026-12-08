@@ -1,0 +1,107 @@
+import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { Preferences, PreferencesStore } from '@/application/ports/storage'
+import type { RaceSessionPort } from '@/application/race/raceSession'
+import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
+import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { retainRaceSetupReturn, restoreRaceSetup } from '@/application/race/trackSelectionPolicy'
+
+interface GarageFlowDependencies {
+  readonly raceSession: RaceSessionPort
+  readonly preferencesStore: PreferencesStore
+  readonly cloud: Pick<CloudGameCoordinator, 'refreshCloudGameplay' | 'economyAvailable' | 'runCloudMutation'>
+  readonly nearbyActive: () => boolean
+  readonly rememberRace: () => void
+  readonly snapshot: () => AppSnapshot
+  readonly update: (state: AppSnapshot) => void
+}
+
+/** Owns customization, build persistence and the garage rematch. */
+export class GarageFlow {
+  constructor(private readonly dependencies: GarageFlowDependencies) {}
+
+  private get state(): AppSnapshot { return this.dependencies.snapshot() }
+
+  dispatch(command: AppCommand): boolean {
+    switch (command.type) {
+      case 'open-garage':
+        if (command.returnTo === 'results') {
+          this.openResultsGarage()
+          break
+        }
+        if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
+            (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
+          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
+          this.dependencies.cloud.refreshCloudGameplay()
+        }
+        break
+      case 'save-player-builds': {
+        const overlay = this.state.overlay
+        if (overlay.type !== 'garage') break
+        if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
+          this.dependencies.update({ ...this.state, notice: 'The previous race is no longer available.' })
+          break
+        }
+        const builds = createPlayerBuilds(command.builds)
+        const preferences = { ...this.state.preferences, playerBuilds: builds }
+        if (!this.dependencies.preferencesStore.save(preferences)) {
+          this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },
+            notice: 'Garage builds could not be saved. Try again.' })
+          break
+        }
+        if (overlay.returnTo === 'results') {
+          this.startGarageRematch(preferences)
+          break
+        }
+        this.dependencies.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
+          ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
+        break
+      }
+      case 'select-car-paint':
+        if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
+          this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
+        }
+        break
+      case 'open-racer-cards':
+        if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
+          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', showCards: true }, notice: null })
+          this.dependencies.cloud.runCloudMutation(async cloud => {
+            if (!cloud.snapshot()?.progress) return
+            await cloud.reconcileRewards?.()
+            await cloud.refresh(undefined, false)
+          }, true)
+        }
+        break
+      case 'racer-card-revealed':
+        this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
+        return true
+      case 'select-cloud-outfit':
+        if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
+          this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
+        }
+        break
+      default:
+        return false
+    }
+    return true
+  }
+
+  private openResultsGarage(): void {
+    if (this.state.mode !== 'race' || this.state.overlay.type !== 'results' || this.state.cup || this.dependencies.nearbyActive()) return
+    const race = this.dependencies.raceSession.snapshot()
+    if (!garageRematchAvailable(race) || !race.setup) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'results', car: race.setup.car }, notice: null })
+    this.dependencies.cloud.refreshCloudGameplay()
+  }
+
+  private startGarageRematch(preferences: Preferences): void {
+    const race = this.dependencies.raceSession.snapshot()
+    if (!race.track || !race.setup) {
+      this.dependencies.update({ ...this.state, preferences, notice: 'The previous race is no longer available.' })
+      return
+    }
+    this.dependencies.raceSession.start(race.track, retuneRaceSetup(race.setup, preferences))
+    this.dependencies.rememberRace()
+    this.dependencies.update({ ...this.state, preferences, paused: false, newTimeMedal: null, overlay: { type: 'none' }, notice: null })
+  }
+}
