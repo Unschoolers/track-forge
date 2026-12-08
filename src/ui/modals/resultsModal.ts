@@ -235,7 +235,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
-  const won = completed && result.playerTime !== null && result.ghostTime !== undefined && beatsGhost(result.playerTime, result.ghostTime)
+  const won = isWinningGhostResult(result)
   const reply = won && actions.replyChallengeResult ? createGhostReplyControls(actions.replyChallengeResult) : undefined
   const shareChallengeResult = won ? actions.shareChallengeResult : undefined
   if (reply) frame.body.append(reply.reactions, reply.status, reply.rules)
@@ -258,11 +258,16 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     actions.garage ? button('GARAGE', 'results-garage', actions.garage, 'button')
       : button('HOME', 'results-home', actions.home, 'button'),
   )
-  if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !shareChallengeResult && !reply) {
+  if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !share) {
     frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
   }
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
+}
+
+function isWinningGhostResult(result: RaceResult): boolean {
+  return isCompletedRace(result) && result.playerTime !== null && result.ghostTime !== undefined &&
+    beatsGhost(result.playerTime, result.ghostTime)
 }
 
 function isCompletedRace(result: RaceResult): boolean {
