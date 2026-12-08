@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import parser from '@babel/eslint-parser'
 import { ESLint } from 'eslint'
 
-const limit = 30
+const limit = 20
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 
