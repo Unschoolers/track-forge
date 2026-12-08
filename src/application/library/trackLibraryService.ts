@@ -1,3 +1,4 @@
+import { sameInboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import {
   mapPersistence,
   type Persistence,
@@ -79,7 +80,8 @@ export class TrackLibraryService {
     if (!source.signedSource) return undefined
     return this.dependencies.trackStore.list().find(track => isSharedTrack(track) &&
       track.shortCode === shortCode && track.signedSource === source.signedSource &&
-      track.signedChallengeSource === source.signedChallengeSource)
+      track.signedChallengeSource === source.signedChallengeSource &&
+      sameInboxChallengeOrigin(track.inboxChallengeOrigin, source.inboxChallengeOrigin))
   }
 
   importShared(source: Track, trustedShortCode?: string): Persistence<TrackMutationResult> {
@@ -108,9 +110,10 @@ export class TrackLibraryService {
     if (id === source.id || this.dependencies.trackStore.find(id)) {
       return { ok: false, message: 'Track copy could not be saved.' }
     }
-    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, shortCode, ...course } = source
+    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, shortCode, inboxChallengeOrigin, ...course } = source
     void signedSource
     void signedChallengeSource
+    void inboxChallengeOrigin
     void creatorChallenge
     void shortCode
     const copyCreator = creator ?? (isSharedTrack(source) ? undefined : sourceCreator)
