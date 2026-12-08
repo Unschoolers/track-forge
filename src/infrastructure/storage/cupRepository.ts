@@ -22,10 +22,32 @@ function migratedLineup(value: unknown): readonly string[] {
 }
 function validStoredSoloCup(cup: CircuitCup): boolean {
   const week = cup.weeklyId
-  return (cup.solo === undefined || (cup.solo === true && cup.weeklyId !== undefined && cup.car === weeklyCup(cup.weeklyId).car && cup.difficulty === SOLO_CUP_DIFFICULTY && Array.isArray(cup.rounds) && cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player'))) &&
-    (cup.showBestGhost === undefined || (cup.solo === true && cup.showBestGhost === true)) &&
-    (cup.leaderGhost === undefined || (cup.solo === true && cup.weeklyId !== undefined && (cup.leaderGhost === null || Boolean(decodeWeeklyLeaderGhost(cup.leaderGhost, cup.weeklyId))))) &&
-    (cup.roundGhosts === undefined || (cup.solo === true && week !== undefined && Array.isArray(cup.roundGhosts) && Array.isArray(cup.rounds) && cup.roundGhosts.length === cup.rounds.length && cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, week, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs)))))
+  if (cup.solo !== true) {
+    return cup.solo === undefined && cup.showBestGhost === undefined &&
+      cup.leaderGhost === undefined && cup.roundGhosts === undefined
+  }
+  if (week === undefined || cup.car !== weeklyCup(week).car || cup.difficulty !== SOLO_CUP_DIFFICULTY ||
+      !Array.isArray(cup.rounds) || !cup.rounds.every(round => Array.isArray(round) && round.length === 1 && round[0]?.id === 'player')) return false
+  if (cup.showBestGhost !== undefined && cup.showBestGhost !== true) return false
+  if (cup.leaderGhost !== undefined && cup.leaderGhost !== null && !decodeWeeklyLeaderGhost(cup.leaderGhost, week)) return false
+  if (cup.roundGhosts === undefined) return true
+  return Array.isArray(cup.roundGhosts) && cup.roundGhosts.length === cup.rounds.length &&
+    cup.roundGhosts.every((ghost, index) => ghost === null || Boolean(decodeWeeklyRoundGhost(ghost, week, index, cup.rounds[index]?.find(driver => driver.id === 'player')?.finishTimeMs)))
+}
+
+function validOwner(value: unknown): boolean {
+  return typeof value === 'string' && /^[0-9]{1,128}$/.test(value)
+}
+function validOptionalOwner(value: unknown): boolean {
+  return value === undefined || validOwner(value)
+}
+function validStoredRound(round: CircuitCup['rounds'][number]): boolean {
+  return Array.isArray(round) && round.length > 0 && round.length <= 4 &&
+    round.every(driver => driver && typeof driver.id === 'string' &&
+      typeof driver.label === 'string' && [0, 2, 4, 6, 10].includes(driver.points) &&
+      (driver.finishTimeMs === undefined || (Number.isSafeInteger(driver.finishTimeMs) && driver.finishTimeMs > 0))) &&
+    new Set(round.map(driver => driver.id)).size === round.length &&
+    round.some(driver => driver.id === 'player')
 }
 
 function validCup(value: unknown): value is CircuitCup {
@@ -35,19 +57,23 @@ function validCup(value: unknown): value is CircuitCup {
     (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
     (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
     validStoredSoloCup(cup) &&
-    (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && typeof cup.rewardOwner === 'string' && /^[0-9]{1,128}$/.test(cup.rewardOwner))) &&
-    (cup.publicationOwner === undefined || (typeof cup.publicationOwner === 'string' && /^[0-9]{1,128}$/.test(cup.publicationOwner))) &&
+    (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && validOwner(cup.rewardOwner))) &&
+    validOptionalOwner(cup.publicationOwner) &&
     (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&
     Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
     (cup.rounds.length === cup.index || cup.rounds.length === cup.index + 1) &&
-    cup.rounds.every((round) =>
-      Array.isArray(round) && round.length > 0 && round.length <= 4 &&
-      round.every((driver) => driver && typeof driver.id === 'string' &&
-        typeof driver.label === 'string' && [0, 2, 4, 6, 10].includes(driver.points) &&
-        (driver.finishTimeMs === undefined || (Number.isSafeInteger(driver.finishTimeMs) && driver.finishTimeMs > 0))) &&
-      new Set(round.map((driver) => driver.id)).size === round.length &&
-      round.some((driver) => driver.id === 'player'))
+    cup.rounds.every(validStoredRound)
+}
+function emptyCupProgress(): CupProgress {
+  return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] }
+}
+function completedStoredCup(value: unknown): value is CircuitCup {
+  return validCup(value) && Boolean(completedCupSubmission(value))
+}
+function pendingCupPublications(raw: unknown, last: CircuitCup | undefined, published: boolean): CircuitCup[] | undefined {
+  if (Array.isArray(raw)) return [...new Map(raw.filter(completedStoredCup).map(cup => [cupPublicationKey(cup), cup])).values()]
+  return last && !published ? [last] : undefined
 }
 export class BrowserCupRepository implements CupStore {
   constructor(private readonly storage: KeyValueStore) {}
@@ -55,7 +81,7 @@ export class BrowserCupRepository implements CupStore {
     try {
       const data = JSON.parse(this.storage.get(KEY) ?? 'null')
       if (data?.version !== 1 && data?.version !== 2) {
-        return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] }
+        return emptyCupProgress()
       }
       const bestPlacement = Number.isInteger(data.bestPlacement) &&
         data.bestPlacement >= 1 && data.bestPlacement <= 4 ? data.bestPlacement : null
@@ -65,17 +91,15 @@ export class BrowserCupRepository implements CupStore {
       const safeCheckpoint = checkpoint &&
         (data.version === 2 || checkpoint.trackIds !== undefined) &&
         !includesRetired(cupTrackIds(checkpoint)) ? checkpoint : null
-      const lastCompleted = validCup(data.lastCompleted) && completedCupSubmission(data.lastCompleted) ? data.lastCompleted : undefined
+      const lastCompleted = completedStoredCup(data.lastCompleted) ? data.lastCompleted : undefined
       // Keep malformed entries isolated from the active checkpoint; validate before accepting any publication.
-      const rawPending: unknown[] | undefined = Array.isArray(data.pendingPublications) ? data.pendingPublications : undefined
-      const pending = rawPending ? [...new Map(rawPending.filter((cup): cup is CircuitCup => validCup(cup) && Boolean(completedCupSubmission(cup)))
-        .map(cup => [cupPublicationKey(cup), cup])).values()] :
-        lastCompleted && data.lastCompletedPublished !== true ? [lastCompleted] : undefined
+      const published = data.lastCompletedPublished === true
+      const pending = pendingCupPublications(data.pendingPublications, lastCompleted, published)
       // Never truncate valid pending entries from an older or newer save. The writer enforces the limit.
       return { checkpoint: safeCheckpoint, bestPlacement, lineup: migratedLineup(data.lineup),
-        ...(lastCompleted ? { lastCompleted, ...(data.lastCompletedPublished === true ? { lastCompletedPublished: true } : {}) } : {}),
+        ...(lastCompleted ? { lastCompleted, ...(published ? { lastCompletedPublished: true } : {}) } : {}),
         ...(pending ? { pendingPublications: pending } : {}) }
-    } catch { return { checkpoint: null, bestPlacement: null, lineup: [...DEFAULT_CUP_TRACK_IDS] } }
+    } catch { return emptyCupProgress() }
   }
   save(progress: CupProgress): boolean { return this.storage.set(KEY, JSON.stringify({ version: 2, ...progress })) }
 }

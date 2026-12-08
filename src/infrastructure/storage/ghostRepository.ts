@@ -30,6 +30,12 @@ function cloneGhostRun(run: GhostRun): GhostRun {
   }
 }
 
+function validSplits(value: GhostRun['splits'], duration: number): boolean {
+  return value === undefined || (Array.isArray(value) && value.length > 0 &&
+    value.every((time, index, splits) => Number.isFinite(time) && time > 0 && time <= duration &&
+      (index === 0 || time >= splits[index - 1])))
+}
+
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
@@ -44,10 +50,7 @@ function validRun(value: unknown): value is GhostRun {
     Array.isArray(run.frames) && run.frames.length >= 2 &&
     run.frames.length <= MAX_GHOST_FRAMES &&
     run.frames[0]?.t === 0 && run.frames.at(-1)?.t === run.time &&
-    (run.splits === undefined || (Array.isArray(run.splits) && run.splits.length > 0 &&
-      run.splits.every((time, index, splits) =>
-        Number.isFinite(time) && time > 0 && time <= (run.time ?? 0) &&
-        (index === 0 || time >= splits[index - 1])))) &&
+    validSplits(run.splits, duration) &&
     run.frames.every((frame, index, frames) =>
       frame && [frame.t, frame.x, frame.y, frame.angle, frame.z].every(Number.isFinite) &&
       frame.t >= 0 && frame.t <= duration &&
