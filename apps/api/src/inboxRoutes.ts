@@ -7,6 +7,16 @@ import { claimInboxGift, listInbox, markInboxRead } from './inboxStore.js'
 
 import { notePlayerConnection } from './playerPresence.js'
 
+function decodeInboxReadQuery(query: HttpRequest['query']) {
+  const before = query.get('before') ?? undefined
+  if (before !== undefined && !inboxId(before)) throw new HttpError(400, 'Invalid inbox cursor.')
+  const unreadOnly = query.get('unreadOnly') === '1'
+  if (unreadOnly && before !== undefined) throw new HttpError(400, 'Unread count does not support pagination.')
+  const versionTwo = query.get('v') === '2'
+  return { before, unreadOnly, versionTwo, challenges: versionTwo && query.get('challenges') === '1',
+    friends: versionTwo && query.get('friends') === '1' }
+}
+
 export async function inboxHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -17,17 +27,17 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
     const owner = await gameUser(request, config.googleClientId)
     const now = Date.now()
     if (request.method === 'GET') {
-      const before = request.query.get('before') ?? undefined
-      if (before !== undefined && !inboxId(before)) throw new HttpError(400, 'Invalid inbox cursor.')
-      const unreadOnly = request.query.get('unreadOnly') === '1'
-      if (unreadOnly && before !== undefined) throw new HttpError(400, 'Unread count does not support pagination.')
+      const { before, unreadOnly, versionTwo, challenges, friends } = decodeInboxReadQuery(request.query)
       if (!before) await notePlayerConnection(config, owner, now)
-      return response(200, await listInbox(config, owner, now, before, request.query.get('v') === '2', request.query.get('v') === '2' && request.query.get('challenges') === '1', request.query.get('v') === '2' && request.query.get('friends') === '1', unreadOnly), origin)
+      return response(200, await listInbox(config, owner, now, before, versionTwo, challenges, friends, unreadOnly), origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 1024)
-    if (!inboxId(body.id) || (body.action === undefined ? Object.keys(body).length !== 1 : body.action !== 'claim' || Object.keys(body).length !== 2)) throw new HttpError(400, 'Invalid message ID.')
-    if (body.action === 'claim') {
+    const claim = body.action === 'claim'
+    const validAction = claim || body.action === undefined
+    if (!inboxId(body.id) || !validAction || Object.keys(body).length !== (claim ? 2 : 1))
+      throw new HttpError(400, 'Invalid message ID.')
+    if (claim) {
       const transaction = await claimInboxGift(config, owner, body.id, now)
       return response(200, { claimed: true, transaction }, origin)
     }

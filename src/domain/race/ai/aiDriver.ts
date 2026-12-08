@@ -169,12 +169,12 @@ function pursuitHeading(vehicle: RaceVehicle, path: RoadPath, context: VehicleSt
   const terminalLength = terminalBefore ? Math.hypot(target.x - terminalBefore.x, target.y - terminalBefore.y) : 0
   // Aim beyond the physical finish plane, rather than braking/turning at its last sample.
   const extension = terminalLength > 0 ? ROAD_GEOMETRY.onRoadRadius : 0
-  const targetX = terminalBefore && terminalLength > 0
-    ? target.x + (target.x - terminalBefore.x) / terminalLength * extension
-    : target.x + context.normal.x * pursuitLane + cut.x * cutScale
-  const targetY = terminalBefore && terminalLength > 0
-    ? target.y + (target.y - terminalBefore.y) / terminalLength * extension
-    : target.y + context.normal.y * pursuitLane + cut.y * cutScale
+  const aim = terminalBefore && terminalLength > 0
+    ? { x: target.x + (target.x - terminalBefore.x) / terminalLength * extension,
+        y: target.y + (target.y - terminalBefore.y) / terminalLength * extension }
+    : { x: target.x + context.normal.x * pursuitLane + cut.x * cutScale,
+        y: target.y + context.normal.y * pursuitLane + cut.y * cutScale }
+  const { x: targetX, y: targetY } = aim
   const desiredAngle = (!path.closed && Math.hypot(targetX - vehicle.x, targetY - vehicle.y) < 0.001
     ? Math.atan2(context.tangent.y * direction, context.tangent.x * direction)
     : Math.atan2(targetY - vehicle.y, targetX - vehicle.x)) +
@@ -227,6 +227,22 @@ function planPursuitTarget(vehicle: RaceVehicle, path: RoadPath, context: Vehicl
   return { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex }
 }
 
+function driverRoadMotion(vehicle: RaceVehicle, context: VehicleStepContext) {
+  const slipAngle = vehicle.speed > SIDESLIP_MIN_SPEED
+    ? wrapAngleRadians(Math.atan2(vehicle.vy, vehicle.vx) - vehicle.angle) : 0
+  const roadOffset = (vehicle.x - context.nearest.point.x) * context.normal.x +
+    (vehicle.y - context.nearest.point.y) * context.normal.y
+  const lateralVelocity = vehicle.vx * context.normal.x + vehicle.vy * context.normal.y
+  return { slipAngle, roadOffset, lateralVelocity }
+}
+
+function driverTraffic(traffic: TrafficState, compact: boolean) {
+  if (!compact) return { relevantTraffic: traffic, passingTraffic: traffic }
+  const relevantTraffic = compactAiTraffic(traffic)
+  const passingTraffic = relevantTraffic.ahead?.vehicle.player ? relevantTraffic : { ...relevantTraffic, ahead: null }
+  return { relevantTraffic, passingTraffic }
+}
+
 export function stepAiVehicle(
   vehicle: RaceVehicle,
   path: RoadPath,
@@ -256,20 +272,18 @@ export function stepAiVehicle(
   // Each physical chassis needs its own Hard cornering technique.
   // Tuning steering *decisions* never alters the car's actual tire forces.
   const hardProfile: CarDrivingProfile = hardProfileOverride ?? CAR_DRIVING_PROFILES[vehicle.car]
-  const tuning = { ...DIFFICULTY_SPECS.hard, ...ARCADE_STEERING,
-        reaction: difficulty === 'hard' ? hardProfile.hardReaction : ARCADE_STEERING.reaction,
-        steerGain: difficulty === 'hard' ? hardProfile.hardSteerGain : ARCADE_STEERING.steerGain }
+  const steering = difficulty === 'hard'
+    ? { reaction: hardProfile.hardReaction, steerGain: hardProfile.hardSteerGain }
+    : ARCADE_STEERING
+  const tuning = { ...DIFFICULTY_SPECS.hard, ...ARCADE_STEERING, ...steering }
   // Every AI uses the same compact rival envelope. Only human-driven
   // vehicles warrant full avoidance and overtaking maneuvers. The legacy
   // switch is restricted to offline comparison runs.
   const relaxedAiRivals = aiAiTrafficMode !== 'legacy'
-  const relevantTraffic = relaxedAiRivals ? compactAiTraffic(traffic) : traffic
+  const { relevantTraffic, passingTraffic } = driverTraffic(traffic, relaxedAiRivals)
   let ai = vehicle.ai ?? createAiDriverState(vehicle.lane)
   // An AI dot may influence short-range speed, but only the player
   // can trigger a large lane-changing overtake in Arcade.
-  const passingTraffic = relaxedAiRivals && !relevantTraffic.ahead?.vehicle.player
-    ? { ...relevantTraffic, ahead: null }
-    : relevantTraffic
   ai = advancePassingState(vehicle, ai, passingTraffic, difficulty, deltaSeconds,
     passingPolicyOverride ?? CAR_PASSING_POLICIES[vehicle.car])
   ai = advanceMistake(ai, difficulty, deltaSeconds, random)
@@ -278,14 +292,7 @@ export function stepAiVehicle(
   // Carry more speed on high-grip roads; loose surfaces need the usual braking margin.
   const arcadePavement = context.surface === 'street'
   const direction = reversed ? -1 : 1
-  const slipAngle = vehicle.speed > SIDESLIP_MIN_SPEED
-    ? wrapAngleRadians(Math.atan2(vehicle.vy, vehicle.vx) - vehicle.angle)
-    : 0
-  const roadOffset =
-    (vehicle.x - context.nearest.point.x) * context.normal.x +
-    (vehicle.y - context.nearest.point.y) * context.normal.y
-  const lateralVelocity = vehicle.vx * context.normal.x +
-    vehicle.vy * context.normal.y
+  const { slipAngle, roadOffset, lateralVelocity } = driverRoadMotion(vehicle, context)
   const corner = planCornerTactics(path, context.nearest.index, reversed,
     vehicle.speed, slipAngle, roadOffset, ROAD_GEOMETRY.onRoadRadius, lateralVelocity)
   const { sweep, racingPace } = pavementPace(vehicle, path, context, reversed, direction, arcadePavement)

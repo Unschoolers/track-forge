@@ -132,11 +132,16 @@ function snapshotPlayerPhysics(physics: PlayerPhysicsOverride): PlayerPhysicsOve
   })
 }
 
+function orderedTimingGates(checkpoints: readonly number[], start: number, count: number, open: boolean, reversed: boolean): number[] {
+  const routeProgress = (index: number) => open ? index :
+    (((reversed ? start - index : index - start) % count) + count) % count
+  return checkpoints.filter(index => index !== start && (!open || index > 0))
+    .sort((a, b) => routeProgress(a) - routeProgress(b))
+}
+
 export function createRace(options: CreateRaceOptions): RaceState {
-  const aiCars: readonly CarId[] =
-    options.difficulty === 'hard'
-      ? [options.playerCar, ...CAR_IDS.filter((car) => car !== options.playerCar)]
-      : CAR_IDS.filter((car) => car !== options.playerCar)
+  const otherCars = CAR_IDS.filter(car => car !== options.playerCar)
+  const aiCars: readonly CarId[] = options.difficulty === 'hard' ? [options.playerCar, ...otherCars] : otherCars
 
   const open = options.routeKind === 'point-to-point'
   if (!open && options.reversed && options.path.roadSurface.jumpLips.length) {
@@ -152,11 +157,7 @@ export function createRace(options: CreateRaceOptions): RaceState {
   const recoveryCheckpoints = resolveRecoveryCheckpoints(options.path, options.recoveryCheckpoints)
   const sampleCount = options.path.points.length
   const reversed = !open && (options.reversed ?? false)
-  const routeProgress = (index: number): number => open ? index :
-    (((reversed ? resolvedStartIndex - index : index - resolvedStartIndex) % sampleCount) + sampleCount) % sampleCount
-  const timingGates = recoveryCheckpoints
-    .filter(index => index !== resolvedStartIndex && (!open || index > 0))
-    .sort((a, b) => routeProgress(a) - routeProgress(b))
+  const timingGates = orderedTimingGates(recoveryCheckpoints, resolvedStartIndex, sampleCount, open, reversed)
   const openPlacement = open ? sampleOpenStart(options.path) : undefined
   const slots = validNearbyGridPositions(options.gridPositions) ? options.gridPositions : [0, 1, 2, 3]
   const vehicles: RaceVehicle[] = ROAD_GEOMETRY.startGrid.map((_, index) => {
@@ -218,6 +219,8 @@ export function createRace(options: CreateRaceOptions): RaceState {
     }
   })
 
+  const lead = vehicles[0]
+  const cameraOrigin = lead ? { x: lead.x, y: lead.y, roadAngle: lead.angle } : { x: 0, y: 0, roadAngle: 0 }
   return {
     path: options.path,
     routeKind: options.routeKind ?? 'circuit',
@@ -229,7 +232,7 @@ export function createRace(options: CreateRaceOptions): RaceState {
     startPathIndex: resolvedStartIndex,
     ...(recoveryCheckpoints.length ? { recoveryCheckpoints } : {}),
     timingGates,
-    reversed: open ? false : options.reversed ?? false,
+    reversed,
     tick: 0,
     elapsed: 0,
     phase: 'countdown',
@@ -237,10 +240,10 @@ export function createRace(options: CreateRaceOptions): RaceState {
     paused: false,
     cameraHints: {
       target: {
-        x: vehicles[0]?.x ?? 0,
-        y: vehicles[0]?.y ?? 0,
+        x: cameraOrigin.x,
+        y: cameraOrigin.y,
       },
-      roadAngle: vehicles[0]?.angle ?? 0,
+      roadAngle: cameraOrigin.roadAngle,
       upcomingCurve: 0,
       speed: 0,
       shake: 0,

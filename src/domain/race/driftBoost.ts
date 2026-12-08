@@ -98,6 +98,10 @@ function qualifies(sample: DriftBoostSample, rules: DriftBoostRules): boolean {
 	)
 }
 
+function boostInterrupted(sample: DriftBoostSample): boolean {
+	return sample.braking || sample.recovering
+}
+
 export function advanceDriftBoost(
 	previous: DriftBoostSnapshot | undefined,
 	rules: DriftBoostRules | undefined,
@@ -110,7 +114,8 @@ export function advanceDriftBoost(
 		return { snapshot: initialDriftBoostSnapshot(), activated: false }
 	const dt = clampedDt(deltaSeconds)
 	if (current.phase === 'active') {
-		if (sample.braking || sample.recovering) {
+		const remainingTicks = Math.max(0, current.remainingTicks - 1)
+		if (boostInterrupted(sample) || !(remainingTicks > 0)) {
 			return {
 				snapshot: {
 					...current,
@@ -120,20 +125,7 @@ export function advanceDriftBoost(
 				activated: false,
 			}
 		}
-		const remainingTicks = Math.max(0, current.remainingTicks - 1)
-		return {
-			snapshot:
-				remainingTicks > 0
-					? { ...current, remainingTicks }
-					: {
-							...current,
-							phase: 'returning',
-							remainingTicks: Math.ceil(
-								rules.returnSeconds / FIXED_STEP_SECONDS,
-							),
-						},
-			activated: false,
-		}
+		return { snapshot: { ...current, remainingTicks }, activated: false }
 	}
 	if (current.phase === 'returning') {
 		if (current.remainingTicks <= 0) {
@@ -152,22 +144,13 @@ export function advanceDriftBoost(
 		}
 	}
 
-	const canCharge = !sample.recovering && qualifies(sample, rules)
-	const continuousDriftSeconds = canCharge
-		? (current.continuousDriftSeconds ?? 0) + dt
-		: 0
-	const chargeSeconds = canCharge
-		? Math.max(
-				0,
-				continuousDriftSeconds -
-					Math.max(
-						current.continuousDriftSeconds ?? 0,
-						rules.minimumDriftSeconds,
-					),
-			)
-		: 0
+	const canCharge = qualifies(sample, rules)
+	const previousDriftSeconds = current.continuousDriftSeconds ?? 0
+	const continuousDriftSeconds = canCharge ? previousDriftSeconds + dt : 0
+	const chargeSeconds = canCharge ? Math.max(0, continuousDriftSeconds -
+		Math.max(previousDriftSeconds, rules.minimumDriftSeconds)) : 0
 	const charge =
-		canCharge && chargeSeconds > 0
+		chargeSeconds > 0
 			? clamp(
 					current.charge +
 						((chargeSeconds / rules.secondsToFull) *
@@ -181,8 +164,7 @@ export function advanceDriftBoost(
 	if (
 		activationRequested &&
 		phase === 'ready' &&
-		!sample.braking &&
-		!sample.recovering
+		!boostInterrupted(sample)
 	) {
 		const activeTicks = Math.max(
 			1,
