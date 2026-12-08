@@ -1,6 +1,6 @@
 import type { SeasonalFeature } from '../progression/seasonalFeature.js'
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
-import { VEHICLE_SKINS, type VehicleSkinId } from '../progression/vehicleSkins.js'
+import { VEHICLE_SKINS } from '../progression/vehicleSkins.js'
 
 const DAY_MS = 86_400_000
 export const WEEKLY_ROTATION_FEATURE = {
@@ -9,18 +9,8 @@ export const WEEKLY_ROTATION_FEATURE = {
   preview: { mode: 'calendar' },
 } as const satisfies SeasonalFeature<'weekly-rotation'>
 export const WEEKLY_CUP_START = WEEKLY_ROTATION_FEATURE.definition.startWeek
-export interface CupReward {
-  readonly skinId: VehicleSkinId
-  readonly topRank: number
-}
-type ThreeTracks = readonly [string, string, string]
-export type WeeklyEventDefinition = {
-  readonly date: string
-  readonly id: string
-  readonly title: string
-  readonly trackIds: ThreeTracks
-  readonly extraReward?: CupReward
-} & ({ readonly kind: 'special'; readonly car: CarId } | { readonly kind: 'standard'; readonly car?: CarId })
+import type { WeeklyEventDefinition } from './weeklyEventDefinition.js'
+export type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
 
 /** Append future events here. Never edit an active or historical week. */
 export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
