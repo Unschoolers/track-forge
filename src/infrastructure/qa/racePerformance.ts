@@ -132,6 +132,10 @@ export class RacePerformance {
       this.status = 'sampling'
       return
     }
+    this.recordFrame(frameTime, renderedAt)
+  }
+
+  private recordFrame(frameTime: number, renderedAt: number): void {
     const intervalMs = frameTime - this.previousFrameTime
     if (intervalMs <= 0) return
     this.previousFrameTime = frameTime
