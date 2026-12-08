@@ -38,8 +38,7 @@ async function read<T extends ItemDefinition>(container: Container, id: string, 
   try { return (await withCosmosRetry(() => container.item(id, partition).read<T>())).resource }
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
 }
-export function cosmosPublicContentSafety(config: ApiConfig) {
-  const players = cosmosContainer(config, 'players')
+function creatorSafetyControls(players: Container) {
   const readBlocks = (userId: string) => read<BlockList>(players, blockId, userId)
   return {
     async blocked(userId: string): Promise<readonly BlockedCreator[]> {
@@ -75,6 +74,20 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
       }
       throw new HttpError(409, 'Blocked creators changed. Retry.')
     },
+    async suspend(creatorKey: string): Promise<void> {
+      try {
+        await withCosmosRetry(() => players.items.create({ id: creatorKey, userId: registry, kind: 'public-content-suspension' }))
+      } catch (error) { if (!isConflictError(error)) throw error }
+    },
+    async unsuspend(creatorKey: string): Promise<void> {
+      try { await withCosmosRetry(() => players.item(creatorKey, registry).delete()) }
+      catch (error) { if (!isNotFoundError(error)) throw error }
+    },
+  }
+}
+
+function reportSubmissionControls(players: Container) {
+  return {
     async report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void> {
       const id = digest(JSON.stringify(['public-content-report', input.kind, trackId, input.revision, ...(input.cupBoardId ? [input.cupBoardId] : [])]))
       const row: Report = { id, userId, trackId, creatorKey, ...input, createdAt: now, type: 'public-content-report', review: 'pending' }
@@ -96,6 +109,11 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
       }
       throw new HttpError(409, 'Reports changed. Retry.')
     },
+  }
+}
+
+function reportSafetyControls(players: Container) {
+  return {
     async pending(): Promise<readonly Report[]> {
       const result = await withCosmosRetry(() => players.items.query<Report>({
         query: 'SELECT TOP 50 * FROM c WHERE c.type = @type AND c.review = @status ORDER BY c.createdAt ASC',
@@ -154,14 +172,10 @@ export function cosmosPublicContentSafety(config: ApiConfig) {
         }))
       } catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, 'Report changed. Refresh the queue.'); throw error }
     },
-    async suspend(creatorKey: string): Promise<void> {
-      try {
-        await withCosmosRetry(() => players.items.create({ id: creatorKey, userId: registry, kind: 'public-content-suspension' }))
-      } catch (error) { if (!isConflictError(error)) throw error }
-    },
-    async unsuspend(creatorKey: string): Promise<void> {
-      try { await withCosmosRetry(() => players.item(creatorKey, registry).delete()) }
-      catch (error) { if (!isNotFoundError(error)) throw error }
-    },
   }
+}
+
+export function cosmosPublicContentSafety(config: ApiConfig) {
+  const players = cosmosContainer(config, 'players')
+  return { ...creatorSafetyControls(players), ...reportSubmissionControls(players), ...reportSafetyControls(players) }
 }
