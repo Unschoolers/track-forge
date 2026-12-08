@@ -185,6 +185,17 @@ function mutationPortfolio(cases, selected) {
     .slice(0, 6)
 }
 
+// Roll back an entire affected test file, not just the apparent last owner.
+// Intra-file shared setup and test ordering can influence coverage fingerprints.
+export function recoverSelection(selected, lost) {
+  const affected = new Set(lost.map(item => item.file))
+  const restored = selected.filter(test => affected.has(test.file))
+  const remaining = selected.filter(test => !affected.has(test.file))
+  const changed = new Set(selected.map(test => test.file))
+  return { remaining, restored, affected: [...affected].sort(),
+    unexplained: [...affected].filter(file => !changed.has(file)).sort() }
+}
+
 function plan() {
   const tests = inventory(read(dir + '/baseline.json'))
   const tracesByCase = traces(dir + '/baseline-traces', tests)
@@ -207,9 +218,13 @@ function plan() {
     cases.push({ ...test, ...(decl ?? {}), ranges, eligible })
   }
   const maximum = select(cases, Infinity)
-  const selected = select(cases, 100)
+  const initial = select(cases, 100)
+  const prior = process.argv[3] ? read(process.argv[3]) : null
+  const recovery = prior ? recoverSelection(initial, prior.lost) : null
+  const selected = recovery?.remaining ?? initial
+  if (recovery) console.log(JSON.stringify({ restored: recovery.restored.length, affected: recovery.affected, unexplained: recovery.unexplained }))
   const portfolio = mutationPortfolio(cases, selected)
-  const report = { portfolio, baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
+  const report = { portfolio, recovery, baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
     eligible: cases.filter(t => t.eligible).length, modeledRemovals: maximum.length, selected,
     strictOracleMatches: selected.filter(t => t.closest?.oracleSimilarity === 1).length,
     disclaimer: 'Exploratory physical deletion only. Coverage preservation does not prove unique assertions or boundary contracts; no automatic merge.' }

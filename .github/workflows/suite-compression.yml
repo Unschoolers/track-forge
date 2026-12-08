@@ -54,12 +54,19 @@ jobs:
           test -s qa/results/suite-compression/baseline.json
           test "$(find qa/results/suite-compression/baseline-traces -name '*.json.gz' | wc -l)" -eq 342
           find qa/results/suite-compression/baseline-traces -name '*.json.gz' | sort | sed -n '1,3p'
-      - name: Select and physically delete up to 100 cases
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-patch
+          run-id: 47951999419
+          github-token: ${{ github.token }}
+          path: qa/results/failed-compression
+      - name: Recover cases from failed coverage comparison
         id: plan
         shell: bash
         run: |
           set -euo pipefail
-          node qa/test-audit/suite-compression.mjs plan | tee -a "$GITHUB_STEP_SUMMARY"
+          test -s qa/results/failed-compression/verification.json
+          node qa/test-audit/suite-compression.mjs plan qa/results/failed-compression/verification.json | tee -a "$GITHUB_STEP_SUMMARY"
           git diff --check
           git diff --stat -- tests
       - name: Execute the physically reduced suite

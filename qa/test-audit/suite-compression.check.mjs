@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inventory, select, traceFiles } from './suite-compression.mjs'
+import { inventory, select, traceFiles, recoverSelection } from './suite-compression.mjs'
 
 function fixture(title, ranges, options = {}) {
   return { file: 'tests/domain/example.test.ts', title, name: title, start: 0, end: 1,
@@ -50,4 +50,19 @@ test('discovers trace archives both at the root and inside an artifact directory
   writeFileSync(join(root, 'baseline-traces', 'b.json.gz'), '')
   writeFileSync(join(root, 'manifest.json'), '{}')
   assert.deepEqual(traceFiles(root), ['a.json.gz', join('baseline-traces', 'b.json.gz')])
+})
+
+test('restores every deletion in files with lost features and reports unchanged-file discrepancies', () => {
+  const selected = [
+    { file: 'tests/a.test.ts', title: 'one' },
+    { file: 'tests/a.test.ts', title: 'two' },
+    { file: 'tests/b.test.ts', title: 'three' },
+  ]
+  const recovered = recoverSelection(selected, [
+    { file: 'tests/a.test.ts', range: 'x' },
+    { file: 'tests/c.test.ts', range: 'y' },
+  ])
+  assert.deepEqual(recovered.restored, selected.slice(0, 2))
+  assert.deepEqual(recovered.remaining, selected.slice(2))
+  assert.deepEqual(recovered.unexplained, ['tests/c.test.ts'])
 })
