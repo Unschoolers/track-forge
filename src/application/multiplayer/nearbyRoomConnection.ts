@@ -166,12 +166,7 @@ export class NearbyRoomConnection {
     if (event.type !== 'packet') this.ports.record('event', { event: event.type })
     switch (event.type) {
       case 'found':
-        if (this.phase === 'scanning' &&
-            new RegExp(`^${this.purpose === 'share' ? 'Track' : 'Room'} \\d{4}$`).test(event.name) &&
-            this.rooms.size < 32) {
-          this.rooms.set(event.id, event.name)
-          this.ports.changed()
-        }
+        this.onFound(event)
         break
       case 'lost':
         if (this.rooms.delete(event.id)) this.ports.changed()
@@ -184,13 +179,27 @@ export class NearbyRoomConnection {
         break
       case 'packet': this.ports.receive(event.id, event.bytes); break
       case 'error':
-        if (event.id && event.id !== this.hostId) {
-          this.ports.peerFailure()
-          this.pendingPairs.delete(event.id)
-          this.ports.setError(event.message)
-          this.ports.changed()
-        } else this.ports.fail(event.message)
+        this.onError(event)
         break
     }
   }
+
+  private onFound(event: Extract<NearbyEvent, { type: 'found' }>): void {
+    if (this.phase === 'scanning' &&
+        new RegExp(`^${this.purpose === 'share' ? 'Track' : 'Room'} \\d{4}$`).test(event.name) &&
+        this.rooms.size < 32) {
+      this.rooms.set(event.id, event.name)
+      this.ports.changed()
+    }
+  }
+
+  private onError(event: Extract<NearbyEvent, { type: 'error' }>): void {
+    if (event.id && event.id !== this.hostId) {
+      this.ports.peerFailure()
+      this.pendingPairs.delete(event.id)
+      this.ports.setError(event.message)
+      this.ports.changed()
+    } else this.ports.fail(event.message)
+  }
+
 }
