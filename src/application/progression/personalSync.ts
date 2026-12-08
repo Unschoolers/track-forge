@@ -296,6 +296,7 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   const payload = { ...track }
   delete payload.signedSource
   delete payload.signedChallengeSource
+  delete payload.inboxChallengeOrigin
   delete payload.creatorChallenge
   const content = source ?? JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
   const validated = await parseSharedTrackImport(content)
@@ -307,7 +308,8 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
       createdAt: track.createdAt, updatedAt: track.updatedAt,
       ...(track.raceRevision !== undefined ? { raceRevision: track.raceRevision } : {}),
       ...(validated.signedSource ? { signedSource: validated.signedSource } : {}),
-      ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}) }
+      ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}),
+      ...(track.inboxChallengeOrigin ? { inboxChallengeOrigin: track.inboxChallengeOrigin } : {}) }
   }
   return track
 }
