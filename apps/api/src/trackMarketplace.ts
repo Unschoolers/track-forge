@@ -532,27 +532,30 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
     }
     for (const row of page.resources ?? []) {
       inspected++
-      const etag = legacyPublicationEtag(row)
-      const content = decodeContent(row.payload, MAX_TRACK_BYTES)
-      if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
-      const validation = await validate(content)
-      if (!verifiedDiscovery(validation)) {
-        skipped++
-        invalidTrackIds.push(row.trackId)
+      const outcome = await backfillDiscoveryRow(container, row, apply, validate)
+      if (outcome === 'updated') {
+        updated++
         continue
       }
-      if (!apply) { updated++; continue }
-      const replacement = await backfillReplacement(container, row, validation)
-      if (await replaceDiscoveryRow(container, row, replacement, etag)) updated++
-      else {
-        skipped++
-        conflicts++
-      }
+      skipped++
+      if (outcome === 'conflict') conflicts++
+      else invalidTrackIds.push(row.trackId)
     }
     cursor = page.continuationToken || undefined
   }
   if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
   return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
+}
+
+async function backfillDiscoveryRow(container: Container, row: PublicTrackRow, apply: boolean, validate: typeof validatePublication): Promise<'updated' | 'invalid' | 'conflict'> {
+  const etag = legacyPublicationEtag(row)
+  const content = decodeContent(row.payload, MAX_TRACK_BYTES)
+  if (digest(content) !== row.revision) throw new Error('Legacy public track content is corrupted.')
+  const validation = await validate(content)
+  if (!verifiedDiscovery(validation)) return 'invalid'
+  if (!apply) return 'updated'
+  const replacement = await backfillReplacement(container, row, validation)
+  return await replaceDiscoveryRow(container, row, replacement, etag) ? 'updated' : 'conflict'
 }
 
 interface PublicVoteRow {
