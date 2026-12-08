@@ -365,39 +365,11 @@ export function planTerrainExpansionAroundBoundsCenter(
   const center = boundsCenter(content)
   const source = terrain
   const cellSize = source.cellSize
-  const halfCell = cellSize / 2
   const cellsByKey = new Map<string, TerrainMap['cells'][number]>()
 
   for (const sourceCell of source.cells) {
-    const left = center.x + (sourceCell.column * cellSize - center.x) * factor
-    const right =
-      center.x + ((sourceCell.column + 1) * cellSize - center.x) * factor
-    const top = center.y + (sourceCell.row * cellSize - center.y) * factor
-    const bottom =
-      center.y + ((sourceCell.row + 1) * cellSize - center.y) * factor
-    const minimumColumn = Math.ceil((Math.min(left, right) - halfCell) / cellSize)
-    const maximumColumn =
-      Math.ceil((Math.max(left, right) - halfCell) / cellSize) - 1
-    const minimumRow = Math.ceil((Math.min(top, bottom) - halfCell) / cellSize)
-    const maximumRow = Math.ceil((Math.max(top, bottom) - halfCell) / cellSize) - 1
-
-    for (let row = minimumRow; row <= maximumRow; row += 1) {
-      for (let column = minimumColumn; column <= maximumColumn; column += 1) {
-        if (
-          column < TERRAIN_LIMITS.minimumCoordinate ||
-          column > TERRAIN_LIMITS.maximumCoordinate ||
-          row < TERRAIN_LIMITS.minimumCoordinate ||
-          row > TERRAIN_LIMITS.maximumCoordinate
-        ) {
-          return { ok: false, reason: 'coordinate-bounds' }
-        }
-        const cell = { ...sourceCell, column, row }
-        cellsByKey.set(terrainCellKey(cell), cell)
-        if (cellsByKey.size > TERRAIN_LIMITS.maximumCells) {
-          return { ok: false, reason: 'maximum-cells' }
-        }
-      }
-    }
+    const reason = expandTerrainCell(sourceCell, center, cellSize, factor, cellsByKey)
+    if (reason) return { ok: false, reason }
   }
 
   return {
@@ -410,6 +382,46 @@ export function planTerrainExpansionAroundBoundsCenter(
       ),
     },
   }
+}
+
+function expandTerrainCell(
+  sourceCell: TerrainMap['cells'][number],
+  center: Vector2,
+  cellSize: number,
+  factor: number,
+  cellsByKey: Map<string, TerrainMap['cells'][number]>,
+): 'coordinate-bounds' | 'maximum-cells' | undefined {
+  const halfCell = cellSize / 2
+  const left = center.x + (sourceCell.column * cellSize - center.x) * factor
+  const right =
+    center.x + ((sourceCell.column + 1) * cellSize - center.x) * factor
+  const top = center.y + (sourceCell.row * cellSize - center.y) * factor
+  const bottom =
+    center.y + ((sourceCell.row + 1) * cellSize - center.y) * factor
+  const minimumColumn = Math.ceil((Math.min(left, right) - halfCell) / cellSize)
+  const maximumColumn =
+    Math.ceil((Math.max(left, right) - halfCell) / cellSize) - 1
+  const minimumRow = Math.ceil((Math.min(top, bottom) - halfCell) / cellSize)
+  const maximumRow = Math.ceil((Math.max(top, bottom) - halfCell) / cellSize) - 1
+
+  for (let row = minimumRow; row <= maximumRow; row += 1) {
+    for (let column = minimumColumn; column <= maximumColumn; column += 1) {
+      if (
+        column < TERRAIN_LIMITS.minimumCoordinate ||
+        column > TERRAIN_LIMITS.maximumCoordinate ||
+        row < TERRAIN_LIMITS.minimumCoordinate ||
+        row > TERRAIN_LIMITS.maximumCoordinate
+      ) {
+        return 'coordinate-bounds'
+      }
+      const cell = { ...sourceCell, column, row }
+      cellsByKey.set(terrainCellKey(cell), cell)
+      if (cellsByKey.size > TERRAIN_LIMITS.maximumCells) {
+        return 'maximum-cells'
+      }
+    }
+  }
+  return undefined
 }
 
 function boundsCenter(content: readonly Vector2[]): Vector2 {
