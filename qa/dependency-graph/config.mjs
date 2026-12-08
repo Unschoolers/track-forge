@@ -6,6 +6,30 @@ export default {
       from: {},
       to: { circular: true },
     },
+    {
+      name: 'domain-stays-independent',
+      severity: 'error',
+      from: { path: '^src/domain/' },
+      to: { path: '^(?:src/(?!domain/)|apps/)' },
+    },
+    {
+      name: 'application-stays-independent-of-adapters',
+      severity: 'error',
+      from: { path: '^src/application/' },
+      to: { path: '^(?:src/(?!(?:domain|application)/)|apps/)' },
+    },
+    {
+      name: 'no-host-frameworks-in-domain-or-application',
+      severity: 'error',
+      from: { path: '^src/(?:domain|application)/' },
+      to: { path: '(?:^|/)node_modules/(?:phaser|@capacitor/[^/]+)(?:/|$)|^(?:phaser|@capacitor/[^/]+)(?:/|$)' },
+    },
+    {
+      name: 'no-node-builtins-in-domain',
+      severity: 'error',
+      from: { path: '^src/domain/' },
+      to: { dependencyTypes: ['core'] },
+    },
   ],
   options: {
     tsPreCompilationDeps: true,
