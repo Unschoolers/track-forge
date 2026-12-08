@@ -6,8 +6,8 @@ import type { QuestSnapshot } from './questService'
 import { CloudHttpError } from './cloudHttp'
 import { AutomaticCloudSync, AutomaticSyncPause } from './automaticCloudSync'
 import { decodeWeeklyRewardSubmission, type RewardIntegrity } from '@/domain/progression/rewards'
-import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import type { QuestEvent } from '@/domain/progression/quests'
+import { CloudQuestFlow } from './cloudQuestFlow'
 import { completedCupSubmission, type CircuitCup } from '@/application/race/circuitCup'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
@@ -29,13 +29,24 @@ export class CloudGameCoordinator {
   private readonly cloudSyncEvents = new EventBus<void>()
   private cloudBusy = false
   private readonly automatic: AutomaticCloudSync
-  private readonly presentedRacerCards = new Set<string>()
+  private readonly quests: CloudQuestFlow
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
   private rewardHistory: { owner: string; integrity: RewardIntegrity } | undefined
   private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] } | undefined
 
   constructor(private readonly dependencies: CloudGameDependencies) {
+    this.quests = new CloudQuestFlow({
+      snapshot: dependencies.snapshot,
+      update: dependencies.update,
+      isDestroyed: dependencies.isDestroyed,
+      isForeground: () => this.automatic.foreground,
+      economyAvailable: () => this.economyAvailable(),
+      gameplayQuests: () => this.gameplayQuests(),
+      hasFeatureLab: () => this.hasFeatureLab(),
+      owner: () => dependencies.cloudProgress?.snapshot()?.userId,
+      runCloudMutation: operation => this.runCloudMutation(operation),
+    })
     this.automatic = new AutomaticCloudSync({
       owner: () => this.cloudOwner(),
       canQueue: () => Boolean(dependencies.cloudProgress?.snapshot() || dependencies.cloudProgress?.canRestore?.()),
@@ -83,10 +94,10 @@ export class CloudGameCoordinator {
         if (this.state.mode === 'home') this.refreshCloudGameplay()
         break
       case 'claim-cloud-quests':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests(command.claims, command.period)
+        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.quests.claimCloudQuests(command.claims, command.period)
         break
       case 'claim-quest':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests([command.claim], command.claim.period)
+        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.quests.claimCloudQuests([command.claim], command.claim.period)
         break
       case 'open-account-welcome':
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
@@ -473,73 +484,6 @@ export class CloudGameCoordinator {
     }, true)
   }
 
-  private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
-    this.runCloudMutation(cloud => this.processCloudQuestClaims(cloud, claims, period))
-  }
-
-  private async processCloudQuestClaims(cloud: CloudProgressPort, claims: readonly QuestClaim[], period?: QuestPeriod): Promise<void> {
-    const userId = cloud.snapshot()?.userId
-    const epoch = cloud.accountEpoch?.()
-    const rewards = new Map<PaintReward['color'], number>()
-    const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
-    try {
-      for (const claim of claims) {
-        if (!this.canContinueQuestClaims(sameAccount)) break
-        const shouldContinue = await this.claimOneQuestReward(cloud, claim, userId, sameAccount, rewards)
-        if (!shouldContinue) break
-      }
-    } finally {
-      this.publishQuestClaimReceipt(sameAccount, rewards, period)
-    }
-  }
-
-  private canContinueQuestClaims(sameAccount: () => boolean): boolean {
-    return !this.dependencies.isDestroyed() && this.economyAvailable() && this.state.overlay.type === 'quests' && sameAccount()
-  }
-
-  private async claimOneQuestReward(
-    cloud: CloudProgressPort,
-    claim: QuestClaim,
-    userId: string | undefined,
-    sameAccount: () => boolean,
-    rewards: Map<PaintReward['color'], number>,
-  ): Promise<boolean> {
-    const before = cloud.snapshot()?.progress
-    if (!before || before.ledger[claim.period].id !== claim.periodId || before.ledger[claim.period].claimed.includes(claim.reward)) return false
-    const result = await cloud.claim(claim)
-    if (!sameAccount() || result.userId !== userId) return false
-    const transaction = result.transaction
-    if (!transaction) {
-      if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
-        throw new Error('Claim committed without a ledger receipt. Check your paint history.')
-      }
-      return false
-    }
-    if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
-      throw new Error('Claim returned an unexpected ledger receipt.')
-    }
-    for (const color of PAINT_IDS) {
-      const count = transaction.delta[color] ?? 0
-      if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
-    }
-    return true
-  }
-
-  private publishQuestClaimReceipt(
-    sameAccount: () => boolean,
-    rewards: Map<PaintReward['color'], number>,
-    period: QuestPeriod | undefined,
-  ): void {
-    if (this.dependencies.isDestroyed() || this.state.overlay.type !== 'quests' || !sameAccount()) return
-    const receipt = PAINT_IDS.flatMap(color => {
-      const count = rewards.get(color)
-      return count ? [{ color, count }] : []
-    })
-    if (period || receipt.length) this.dependencies.update({ ...this.state,
-      ...(period ? { overlay: { type: 'quests' as const, period } } : {}),
-      ...(receipt.length ? { questRedemption: receipt } : {}) })
-  }
-
   runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return
@@ -568,35 +512,7 @@ export class CloudGameCoordinator {
   }
 
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
-    const quests = this.gameplayQuests()
-    const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
-    const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
-    const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
-    let normalized: AppSnapshot = {
-      ...state,
-      quests,
-      featureLab: this.hasFeatureLab(),
-      ...(!quests && state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
-      ...(completed ? { questCompletion: { count: newlyReady } } : {}),
-    }
-    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
-    normalized = this.reconcileRacerRewardOverlay(normalized, owner)
-    return this.presentPendingRacerReward(normalized, owner, quests)
-  }
-
-  private reconcileRacerRewardOverlay(state: AppSnapshot, owner: string | undefined): AppSnapshot {
-    if (state.overlay.type !== 'racer-reward' || owner === state.overlay.owner) return state
-    return { ...state, overlay: { type: 'none' } }
-  }
-
-  private presentPendingRacerReward(state: AppSnapshot, owner: string | undefined, quests: QuestSnapshot | undefined): AppSnapshot {
-    if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.automatic.foreground || !owner ||
-      !quests || quests.readOnly || quests.error) return state
-    const pending = quests.racerCards?.filter(card => !card.revealed &&
-      !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
-    if (!pending) return state
-    this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
-    return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
+    return this.quests.attachQuestPresentation(state)
   }
 
   private shouldRequestStartupFollowup(): boolean {
