@@ -207,6 +207,7 @@ export type AppCommand =
   | { readonly type: 'cup-publish-completed'; readonly index?: number }
   | { readonly type: 'cup-discard-publication'; readonly index: number }
   | { readonly type: 'pause-race' }
+  | { readonly type: 'abandon-race' }
   | { readonly type: 'resume-race' }
   | { readonly type: 'restart-race' }
   | { readonly type: 'race-best-ghost' }

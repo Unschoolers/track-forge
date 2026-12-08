@@ -18,6 +18,15 @@ const result: RaceResult = {
 const actions = { retry: vi.fn(), edit: vi.fn(), home: vi.fn() }
 
 describe('player names on finish screens', () => {
+  it('shows an abandoned result without a celebration, record or friend challenge', () => {
+    const abandoned = createResultsModal({ ...result, outcome: 'abandoned', playerTime: null, newRecord: false, standings: result.standings.map(driver => ({ ...driver, finishTime: null })) }, { ...actions, challengeFriend: vi.fn() })
+    expect(abandoned.querySelector('.modal-title')?.textContent).toBe('RACE ABANDONED')
+    expect(abandoned.textContent).toContain('Did not finish')
+    expect(abandoned.querySelector('.results-celebration')).toBeNull()
+    expect(abandoned.querySelector('[data-action="challenge-friend"]')).toBeNull()
+    expect(abandoned.querySelector('[data-action="retry-race"]')).not.toBeNull()
+    expect(abandoned.querySelector('[data-action="results-home"]')).not.toBeNull()
+  })
   it('shows the saved name with the player car and keeps live standings named', () => {
     const screen = createResultsModal(result, actions, undefined, null, 'JulienQC')
     expect(screen.textContent).not.toContain('DRIVER · JulienQC')

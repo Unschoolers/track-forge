@@ -121,6 +121,7 @@ function raceFixture(providedControls?: RaceControlsPort, providedSession?: Race
   const mockSession: RaceSessionPort = {
     start: vi.fn(),
     restart: vi.fn(),
+    abandon: vi.fn(),
     stop: vi.fn(),
     resetPlayer: vi.fn(),
     setPaused: vi.fn(),
@@ -904,6 +905,17 @@ describe('race UI flow', () => {
 
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'restart-race' })
     expect(controller.dispatch).toHaveBeenCalledWith({ type: 'open-editor' })
+  })
+
+  it('dispatches Abandon Race from pause instead of Home', () => {
+    const { root, controller, updateApp } = setup()
+    updateApp(appSnapshot({ type: 'pause' }))
+    const abandon = root.querySelector<HTMLButtonElement>('[data-action="abandon-race"]')
+    expect(abandon?.textContent).toBe('ABANDON RACE')
+    abandon?.click()
+    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'abandon-race' })
+    expect(controller.dispatch).not.toHaveBeenCalledWith({ type: 'go-home' })
+    expect(root.querySelector('[data-action="quit-race"]')).toBeNull()
   })
 
   it('shows the exact water result headline', () => {

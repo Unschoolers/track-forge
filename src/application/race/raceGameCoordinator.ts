@@ -51,7 +51,7 @@ export class RaceGameCoordinator {
       this.updateCupRaceResult(result)
       return
     }
-    if (result.featureLab) {
+    if (result.featureLab || result.outcome === 'abandoned') {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
@@ -75,6 +75,7 @@ export class RaceGameCoordinator {
   }
 
   private updateCupRaceResult(result: NonNullable<RaceSessionSnapshot['result']>): void {
+    if (result.outcome === 'abandoned') return
     const { cup } = this.state
     const { standings } = result
     if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
@@ -168,6 +169,13 @@ export class RaceGameCoordinator {
     }
   }
 
+  /** Only a paused solo run may be abandoned; cancel any ranked proof before publishing DNF. */
+  private abandonPausedRace(): void {
+    if (this.state.mode !== 'race' || this.state.overlay.type !== 'pause' || this.dependencies.nearbyActive()) return
+    this.dependencies.ranked.cancel()
+    this.dependencies.raceSession.abandon()
+  }
+
   dispatchRaceLifecycle(command: AppCommand): boolean {
     switch (command.type) {
       case 'pause-race':
@@ -180,6 +188,9 @@ export class RaceGameCoordinator {
                 })
               }
               break
+      case 'abandon-race':
+        this.abandonPausedRace()
+        break
       case 'resume-race':
               if (this.state.mode === 'race' && this.state.overlay.type !== 'results') {
                 this.dependencies.raceSession.setPaused(false)

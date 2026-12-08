@@ -5,7 +5,7 @@ export function createPauseModal(actions: {
   readonly resume: () => void
   readonly restart: () => void
   readonly options: () => void
-  readonly home: () => void
+  readonly abandon: () => void
   readonly exportRace?: (() => void) | undefined
 }): HTMLElement {
   const frame = createModalFrame(
@@ -26,9 +26,9 @@ export function createPauseModal(actions: {
     button('OPTIONS', 'race-options', actions.options, 'button'),
     ...(actions.exportRace ? [button('EXPORT DIAGNOSTICS', 'export-race-diagnostics', actions.exportRace, 'button')] : []),
     button(
-      'QUIT TO HOME',
-      'quit-race',
-      actions.home,
+      'ABANDON RACE',
+      'abandon-race',
+      actions.abandon,
       'button button-danger',
     ),
   )

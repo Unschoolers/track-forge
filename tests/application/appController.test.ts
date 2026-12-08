@@ -69,6 +69,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
   const raceSession: RaceSessionPort = {
     start: vi.fn(),
     restart: vi.fn(),
+    abandon: vi.fn(),
     stop: vi.fn(),
     resetPlayer: vi.fn(),
     setPaused: vi.fn(),
@@ -1576,6 +1577,41 @@ describe('AppController', () => {
     expect(raceSession.stop).toHaveBeenCalledOnce()
     expect(controller.snapshot().mode).toBe('home')
     unsubscribe()
+  })
+
+  it('abandons a paused race into results without recording a score and can retry', () => {
+    const { controller, raceSession, scoreStore } = setup(undefined, true)
+    try {
+      controller.dispatch({ type: 'start-race' })
+      controller.dispatch({ type: 'abandon-race' })
+      expect(raceSession.snapshot().result).toBeNull()
+      controller.dispatch({ type: 'pause-race' })
+      controller.dispatch({ type: 'abandon-race' })
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: true, overlay: { type: 'results' }, newTimeMedal: null })
+      expect(raceSession.snapshot().result).toMatchObject({ outcome: 'abandoned', playerTime: null, newRecord: false })
+      expect(scoreStore.record).not.toHaveBeenCalled()
+      controller.dispatch({ type: 'restart-race' })
+      expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' } })
+      expect(raceSession.snapshot().result).toBeNull()
+    } finally { controller.destroy() }
+  })
+
+  it('does not award a Cup round or advance after abandoning', () => {
+    const cupStore = memoryCupStore()
+    const { controller, raceSession, scoreStore } = setup(undefined, true, cupStore)
+    try {
+      controller.dispatch({ type: 'open-cup' })
+      controller.dispatch({ type: 'start-cup' })
+      const checkpoint = cupStore.load().checkpoint
+      controller.dispatch({ type: 'pause-race' })
+      controller.dispatch({ type: 'abandon-race' })
+      expect(controller.snapshot()).toMatchObject({ overlay: { type: 'results' }, cup: { index: 0, rounds: [] } })
+      expect(raceSession.snapshot().result?.outcome).toBe('abandoned')
+      expect(cupStore.load().checkpoint).toEqual(checkpoint)
+      controller.dispatch({ type: 'next-cup-race' })
+      expect(controller.snapshot().cup?.index).toBe(0)
+      expect(scoreStore.record).not.toHaveBeenCalled()
+    } finally { controller.destroy() }
   })
 
   it('returns from finished results to the existing editor and silences the race', () => {

@@ -187,7 +187,7 @@ describe('DomUiHost', () => {
       update({ ...snapshot('race'), overlay: { type: 'pause' } })
       root.querySelector<HTMLButtonElement>('[data-action="resume-race"]')?.click()
       expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'confirm' })
-      root.querySelector<HTMLButtonElement>('[data-action="quit-race"]')?.click()
+      root.querySelector<HTMLButtonElement>('[data-action="abandon-race"]')?.click()
       expect(feedback).toHaveBeenLastCalledWith({ type: 'ui', emphasis: 'danger' })
 
       const conflictingLegacyButton = document.createElement('button')
