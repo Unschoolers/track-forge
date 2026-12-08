@@ -48,6 +48,6 @@ async function listPrivateTracks(request: HttpRequest, metadata: ReturnType<type
 
 export const trackBackupHandler = trackHandler('backup')
 for (const action of ['backup', 'library', 'validate'] as const) {
-  app.http('trackForgeTrack' + action, { methods: action === 'backup' ? ['GET', 'POST', 'OPTIONS'] : ['GET', 'OPTIONS'], authLevel: 'anonymous',
-    route: 'trackforge/tracks/' + action, handler: trackHandler(action) })
+  app.http(`trackForgeTrack${action}`, { methods: action === 'backup' ? ['GET', 'POST', 'OPTIONS'] : ['GET', 'OPTIONS'], authLevel: 'anonymous',
+    route: `trackforge/tracks/${action}`, handler: trackHandler(action) })
 }

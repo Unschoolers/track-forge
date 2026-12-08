@@ -25,10 +25,10 @@ type Challenge = Owned & { kind: 'track-challenge'; owner: string; sourceId: str
 type ChallengeProjection = Pick<Challenge, 'id' | 'sourceId' | 'createdAt' | 'expiresAt' | 'event'>
 
 function messageId(sourceId: string, createdAt: number): string {
-  return String(createdAt).padStart(13, '0') + ':' + digest(JSON.stringify(['track-challenge', sourceId]))
+  return `${String(createdAt).padStart(13, '0')}:${digest(JSON.stringify(['track-challenge', sourceId]))}`
 }
 
-const storageId = (id: string) => 'challenge:' + id
+const storageId = (id: string) => `challenge:${id}`
 
 async function read<T extends ItemDefinition>(config: ApiConfig, userId: string, id: string): Promise<T | undefined> {
   try { return (await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).read<T>())).resource }
@@ -50,7 +50,7 @@ function validateQuota(quota: Quota, userId: string, day: number): void {
  * A failed second (recipient) transaction may consume a sender slot, but never sends twice. */
 async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, direction: 'send' | 'receive', now: number): Promise<T> {
   const day = Math.floor(now / DAY)
-  const quotaId = 'challenge-quota:' + direction
+  const quotaId = `challenge-quota:${direction}`
   const container = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 4; attempt++) {
     const prior = await read<T>(config, document.userId, document.id)
@@ -122,7 +122,7 @@ async function deliverTrackChallenge(config: ApiConfig, sender: string, recipien
   await checkDelivery(config, sender, recipient)
   const prepared = await prepareTrackChallenge(sender, senderName, content)
   const sourceId = digest(JSON.stringify([sender, recipient, prepared.event.revision, Math.floor(now / DAY)]))
-  const receipt = await commitWithQuota<Receipt>(config, { id: 'challenge-sent:' + sourceId, userId: sender,
+  const receipt = await commitWithQuota<Receipt>(config, { id: `challenge-sent:${sourceId}`, userId: sender,
     kind: 'track-challenge-sent', createdAt: now, ttl: QUOTA_TTL }, 'send', now)
   const createdAt = receipt.createdAt
   if (!Number.isSafeInteger(createdAt) || createdAt > now || Math.floor(createdAt / DAY) !== Math.floor(now / DAY))

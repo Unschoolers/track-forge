@@ -8,7 +8,7 @@ import { decodeWeeklyRewardSubmission, type WeeklyRewardSubmission } from '@/dom
 export class CloudRewardQueue {
   private active: { owner: string; epoch: number | undefined; promise: Promise<number> } | undefined
   constructor(private readonly storage: KeyValueStore) {}
-  private key(owner: string) { return 'trackforge-reward-outbox-v1:' + owner }
+  private key(owner: string) { return `trackforge-reward-outbox-v1:${owner}` }
   private read(owner: string): { pending: WeeklyRewardSubmission[]; accepted: number[] } {
     const raw = this.storage.get(this.key(owner))
     if (!raw) return { pending: [], accepted: [] }

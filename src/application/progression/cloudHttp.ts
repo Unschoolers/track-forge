@@ -6,7 +6,7 @@ export class CloudHttpError extends Error {
     readonly retryAt: number | null = null, options?: ErrorOptions) {
     super(category === 'network' ? 'Cloud network error.' : category === 'timeout' ? 'Cloud request timed out.' :
       category === 'cancelled' ? 'Cloud request cancelled.' : category === 'invalid-payload' ? 'Invalid cloud response.' :
-      'Cloud request failed (HTTP ' + status + ').', options)
+      `Cloud request failed (HTTP ${status}).`, options)
   }
 }
 export interface CloudHttpDiagnostic {
@@ -142,7 +142,7 @@ export class CloudHttpTransport {
         const result = await withCloudDeadline(parents, this.timeoutMs, async signal => {
           let response: Response
           try {
-            response = await this.fetcher.call(globalThis, this.baseUrl.replace(/\/$/, '') + '/trackforge/' + path, {
+            response = await this.fetcher.call(globalThis, `${this.baseUrl.replace(/\/$/, '')}/trackforge/${path}`, {
               ...init, signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
             })
           } catch (error) {

@@ -16,7 +16,7 @@ interface AutomaticCloudSyncDependencies {
 /** A deliberate lifecycle pause, not a failed synchronization. */
 export class AutomaticSyncPause extends Error {
   constructor(readonly causeKind: 'background' | 'offline' | 'navigation' | 'account') {
-    super('Automatic synchronization paused: ' + causeKind)
+    super(`Automatic synchronization paused: ${causeKind}`)
   }
 }
 

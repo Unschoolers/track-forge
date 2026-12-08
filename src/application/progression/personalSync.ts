@@ -98,7 +98,7 @@ export class PersonalSync {
   private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
-    const key = 'trackforge-personal-sync-manifest-v1:' + owner
+    const key = `trackforge-personal-sync-manifest-v1:${owner}`
     const manifest = decodeManifest(this.storage.get(key))
     const seen = new Set(manifest.seen)
     const baseline = readHashes(manifest.tracks)
@@ -264,7 +264,7 @@ export class PersonalSync {
       const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
       const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
       check()
-      emit(0, 'Checking ' + label)
+      emit(0, `Checking ${label}`)
       const latest = await listLatest(kind)
       reconcilePending(kind, latest)
       const conflicted = new Set<string>()
@@ -272,19 +272,19 @@ export class PersonalSync {
       if (recoverMissing) continue // Explicit recovery never pushes local data.
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()
-      emit(1, 'Synchronized ' + label)
+      emit(1, `Synchronized ${label}`)
     }
     const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
-      (conflicts ? ' ' + conflicts + ' track conflict(s); local and cloud edits retained separately; manual resolution required.' : '')
+      (conflicts ? ` ${conflicts} track conflict(s); local and cloud edits retained separately; manual resolution required.` : '')
     if (Object.keys(oversized).length) {
       const failed = (['track', 'score', 'ghost'] as const)
         .filter(kind => oversized[kind])
-        .map(kind => (oversized[kind] ?? 0) + ' ' + kind + ' item(s)')
+        .map(kind => `${oversized[kind] ?? 0} ${kind} item(s)`)
         .join(', ')
       throw new Error('Cloud sync partially completed: ' + summary + ' HTTP 413 prevented uploading ' + failed +
         '. Your local data is intact.')
     }
-    return 'Cloud sync: ' + summary
+    return `Cloud sync: ${summary}`
   }
 }
 

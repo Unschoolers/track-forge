@@ -6,7 +6,7 @@ import { periodIds, type QuestEvent } from '@/domain/progression/quests'
 export class CloudActivityQueue {
   private active: { owner: string; epoch: number | undefined; promise: Promise<number> } | undefined
   constructor(private readonly storage: KeyValueStore, private readonly createId: () => string = () => crypto.randomUUID()) {}
-  private key(userId: string) { return 'trackforge-cloud-activity-v2:' + userId }
+  private key(userId: string) { return `trackforge-cloud-activity-v2:${userId}` }
   private read(userId: string): CasualActivity[] {
     const raw = this.storage.get(this.key(userId))
     if (!raw) return []

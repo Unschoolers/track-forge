@@ -66,7 +66,7 @@ export class CloudQuestFlow {
       }
       return false
     }
-    if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
+    if (transaction.type !== 'quest-reward' || transaction.sourceId !== `quest:${claim.period}:${claim.periodId}:${claim.reward}`) {
       throw new Error('Claim returned an unexpected ledger receipt.')
     }
     for (const color of PAINT_IDS) {

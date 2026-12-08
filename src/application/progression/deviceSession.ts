@@ -9,7 +9,7 @@ export interface DeviceSessionStorage {
 }
 export class SessionUnavailable extends Error {
   constructor(readonly status: number | null, readonly retryAfter: string | null = null, options?: ErrorOptions) {
-    super('Device session temporarily unavailable (' + (status === null ? 'network error' : 'HTTP ' + status) + ').', options)
+    super('Device session temporarily unavailable (' + (status === null ? 'network error' : `HTTP ${status}`) + ').', options)
   }
 }
 export class SessionRejected extends Error {
@@ -126,7 +126,7 @@ export class DeviceSessionClient {
   private async authRequest(route: string, init: RequestInit): Promise<Response> {
     try {
       return await withCloudDeadline([], 12_000, async signal => {
-        const response = await this.fetcher.call(globalThis, this.baseUrl + '/trackforge/' + route, {
+        const response = await this.fetcher.call(globalThis, `${this.baseUrl}/trackforge/${route}`, {
           ...init, credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
         })
         // Keep the deadline active until the response body is consumed.
@@ -140,14 +140,14 @@ export class DeviceSessionClient {
     } catch (error) { throw new SessionUnavailable(null, null, { cause: error }) }
   }
   private post(route: string, body: object, google?: string): Promise<Response> {
-    return this.authRequest('auth/' + route, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...(google ? { Authorization: 'Bearer ' + google } : {}) },
+    return this.authRequest(`auth/${route}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(google ? { Authorization: `Bearer ${google}` } : {}) },
       body: JSON.stringify(body),
     })
   }
   private async legacyCapability(google: string, expected?: string): Promise<boolean> {
     // An old backend can be used only after authenticated discovery.
-    const response = await this.authRequest('session', { method: 'GET', headers: { Authorization: 'Bearer ' + google } })
+    const response = await this.authRequest('session', { method: 'GET', headers: { Authorization: `Bearer ${google}` } })
     if (!response.ok) return false
     const value: unknown = await response.json().catch(() => undefined)
     return object(value) && value.authOnly === true && value.progress === null &&
@@ -197,8 +197,8 @@ export class DeviceSessionClient {
     this.access = undefined
     return this.observe('refresh', async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const pending = stored.pending ?? { nextRefreshToken: 'tf1r.' + id + '.' + randomSecret(),
-          nextAccessToken: 'tf1a.' + id + '.' + randomSecret() }
+        const pending = stored.pending ?? { nextRefreshToken: `tf1r.${id}.${randomSecret()}`,
+          nextAccessToken: `tf1a.${id}.${randomSecret()}` }
         await this.write(JSON.stringify({ ...stored, pending }))
         const response = await this.post('refresh', { refreshToken: stored.refreshToken, ...pending })
         this.assertResponse(response)
@@ -229,7 +229,7 @@ export class DeviceSessionClient {
   private canRetryDeniedRequest(input: string, init: RequestInit | undefined): boolean {
     const method = (init?.method ?? 'GET').toUpperCase()
     if (method === 'GET') return true
-    const route = input.slice((this.baseUrl + '/trackforge/').length).split('?')[0]
+    const route = input.slice((`${this.baseUrl}/trackforge/`).length).split('?')[0]
     // A received 401 is definitive denial for these authenticated-before-write handlers.
     return method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync', 'cup-leaderboard', 'rewards', 'rewards/reconcile'].includes(route ?? '')
   }
@@ -238,11 +238,11 @@ export class DeviceSessionClient {
     const headers = new Headers(init?.headers)
     const presented = /^Bearer (.+)$/.exec(headers.get('Authorization') ?? '')?.[1]
     if (!presented || !family(presented)) return this.fetcher.call(globalThis, input, init)
-    if (typeof input !== 'string' || !input.startsWith(this.baseUrl + '/trackforge/')) throw new Error('Invalid device session destination.')
+    if (typeof input !== 'string' || !input.startsWith(`${this.baseUrl}/trackforge/`)) throw new Error('Invalid device session destination.')
     const send = (token: string) => {
       init?.signal?.throwIfAborted()
       const fresh = new Headers(headers)
-      fresh.set('Authorization', 'Bearer ' + token)
+      fresh.set('Authorization', `Bearer ${token}`)
       return this.fetcher.call(globalThis, input, { ...init, headers: fresh, redirect: 'error' })
     }
     try {

@@ -32,7 +32,7 @@ export function activityReceipt(userId: string, activity: VerifiedActivity, now:
     }
     canonical = ['race', [...new Set(event.activities)].sort()]
   } else throw new Error('Invalid verified activity kind.')
-  return { id: 'activity:' + createHash('sha256').update(activity.id).digest('hex'), userId,
+  return { id: `activity:${createHash('sha256').update(activity.id).digest('hex')}`, userId,
     kind: 'activity-receipt', occurredAt: activity.occurredAt,
     fingerprint: createHash('sha256').update(JSON.stringify([activity.occurredAt, canonical])).digest('hex') }
 }
