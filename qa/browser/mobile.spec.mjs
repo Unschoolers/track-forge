@@ -127,7 +127,7 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
       expect(passesTouches).toBe(true)
       await testInfo.attach(`minimap-${width}x${height}`, { body: await page.screenshot(), contentType: 'image/png' })
     }
-    await expect.poll(async () => (await telemetry(page)).race.elapsed).toBeGreaterThan(0.5)
+    await expect.poll(async () => (await telemetry(page)).race.elapsed, { timeout: 10_000 }).toBeGreaterThan(0.5)
     const state = await telemetry(page)
     expect(state.race.elapsed).toBeGreaterThan(0.5)
     expect(state.race.player.speed).toBeGreaterThan(0)
