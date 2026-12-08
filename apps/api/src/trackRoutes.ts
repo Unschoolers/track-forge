@@ -25,19 +25,15 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
       return response(200, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
     }
     const store = new TrackBackups(metadata)
-    if (action === 'validate') {
-      if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
-      const content = await store.restore(userId, request.query.get('trackId') ?? '', request.query.get('revision') ?? '')
-      return response(200, await validatePublication(content), origin)
-    }
-    if (request.method === 'POST') {
+    if (action === 'backup' && request.method === 'POST') {
       if (Number(request.headers.get('content-length')) > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
       const content = await request.text()
       return response(200, await store.save(userId, content, Date.now()), origin)
     }
     if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
     const content = await store.restore(userId, request.query.get('trackId') ?? '', request.query.get('revision') ?? '')
-    return { ...response(200, undefined, origin), body: content }
+    return action === 'validate' ? response(200, await validatePublication(content), origin)
+      : { ...response(200, undefined, origin), body: content }
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
     context.error('Track backup failed', error instanceof Error ? error.name : 'Unknown error')

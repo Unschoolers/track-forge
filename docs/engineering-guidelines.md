@@ -14,25 +14,18 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 ## TypeScript and module boundaries
 
-The **Code quality** CI workflow adds three production-source checks over `src` (including `src/ui/admin`), `apps/api/src`, `apps/api/validation` and `apps/admin`: Dependency Cruiser rejects all detected circular dependencies (including type-only edges) and outward domain/application imports, SonarJS rejects cognitive complexity above 15, and jscpd rejects duplicated-line percentages at or above 3% (minimum 50 tokens and 5 lines per clone). Third-party vendor code, build outputs and test/spec sources are excluded from these production metrics; declarations are excluded from cognitive complexity and duplication. Keep the existing architecture regression tests. No inline suppression or duplication-ignore markers should be used to hide authored code.
+- The independent **Code quality** CI workflow adds SonarJS cognitive complexity at most 15 and jscpd duplication strictly below 3% (minimum 50 tokens and 5 lines per clone) over production sources in `src`, `apps/api/src`, `apps/api/validation` and `apps/admin`. Third-party vendor code, build outputs, tests/specs and declarations are excluded from these metrics. The existing Dependency graph workflow remains the sole architecture gate; do not duplicate its configuration. No inline suppressions or duplication-ignore markers hide authored code.
+- Reproduce these metrics with `npm ci`, `npm install --prefix qa/code-quality --package-lock=false`, `node qa/code-quality/cognitive.mjs`, `qa/code-quality/node_modules/.bin/jscpd --config qa/code-quality/duplication.json --output qa/results/code-quality/duplication src apps/api/src apps/api/validation apps/admin`, and `node qa/code-quality/verify-duplication.mjs`. The isolated toolchain retains TypeScript 6 for tooling compatibility without changing production TypeScript 7.
 
-Run the same checks from the repository root after `npm ci` and `npm install --prefix qa/code-quality --package-lock=false`:
-
-```sh
-qa/code-quality/node_modules/.bin/depcruise --config qa/code-quality/dependencies.mjs --output-type err src apps/api/src apps/api/validation apps/admin
-node qa/code-quality/cognitive.mjs
-qa/code-quality/node_modules/.bin/jscpd --config qa/code-quality/duplication.json --output qa/results/code-quality/duplication src apps/api/src apps/api/validation apps/admin
-node qa/code-quality/verify-duplication.mjs
-```
-
-The isolated analysis toolchain pins TypeScript 6 for tools requiring its classic JS API; the production TypeScript 7 compiler and runtime dependencies remain unchanged.
+- Maximum file length is 1,000 physical lines per authored non-test JavaScript or TypeScript source file, including comments and blank lines. Test/spec files, test directories and vendored Liquid Glass code are exempt from the file-length rule only; existing complexity checks and test execution remain mandatory. ESLint's `max-lines` rule is enforced by `npm run verify:complexity` in the same frontend and backend gates. Split oversized files by cohesive responsibility; do not compress formatting or suppress the rule to pass CI.
 
 - Maximum cyclomatic complexity is 30 per JavaScript or TypeScript function (ESLint classic scoring). `npm run verify:complexity` checks the repository; Frontend CI and `npm run verify` enforce the same limit. Backend CI also runs `npm run verify:complexity -- --api` before packaging, covering API code, shared domain code and shared application sources used by the backend. Fix violations at their behavioral owner without weakening tests or suppressing the rule.
 
 - Respect strict `tsconfig.json`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noUnusedLocals`, and typed imports. Avoid `any`, non-null assertions, and `as` on untrusted input.
 - Prefer readonly domain data, small discriminated unions and exhaustive switches. Name types by business meaning (`RaceOutcome`, `TrackValidationResult`) rather than transport details.
 - Keep the source of each invariant singular: `domain/config.ts` / `vehiclePhysicsConfig.ts` for tuning, `trackCodec.ts` for format normalization, `raceWire.ts` for packet layout, `styles/tokens.css` for reusable color/style tokens.
-- Avoid circular imports and imports from UI/Phaser/infrastructure into domain. Existing exceptions are **refactor candidates**, not precedent.
+- Circular dependencies are forbidden in production JavaScript/TypeScript, including type-only cycles. The independent **Dependency graph** CI workflow runs Dependency Cruiser over `src`, `apps/api/src`, `apps/api/validation` and `apps/admin`, excluding test/spec and third-party vendor code. Keep shared contracts at their lowest appropriate owner; re-exporting a contract for compatibility is fine, but do not import it back through the dependent facade. To reproduce from the repository root: `npm ci`, `npm install --prefix qa/dependency-graph --package-lock=false`, then `qa/dependency-graph/node_modules/.bin/depcruise --config qa/dependency-graph/config.mjs --output-type err src apps/api/src apps/api/validation apps/admin`.
+- Architecture boundaries are enforced by the same dependency graph gate: domain may import only domain code within the application, and application may import only application or domain code. Neither layer may import API or host adapters (including Phaser and Capacitor); domain may not import Node built-ins. Keep the existing architecture regression test and the graph scanner's positive/negative rule fixtures. Shared contracts belong at their lowest independent owner, not in a renderer or infrastructure facade.
 - Separate calculations from side effects. Derive state first; dispatch/save/play sound as deliberate outer operations.
 - Keep public functions small enough to reveal their contract; use helper extraction when it improves cohesion or isolates edge cases, not to conceal complexity.
 

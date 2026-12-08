@@ -35,6 +35,20 @@ function entry(row: CupRecord, id: string, hidden: boolean, avatar?: CupBoardEnt
     ...(!hidden && avatar ? { avatar } : {}),
     ...(!mine && !hidden && row._etag ? { moderation: { entryId: row.id, revision: cupRevision(row) } } : {}) }
 }
+function readCupCategory(query: HttpRequest['query'], now: number) {
+  const board = query.get('board')
+  const difficulty = query.get('difficulty')
+  if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
+  if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(400, 'Weekly World Cup has no difficulty categories.')
+  const currentWeek = weeklyCupId(now)
+  const rawWeek = query.get('week')
+  const week = rawWeek === null ? undefined : Number(rawWeek)
+  if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
+    throw new HttpError(400, 'Invalid Cup week.')
+  const requiredCar = board === SOLO_WEEKLY_BOARD && week !== undefined ? weeklyCup(week).car : undefined
+  return { board, difficulty, currentWeek, week, requiredCar }
+}
+
 export async function cupLeaderboardHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -44,17 +58,8 @@ export async function cupLeaderboardHandler(request: HttpRequest, context: Invoc
     if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const config = getConfig()
     const userId = await gameUser(request, config.googleClientId)
-    const board = request.query.get('board')
-    const difficulty = request.query.get('difficulty')
-    if (!isCupBoard(board) || !isCupDifficulty(difficulty)) throw new HttpError(400, 'Invalid Cup category.')
-    if (board === SOLO_WEEKLY_BOARD && difficulty !== SOLO_CUP_DIFFICULTY) throw new HttpError(400, 'Weekly World Cup has no difficulty categories.')
     const now = Date.now()
-    const currentWeek = weeklyCupId(now)
-    const rawWeek = request.query.get('week')
-    const week = rawWeek === null ? undefined : Number(rawWeek)
-    if (isWeeklyCupBoard(board) ? (!isWeeklyCupId(week) || week > currentWeek || String(week) !== rawWeek) : rawWeek !== null)
-      throw new HttpError(400, 'Invalid Cup week.')
-    const requiredCar = board === SOLO_WEEKLY_BOARD && week !== undefined ? weeklyCup(week).car : undefined
+    const { board, difficulty, currentWeek, week, requiredCar } = readCupCategory(request.query, now)
     const eligible = <T extends { car: CupSubmission['car'] }>(row: T | null): row is T => row !== null && (requiredCar === undefined || row.car === requiredCar)
     const eligibilityClause = requiredCar === undefined ? '' : ' AND c.car = @car'
     const eligibilityParameters = requiredCar === undefined ? [] : [{ name: '@car', value: requiredCar }]

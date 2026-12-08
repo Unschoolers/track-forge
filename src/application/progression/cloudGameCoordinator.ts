@@ -192,22 +192,26 @@ export class CloudGameCoordinator {
     history: CloudAccountSyncHistory | undefined,
     queues: ReturnType<CloudGameCoordinator['pendingCloudQueueCounts']>,
   ): CloudSyncInfo {
+    const { lastAttempt, lastSuccess, lastError, lastResult, phase, errorPhase, phaseDurationsMs, lastPause } = history ?? {
+      lastAttempt: null, lastSuccess: null, lastError: null, lastResult: null,
+      phase: null, errorPhase: null, phaseDurationsMs: {}, lastPause: null,
+    }
     return {
       enabled: this.dependencies.personalSync?.enabled() ?? false,
       busy: this.cloudBusy,
-      lastAttempt: history?.lastAttempt ?? null,
-      lastSuccess: history?.lastSuccess ?? null,
-      lastError: queues.queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
-      lastResult: history?.lastResult ?? null,
+      lastAttempt,
+      lastSuccess,
+      lastError: queues.queueError ?? lastError ?? (owner ? this.cloudError : null),
+      lastResult,
       pendingActivities: queues.pendingActivities,
       pendingRewards: queues.pendingRewards,
       rewardIntegrity: this.accountSync.rewardIntegrityFor(owner),
       startupFollowupPending: this.automatic.pendingFor(owner),
       nextRetryAt: this.automatic.retryAtFor(owner),
-      phase: history?.phase ?? null,
-      errorPhase: history?.errorPhase ?? null,
-      phaseDurationsMs: history?.phaseDurationsMs ?? {},
-      lastPause: history?.lastPause ?? null,
+      phase,
+      errorPhase,
+      phaseDurationsMs,
+      lastPause: lastPause ?? null,
     }
   }
 

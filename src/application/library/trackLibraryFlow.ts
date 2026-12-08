@@ -140,27 +140,9 @@ export class TrackLibraryFlow {
           notice: null,
         })
         break
-      case 'toggle-track-favorite': {
-        if (this.state.overlay.type !== 'track-library') break
-        const track = this.library.select(command.id) ??
-          OFFICIAL_COURSES.find(({ track: candidate }) => candidate.id === command.id)?.track
-        if (!track) break
-        const previous = this.state.preferences.favoriteTrackIds ?? []
-        const favoriteTrackIds = previous.includes(track.id)
-          ? previous.filter((id) => id !== track.id)
-          : [...previous, track.id]
-        if (favoriteTrackIds.length > 256) {
-          this.dependencies.update({ ...this.state, notice: 'You can favorite up to 256 tracks.' })
-          break
-        }
-        const preferences = { ...this.state.preferences, favoriteTrackIds }
-        if (!this.dependencies.preferencesStore.save(preferences)) {
-          this.dependencies.update({ ...this.state, notice: 'Could not save track favorites on this device.' })
-          break
-        }
-        this.dependencies.update({ ...this.state, preferences, notice: null })
+      case 'toggle-track-favorite':
+        this.toggleFavorite(command.id)
         break
-      }
       case 'delete-track': {
         const returnTo = this.state.overlay
         if (returnTo.type !== 'track-library' ||
@@ -181,6 +163,28 @@ export class TrackLibraryFlow {
         return false
     }
     return true
+  }
+
+  private toggleFavorite(id: Extract<AppCommand, { type: 'toggle-track-favorite' }>['id']): void {
+    if (this.state.overlay.type !== 'track-library') return
+    const track = this.library.select(id) ??
+      OFFICIAL_COURSES.find(({ track: candidate }) => candidate.id === id)?.track
+    if (!track) return
+    const previous = this.state.preferences.favoriteTrackIds ?? []
+    const favoriteTrackIds = previous.includes(track.id)
+      ? previous.filter((id) => id !== track.id)
+      : [...previous, track.id]
+    if (favoriteTrackIds.length > 256) {
+      this.dependencies.update({ ...this.state, notice: 'You can favorite up to 256 tracks.' })
+      return
+    }
+    const preferences = { ...this.state.preferences, favoriteTrackIds }
+    if (!this.dependencies.preferencesStore.save(preferences)) {
+      this.dependencies.update({ ...this.state, notice: 'Could not save track favorites on this device.' })
+      return
+    }
+    this.dependencies.update({ ...this.state, preferences, notice: null })
+
   }
 
   dispatchLibraryMutation(command: AppCommand): boolean {

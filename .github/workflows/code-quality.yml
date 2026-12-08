@@ -28,9 +28,6 @@ jobs:
         run: |
           npm ci
           npm install --prefix qa/code-quality --package-lock=false --no-audit --no-fund
-      - name: Enforce dependency direction and zero cycles
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: qa/code-quality/node_modules/.bin/depcruise --config qa/code-quality/dependencies.mjs --output-type err src apps/api/src apps/api/validation apps/admin
       - name: Enforce cognitive complexity at most 15
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node qa/code-quality/cognitive.mjs

@@ -203,6 +203,25 @@ function advanceTickCheckpointProgressAndRoadRecovery(
   return { vehicles: progressed, missedCheckpoint }
 }
 
+function routeSampleDistance(index: number, reference: number, count: number): number {
+  const delta = Math.abs(index - reference)
+  return Math.min(delta, count - delta)
+}
+
+function recoveryArmTransition(state: RaceState, vehicle: RaceVehicle, context: ReturnType<typeof raceVehicleContext>) {
+  const count = state.path.points.length
+  const unrelatedArm = Boolean(vehicle.player && state.path.closed &&
+    routeSampleDistance(vehicle.pathIndex, context.nearest.index, count) > PLAYER_ROUTE_WINDOW)
+  const travelledOnNewArm = vehicle.recoveryReacquiredIndex !== undefined && context.onRoad &&
+    routeSampleDistance(context.nearest.index, vehicle.recoveryReacquiredIndex, count) > PLAYER_ROUTE_WINDOW
+  return {
+    unrelatedArm,
+    progressIndex: unrelatedArm ? vehicle.pathIndex : context.nearest.index,
+    recoveryAnchorIndex: travelledOnNewArm ? undefined : vehicle.recoveryAnchorIndex ?? (unrelatedArm ? vehicle.pathIndex : undefined),
+    recoveryReacquiredIndex: travelledOnNewArm ? undefined : vehicle.recoveryReacquiredIndex ?? (unrelatedArm ? context.nearest.index : undefined),
+  }
+}
+
 function prepareRoadProgressFrame(
   state: RaceState, vehicle: RaceVehicle, elapsed: number,
   controls: RaceTickInput['controls'] | undefined, playerInput: DriverInput, dt: number,
@@ -221,21 +240,11 @@ function prepareRoadProgressFrame(
     structureRunId: context.structureRunId,
     stuckDuration,
   }
-  const indexDelta = Math.abs(vehicle.pathIndex - context.nearest.index)
-  const unrelatedArm = Boolean(vehicle.player && state.path.closed &&
-    Math.min(indexDelta, state.path.points.length - indexDelta) > PLAYER_ROUTE_WINDOW)
-  const reacquiredDistance = vehicle.recoveryReacquiredIndex === undefined
-    ? 0 : Math.abs(context.nearest.index - vehicle.recoveryReacquiredIndex)
-  const travelledOnNewArm = vehicle.recoveryReacquiredIndex !== undefined && context.onRoad &&
-    Math.min(reacquiredDistance, state.path.points.length - reacquiredDistance) > PLAYER_ROUTE_WINDOW
   let previousOnRoad: boolean | undefined
   const wasOnRoad = () => previousOnRoad ??= previous ? raceVehicleContext(state, previous).onRoad : false
   return {
     context, previous, prepared,
-    progressIndex: unrelatedArm ? vehicle.pathIndex : context.nearest.index,
-    unrelatedArm,
-    recoveryAnchorIndex: travelledOnNewArm ? undefined : vehicle.recoveryAnchorIndex ?? (unrelatedArm ? vehicle.pathIndex : undefined),
-    recoveryReacquiredIndex: travelledOnNewArm ? undefined : vehicle.recoveryReacquiredIndex ?? (unrelatedArm ? context.nearest.index : undefined),
+    ...recoveryArmTransition(state, vehicle, context),
     usesCheckpoints: prepared.player && Boolean(state.recoveryCheckpoints?.length), wasOnRoad,
   }
 }

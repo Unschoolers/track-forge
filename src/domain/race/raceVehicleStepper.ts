@@ -18,6 +18,15 @@ export function raceVehicleContext(race: RaceState, vehicle: RaceVehicle, previo
   return getVehicleStepContext(race.path, vehicle, previous, radius)
 }
 
+function boostSpeedCeiling(rules: NonNullable<RaceState['driftBoostRules']>, snapshot: ReturnType<typeof advanceDriftBoost>['snapshot']): number {
+  switch (snapshot.phase) {
+    case 'active': return rules.speedCeilingMultiplier
+    case 'returning': return 1 + (rules.speedCeilingMultiplier - 1) *
+      snapshot.remainingTicks / Math.max(1, Math.ceil(rules.returnSeconds * 60))
+    default: return 1
+  }
+}
+
 export function advanceVehicle(
   vehicle: RaceVehicle,
   race: RaceState,
@@ -30,8 +39,9 @@ export function advanceVehicle(
   const previousContext = raceVehicleContext(race, vehicle)
   let moved: RaceVehicle
   if (input) {
-    const boost = race.driftBoostRules
-      ? advanceDriftBoost(vehicle.driftBoost, race.driftBoostRules, {
+    const rules = race.driftBoostRules
+    const boost = rules
+      ? advanceDriftBoost(vehicle.driftBoost, rules, {
           angle: vehicle.angle,
           vx: vehicle.vx,
           vy: vehicle.vy,
@@ -49,17 +59,12 @@ export function advanceVehicle(
       deltaSeconds,
       undefined,
       undefined,
-      boost && race.driftBoostRules
+      boost && rules
         ? {
-            rules: race.driftBoostRules,
+            rules,
             activated: boost.activated,
             active: boost.snapshot.phase === 'active',
-            speedCeilingMultiplier: boost.snapshot.phase === 'active'
-              ? race.driftBoostRules.speedCeilingMultiplier
-              : boost.snapshot.phase === 'returning'
-                ? 1 + (race.driftBoostRules.speedCeilingMultiplier - 1) *
-                  boost.snapshot.remainingTicks / Math.max(1, Math.ceil(race.driftBoostRules.returnSeconds * 60))
-                : 1,
+            speedCeilingMultiplier: boostSpeedCeiling(rules, boost.snapshot),
           }
         : undefined,
       vehicle.player ? race.playerPhysics : undefined,

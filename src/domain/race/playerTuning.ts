@@ -1,7 +1,7 @@
 import type { CarId } from '@/domain/model'
 import { CAR_PHYSICS_SPECS, VEHICLE_TERRAIN_PHYSICS_SPECS } from '@/domain/race/vehiclePhysicsConfig'
 import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
-import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_FACTORY_POINTS, PLAYER_STAT_BUDGET, PLAYER_ATTRIBUTES, PLAYER_STAT_MIN, PLAYER_STAT_MAX,
+import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_FACTORY_POINTS, LEGACY_PLAYER_STAT_BUDGET, PLAYER_STAT_BUDGET, PLAYER_ATTRIBUTES, PLAYER_STAT_MIN, PLAYER_STAT_MAX,
   type PlayerStatAllocation, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
 export const PLAYER_TUNING_REVISION = 'garage-v3'
@@ -22,9 +22,10 @@ export function createPlayerTuning(value: unknown): PlayerTuning {
   if (!value || typeof value !== 'object') throw new TypeError('Invalid player tuning')
   const record = value as Record<string, unknown>
   if (record.revision !== PLAYER_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION && record.revision !== PREVIOUS_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
-  const allocation = createPlayerStatAllocation(record.allocation)
+  const budget = record.revision === PLAYER_TUNING_REVISION ? PLAYER_STAT_BUDGET : LEGACY_PLAYER_STAT_BUDGET
+  const allocation = createPlayerStatAllocation(record.allocation, budget)
   if (record.revision !== PLAYER_TUNING_REVISION &&
-      PLAYER_ATTRIBUTES.reduce((sum, key) => sum + allocation[key], 0) !== PLAYER_STAT_BUDGET) {
+      PLAYER_ATTRIBUTES.reduce((sum, key) => sum + allocation[key], 0) !== LEGACY_PLAYER_STAT_BUDGET) {
     throw new RangeError('Legacy tuning requires a complete allocation')
   }
   return Object.freeze({ revision: record.revision, allocation })

@@ -4,7 +4,7 @@ import { rankVehicles } from '@/domain/race/ranking'
 import type { RaceOutcome, RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceCategory, sameCategory } from '@/application/race/raceRecords'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
-import type { RaceResult, RaceSetup, RaceSplit, RaceStanding } from '@/application/race/raceSession'
+import type { RaceResult, RaceSetup, RaceSplit, RaceStanding } from '@/application/race/raceSessionTypes'
 
 export interface RaceResultInput {
   readonly state: RaceState

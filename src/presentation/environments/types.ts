@@ -1,3 +1,9 @@
+export interface ShorelineBand {
+  readonly width: number
+  readonly color: number
+  readonly alpha: number
+}
+
 /** Colors used to present an environment in the editor, race, and flyover. */
 export interface EnvironmentPalette {
   readonly editorGround: string
@@ -7,7 +13,7 @@ export interface EnvironmentPalette {
   readonly hillPlateau: number
   readonly flyoverHill: string
   readonly shorelineLand: number
-  readonly shorelineBands?: readonly import('./shorelineMaterials').ShorelineBand[]
+  readonly shorelineBands?: readonly ShorelineBand[]
   /** Optional themed water/juice colors, separate from water physics. */
   readonly waterFill?: number
   readonly waterRipple?: number

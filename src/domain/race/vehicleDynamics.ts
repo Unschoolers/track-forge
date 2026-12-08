@@ -81,6 +81,12 @@ function softLimit(value: number, limit: number): number {
   return Math.tanh(value / limit) * limit
 }
 
+function resolveBrakeCornerResponse(parameters: VehicleDynamicsParameters, pressure: number, steering: number, longitudinal: number): number {
+  if (!parameters.brakeCornerResponse || !(pressure > 0) || steering === 0) return 1
+  return 1 + (brakeCornerResponseAtSpeed(parameters.brakeCornerResponse, Math.abs(longitudinal)) - 1) *
+    pressure * Math.abs(steering)
+}
+
 /**
  * Integrates a dynamic bicycle model in body-local coordinates.
  *
@@ -253,10 +259,7 @@ export function stepVehicleDynamics(
     clamp(tuning.steering.lowSpeedResponseGain, 0, 1) * (1 - linearTireResponse))
   // Blend the calibrated arcade tire response continuously with brake pressure
   // and steering; neither coasting nor straight-line braking is affected.
-  const cornerResponse = parameters.brakeCornerResponse && pressure > 0 && steeringInput !== 0
-    ? 1 + (brakeCornerResponseAtSpeed(parameters.brakeCornerResponse, Math.abs(longitudinal)) - 1) *
-      pressure * Math.abs(steeringInput)
-    : 1
+  const cornerResponse = resolveBrakeCornerResponse(parameters, pressure, steeringInput, longitudinal)
   const frontLateralAcceleration =
     softLimit(
       -frontSlip *

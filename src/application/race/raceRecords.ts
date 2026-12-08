@@ -2,7 +2,7 @@ import { OFFICIAL_CIRCUITS, OFFICIAL_TIME_TARGETS } from '@/domain/track/officia
 import { playerTuningLabel } from '@/domain/race/playerTuning'
 import type { ScoreCategory, ScoreEntry } from '@/application/ports/storage'
 import { normalizeRouteKind, type Track } from '@/domain/model'
-import type { RaceSetup } from '@/application/race/raceSession'
+import type { RaceSetup } from '@/application/race/raceSessionTypes'
 import { normalizeTrackEnvironmentId, sceneryKindBelongsToEnvironment } from '@/domain/track/trackEnvironment'
 
 /** Versioned, deterministic race-affecting content; metadata and authoring IDs are excluded. */

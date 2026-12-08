@@ -79,15 +79,17 @@ export class AppNavigation {
         break
       case 'open-inbox':
       case 'open-friends':
+      case 'open-app-exit': {
+        const destination = {
+          'open-inbox': 'inbox',
+          'open-friends': 'friends',
+          'open-app-exit': 'app-exit',
+        } as const
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-          this.dependencies.update({ ...this.state, overlay: { type: command.type === 'open-friends' ? 'friends' : 'inbox' }, notice: null })
+          this.dependencies.update({ ...this.state, overlay: { type: destination[command.type] }, notice: null })
         }
         break
-      case 'open-app-exit':
-              if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-                this.dependencies.update({ ...this.state, overlay: { type: 'app-exit' }, notice: null })
-              }
-              break
+      }
       case 'close-overlay':
               this.closeOverlay()
               break

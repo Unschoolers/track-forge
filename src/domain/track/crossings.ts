@@ -1,31 +1,14 @@
 import { ROAD_GEOMETRY, WORLD_ELEVATION } from '@/domain/config'
 import type {
-  SurfaceId,
   Vector2,
 } from '@/domain/model'
 import type {
   RoadPath,
   RoadPathPoint,
-} from '@/domain/track/pathBuilder'
+  TrackCrossing,
+} from './roadPathTypes'
 
-export interface TrackCrossing {
-  readonly key: string
-  readonly position: Vector2
-  readonly firstSegment: number
-  readonly secondSegment: number
-  readonly firstPathIndex: number
-  readonly secondPathIndex: number
-  readonly firstTangent: Vector2
-  readonly secondTangent: Vector2
-  readonly firstSurface: SurfaceId
-  readonly secondSurface: SurfaceId
-  readonly polygon: readonly [Vector2, Vector2, Vector2, Vector2]
-  readonly bridgeHalfLength: number
-  readonly upperSegment: number | null
-  readonly firstHeight: number
-  readonly secondHeight: number
-  readonly upperPathIndex: number | null
-}
+export type { TrackCrossing } from './roadPathTypes'
 
 interface Intersection {
   readonly position: Vector2
