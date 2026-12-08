@@ -237,12 +237,19 @@ function validAuthoredSceneryTransform(command: EditorCommand): boolean {
   }
 }
 
+function validAuthoredTreeSeason(command: EditorCommand): boolean {
+  switch (command.type) {
+    case 'set-tree-season': return isTreeSeason(command.season)
+    case 'add-tree': return command.tree.season === undefined || isTreeSeason(command.tree.season)
+    default: return true
+  }
+}
+
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
   if (!validAuthoredSceneryTransform(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery scale or rotation.' } }
   }
-  if ((command.type === 'set-tree-season' && !isTreeSeason(command.season)) ||
-      (command.type === 'add-tree' && command.tree.season !== undefined && !isTreeSeason(command.tree.season))) {
+  if (!validAuthoredTreeSeason(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
   }
   if (command.type === 'add-tree' || command.type === 'move-tree') {

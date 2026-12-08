@@ -477,6 +477,18 @@ async function backfillReplacement(container: Container, row: PublicTrackRow, va
   return replacement
 }
 
+async function replaceDiscoveryRow(container: Container, row: PublicTrackRow, replacement: PublicTrackRow, etag: string): Promise<boolean> {
+  try {
+    await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
+      accessCondition: { type: 'IfMatch', condition: etag },
+    }))
+    return true
+  } catch (error) {
+    if (isPreconditionFailedError(error) || isNotFoundError(error)) return false
+    throw error
+  }
+}
+
 export async function backfillPublicTrackDiscovery(container: Container, maxItems: number, apply: boolean, cursor?: string,
   validate: typeof validatePublication = validatePublication): Promise<{ readonly inspected: number; readonly updated: number; readonly skipped: number; readonly conflicts: number; readonly cursor?: string }> {
   if (!Number.isSafeInteger(maxItems) || maxItems < 1 || maxItems > 100) throw new Error('Discovery backfill page limit must be from 1 to 100.')
@@ -508,19 +520,13 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
       }
       if (!apply) { updated++; continue }
       const replacement = await backfillReplacement(container, row, validation)
-      try {
-        await withCosmosRetry(() => container.item(row.id, row.trackId).replace(replacement, {
-          accessCondition: { type: 'IfMatch', condition: etag },
-        }))
-        updated++
-      } catch (error) {
-        if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+      if (await replaceDiscoveryRow(container, row, replacement, etag)) updated++
+      else {
         skipped++
         conflicts++
       }
     }
-    if (page.continuationToken) cursor = page.continuationToken
-    else cursor = undefined
+    cursor = page.continuationToken || undefined
   }
   if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
   return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
