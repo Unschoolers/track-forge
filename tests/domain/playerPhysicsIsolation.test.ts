@@ -25,17 +25,22 @@ describe('player-only race physics', () => {
     const snapshot = requireFixture(tuned.playerPhysics)
     const player = requireFixture(stock.vehicles[0])
     const rival = requireFixture(stock.vehicles.find(vehicle => !vehicle.player && vehicle.car === car))
-    const baseline = advanceVehicle(player, stock, input, dt, random, undefined)
-    const upgraded = advanceVehicle(player, tuned, input, dt, random, undefined)
+    const baseline = advanceVehicle(player, stock, input, dt, { random })
+    const upgraded = advanceVehicle(player, tuned, input, dt, { random })
     expect(upgraded.speed).toBeGreaterThan(baseline.speed)
     // Use the same initial grid and random source to isolate configuration
     // from the legitimate downstream traffic effects of a faster player.
-    expect(advanceVehicle(rival, tuned, undefined, dt, random, undefined))
-      .toEqual(advanceVehicle(rival, stock, undefined, dt, random, undefined))
-    expect(advanceVehicle(rival, tuned, input, dt, random, undefined))
-      .toEqual(advanceVehicle(rival, stock, input, dt, random, undefined))
-    expect(() => stepVehicle(rival, input, raceVehicleContext(stock, rival), dt,
-      undefined, undefined, undefined, snapshot)).toThrow('Player physics cannot be applied to an AI vehicle')
+    expect(advanceVehicle(rival, tuned, undefined, dt, { random }))
+      .toEqual(advanceVehicle(rival, stock, undefined, dt, { random }))
+    expect(advanceVehicle(rival, tuned, input, dt, { random }))
+      .toEqual(advanceVehicle(rival, stock, input, dt, { random }))
+    expect(() => stepVehicle(
+      rival,
+      input,
+      raceVehicleContext(stock, rival),
+      dt,
+      { playerPhysics: snapshot },
+    )).toThrow('Player physics cannot be applied to an AI vehicle')
     chassis.accel = 1
     surface.grip = 0.01
     expect(snapshot.car.accel).toBe(CAR_PHYSICS_SPECS[car].accel * 1.1)

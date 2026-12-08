@@ -439,8 +439,7 @@ export function stepAiVehicle(
     { steering: steer, ...input },
     context,
     deltaSeconds,
-    speedLimit,
-    speedAssist,
+    { speedLimit, speedAssist },
   )
   return { ...stepped, ai }
 }

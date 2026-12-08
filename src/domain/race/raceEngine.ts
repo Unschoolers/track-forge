@@ -515,7 +515,7 @@ function moveRaceVehicles(
     if (vehicle.finishedAt !== null || held.has(vehicle.id)) return vehicle
     const directInput = controls && controlsForVehicle(controls, vehicle.id)
     const input = directInput ?? (vehicle.player ? playerInput : undefined)
-    return advanceVehicle(vehicle, state, input, dt, random, input ? undefined : rivalCatchUp(state, vehicle), observeAiDecision)
+    return advanceVehicle(vehicle, state, input, dt, { random, catchUp: input ? undefined : rivalCatchUp(state, vehicle), observeAiDecision })
   })
 }
 

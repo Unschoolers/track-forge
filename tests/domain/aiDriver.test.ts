@@ -89,8 +89,13 @@ describe('rival tendencies', () => {
     const defaults = structuredClone(CAR_DRIVING_PROFILES)
     const policies = structuredClone(CAR_PASSING_POLICIES)
     const step = (vehicle: RaceVehicle, overrides: Partial<Pick<RaceState, 'aiProfileOverrides' | 'aiPassingPolicyOverrides'>> = {}) =>
-      advanceVehicle(vehicle, { ...race, ...overrides, vehicles: [vehicle] },
-        undefined, 1 / 60, { next: () => 0.5 }, undefined)
+      advanceVehicle(
+        vehicle,
+        { ...race, ...overrides, vehicles: [vehicle] },
+        undefined,
+        1 / 60,
+        { random: { next: () => 0.5 } },
+      )
     const baseline = step(initial)
     const profileOverride = { blue: { ...CAR_DRIVING_PROFILES.blue, hardSteerGain: 0 } }
     expect(step(initial, { aiProfileOverrides: profileOverride }).ai?.steer).not.toBe(baseline.ai?.steer)
@@ -110,8 +115,13 @@ describe('rival tendencies', () => {
     }
     const redPolicy = { red: { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 } }
     const stepPassing = (vehicle: RaceVehicle, overrides?: RaceState['aiPassingPolicyOverrides']) =>
-      advanceVehicle(vehicle, { ...race, vehicles: [vehicle, target], ...(overrides ? { aiPassingPolicyOverrides: overrides } : {}) },
-        undefined, 0.1, { next: () => 0.5 }, undefined)
+      advanceVehicle(
+        vehicle,
+        { ...race, vehicles: [vehicle, target], ...(overrides ? { aiPassingPolicyOverrides: overrides } : {}) },
+        undefined,
+        0.1,
+        { random: { next: () => 0.5 } },
+      )
     const defaultPass = stepPassing(passing)
     expect(defaultPass.ai?.phase).toBe('passing')
     expect(stepPassing(passing, { red: CAR_PASSING_POLICIES.red })).toEqual(defaultPass)

@@ -29,7 +29,7 @@ function fixture(speed = 200) {
   const context = { ...raceVehicleContext(race, player), surface: 'street' as const,
     onRoad: true, onCurb: false, grade: 0, tangent: { x: 1, y: 0 } }
   const step = (v: RaceVehicle, input: DriverInput, enabled = true) =>
-    stepVehicle(v, input, context, dt, undefined, undefined, enabled ? boost : undefined)
+    stepVehicle(v, input, context, dt, { boost: enabled ? boost : undefined })
   return { vehicle, step }
 }
 

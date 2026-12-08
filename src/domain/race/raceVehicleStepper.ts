@@ -27,49 +27,51 @@ function boostSpeedCeiling(rules: NonNullable<RaceState['driftBoostRules']>, sna
   }
 }
 
+function moveControlledVehicle(vehicle: RaceVehicle, race: RaceState, input: DriverInput, deltaSeconds: number, previousContext: VehicleStepContext): RaceVehicle {
+  const rules = race.driftBoostRules
+  const boost = rules
+    ? advanceDriftBoost(vehicle.driftBoost, rules, {
+        angle: vehicle.angle,
+        vx: vehicle.vx,
+        vy: vehicle.vy,
+        onRoad: previousContext.onRoad,
+        grounded: vehicle.grounded,
+        collision: false,
+        recovering: manualRecoveryTicksRemaining(vehicle, race.tick) > 0,
+        braking: input.braking,
+      }, deltaSeconds, input.boostRequested)
+    : undefined
+  let moved = stepVehicle(
+    vehicle,
+    input,
+    previousContext,
+    deltaSeconds,
+    { boost: boost && rules
+      ? {
+          rules,
+          activated: boost.activated,
+          active: boost.snapshot.phase === 'active',
+          speedCeilingMultiplier: boostSpeedCeiling(rules, boost.snapshot),
+        }
+      : undefined, playerPhysics: vehicle.player ? race.playerPhysics : undefined },
+  )
+  if (boost) moved = { ...moved, driftBoost: boost.snapshot }
+  return moved
+}
+
 export function advanceVehicle(
   vehicle: RaceVehicle,
   race: RaceState,
   input: DriverInput | undefined,
   deltaSeconds: number,
-  random: RandomSource,
-  catchUp: SpeedAssist | undefined,
-  observeAiDecision?: AiDecisionObserver,
+  { random, catchUp, observeAiDecision }: {
+    random: RandomSource; catchUp?: SpeedAssist | undefined; observeAiDecision?: AiDecisionObserver | undefined
+  },
 ): RaceVehicle {
   const previousContext = raceVehicleContext(race, vehicle)
   let moved: RaceVehicle
   if (input) {
-    const rules = race.driftBoostRules
-    const boost = rules
-      ? advanceDriftBoost(vehicle.driftBoost, rules, {
-          angle: vehicle.angle,
-          vx: vehicle.vx,
-          vy: vehicle.vy,
-          onRoad: previousContext.onRoad,
-          grounded: vehicle.grounded,
-          collision: false,
-          recovering: manualRecoveryTicksRemaining(vehicle, race.tick) > 0,
-          braking: input.braking,
-        }, deltaSeconds, input.boostRequested)
-      : undefined
-    moved = stepVehicle(
-      vehicle,
-      input,
-      previousContext,
-      deltaSeconds,
-      undefined,
-      undefined,
-      boost && rules
-        ? {
-            rules,
-            activated: boost.activated,
-            active: boost.snapshot.phase === 'active',
-            speedCeilingMultiplier: boostSpeedCeiling(rules, boost.snapshot),
-          }
-        : undefined,
-      vehicle.player ? race.playerPhysics : undefined,
-    )
-    if (boost) moved = { ...moved, driftBoost: boost.snapshot }
+    moved = moveControlledVehicle(vehicle, race, input, deltaSeconds, previousContext)
   } else {
     moved = stepAiVehicle(
       vehicle,
