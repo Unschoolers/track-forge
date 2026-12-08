@@ -596,17 +596,19 @@ export class RaceSession implements RaceSessionPort {
     let nearbyFinishTime: number | undefined
     let playerGateIndex = 0
     for (const event of next.events) {
-      if (event.type === 'vehicle-recovered' && event.vehicleId === player?.id) {
+      if (event.type !== 'vehicle-recovered' && event.type !== 'gate-crossed') continue
+      if (event.vehicleId !== player?.id) continue
+      if (event.type === 'vehicle-recovered') {
         this.timing.recover()
         nearby?.recovered()
         if (before && player) this.recording?.recover(before, player, state.elapsed)
-      } else if (event.type === 'gate-crossed' && event.vehicleId === player?.id) {
-        const time = this.startsAt === undefined ? event.time : event.time + this.nearbyTimingOffset -
-          (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
-        this.timing.accept(event.lap, event.gate, time)
-        if (this.startsAt !== undefined && state.phase === 'finished' && event.gate === (state.timingGates?.length ?? 0) + 1) {
-          nearbyFinishTime = time
-        }
+        continue
+      }
+      const time = this.startsAt === undefined ? event.time : event.time + this.nearbyTimingOffset -
+        (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
+      this.timing.accept(event.lap, event.gate, time)
+      if (this.startsAt !== undefined && state.phase === 'finished' && event.gate === (state.timingGates?.length ?? 0) + 1) {
+        nearbyFinishTime = time
       }
     }
     return nearbyFinishTime

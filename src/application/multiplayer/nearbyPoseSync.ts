@@ -181,14 +181,7 @@ export class NearbyPoseSync {
     racers: ReadonlyMap<number, PoseRacer>,
   ): boolean {
     if (bytes[0] === Packet.PoseBatch && fromHost) {
-      const packets = decodePoseBatch(bytes)
-      if (!packets || packets.some(packet => packet.round !== this.round)) return true
-      const now = this.now()
-      for (const packet of packets) {
-        const racer = racers.get(packet.slot)
-        if (!racer || racer.left || packet.slot === localSlot) continue
-        this.receivePose(racer, packet, now)
-      }
+      this.receiveBatch(bytes, localSlot, racers)
       return true
     }
     if (bytes[0] === Packet.Pose) {
@@ -205,6 +198,17 @@ export class NearbyPoseSync {
       return true
     }
     return false
+  }
+
+  private receiveBatch(bytes: Uint8Array, localSlot: number, racers: ReadonlyMap<number, PoseRacer>): void {
+    const packets = decodePoseBatch(bytes)
+    if (!packets || packets.some(packet => packet.round !== this.round)) return
+    const now = this.now()
+    for (const packet of packets) {
+      const racer = racers.get(packet.slot)
+      if (!racer || racer.left || packet.slot === localSlot) continue
+      this.receivePose(racer, packet, now)
+    }
   }
 
   private receivePose(racer: PoseRacer, packet: NonNullable<ReturnType<typeof decodePose>>, now: number): boolean {

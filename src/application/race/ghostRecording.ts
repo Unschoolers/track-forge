@@ -47,18 +47,22 @@ export class GhostRecording {
       return
     }
     if (this.frames.length >= MAX_GHOST_FRAMES) {
-      const compact: GhostFrame[] = this.frames[0] ? [this.frames[0]] : []
-      for (let index = 1; index < this.frames.length; index += 2) {
-        const left = this.frames[index]
-        const right = this.frames[index + 1] ?? left
-        // Prefer a cut's own timestamp instead of moving it onto a later pose.
-        // With adjacent cuts retain the later cut, which still prevents a lerp.
-        const kept = right?.cut ? right : left?.cut ? left : right
-        if (kept) compact.push(kept)
-      }
-      this.frames = compact
+      this.frames = compactGhostFrames(this.frames)
       this.interval *= 2
     }
     this.frames.push(frame)
   }
+}
+
+function compactGhostFrames(frames: readonly GhostFrame[]): GhostFrame[] {
+  const compact: GhostFrame[] = frames[0] ? [frames[0]] : []
+  for (let index = 1; index < frames.length; index += 2) {
+    const left = frames[index]
+    const right = frames[index + 1] ?? left
+    // Prefer a cut's own timestamp instead of moving it onto a later pose.
+    // With adjacent cuts retain the later cut, which still prevents a lerp.
+    const kept = right?.cut ? right : left?.cut ? left : right
+    if (kept) compact.push(kept)
+  }
+  return compact
 }

@@ -137,19 +137,7 @@ export class GitHubUpdateProvider implements UpdateProvider {
     for (let page = 1; page <= MAX_PAGES; page++) {
       const data = await this.getJson(`${RELEASES_API}?per_page=${PAGE_SIZE}&page=${page}`)
       if (!Array.isArray(data)) throw new Error('Invalid release history response.')
-      for (const item of data) {
-        if (!isGithubRelease(item) || item.draft || !buildId(item.tag_name)) continue
-        if (compareBuilds(item.tag_name, fromVersion) <= 0) {
-          complete = true
-          continue
-        }
-        if (compareBuilds(item.tag_name, targetVersion) > 0) continue
-        releases.push({
-          version: item.tag_name,
-          publishedAt: typeof item.published_at === 'string' ? item.published_at : null,
-          changes: parseReleaseChanges(typeof item.body === 'string' ? item.body : ''),
-        })
-      }
+      complete = appendReleasePage(data, fromVersion, targetVersion, releases)
       if (complete || data.length < PAGE_SIZE) {
         complete = true
         break
@@ -158,4 +146,22 @@ export class GitHubUpdateProvider implements UpdateProvider {
     releases.sort((a, b) => compareBuilds(b.version, a.version))
     return { fromVersion, toVersion: targetVersion, releases, complete }
   }
+}
+
+function appendReleasePage(data: readonly unknown[], fromVersion: string, targetVersion: string, releases: ReleaseNote[]): boolean {
+  let reachedInstalled = false
+  for (const item of data) {
+    if (!isGithubRelease(item) || item.draft || !buildId(item.tag_name)) continue
+    if (compareBuilds(item.tag_name, fromVersion) <= 0) {
+      reachedInstalled = true
+      continue
+    }
+    if (compareBuilds(item.tag_name, targetVersion) > 0) continue
+    releases.push({
+      version: item.tag_name,
+      publishedAt: typeof item.published_at === 'string' ? item.published_at : null,
+      changes: parseReleaseChanges(typeof item.body === 'string' ? item.body : ''),
+    })
+  }
+  return reachedInstalled
 }

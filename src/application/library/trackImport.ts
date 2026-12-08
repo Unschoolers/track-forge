@@ -108,25 +108,7 @@ export async function parseSharedTrackImport(content: string): Promise<TrackImpo
   const { envelope } = parsed
   if (envelope.format === SIGNED_TRACK_REPLY_FORMAT &&
       envelope.formatVersion === SIGNED_TRACK_REPLY_FORMAT_VERSION) {
-    if (!globalThis.crypto?.subtle) return { ok: false, message: 'Track signature verification is unavailable on this device.' }
-    if (!await verifySignedTrackReply(envelope)) {
-      return { ok: false, message: 'Invalid track reply signature. The original file is required.' }
-    }
-    const signedOriginal = envelope.original
-    if (typeof signedOriginal !== 'string') return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
-    const original = await parseSharedTrackImport(signedOriginal)
-    const challenge = decodeCreatorGhostChallenge(envelope.creatorChallenge)
-    if (!original.ok || !original.signedSource || !challenge) {
-      return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
-    }
-    if (original.track.routeKind === 'point-to-point' && challenge.laps !== 1) {
-      return { ok: false, message: 'A point-to-point creator ghost must use a single run.' }
-    }
-    return { ok: true,
-      track: { ...original.track, creatorChallenge: challenge, signedChallengeSource: content },
-      signedSource: original.signedSource,
-      signedChallengeSource: content,
-    }
+    return parseSignedReply(envelope, content)
   }
   if (envelope.formatVersion !== SIGNED_TRACK_FORMAT_VERSION &&
       envelope.formatVersion !== SIGNED_JUMP_TRACK_FORMAT_VERSION &&
@@ -137,6 +119,28 @@ export async function parseSharedTrackImport(content: string): Promise<TrackImpo
   }
   const decoded = decodeTrackPayload(envelope.track)
   return decoded.ok ? { ...decoded, signedSource: content } : decoded
+}
+
+async function parseSignedReply(envelope: Record<string, unknown>, content: string): Promise<TrackImportResult> {
+  if (!globalThis.crypto?.subtle) return { ok: false, message: 'Track signature verification is unavailable on this device.' }
+  if (!await verifySignedTrackReply(envelope)) {
+    return { ok: false, message: 'Invalid track reply signature. The original file is required.' }
+  }
+  const signedOriginal = envelope.original
+  if (typeof signedOriginal !== 'string') return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
+  const original = await parseSharedTrackImport(signedOriginal)
+  const challenge = decodeCreatorGhostChallenge(envelope.creatorChallenge)
+  if (!original.ok || !original.signedSource || !challenge) {
+    return { ok: false, message: 'The signed track reply is invalid or incomplete.' }
+  }
+  if (original.track.routeKind === 'point-to-point' && challenge.laps !== 1) {
+    return { ok: false, message: 'A point-to-point creator ghost must use a single run.' }
+  }
+  return { ok: true,
+    track: { ...original.track, creatorChallenge: challenge, signedChallengeSource: content },
+    signedSource: original.signedSource,
+    signedChallengeSource: content,
+  }
 }
 
 export function decodeTrackExport(parsed: unknown): TrackImportResult {
@@ -208,6 +212,10 @@ function decodeTrackPayload(payload: unknown): TrackImportResult {
   if (!track?.points.every(coordinatesInBounds) || !track.trees.every(coordinatesInBounds)) {
     return { ok: false, message: 'The shared track contains invalid coordinates or surfaces.' }
   }
+  return preflightSharedTrack(track)
+}
+
+function preflightSharedTrack(track: Track): TrackImportResult {
   const previewPoints = roadPointsForPreview(track)
   if (previewPoints.length === 0 && track.points.length > 0) {
     return { ok: false, message: 'The shared track is too long to import safely.' }

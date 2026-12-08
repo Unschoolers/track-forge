@@ -87,3 +87,31 @@ it('retries at most three read attempts and preserves the final failure', async 
   expect(fetcher).toHaveBeenCalledTimes(3)
   expect(transport.diagnostics().recent.at(-1)?.attempts).toBe(3)
 })
+
+it('preserves the specialized denial cause without decoding or retrying the response', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ error: 'Denied' }, { status: 403 }))
+  const transport = new CloudHttpTransport(base, fetcher, { sleep: immediate })
+  const cause = new Error('Legacy import is not authorized')
+  const readError = vi.fn(async (response: Response) => {
+    expect(await response.json()).toEqual({ error: 'Denied' })
+    return cause
+  })
+  const decode = vi.fn(json)
+  await expect(transport.send('initialize', { method: 'POST' }, decode, [], readError))
+    .rejects.toMatchObject({ category: 'denied', status: 403, cause })
+  expect(readError).toHaveBeenCalledOnce()
+  expect(decode).not.toHaveBeenCalled()
+  expect(fetcher).toHaveBeenCalledOnce()
+})
+
+it('retries a broken read stream after receiving headers but keeps the HTTP status in diagnostics', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+  const decode = vi.fn(json).mockRejectedValueOnce(new TypeError('Broken response stream'))
+  const transport = new CloudHttpTransport(base, fetcher, { sleep: immediate })
+  await expect(transport.send('inventory', {}, decode)).resolves.toEqual({ ok: true })
+  expect(transport.diagnostics().recent.map(event => [event.status, event.category])).toEqual([
+    [200, 'network'], [200, 'success'],
+  ])
+})

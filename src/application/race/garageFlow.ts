@@ -34,28 +34,9 @@ export class GarageFlow {
           this.dependencies.cloud.refreshCloudGameplay()
         }
         break
-      case 'save-player-builds': {
-        const overlay = this.state.overlay
-        if (overlay.type !== 'garage') break
-        if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
-          this.dependencies.update({ ...this.state, notice: 'The previous race is no longer available.' })
-          break
-        }
-        const builds = createPlayerBuilds(command.builds)
-        const preferences = { ...this.state.preferences, playerBuilds: builds }
-        if (!this.dependencies.preferencesStore.save(preferences)) {
-          this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },
-            notice: 'Garage builds could not be saved. Try again.' })
-          break
-        }
-        if (overlay.returnTo === 'results') {
-          this.startGarageRematch(preferences)
-          break
-        }
-        this.dependencies.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
-          ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
+      case 'save-player-builds':
+        this.saveBuilds(command)
         break
-      }
       case 'select-car-paint':
         if (this.canCustomizeGarage()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
@@ -83,6 +64,28 @@ export class GarageFlow {
         return false
     }
     return true
+  }
+
+  private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
+    const overlay = this.state.overlay
+    if (overlay.type !== 'garage') return
+    if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
+      this.dependencies.update({ ...this.state, notice: 'The previous race is no longer available.' })
+      return
+    }
+    const builds = createPlayerBuilds(command.builds)
+    const preferences = { ...this.state.preferences, playerBuilds: builds }
+    if (!this.dependencies.preferencesStore.save(preferences)) {
+      this.dependencies.update({ ...this.state, overlay: { ...overlay, draft: builds, car: command.car },
+        notice: 'Garage builds could not be saved. Try again.' })
+      return
+    }
+    if (overlay.returnTo === 'results') {
+      this.startGarageRematch(preferences)
+      return
+    }
+    this.dependencies.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
+      ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
   }
 
   private canOpenGarage(returnTo: 'home' | 'race-setup'): boolean {

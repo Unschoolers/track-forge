@@ -29,6 +29,34 @@ function routeRivalFeedback(feedback: FeedbackPort, state: RaceState, player: Ra
   })
 }
 
+function routePlayerAudio(feedback: FeedbackPort, player: RaceState['vehicles'][number], input: DriverInput): void {
+  const speedRatio = Math.min(
+    1,
+    player.speed / CAR_SPECS[player.car].max,
+  )
+  feedback.handle({
+    type: 'engine',
+    car: player.car,
+    speedRatio,
+    throttle: player.braking ? 0 : input.throttle,
+    cornering: Math.min(1, Math.abs(input.steering)),
+  })
+  const airborneJump = player.jumpFlight === true && !player.grounded
+  const surfaceSpeed = airborneJump ? 0 : speedRatio
+  feedback.handle({
+    type: 'surface',
+    surface: player.currentSurface,
+    speedRatio: surfaceSpeed,
+    grounded: player.grounded,
+  })
+  feedback.handle({
+    type: 'tire-slip',
+    strength: !airborneJump && player.slip > 8 ? Math.min(1, player.slip / 80) : 0,
+    speedRatio: surfaceSpeed,
+    surface: player.currentSurface,
+  })
+}
+
 /** Translate race state/events to continuous and one-shot feedback commands. */
 export function routeRaceFeedback(
   feedback: FeedbackPort,
@@ -40,31 +68,7 @@ export function routeRaceFeedback(
 ): void {
     const player = state.vehicles.find((vehicle) => vehicle.player)
     if (player) {
-      const speedRatio = Math.min(
-        1,
-        player.speed / CAR_SPECS[player.car].max,
-      )
-      feedback.handle({
-        type: 'engine',
-        car: player.car,
-        speedRatio,
-        throttle: player.braking ? 0 : input.throttle,
-        cornering: Math.min(1, Math.abs(input.steering)),
-      })
-      const airborneJump = player.jumpFlight === true && !player.grounded
-      const surfaceSpeed = airborneJump ? 0 : speedRatio
-      feedback.handle({
-        type: 'surface',
-        surface: player.currentSurface,
-        speedRatio: surfaceSpeed,
-        grounded: player.grounded,
-      })
-      feedback.handle({
-        type: 'tire-slip',
-        strength: !airborneJump && player.slip > 8 ? Math.min(1, player.slip / 80) : 0,
-        speedRatio: surfaceSpeed,
-        surface: player.currentSurface,
-      })
+      routePlayerAudio(feedback, player, input)
       for (const event of events) {
         if (event.type === 'vehicle-jumped' && event.vehicleId === player.id) {
           feedback.handle({ type: 'jump-takeoff', strength: Math.min(1, event.speed / CAR_SPECS[player.car].max) })

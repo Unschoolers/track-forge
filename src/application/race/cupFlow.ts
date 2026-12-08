@@ -89,27 +89,31 @@ break
   private dispatchCupLineup(command: CupCommand): boolean {
     switch (command.type) {
       case 'cup-add-track':
-if (this.state.overlay.type === 'cup' &&
-(this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) < 12) {
-this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'cup',
-...(this.state.overlay.returnTo ? { cupReturnTo: this.state.overlay.returnTo } : {}),
-...(this.state.overlay.view === 'custom' || this.state.overlay.view === 'nearby' ? { cupView: this.state.overlay.view } : {}) }, ...this.dependencies.librarySnapshot(), notice: null })
-}
-break
-case 'cup-load-curated':
-case 'cup-load-classic': {
-const lineup = command.type === 'cup-load-classic' ? DEFAULT_CUP_TRACK_IDS : CURATED_CUP_TRACK_IDS
-if (this.state.overlay.type === 'cup' && lineup.every(id => this.cupTrack(id))) {
-this.setCupLineup(lineup)
-} else if (this.state.overlay.type === 'cup') {
-this.update({ ...this.state, notice: 'The official Cup course is unavailable.' })
-}
-break
-}
+        this.openCupTrackPicker()
+        break
+      case 'cup-load-curated':
+      case 'cup-load-classic':
+        this.loadOfficialLineup(command.type === 'cup-load-classic' ? DEFAULT_CUP_TRACK_IDS : CURATED_CUP_TRACK_IDS)
+        break
       default:
         return false
     }
     return true
+  }
+
+  private openCupTrackPicker(): void {
+    const overlay = this.state.overlay
+    if (overlay.type !== 'cup' || (this.state.cupProgress?.lineup?.length ?? DEFAULT_CUP_TRACK_IDS.length) >= 12) return
+    this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'cup',
+      ...(overlay.returnTo ? { cupReturnTo: overlay.returnTo } : {}),
+      ...(overlay.view === 'custom' || overlay.view === 'nearby' ? { cupView: overlay.view } : {}) },
+      ...this.dependencies.librarySnapshot(), notice: null })
+  }
+
+  private loadOfficialLineup(lineup: typeof DEFAULT_CUP_TRACK_IDS | typeof CURATED_CUP_TRACK_IDS): void {
+    if (this.state.overlay.type !== 'cup') return
+    if (lineup.every(id => this.cupTrack(id))) this.setCupLineup(lineup)
+    else this.update({ ...this.state, notice: 'The official Cup course is unavailable.' })
   }
 
   private dispatchCupTrackOrder(command: CupCommand): boolean {
@@ -180,36 +184,44 @@ break
 
   private dispatchResumeCup(command: CupCommand): boolean {
     switch (command.type) {
-      case 'resume-cup': {
-const cup = this.state.cupProgress?.checkpoint
-if (!cup) break
-if (cup.weeklyId !== undefined && cup.rounds.length < cupRoundCount(cup) && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
-this.update({ ...this.state, notice: 'Connect the original Google account in Profile to resume the Weekly Cup.' })
-break
-}
-if (cup.solo && cup.leaderGhost === undefined && cup.rounds.length < cupRoundCount(cup)) {
-this.update({ ...this.state, notice: 'Start a new Weekly Cup to race the global leader.' })
-break
-}
-if (cup.solo && (cup.weeklyId === undefined || cup.car !== weeklyCup(cup.weeklyId).car)) {
-this.update({ ...this.state, notice: 'This Cup used the wrong car. Start a new Weekly Cup.' })
-break
-}
-this.preCupTrack = this.state.currentTrack
-if (!this.validateCupTracks(cupTrackIds(cup))) break
-if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
-this.update({ ...this.state, cup, overlay: { type: 'cup-final' } })
-} else {
-this.launchCupRace(cup.rounds.length > cup.index ? advanceCup(cup) : cup)
-}
-break
-}
+      case 'resume-cup':
+        this.resumeCheckpoint()
+        break
       default:
         return false
     }
     return true
   }
 
+
+  private resumeCheckpoint(): void {
+    const cup = this.state.cupProgress?.checkpoint
+    if (!cup) return
+    const reason = this.resumeBlockReason(cup)
+    if (reason) {
+      this.update({ ...this.state, notice: reason })
+      return
+    }
+    this.preCupTrack = this.state.currentTrack
+    if (!this.validateCupTracks(cupTrackIds(cup))) return
+    if (cup.rounds.length > cup.index && cup.index === cupRoundCount(cup) - 1) {
+      this.update({ ...this.state, cup, overlay: { type: 'cup-final' } })
+    } else {
+      this.launchCupRace(cup.rounds.length > cup.index ? advanceCup(cup) : cup)
+    }
+  }
+
+  private resumeBlockReason(cup: CircuitCup): string | undefined {
+    const unfinished = cup.rounds.length < cupRoundCount(cup)
+    if (cup.weeklyId !== undefined && unfinished && (!this.weeklyOwner() || cup.rewardOwner !== this.weeklyOwner())) {
+      return 'Connect the original Google account in Profile to resume the Weekly Cup.'
+    }
+    if (cup.solo && cup.leaderGhost === undefined && unfinished) return 'Start a new Weekly Cup to race the global leader.'
+    if (cup.solo && (cup.weeklyId === undefined || cup.car !== weeklyCup(cup.weeklyId).car)) {
+      return 'This Cup used the wrong car. Start a new Weekly Cup.'
+    }
+    return undefined
+  }
 
   private dispatchPublication(command: CupCommand): boolean {
     switch (command.type) {

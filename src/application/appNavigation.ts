@@ -66,16 +66,7 @@ export class AppNavigation {
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-inbox-action':
-        if (this.state.mode === 'home' && this.state.overlay.type === 'inbox') {
-          const action = command.action
-          if (action.kind === 'view-friends') {
-            this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
-            break
-          }
-          this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
-            ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
-          this.dependencies.cloud.refreshCloudGameplay()
-        }
+        this.openInboxAction(command.action)
         break
       case 'open-inbox':
       case 'open-friends':
@@ -124,6 +115,17 @@ export class AppNavigation {
     return true
   }
 
+  private openInboxAction(action: Extract<AppCommand, { type: 'open-inbox-action' }>['action']): void {
+    if (this.state.mode !== 'home' || this.state.overlay.type !== 'inbox') return
+    if (action.kind === 'view-friends') {
+      this.dependencies.update({ ...this.state, overlay: { type: 'friends' }, notice: null })
+      return
+    }
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
+      ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
+    this.dependencies.cloud.refreshCloudGameplay()
+  }
+
   private closeOverlay(): void {
     const overlay = this.state.overlay
     if (this.closePrimaryOverlay(overlay) || this.dependencies.nearbyFlow.closeNearbyOverlay(overlay) ||
@@ -134,7 +136,7 @@ export class AppNavigation {
 
   private closePrimaryOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'garage') {
-      const next = overlay.returnTo === 'results' ? { type: 'results' as const } : overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'cup' ? { type: 'cup' as const, view: 'weekly' as const } : { type: 'none' as const }
+      const next = garageReturnOverlay(overlay)
       this.dependencies.update({ ...this.state, overlay: next, notice: null })
       return true
     }
@@ -143,8 +145,7 @@ export class AppNavigation {
       return true
     }
     if (overlay.type === 'track-market') {
-      const next: AppSnapshot['overlay'] = overlay.returnTo === 'race-library' ? { type: 'track-library', purpose: 'race' }
-        : overlay.returnTo === 'home' ? { type: 'none' } : { type: 'nearby' }
+      const next = marketReturnOverlay(overlay)
       this.dependencies.update({ ...this.state, ...this.dependencies.trackFlow.librarySnapshot(), overlay: next, notice: null })
       return true
     }
@@ -235,4 +236,19 @@ export class AppNavigation {
     this.dependencies.nearby?.setDisplayName(preferences.displayName)
     this.dependencies.update({ ...this.state, preferences })
   }
+}
+
+function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>): AppSnapshot['overlay'] {
+  switch (overlay.returnTo) {
+    case 'results': return { type: 'results' }
+    case 'race-setup': return restoreRaceSetup(overlay)
+    case 'cup': return { type: 'cup', view: 'weekly' }
+    default: return { type: 'none' }
+  }
+}
+
+function marketReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'track-market' }>): AppSnapshot['overlay'] {
+  if (overlay.returnTo === 'race-library') return { type: 'track-library', purpose: 'race' }
+  if (overlay.returnTo === 'home') return { type: 'none' }
+  return { type: 'nearby' }
 }
