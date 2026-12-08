@@ -152,21 +152,7 @@ export class CloudHttpTransport {
           }
           signal.throwIfAborted()
           status = response.status
-          if (!response.ok) {
-            const retryAt = retryAfter(response.headers.get('Retry-After'), this.now())
-            const cause = readError && status === 403 ? await readError(response) : undefined
-            // Don't wait for an unneeded error body, but release its resources.
-            if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => undefined)
-            throw new CloudHttpError(category(status), status, retryAt, cause ? { cause } : undefined)
-          }
-          try { return await decode(response) }
-          catch (error) {
-            signal.throwIfAborted()
-            // A stream can fail after headers have arrived. JSON syntax/schema
-            // failures are not retryable, but a broken stream is a network failure.
-            if (error instanceof TypeError) throw new CloudHttpError('network', status, null, { cause: error })
-            throw new CloudHttpError('invalid-payload', status, null, { cause: error })
-          }
+          return this.decodeResponse(response, signal, decode, readError)
         })
         for (const signal of parents) signal?.throwIfAborted()
         record(attempt, status, 'success', null)
@@ -189,4 +175,24 @@ export class CloudHttpTransport {
       }
     }
   }
+
+  private async decodeResponse<T>(response: Response, signal: AbortSignal, decode: (response: Response) => Promise<T>, readError?: (response: Response) => Promise<Error | undefined>): Promise<T> {
+    const status = response.status
+    if (!response.ok) {
+      const retryAt = retryAfter(response.headers.get('Retry-After'), this.now())
+      const cause = readError && status === 403 ? await readError(response) : undefined
+      // Don't wait for an unneeded error body, but release its resources.
+      if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => undefined)
+      throw new CloudHttpError(category(status), status, retryAt, cause ? { cause } : undefined)
+    }
+    try { return await decode(response) }
+    catch (error) {
+      signal.throwIfAborted()
+      // A stream can fail after headers have arrived. JSON syntax/schema
+      // failures are not retryable, but a broken stream is a network failure.
+      if (error instanceof TypeError) throw new CloudHttpError('network', status, null, { cause: error })
+      throw new CloudHttpError('invalid-payload', status, null, { cause: error })
+    }
+  }
+
 }
