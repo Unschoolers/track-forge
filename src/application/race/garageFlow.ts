@@ -29,8 +29,7 @@ export class GarageFlow {
           this.openResultsGarage()
           break
         }
-        if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
-            (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
+        if (this.canOpenGarage(command.returnTo)) {
           this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
           this.dependencies.cloud.refreshCloudGameplay()
         }
@@ -58,7 +57,7 @@ export class GarageFlow {
         break
       }
       case 'select-car-paint':
-        if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
+        if (this.canCustomizeGarage()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
         }
         break
@@ -76,7 +75,7 @@ export class GarageFlow {
         this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
         return true
       case 'select-cloud-outfit':
-        if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
+        if (this.canCustomizeGarage()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
         }
         break
@@ -84,6 +83,15 @@ export class GarageFlow {
         return false
     }
     return true
+  }
+
+  private canOpenGarage(returnTo: 'home' | 'race-setup'): boolean {
+    if (returnTo === 'home') return this.state.mode === 'home' && this.state.overlay.type === 'none'
+    return this.state.overlay.type === 'race-setup'
+  }
+
+  private canCustomizeGarage(): boolean {
+    return this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()
   }
 
   private openResultsGarage(): void {
