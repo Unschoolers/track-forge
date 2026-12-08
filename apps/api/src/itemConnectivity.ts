@@ -60,8 +60,8 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
   for (const [name, partitionKey] of [...containers, ...(enabled ? [['sessions', 'id']] as const : [])]) {
     const container = cosmosContainer(config, name)
     const { resource } = await container.read()
-    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== '/' + partitionKey || ((name === 'sessions' || name === 'inbox') && resource.defaultTtl !== -1)) {
-      throw new Error('Unexpected Cosmos container configuration: ' + name)
+    if (!resource || resource.id !== name || resource.partitionKey?.paths?.length !== 1 || resource.partitionKey.paths[0] !== `/${partitionKey}` || ((name === 'sessions' || name === 'inbox') && resource.defaultTtl !== -1)) {
+      throw new Error(`Unexpected Cosmos container configuration: ${name}`)
     }
     const item = (id: string, userId: string) => container.item(partitionKey === 'id' ? userId : id, userId)
     const documentBody = (document: ProbeDocument) => ({ ...document, [partitionKey]: document.userId,
@@ -83,6 +83,6 @@ export async function checkItemConnectivity(config: ApiConfig): Promise<void> {
     },
     async remove(id, userId) { await item(id, userId).delete() },
       })
-    } catch (error) { throw new Error('Cosmos item lifecycle failed for ' + name + ': ' + (error instanceof Error ? error.message : 'Unknown error'), { cause: error }) }
+    } catch (error) { throw new Error(`Cosmos item lifecycle failed for ${name}: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error }) }
   }
 }

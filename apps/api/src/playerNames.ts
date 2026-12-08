@@ -10,8 +10,8 @@ import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
 // This small, low-write registry uses one reserved logical partition so a rename
 // can atomically reserve the new name and release the old one.
 const partition = 'player-name-registry-v1'
-const ownerId = (owner: string) => 'owner:' + digest(owner)
-const nameId = (name: string) => 'name:' + digest(name.normalize('NFKC').toLowerCase())
+const ownerId = (owner: string) => `owner:${digest(owner)}`
+const nameId = (name: string) => `name:${digest(name.normalize('NFKC').toLowerCase())}`
 type Owner = { id: string; userId: string; kind: 'player-name-owner'; owner: string; name: string; _etag?: string }
 type Reservation = { id: string; userId: string; kind: 'player-name-reservation'; owner: string }
 function validName(raw: unknown): string {
@@ -94,7 +94,7 @@ function reservationCommitted(statuses: number[], sameKey: boolean, hasCurrent: 
   const expected = 1 + Number(!sameKey) + Number(hasCurrent && !sameKey)
   if (statuses.length === expected && statuses.every(code => code >= 200 && code < 300)) return true
   if (statuses.includes(409) || statuses.includes(412) || statuses.includes(404)) return false
-  throw new Error('Name transaction failed: ' + statuses.join(','))
+  throw new Error(`Name transaction failed: ${statuses.join(',')}`)
 }
 
 function isRetryableReservationError(error: unknown): boolean {

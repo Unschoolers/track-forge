@@ -25,7 +25,7 @@ export function messageFor(userId: string, event: Event, now: number): StoredMes
   const expiresAt = event.createdAt + INBOX_RETENTION_MS
   if (event.createdAt > now || expiresAt <= now) return null
   const hash = createHash('sha256').update(JSON.stringify([event.event.kind, event.sourceId])).digest('hex')
-  const id = String(event.createdAt).padStart(13, '0') + ':' + hash
+  const id = `${String(event.createdAt).padStart(13, '0')}:${hash}`
   const message = decodeInboxMessage({ id, event: event.event, createdAt: event.createdAt, readAt: null })
   if (!message) throw new Error('Invalid automated inbox event.')
   return { ...message, kind: 'inbox-message', userId, schemaVersion: 1, expiresAt, ttl: ttl(expiresAt, now) }
@@ -82,7 +82,7 @@ export async function listInbox(config: ApiConfig, userId: string, now: number, 
   const items = await Promise.all(page.slice(0, INBOX_PAGE_SIZE).map(async row => {
     const event = row.event
     const claimed = event?.kind === 'admin-announcement' && event.sprayCans > 0
-      ? await readPaintTransaction(config, userId, 'paint:inbox:' + event.announcementId) : null
+      ? await readPaintTransaction(config, userId, `paint:inbox:${event.announcementId}`) : null
     const message = decodeInboxMessage({ ...row, readAt: states.get(row.id) ?? null,
       event: event?.kind === 'admin-announcement' ? { ...event, claimed: Boolean(claimed) } : event })
     if (!message) throw new Error('Invalid inbox message.')
@@ -137,8 +137,8 @@ export async function claimInboxGift(config: ApiConfig, userId: string, id: stri
   // Resolve eligibility from the server-owned snapshot, never from client-submitted content.
   const row = (await projectMessages(config, userId, now, { announcements: true })).find(candidate => candidate.id === id)
   if (row?.event?.kind !== 'admin-announcement') throw new HttpError(404, 'Gift unavailable.')
-  const sourceId = 'inbox:' + row.event.announcementId
-  const receipt = await readPaintTransaction(config, userId, 'paint:' + sourceId)
+  const sourceId = `inbox:${row.event.announcementId}`
+  const receipt = await readPaintTransaction(config, userId, `paint:${sourceId}`)
   if (receipt) {
     if (receipt.type !== 'inbox-gift' || receipt.sourceId !== sourceId) throw new Error('Invalid gift receipt.')
     return receipt

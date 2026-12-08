@@ -42,7 +42,7 @@ export interface RankedRecordStore {
 
 function recordId(userId: string): string { return digest(JSON.stringify(['player', userId])) }
 function ghostKey(record: RankedRecord): string {
-  return digest(JSON.stringify([record.leaderboardId, record.id])) + '/' + record.ghostDigest + '.json'
+  return `${digest(JSON.stringify([record.leaderboardId, record.id]))}/${record.ghostDigest}.json`
 }
 
 /** Whitelist fields; never persist arbitrary client payload properties. */

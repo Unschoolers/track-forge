@@ -43,7 +43,7 @@ export class PublicRankedRace {
     } catch (error) {
       if (!(error instanceof ReplayProofRejected)) throw error
       await sessions.finish(userId, sessionId, claim.leaseId, now(), 'rejected')
-      throw new HttpError(400, 'Race proof rejected: ' + error.message)
+      throw new HttpError(400, `Race proof rejected: ${error.message}`)
     }
     const expectedProofHash = raceProofHash(session, decodeRaceProof(session.sessionId, raw).controls)
     requireMatchingProof(result, session, claim.receivedAt, expectedProofHash)
