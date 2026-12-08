@@ -621,7 +621,7 @@ export class CloudProgressClient implements CloudProgressPort {
       // Older deployed APIs acknowledge the claim without returning its receipt.
       if (!('transaction' in result)) return undefined
       const receipt = decodePaintTransaction(result.transaction)
-      if (!receipt || receipt.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== `paint:${receipt.sourceId}`) throw new Error('Invalid gift receipt.')
+      if (receipt?.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== `paint:${receipt.sourceId}`) throw new Error('Invalid gift receipt.')
       return receipt
     }, signal)
     // Refresh the wallet projection from the server after the atomic claim.

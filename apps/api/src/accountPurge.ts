@@ -217,7 +217,7 @@ async function purgeTracks(context: PurgeContext): Promise<boolean> {
     if (row.kind === 'public-track-code-index') {
       if (row.id !== 'public-code-index' || !isTrackShortCode(row.code) ||
           row.trackId !== `public-code:${row.code}` || !isDigest(row.ownerTrackId)) throw new Error('Invalid account public track code index.')
-      const { userId: _userId, ownerTrackId: _ownerTrackId, _etag: _etag, ...permanentCode } = row
+      const { userId: _userId, ownerTrackId: _ownerTrackId, _etag, ...permanentCode } = row
       await withCosmosRetry(() => tracks.item(row.id, row.trackId).replace(permanentCode, {
         accessCondition: { type: 'IfMatch', condition: row._etag },
       }))

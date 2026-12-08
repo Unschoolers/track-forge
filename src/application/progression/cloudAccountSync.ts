@@ -64,7 +64,7 @@ export class CloudAccountSync {
       const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, context.account, context.checkAccount, history, phase, report)
       const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, context.account, context.checkAccount, history, phase, report)
       let result = libraryResult
-      if (recoveredRewards) result += ' · ' + recoveredRewards + ' earned reward(s) recovered.'
+      if (recoveredRewards) result += ` · ${recoveredRewards} earned reward(s) recovered.`
       if (expired) this.dependencies.setNotice('Some pending activities expired at the daily reset.')
       if (history && fullSync) {
         history.lastResult = result
@@ -139,7 +139,7 @@ export class CloudAccountSync {
     phase('quests')
     report?.(.2, 'Synchronizing quests')
     const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.dependencies.now(), signal, (done, total) => {
-      report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
+      report?.(.2 + .15 * (total ? done / total : 1), `Synchronizing quests · ${done}/${total}`)
     })
     checkAccount()
     this.clearPhaseError(history, 'quests')

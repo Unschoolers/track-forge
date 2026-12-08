@@ -66,7 +66,7 @@ function publicKey(value: unknown): PublicKey {
   return normalized
 }
 function valid(row: (AdminSession & { _etag: string }) | null, id: string, owner: AdminOwner, now: number) {
-  if (!row || row.kind !== 'admin-session' || row.id !== id || !row._etag ||
+  if (row?.kind !== 'admin-session' || row.id !== id || !row._etag ||
       row.adminSubject !== owner.subject || row.audience !== owner.audience ||
       !Number.isSafeInteger(row.expiresAt) || row.expiresAt <= now) throw unauthorized()
   return row

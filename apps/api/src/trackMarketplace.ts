@@ -207,7 +207,7 @@ export class TrackMarketplace {
   async resolveCreator(userId: string, anchor: string): Promise<string> {
     if (!isDigest(anchor)) throw new HttpError(404, 'Creator not found.')
     const row = await (this.store.readMetadata ? this.store.readMetadata(anchor) : this.store.read(anchor))
-    if (!row || row.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
+    if (row?.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
         !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
     return row.userId
   }
@@ -246,7 +246,7 @@ export class TrackMarketplace {
     if (!this.safety) throw new Error('Ranked publication safety is not configured.')
     if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Public race not found.')
     const row = await this.store.read(trackId)
-    if (!row || row.kind !== 'public-track' || row.id !== 'published' ||
+    if (row?.kind !== 'public-track' || row.id !== 'published' ||
         row.trackId !== trackId || row.trackId !== publicTrackId(row.userId, row.localTrackId) ||
         row.revision !== revision || !await this.visible(userId, row)) {
       throw new HttpError(404, 'Public race revision not found.')

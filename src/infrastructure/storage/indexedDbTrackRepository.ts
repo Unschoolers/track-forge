@@ -92,6 +92,16 @@ function openDatabase(factory: IDBFactory, legacy: Storage): Promise<IDBDatabase
   })
 }
 
+async function cleanupMigratedStorage(db: IDBDatabase, legacy: Storage): Promise<void> {
+  for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
+    try {
+      if (legacy.getItem(key) === value) legacy.removeItem(key)
+    } catch (error) {
+      console.error('Could not clean up migrated track storage.', errorName(error))
+    }
+  }
+}
+
 /** Hydrated reads stay synchronous; writes publish to the cache only on commit. */
 export class IndexedDbTrackRepository implements TrackStore {
   private failure: string | null = null
@@ -132,15 +142,7 @@ export class IndexedDbTrackRepository implements TrackStore {
       const repository = new IndexedDbTrackRepository(db, tracks, decodeAt, protectedKeys, invalid.length > 0)
       // Free the old quota only after reading the committed database. Keep an
       // exact backup. Never remove a source that changed since migration.
-      if (invalid.length === 0) {
-        for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
-          try {
-            if (legacy.getItem(key) === value) legacy.removeItem(key)
-          } catch (error) {
-            console.error('Could not clean up migrated track storage.', errorName(error))
-          }
-        }
-      }
+      if (invalid.length === 0) await cleanupMigratedStorage(db, legacy)
       return repository
     } catch (error) {
       db.close()

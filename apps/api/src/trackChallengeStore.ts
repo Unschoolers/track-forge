@@ -163,7 +163,7 @@ export async function listTrackChallengeEvents(config: ApiConfig, recipient: str
 async function ownedChallenge(config: ApiConfig, recipient: string, id: string, now: number): Promise<Challenge> {
   if (!inboxId(id)) throw new HttpError(400, 'Invalid challenge.')
   const row = await read<Challenge>(config, recipient, storageId(id))
-  if (!row || row.kind !== 'track-challenge' || row.userId !== recipient || row.expiresAt <= now)
+  if (row?.kind !== 'track-challenge' || row.userId !== recipient || row.expiresAt <= now)
     throw new HttpError(404, 'Challenge unavailable.')
   const event = validatedProjection(row)
   if (event.senderKey !== creatorSafetyKey(row.owner)) throw new Error('Invalid challenge sender.')
