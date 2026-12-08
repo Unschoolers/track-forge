@@ -38,6 +38,13 @@ async function read<T extends ItemDefinition>(container: Container, id: string, 
   try { return (await withCosmosRetry(() => container.item(id, partition).read<T>())).resource }
   catch (error) { if (!isNotFoundError(error)) throw error; return undefined }
 }
+function nextBlockedCreators(current: readonly BlockedCreator[], key: string, creator: BlockedCreator | string): BlockedCreator[] {
+  const next = current.filter(entry => entry.key !== key)
+  if (typeof creator !== 'string') next.push(creator)
+  if (next.length > maxBlocks) throw new HttpError(409, 'You have reached the blocked creator limit.')
+  return next
+}
+
 function creatorSafetyControls(players: Container) {
   const readBlocks = (userId: string) => read<BlockList>(players, blockId, userId)
   return {
@@ -60,9 +67,7 @@ function creatorSafetyControls(players: Container) {
       if (!isDigest(key)) throw new HttpError(400, 'Invalid creator.')
       for (let attempt = 0; attempt < 4; attempt++) {
         const current = await readBlocks(userId)
-        const next = (current?.creators ?? []).filter(entry => entry.key !== key)
-        if (typeof creator !== 'string') next.push(creator)
-        if (next.length > maxBlocks) throw new HttpError(409, 'You have reached the blocked creator limit.')
+        const next = nextBlockedCreators(current?.creators ?? [], key, creator)
         if (!current && !next.length) return
         const row: BlockList = { id: blockId, userId, kind: 'public-content-blocks', creators: next }
         const etag = current?._etag
@@ -86,6 +91,12 @@ function creatorSafetyControls(players: Container) {
   }
 }
 
+function reportBatchCommitted(statuses: readonly number[]): boolean {
+  if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true
+  if (!statuses.some(code => code === 409 || code === 412)) throw new Error('Community report transaction failed.')
+  return false
+}
+
 function reportSubmissionControls(players: Container) {
   return {
     async report(userId: string, trackId: string, creatorKey: string, input: ReportInput, now: number): Promise<void> {
@@ -103,8 +114,7 @@ function reportSubmissionControls(players: Container) {
         try {
           const batch = await withCosmosRetry(() => players.items.batch([{ operationType: 'Create' as const, resourceBody: row }, update], userId))
           const statuses = batch.result?.map(item => item.statusCode) ?? []
-          if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return
-          if (!statuses.some(code => code === 409 || code === 412)) throw new Error('Community report transaction failed.')
+          if (reportBatchCommitted(statuses)) return
         } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
       }
       throw new HttpError(409, 'Reports changed. Retry.')
