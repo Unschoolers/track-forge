@@ -211,7 +211,7 @@ export class CloudGameCoordinator {
       phase,
       errorPhase,
       phaseDurationsMs,
-      lastPause,
+      lastPause: lastPause ?? null,
     }
   }
 
