@@ -48,12 +48,7 @@ function renderRoadRibbonPass(
   loopLength?: number,
 ): void {
   if (pass === 'detail') {
-    for (const quad of quads) {
-      for (const stroke of environmentRoadStrokes(environmentId, quad.surface, quad.from, quad.to, night, loopLength)) {
-        graphics.lineStyle(stroke.width, stroke.color, stroke.alpha)
-        graphics.lineBetween(stroke.start.x, stroke.start.y, stroke.end.x, stroke.end.y)
-      }
-    }
+    renderRibbonDetails(graphics, quads, night, environmentId, loopLength)
     return
   }
   const colorKey = pass === 'edge'
@@ -67,18 +62,29 @@ function renderRoadRibbonPass(
     }
     fillQuad(graphics, quad[pass])
   }
-  if (pass === 'road') {
-    for (const quad of quads) {
-      const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
-      if (alpha > 0) {
-        graphics.fillStyle(color, alpha)
-        fillQuad(graphics, quad.road)
-      }
-      const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
-      if (shadow > 0) {
-        graphics.fillStyle(0x08120d, shadow)
-        fillQuad(graphics, quad.road)
-      }
+  if (pass === 'road') renderRibbonGradeOverlays(graphics, quads, night)
+}
+
+function renderRibbonDetails(graphics: Phaser.GameObjects.Graphics, quads: readonly RoadRibbonQuad[], night: boolean, environmentId: TrackEnvironmentId, loopLength?: number): void {
+  for (const quad of quads) {
+    for (const stroke of environmentRoadStrokes(environmentId, quad.surface, quad.from, quad.to, night, loopLength)) {
+      graphics.lineStyle(stroke.width, stroke.color, stroke.alpha)
+      graphics.lineBetween(stroke.start.x, stroke.start.y, stroke.end.x, stroke.end.y)
+    }
+  }
+}
+
+function renderRibbonGradeOverlays(graphics: Phaser.GameObjects.Graphics, quads: readonly RoadRibbonQuad[], night: boolean): void {
+  for (const quad of quads) {
+    const { color, alpha } = roadGradeLight(quad.grade, quad.from, quad.to, night)
+    if (alpha > 0) {
+      graphics.fillStyle(color, alpha)
+      fillQuad(graphics, quad.road)
+    }
+    const shadow = terrainRoadShadowAlpha(quad.terrainShadow ?? 0, night)
+    if (shadow > 0) {
+      graphics.fillStyle(0x08120d, shadow)
+      fillQuad(graphics, quad.road)
     }
   }
 }
