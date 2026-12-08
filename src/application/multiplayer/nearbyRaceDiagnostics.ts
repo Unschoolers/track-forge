@@ -49,6 +49,7 @@ export class NearbyRaceDiagnostics {
   private archivedRound: number | null = null
   private static readonly HISTORY_LIMIT = 5
   private lastFailure: Record<string, unknown> | null = null
+  private performanceCapture: (() => unknown) | undefined
   private static readonly TIMELINE_LIMIT = 100
 
   constructor(private readonly now: () => number, private readonly context: () => DiagnosticContext) {}
@@ -63,6 +64,16 @@ export class NearbyRaceDiagnostics {
     this.replayTrace.reset()
     this.networkTelemetry = new NearbyNetworkTelemetry()
     this.lastFailure = null
+  }
+
+  setPerformanceCapture(capture: () => unknown): void { this.performanceCapture = capture }
+
+  counters(pose: Pick<NearbyPoseSync, 'counts' | 'targetPoseHz'>, progress: Pick<NearbyProgressSync, 'failedSends'>, synchronization: unknown): DiagnosticCounters {
+    return { poseCounts: pose.counts, progressSendFailures: progress.failedSends, targetPoseHz: pose.targetPoseHz, synchronization }
+  }
+
+  archiveWithPerformance(counters: () => DiagnosticCounters): void {
+    this.archiveRound(() => ({ ...counters(), performance: this.performanceCapture?.() ?? null }))
   }
 
   /** Freeze the actual race before track selection or any round-state reset. */

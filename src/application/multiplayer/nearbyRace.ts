@@ -198,34 +198,17 @@ export class NearbyRace {
     }
   }
 
-  private performanceCapture: (() => unknown) | undefined
-
-  setPerformanceCapture(capture: () => unknown): void { this.performanceCapture = capture }
+  setPerformanceCapture(capture: () => unknown): void { this.diagnostic.setPerformanceCapture(capture) }
 
   private diagnosticCounters() {
-    return {
-      poseCounts: this.poseSync.counts,
-      progressSendFailures: this.progressSync.failedSends,
-      targetPoseHz: this.poseSync.targetPoseHz,
-    }
+    return this.diagnostic.counters(this.poseSync, this.progressSync,
+      { ...this.raceClock.diagnostics(), ranking: this.ranking.diagnostics() })
   }
 
-  private diagnosticSynchronization() {
-    return { ...this.raceClock.diagnostics(), ranking: this.ranking.diagnostics() }
-  }
-
-  private archiveRace(): void {
-    if (this.phase !== 'racing') return
-    this.diagnostic.archiveRound(() => ({
-      ...this.diagnosticCounters(),
-      synchronization: this.diagnosticSynchronization(),
-      performance: this.performanceCapture?.() ?? null,
-    }))
-  }
+  private archiveRace(): void { this.diagnostic.archiveWithPerformance(() => this.diagnosticCounters()) }
 
   diagnostics(): Promise<Record<string, unknown>> {
-    return this.diagnostic.reportWithNative({ ...this.diagnosticCounters(), synchronization: this.diagnosticSynchronization() },
-      this.transport, nearbyErrorKind)
+    return this.diagnostic.reportWithNative(this.diagnosticCounters(), this.transport, nearbyErrorKind)
   }
 
   subscribe(listener: () => void) { return this.changes.subscribe(listener) }
