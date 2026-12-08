@@ -76,9 +76,11 @@ async function drainPages(budget: Budget, read: () => QueryIterator<Row>, remove
   return false
 }
 
-function drainOwner(container: Container, userId: string, partition: string | undefined, budget: Budget,
-  remove: (row: Row) => Promise<void>, excludeJob = false): Promise<boolean> {
-  return drainPages(budget, () => readOwner(container, userId, partition, excludeJob), remove)
+type OwnerQueryScope = { partition?: string; excludeJob?: boolean }
+
+function drainOwner(container: Container, userId: string, budget: Budget,
+  scope: OwnerQueryScope, remove: (row: Row) => Promise<void>): Promise<boolean> {
+  return drainPages(budget, () => readOwner(container, userId, scope.partition, scope.excludeJob), remove)
 }
 
 type PurgeContext = {
@@ -94,7 +96,7 @@ function checkpointFor(context: PurgeContext, stage: number): DeletionCheckpoint
 
 async function purgeSessions(context: PurgeContext): Promise<boolean> {
   const { sessions, userId, budget } = context
-  return drainOwner(sessions, userId, undefined, budget, async row => {
+  return drainOwner(sessions, userId, budget, {}, async row => {
     if (row.userId !== userId || row.kind !== 'device-session' || !/^[a-f0-9]{32}$/.test(row.id)) throw new Error('Invalid account session.')
     await deleteOwned(sessions, row, row.id)
   })
@@ -194,7 +196,7 @@ function validPurgeTrack(row: Row, syncPartition: string): boolean {
 
 async function purgeTracks(context: PurgeContext): Promise<boolean> {
   const { tracks, userId, budget, syncPartition } = context
-  return drainOwner(tracks, userId, undefined, budget, async row => {
+  return drainOwner(tracks, userId, budget, {}, async row => {
     if (row.userId !== userId) throw new Error('Invalid account track owner.')
     if (row.kind === 'public-track-vote') {
       if (!isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
@@ -222,7 +224,7 @@ async function purgeTracks(context: PurgeContext): Promise<boolean> {
 
 async function purgePersonalGhosts(context: PurgeContext): Promise<boolean> {
   const { ghosts, userId, budget, syncPartition } = context
-  return drainOwner(ghosts, userId, syncPartition, budget, async row => {
+  return drainOwner(ghosts, userId, budget, { partition: syncPartition }, async row => {
     if (row.userId !== userId || row.kind !== 'personal-sync' || row.ghostId !== syncPartition || !isDigest(row.id)) throw new Error('Invalid account ghost.')
     await deleteOwned(ghosts, row, syncPartition)
   })
@@ -242,15 +244,15 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
 
 async function purgePlayerData(context: PurgeContext): Promise<boolean> {
   const { players, userId, budget } = context
-  return drainOwner(players, userId, userId, budget, async row => {
+  return drainOwner(players, userId, budget, { partition: userId, excludeJob: true }, async row => {
     if (row.userId !== userId) throw new Error('Invalid account item.')
     await deleteOwned(players, row, userId)
-  }, true)
+  })
 }
 
 async function purgeInbox(context: PurgeContext): Promise<boolean> {
   const { inbox, userId, budget } = context
-  return drainOwner(inbox, userId, userId, budget, async row => {
+  return drainOwner(inbox, userId, budget, { partition: userId }, async row => {
     if (row.userId !== userId || !['inbox-message', 'track-challenge', 'track-challenge-sent', 'track-challenge-quota'].includes(row.kind ?? '')) throw new Error('Invalid account inbox message.')
     await deleteOwned(inbox, row, userId)
   })

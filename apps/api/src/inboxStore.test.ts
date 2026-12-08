@@ -72,7 +72,7 @@ describe('lazy inbox projection and gift authorization', () => {
   }
   it('does not write delivery documents on inbox reads and persists read state only on interaction', async () => {
     const store = setup(true)
-    const page = await listInbox(config, '123', now, undefined, true)
+    const page = await listInbox(config, '123', now, { announcements: true })
     expect(page.items).toHaveLength(1)
     expect(page.unread).toBe(1)
     expect(store.create).not.toHaveBeenCalled()
@@ -80,22 +80,22 @@ describe('lazy inbox projection and gift authorization', () => {
     expect(store.create).toHaveBeenCalledOnce()
     expect(store.states[0]).toMatchObject({ id, readAt: now + 1000 })
     expect(store.states[0]).not.toHaveProperty('event')
-    expect((await listInbox(config, '123', now + 1000, undefined, true)).unread).toBe(0)
+    expect((await listInbox(config, '123', now + 1000, { announcements: true })).unread).toBe(0)
     expect(store.create).toHaveBeenCalledOnce()
   })
   it('returns the same unread count without page hydration or gift receipt reads', async () => {
     const store = setup(true)
-    const summary = await listInbox(config, '123', now, undefined, true, true, true, true)
+    const summary = await listInbox(config, '123', now, { announcements: true, challenges: true, friends: true, unreadOnly: true })
     expect(summary).toEqual({ items: [], unread: 1 })
     expect(readPaintTransaction).not.toHaveBeenCalled()
     expect(store.create).not.toHaveBeenCalled()
-    const page = await listInbox(config, '123', now, undefined, true, true, true)
+    const page = await listInbox(config, '123', now, { announcements: true, challenges: true, friends: true })
     expect(page.unread).toBe(summary.unread)
     expect(page.items).toHaveLength(1)
     expect(readPaintTransaction).toHaveBeenCalledOnce()
     await markInboxRead(config, '123', id, now + 1000)
     vi.mocked(readPaintTransaction).mockClear()
-    expect(await listInbox(config, '123', now + 1000, undefined, true, true, true, true)).toEqual({ items: [], unread: 0 })
+    expect(await listInbox(config, '123', now + 1000, { announcements: true, challenges: true, friends: true, unreadOnly: true })).toEqual({ items: [], unread: 0 })
     expect(readPaintTransaction).not.toHaveBeenCalled()
   })
   it('acknowledges projected friend requests without a dedicated feature switch', async () => {
@@ -106,7 +106,7 @@ describe('lazy inbox projection and gift authorization', () => {
       sourceId: relationshipId,
       createdAt: now,
     }])
-    const page = await listInbox(config, '123', now, undefined, true, false, true)
+    const page = await listInbox(config, '123', now, { announcements: true, friends: true })
     expect(page.unread).toBe(1)
     const message = page.items[0]
     if (!message) throw new Error('Missing friend request')
@@ -115,14 +115,14 @@ describe('lazy inbox projection and gift authorization', () => {
     await markInboxRead(config, '123', message.id, now + 1000)
     expect(store.create).toHaveBeenCalledOnce()
     expect(store.states[0]).toMatchObject({ id: message.id, readAt: now + 1000 })
-    expect((await listInbox(config, '123', now + 1000, undefined, true, false, true)).unread).toBe(0)
+    expect((await listInbox(config, '123', now + 1000, { announcements: true, friends: true })).unread).toBe(0)
   })
   it('excludes historic quest receipts from pages and unread counts while retaining announcements and cup results', async () => {
     setup(true)
     const week = weeklyCupId(now) - 7
     const award = { week, car: weeklyCup(week).car, rank: 1, entrants: 10, revealed: false }
     vi.mocked(readProgress).mockResolvedValue({ ...createProgress('123', now), racerCards: [award] })
-    const page = await listInbox(config, '123', now, undefined, true)
+    const page = await listInbox(config, '123', now, { announcements: true })
     expect(page.items.map(item => item.event.kind)).toEqual(['admin-announcement', 'cup-result'])
     expect(page.unread).toBe(2)
     expect(page.nextBefore).toBeUndefined()

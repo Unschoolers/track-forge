@@ -83,8 +83,10 @@ function transition(a: State, b: State, action: Mutation, expected: string | und
   }
   return true
 }
-export async function mutateFriendship(container: Container, owner: string, peer: string, action: Mutation,
-  now: number, expected?: string, authorize?: () => Promise<void>): Promise<void> {
+type FriendshipCommand = { action: Mutation; expected?: string; authorize?: (() => Promise<void>) | undefined }
+
+export async function mutateFriendship(container: Container, owner: string, peer: string, now: number,
+  { action, expected, authorize }: FriendshipCommand): Promise<void> {
   if (!validOwner(owner) || !validOwner(peer) || owner === peer) throw new HttpError(400, 'Invalid friend.')
   for (let attempt = 0; attempt < 5; attempt++) {
     await authorize?.()
@@ -135,12 +137,11 @@ export async function purgeFriendStep(container: Container, owner: string): Prom
   const edge = row?.edges[0]
   if (!row || !edge) {
     if (!await purgeReverseReference(container, owner)) return false
-    if (row) {
-      const etag = row._etag
-      if (!etag) throw new Error('Missing friendship concurrency token.')
-      try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
-      catch (error) { if (!isNotFoundError(error)) throw error }
-    }
+    if (!row) return true
+    const etag = row._etag
+    if (!etag) throw new Error('Missing friendship concurrency token.')
+    try { await withCosmosRetry(() => container.item(row.id, FRIEND_PARTITION).delete({ accessCondition: { type: 'IfMatch', condition: etag } })) }
+    catch (error) { if (!isNotFoundError(error)) throw error }
     return true
   }
   const peer = await read(container, edge.peer)

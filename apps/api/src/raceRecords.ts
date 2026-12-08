@@ -141,26 +141,13 @@ export class RankedRecords {
       if (previous) {
         requireRecord(previous, record.leaderboardId, record.category.trackId, record.category.revision)
         if (previous.userId !== race.userId) throw new Error('Ranked account mismatch.')
-        if (previous.sessionId === record.sessionId) {
-          if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
-              previous.finishedAt !== record.finishedAt ||
-              (previous.certificate && record.certificate && previous.certificate.proofHash !== record.certificate.proofHash)) {
-            throw new HttpError(409, 'Verified race session reused with different facts.')
-          }
-          // A pre-certificate record can be upgraded only by replaying the same
-          // authoritative session; a signing failure cannot promote an old row.
-          if (record.certificate && !previous.certificate) {
-            await this.ghosts.createOnly(ghostKey(record), content)
-            await authorize()
-            if (await this.records.replace(record, previous._etag)) return { improved: false, best: publicRecord(record, race.userId) }
-            continue
-          }
-          // Retry can repair a missing ghost document; createOnly never replaces existing content.
-          await this.ghosts.createOnly(ghostKey(previous), content)
-          return { improved: false, best: publicRecord(previous, race.userId) }
-        }
-        if (previous.timeMicros <= record.timeMicros) return { improved: false, best: publicRecord(previous, race.userId) }
       }
+      if (previous && previous.sessionId === record.sessionId) {
+        const replayed = await this.replayCommittedSession(previous, record, content, authorize)
+        if (replayed) return replayed
+        continue
+      }
+      if (previous && previous.timeMicros <= record.timeMicros) return { improved: false, best: publicRecord(previous, race.userId) }
       // Persist content first, then atomically publish the best pointer with ETag CAS.
       // A failed compare-and-swap can leave an orphan, not a dangling best pointer.
       await this.ghosts.createOnly(ghostKey(record), content)
@@ -169,6 +156,26 @@ export class RankedRecords {
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
     throw new HttpError(409, 'Ranked record changed; retry the same verified race.')
+  }
+
+  /** Replays repair missing content or upgrade an identical pre-certificate record.
+   * Undefined means a competing CAS won; the caller must reauthorize and retry. */
+  private async replayCommittedSession(previous: StoredRecord, record: RankedRecord, content: string,
+    authorize: () => Promise<void>) {
+    if (previous.timeMicros !== record.timeMicros || previous.ghostDigest !== record.ghostDigest ||
+        previous.finishedAt !== record.finishedAt ||
+        (previous.certificate && record.certificate && previous.certificate.proofHash !== record.certificate.proofHash)) {
+      throw new HttpError(409, 'Verified race session reused with different facts.')
+    }
+    if (record.certificate && !previous.certificate) {
+      await this.ghosts.createOnly(ghostKey(record), content)
+      await authorize()
+      if (await this.records.replace(record, previous._etag)) return { improved: false, best: publicRecord(record, record.userId) }
+      return undefined
+    }
+    // Retry can repair a missing ghost document; createOnly never replaces existing content.
+    await this.ghosts.createOnly(ghostKey(previous), content)
+    return { improved: false, best: publicRecord(previous, record.userId) }
   }
 
   async leaderboard(userId: string, trackId: string, revision: string, leaderboardId: string) {
