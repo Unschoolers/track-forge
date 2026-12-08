@@ -37,20 +37,19 @@ function validSceneryPlacement(value: Vector2 & SceneryTransform): boolean {
   return isFiniteVector(value) && normalizeSceneryTransform(value) !== undefined
 }
 
+function validTrackData(track: Track): boolean {
+  return track.name.trim().length > 0 && isLightingMode(track.lighting) &&
+    track.points.every(point => isFiniteVector(point) && isSurfaceId(point.surface)) &&
+    track.trees.every(tree => validSceneryPlacement(tree) && (tree.season === undefined || isTreeSeason(tree.season))) &&
+    (track.scenery ?? []).every(validSceneryPlacement)
+}
+
 export function validateTrack(
   track: Track,
   totalLength: number,
   path?: RoadPath,
 ): TrackValidationResult {
-  if (
-    track.name.trim().length === 0 ||
-    !isLightingMode(track.lighting) ||
-    !track.points.every(
-      (point) => isFiniteVector(point) && isSurfaceId(point.surface),
-    ) ||
-    !track.trees.every(tree => validSceneryPlacement(tree) && (tree.season === undefined || isTreeSeason(tree.season))) ||
-    !(track.scenery ?? []).every(validSceneryPlacement)
-  ) {
+  if (!validTrackData(track)) {
     return {
       ready: false,
       code: 'invalid-data',

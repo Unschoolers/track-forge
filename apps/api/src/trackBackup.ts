@@ -50,6 +50,10 @@ function boundedNonBlankText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && Boolean(value.trim()) && value.length <= maximum
 }
 
+function boundedArray(value: unknown, maximum: number): boolean {
+  return Array.isArray(value) && value.length <= maximum
+}
+
 /** Preserve the exact exported file. Envelope validation is NOT geometry
  * validation or authorship proof. Never publish or rank from this input. */
 export function describeBackup(userId: string, content: string, now: number): TrackBackupRevision {
@@ -69,8 +73,8 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(400, 'Missing track.')
   const track = source.track
   if (!boundedNonBlankText(track.id, 256) || !boundedNonBlankText(track.name, 128) ||
-      !Array.isArray(track.points) || track.points.length > 2000 ||
-      (track.trees !== undefined && (!Array.isArray(track.trees) || track.trees.length > 5000))) throw new HttpError(400, 'Invalid track backup metadata.')
+      !boundedArray(track.points, 2000) ||
+      (track.trees !== undefined && !boundedArray(track.trees, 5000))) throw new HttpError(400, 'Invalid track backup metadata.')
   const revision = digest(content)
   const trackId = digest(JSON.stringify([userId, track.id]))
   return { id: revision, trackId, userId, localTrackId: track.id, kind: 'private-track-revision',
