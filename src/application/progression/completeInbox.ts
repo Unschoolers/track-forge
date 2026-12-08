@@ -29,19 +29,27 @@ export async function completeInbox(access: InboxCompletionAccess, signal: Abort
     checkCurrent()
     if (page.nextBefore && before && page.nextBefore >= before) throw new Error('Inbox pagination did not advance.')
     for (const message of page.items) {
-      checkCurrent()
-      const pending = hasUnclaimedGift(message)
-      if (pending) {
-        if (!access.claim) throw new Error('Gift claiming is unavailable.')
-        const transaction = await access.claim(message.id, signal)
-        checkCurrent()
-        access.claimed?.(transaction)
-      }
-      if (message.readAt === null) {
-        await access.read(message.id, signal)
-        checkCurrent()
-      }
+      await completeMessage(access, message, signal, checkCurrent)
     }
     before = page.nextBefore
   } while (before)
+}
+
+async function completeMessage(
+  access: InboxCompletionAccess,
+  message: InboxMessage,
+  signal: AbortSignal,
+  checkCurrent: () => void,
+): Promise<void> {
+  checkCurrent()
+  if (hasUnclaimedGift(message)) {
+    if (!access.claim) throw new Error('Gift claiming is unavailable.')
+    const transaction = await access.claim(message.id, signal)
+    checkCurrent()
+    access.claimed?.(transaction)
+  }
+  if (message.readAt === null) {
+    await access.read(message.id, signal)
+    checkCurrent()
+  }
 }

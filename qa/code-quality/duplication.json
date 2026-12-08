@@ -1,0 +1,25 @@
+{
+  "threshold": 3,
+  "minTokens": 50,
+  "minLines": 5,
+  "format": [
+    "javascript",
+    "typescript"
+  ],
+  "ignore": [
+    "**/vendor/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*.d.ts",
+    "**/*.d.mts",
+    "**/*.d.cts"
+  ],
+  "reporters": [
+    "console",
+    "json"
+  ],
+  "output": "qa/results/code-quality/duplication",
+  "maxSize": "20mb"
+}

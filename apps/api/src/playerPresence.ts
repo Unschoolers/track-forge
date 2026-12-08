@@ -5,6 +5,20 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 const DAY = 86_400_000
 type Presence = { id: 'inbox-presence'; kind: 'inbox-presence'; userId: string; lastConnectedAt: number; _etag?: string }
 
+function validatePresence(row: Presence, userId: string): void {
+  if (row.userId !== userId || row.kind !== 'inbox-presence' || !row._etag || !Number.isSafeInteger(row.lastConnectedAt)) {
+    throw new Error('Invalid player presence.')
+  }
+}
+
+function isConcurrentPresenceWrite(error: unknown): boolean {
+  return isConflictError(error) || isPreconditionFailedError(error)
+}
+
+function isCurrentDay(row: Presence, now: number): boolean {
+  return Math.floor(row.lastConnectedAt / DAY) >= Math.floor(now / DAY)
+}
+
 /** At most one write per UTC day. Authentication must already have succeeded. */
 export async function notePlayerConnection(config: ApiConfig, userId: string, now: number): Promise<void> {
   const players = cosmosContainer(config, 'players')
@@ -13,14 +27,16 @@ export async function notePlayerConnection(config: ApiConfig, userId: string, no
     let row: Presence | undefined
     try { row = (await withCosmosRetry(() => item.read<Presence>())).resource }
     catch (error) { if (!isNotFoundError(error)) throw error }
-    if (row && (row.userId !== userId || row.kind !== 'inbox-presence' || !row._etag || !Number.isSafeInteger(row.lastConnectedAt))) throw new Error('Invalid player presence.')
-    if (row && Math.floor(row.lastConnectedAt / DAY) >= Math.floor(now / DAY)) return
+    if (row) {
+      validatePresence(row, userId)
+      if (isCurrentDay(row, now)) return
+    }
     const value: Presence = { id: 'inbox-presence', kind: 'inbox-presence', userId, lastConnectedAt: now }
     try {
       if (row?._etag) await withCosmosRetry(() => item.replace(value, { accessCondition: { type: 'IfMatch', condition: row._etag ?? '' } }))
       else await withCosmosRetry(() => players.items.create(value))
       return
-    } catch (error) { if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error }
+    } catch (error) { if (!isConcurrentPresenceWrite(error)) throw error }
   }
   throw new Error('Player presence changed concurrently.')
 }

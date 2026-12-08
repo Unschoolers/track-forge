@@ -1,0 +1,10 @@
+{
+  "name": "trackforge-code-quality",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "eslint-plugin-sonarjs": "4.2.3",
+    "jscpd": "5.4.3",
+    "eslint": "10.16.0"
+  }
+}
