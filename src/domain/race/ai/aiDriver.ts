@@ -290,6 +290,49 @@ function driverTraffic(traffic: TrafficState, compact: boolean) {
   return { relevantTraffic, passingTraffic }
 }
 
+interface PursuitDiagnostics {
+  readonly targetIndex: number
+  readonly lookAheadSamples: number
+  readonly pursuitSamples: number
+  readonly targetX: number
+  readonly targetY: number
+  readonly desiredAngle: number
+  readonly unclampedSteering: number
+  readonly desiredSteer: number
+  readonly steer: number
+  readonly pursuitLane: number
+  readonly bend: number
+  readonly corner: ReturnType<typeof planCornerTactics>
+  readonly edgeRisk: number
+}
+
+function reportAiDecision(
+  observer: AiDecisionObserver,
+  { vehicle, context }: PursuitFrame,
+  speed: AiSpeedPlanDiagnostics,
+  { targetIndex, lookAheadSamples, pursuitSamples, targetX, targetY, desiredAngle,
+    unclampedSteering, desiredSteer, steer, pursuitLane, bend, corner, edgeRisk }: PursuitDiagnostics,
+): void {
+  observer(vehicle.id, {
+    pathIndex: context.nearest.index,
+    targetIndex,
+    lookAheadSamples,
+    pursuitSamples,
+    targetDistance: Math.hypot(targetX - vehicle.x, targetY - vehicle.y),
+    headingErrorRadians: wrapAngleRadians(desiredAngle - vehicle.angle),
+    unclampedSteering,
+    desiredSteering: desiredSteer,
+    appliedSteering: steer,
+    pursuitLane,
+    bend,
+    cornerBend: corner.bend,
+    cornerPhase: corner.phase,
+    cornerPursuitScale: corner.pursuitScale,
+    edgeRisk,
+    ...speed,
+  })
+}
+
 export function stepAiVehicle(
   vehicle: RaceVehicle,
   path: RoadPath,
@@ -362,23 +405,9 @@ export function stepAiVehicle(
   }, observeDecision !== undefined)
   const { input, speedAssist } = speedPlan
   if (observeDecision && speedPlan.diagnostics) {
-    observeDecision(vehicle.id, {
-      pathIndex: context.nearest.index,
-      targetIndex,
-      lookAheadSamples,
-      pursuitSamples,
-      targetDistance: Math.hypot(targetX - vehicle.x, targetY - vehicle.y),
-      headingErrorRadians: wrapAngleRadians(desiredAngle - vehicle.angle),
-      unclampedSteering,
-      desiredSteering: desiredSteer,
-      appliedSteering: steer,
-      pursuitLane,
-      bend,
-      cornerBend: corner.bend,
-      cornerPhase: corner.phase,
-      cornerPursuitScale: corner.pursuitScale,
-      edgeRisk,
-      ...speedPlan.diagnostics,
+    reportAiDecision(observeDecision, frame, speedPlan.diagnostics, {
+      targetIndex, lookAheadSamples, pursuitSamples, targetX, targetY, desiredAngle,
+      unclampedSteering, desiredSteer, steer, pursuitLane, bend, corner, edgeRisk,
     })
   }
   if (playerPlan) {
