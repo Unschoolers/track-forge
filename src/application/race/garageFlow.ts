@@ -4,7 +4,7 @@ import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
-import { retainRaceSetupReturn, restoreRaceSetup } from '@/application/race/trackSelectionPolicy'
+import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
   readonly raceSession: RaceSessionPort
@@ -36,6 +36,9 @@ export class GarageFlow {
         break
       case 'save-player-builds':
         this.saveBuilds(command)
+        break
+      case 'garage-race-again':
+        if (this.state.overlay.type === 'garage' && this.state.overlay.returnTo === 'results' && garageRematchAvailable(this.dependencies.raceSession.snapshot())) this.startGarageRematch(this.state.preferences)
         break
       case 'select-car-paint':
         if (this.canCustomizeGarage()) {
@@ -69,10 +72,6 @@ export class GarageFlow {
   private saveBuilds(command: Extract<AppCommand, { type: 'save-player-builds' }>): void {
     const overlay = this.state.overlay
     if (overlay.type !== 'garage') return
-    if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
-      this.dependencies.update({ ...this.state, notice: 'The previous race is no longer available.' })
-      return
-    }
     const builds = createPlayerBuilds(command.builds)
     const preferences = { ...this.state.preferences, playerBuilds: builds }
     if (!this.dependencies.preferencesStore.save(preferences)) {
@@ -80,12 +79,9 @@ export class GarageFlow {
         notice: 'Garage builds could not be saved. Try again.' })
       return
     }
-    if (overlay.returnTo === 'results') {
-      this.startGarageRematch(preferences)
-      return
-    }
-    this.dependencies.update({ ...this.state, preferences, overlay: overlay.returnTo === 'race-setup'
-      ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
+    const { draft, ...savedOverlay } = overlay
+    void draft
+    this.dependencies.update({ ...this.state, preferences, overlay: { ...savedOverlay, car: command.car }, notice: 'Garage builds saved.' })
   }
 
   private canOpenGarage(returnTo: 'home' | 'race-setup'): boolean {
