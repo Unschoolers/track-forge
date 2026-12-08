@@ -10,10 +10,10 @@ import { collectTrackScores } from '@/application/race/trackScoreCollection'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack, SHARED_TRACK_READ_ONLY_MESSAGE } from '@/domain/track/trackAccess'
-import { createEditorState } from '@/domain/editor/editorState'
 import type { TrackLibraryService, TrackMutationResult } from './trackLibraryService'
 import type { TrackLibraryTransactions } from './trackLibraryTransactions'
 import { TrackSelectionFlow } from './trackSelectionFlow'
+import { TrackLibraryMutations } from './trackLibraryMutations'
 
 interface TrackLibraryFlowDependencies {
   readonly library: TrackLibraryService
@@ -35,8 +35,21 @@ interface TrackLibraryFlowDependencies {
 /** Application-facing track library commands and selection policies. */
 export class TrackLibraryFlow {
   private readonly selection: TrackSelectionFlow
+  private readonly mutations: TrackLibraryMutations
 
   constructor(private readonly dependencies: TrackLibraryFlowDependencies) {
+    this.mutations = new TrackLibraryMutations({
+      library: dependencies.library,
+      transactions: dependencies.transactions,
+      editor: dependencies.editor,
+      trackStore: dependencies.trackStore,
+      snapshot: dependencies.snapshot,
+      update: dependencies.update,
+      now: dependencies.now,
+      creator: dependencies.creator,
+      librarySnapshot: () => this.librarySnapshot(),
+      scoresForTracks: tracks => this.scoresForTracks(tracks),
+    })
     this.selection = new TrackSelectionFlow({
       library: dependencies.library,
       transactions: dependencies.transactions,
@@ -161,7 +174,7 @@ export class TrackLibraryFlow {
         const overlay = this.state.overlay
         if (overlay.type !== 'track-delete' || overlay.track.id !== command.id) break
         this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
-        this.deleteTrack(command.id)
+        this.mutations.deleteTrack(command.id)
         break
       }
       default:
@@ -172,127 +185,19 @@ export class TrackLibraryFlow {
 
   dispatchLibraryMutation(command: AppCommand): boolean {
     switch (command.type) {
-      case 'set-track-tags':
-        if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
-          this.dependencies.transactions.completePersistence(this.library.setTags(command.id, command.tags), result => {
-            if (!result.ok) {
-              this.dependencies.update({ ...this.state, notice: result.message })
-              return
-            }
-            this.dependencies.update({ ...this.state, tracks: this.library.list(), notice: null })
-          })
-        }
-        break
-      case 'start-track-draft':
-        this.dependencies.editor.startDraft()
-        break
-      case 'create-track':
-        this.dependencies.transactions.completePersistence(this.library.create(command.name, this.dependencies.creator()), result => this.applyTrackMutation(result, true))
-        break
-      case 'rename-track':
-        if (this.state.currentTrack) {
-          const mutation = this.state.mode === 'editor'
-            ? this.library.renameDraft(this.state.currentTrack, command.name)
-            : this.library.rename(this.state.currentTrack.id, command.name)
-          this.dependencies.transactions.completePersistence(mutation, result => {
-            if (!result.ok) {
-              this.dependencies.update({ ...this.state, notice: result.message })
-            } else {
-              const track = this.state.mode === 'editor'
-                ? { ...result.track, updatedAt: this.dependencies.now() }
-                : result.track
-              this.dependencies.update({
-                ...this.state,
-                currentTrack: track,
-                tracks: this.library.list().map((item) => item.id === track.id ? track : item),
-                overlay: { type: 'none' },
-                notice: null,
-              })
-            }
-          })
-        }
-        break
-      case 'import-track':
-        this.dependencies.transactions.importTrack(command.content, command.preserveUi)
-        break
       case 'select-track-for-edit':
         this.selection.selectTrackForEdit(command.id)
-        break
+        return true
       case 'select-track-for-race':
         this.selectTrackForRace(command.id)
-        break
+        return true
       default:
-        return false
+        return this.mutations.dispatch(command)
     }
-    return true
   }
 
-  applyTrackMutation(
-    result: TrackMutationResult,
-    enterEditor: boolean,
-  ): void {
-    if (!result.ok) {
-      this.dependencies.update({ ...this.state, notice: result.message })
-      return
-    }
-    this.dependencies.editor.discardPendingSave()
-    const library = this.librarySnapshot()
-    this.dependencies.update({
-      ...this.state,
-      mode: enterEditor ? 'editor' : this.state.mode,
-      cup: enterEditor ? null : this.state.cup ?? null,
-      paused: false,
-      overlay: { type: 'none' },
-      currentTrack: result.track,
-      ...library,
-      editor: createEditorState(
-        result.track.points,
-        result.track.trees,
-        result.track.start,
-        result.track.terrain,
-        result.track,
-      ),
-      notice: null,
-    })
-  }
-
-  private deleteTrack(id: TrackId): void {
-    const deletingCurrent = this.state.currentTrack?.id === id
-    const previousNotice = this.state.notice
-    this.dependencies.transactions.completePersistence(this.library.delete(id), deleted => {
-      if (!deleted) {
-        const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
-        this.dependencies.update({ ...this.state, notice: conflict
-          ? 'This track changed in another window. Refresh the page before deleting it.'
-          : 'Track could not be deleted.' })
-        return
-      }
-      if (this.state.currentTrack?.id === id) {
-        this.dependencies.editor.discardPendingSave()
-      }
-      const tracks = this.library.list()
-      const currentTrack =
-        this.state.currentTrack?.id === id
-          ? (tracks[0] ?? null)
-          : this.state.currentTrack
-      this.dependencies.update({
-        ...this.state,
-        tracks,
-        scoresByTrack: this.scoresForTracks(tracks),
-        currentTrack,
-        editor:
-          this.state.currentTrack?.id === id
-            ? createEditorState(
-                currentTrack?.points ?? [],
-                currentTrack?.trees ?? [],
-                currentTrack?.start,
-                currentTrack?.terrain,
-                currentTrack ?? {},
-              )
-            : this.state.editor,
-        notice: deletingCurrent ? null : previousNotice,
-      })
-    })
+  applyTrackMutation(result: TrackMutationResult, enterEditor: boolean): void {
+    this.mutations.applyTrackMutation(result, enterEditor)
   }
 
   private openTrackMarket(): void {
