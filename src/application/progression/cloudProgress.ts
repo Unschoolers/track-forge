@@ -796,39 +796,43 @@ export class CloudProgressClient implements CloudProgressPort {
     } catch (error) {
       signal?.throwIfAborted()
       if (generation !== this.generation) throw new Error('Account changed.')
-      if (!(error instanceof CloudHttpError)) throw error
-      if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
-      if (error.status === 410) {
-        await this.signOut().catch(() => undefined)
-        throw new Error('This Track Forge account is being deleted.', { cause: error })
-      }
-      if (error.category === 'authentication') {
-        this.token = undefined
-        this.userId = undefined
-        this.account = undefined
-        this.credentialExpiresAt = null
-        this.lastInventoryReadAt = null
-        if (token.startsWith('tf1a.')) this.automaticRestoreBlocked = 'Device session expired or revoked.'
-        this.advanceGeneration()
-        throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
-      }
-      // Ranked session conflicts belong to the proof protocol, not inventory.
-      // Preserve typed HTTP and decoding failures so callers can distinguish
-      // a retryable claim conflict from a malformed server response.
-      if (preserveProtocolError(path)) throw error
-      if (error.category === 'conflict') {
-        this.lastInventoryReadAt = null
-        throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
-      }
-      if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
-        const detail = accountFailureDetail(error)
-        throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
-      }
-      // Preserve the validated domain error for callers; diagnostics contain only
-      // the safe error category, not the exception message or response body.
-      if (exposesDomainError(path, error)) throw error.cause
-      throw error
+      return this.handleAuthenticatedFailure(path, token, accountRoute, error)
     }
+  }
+
+  private async handleAuthenticatedFailure(path: string, token: string, accountRoute: 'session' | 'inventory' | undefined, error: unknown): Promise<never> {
+    if (!(error instanceof CloudHttpError)) throw error
+    if (accountRoute) this.lastAccountFailure = { route: accountRoute, status: error.status }
+    if (error.status === 410) {
+      await this.signOut().catch(() => undefined)
+      throw new Error('This Track Forge account is being deleted.', { cause: error })
+    }
+    if (error.category === 'authentication') {
+      this.token = undefined
+      this.userId = undefined
+      this.account = undefined
+      this.credentialExpiresAt = null
+      this.lastInventoryReadAt = null
+      if (token.startsWith('tf1a.')) this.automaticRestoreBlocked = 'Device session expired or revoked.'
+      this.advanceGeneration()
+      throw new ExpiredCredential('Google sign-in expired. Reconnect before retrying.', { cause: error })
+    }
+    // Ranked session conflicts belong to the proof protocol, not inventory.
+    // Preserve typed HTTP and decoding failures so callers can distinguish
+    // a retryable claim conflict from a malformed server response.
+    if (preserveProtocolError(path)) throw error
+    if (error.category === 'conflict') {
+      this.lastInventoryReadAt = null
+      throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
+    }
+    if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
+      const detail = accountFailureDetail(error)
+      throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
+    }
+    // Preserve the validated domain error for callers; diagnostics contain only
+    // the safe error category, not the exception message or response body.
+    if (exposesDomainError(path, error)) throw error.cause
+    throw error
   }
 
   private revision(): number {
