@@ -175,3 +175,11 @@ it('previews the standard weekly lineup in order, including rotation wraparound'
   }
   expect(seen.size).toBe(tracks.length)
 })
+
+it('rejects invalid quest preview time and target boundaries', () => {
+  const event = { id: 'winter', title: 'Winter', startsAt: 1, endsAt: 2, activity: 'win', target: 1, outfitId: 'blue:winter' }
+  expect(decodeSeasonalQuestFeatures([event])).toHaveLength(1)
+  for (const invalid of [{ endsAt: 1 }, { startsAt: -1 }, { target: 0 }, { target: 1001 }, { title: ' ' }]) {
+    expect(() => decodeSeasonalQuestFeatures([{ ...event, ...invalid }])).toThrow('Invalid seasonal event definition')
+  }
+})
