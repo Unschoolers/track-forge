@@ -27,7 +27,7 @@ it('records exact control transitions and rejects invalid or excessive input', (
 it('runs real packaged physics twice and generates the same finish and ghost', async () => {
   const { createRaceProofSession, verifyRaceProof } = await import(compiled)
   const { simulateReplay } = await import(engine) as { simulateReplay(c: string, s: ReplaySetup, inputs: unknown): Promise<ReplayOutcome> }
-  const session = await createRaceProofSession('111', digest('track'), digest(track), 'blue', 1, now)
+  const session = await createRaceProofSession('111', digest('track'), digest(track), { car: 'blue', laps: 1 }, now)
   const simulated = await simulateReplay(track, session.setup, [[3600, 0, 1, 0, 0]])
   expect(simulated.finished).toBe(true)
   if (!simulated.finished) throw Error(simulated.reason)

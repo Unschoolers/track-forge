@@ -32,7 +32,7 @@ async function measure(operation) {
 }
 
 async function fixture(car, content) {
-  const session = await createRaceProofSession('111', digest('track'), digest(content), car, 1, now)
+  const session = await createRaceProofSession('111', digest('track'), digest(content), { car, laps: 1 }, now)
   const simulated = await simulateReplay(content, session.setup, [[MAX_REPLAY_TICKS, 0, 1, 0, 0]])
   if (!simulated.finished) throw new Error(`Benchmark fixture did not finish: ${car}: ${simulated.reason}`)
   const raw = JSON.stringify({ version: 1, sessionId: session.sessionId, controls: [[simulated.ticks, 0, 1, 0, 0]] })
