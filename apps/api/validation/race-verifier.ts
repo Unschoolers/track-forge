@@ -9,7 +9,7 @@ const compiledTracks = new CompiledReplayTracks()
 /** Final proof validation is independent of the control replay loop. */
 function finishReplay(state: ReturnType<typeof createRace>, events: ReturnType<typeof stepSoloReplayTick>['events'],
   player: ReturnType<typeof createRace>['vehicles'][number], ghost: GhostRecording,
-  routeKind: Extract<ReplayOutcome, { finished: true }>['routeKind'], reversed: boolean): ReplayOutcome {
+  route: { readonly routeKind: Extract<ReplayOutcome, { finished: true }>['routeKind']; readonly reversed: boolean }): ReplayOutcome {
   if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
       !events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
     return { finished: false, reason: 'Race did not finish legally.' }
@@ -17,7 +17,17 @@ function finishReplay(state: ReturnType<typeof createRace>, events: ReturnType<t
   const timeMicros = Math.round(player.finishedAt * 1_000_000)
   const frames = ghost.finish(player, timeMicros / 1_000_000)
   if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
-  return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
+  return { finished: true, ticks: state.tick, timeMicros, frames, routeKind: route.routeKind, direction: route.reversed ? 'reverse' : 'forward' }
+}
+
+function applyReplayRecovery(state: ReturnType<typeof createRace>, ghost: GhostRecording): ReturnType<typeof createRace> {
+  const recovered = recoverRacePlayer(state)
+  if (recovered === state) return state
+  const beforeReset = state.vehicles[0]
+  const afterReset = recovered.vehicles[0]
+  if (!beforeReset || !afterReset) throw new Error('Missing replay player during recovery.')
+  ghost.recover(beforeReset, afterReset, state.elapsed)
+  return recovered
 }
 
 /** Headless stock solo time trial, fixed normal difficulty/default grid.
@@ -40,16 +50,7 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
       for (let i = 0; i < count; i++) {
         // Match RaceSession.resetPlayer: an accepted manual reset occurs before
         // advancing the running tick. Ignored requests return the same state.
-        if (recover === 1) {
-          const recovered = recoverRacePlayer(state)
-          if (recovered !== state) {
-            const beforeReset = state.vehicles[0]
-            const afterReset = recovered.vehicles[0]
-            if (!beforeReset || !afterReset) throw new Error('Missing replay player during recovery.')
-            ghost.recover(beforeReset, afterReset, state.elapsed)
-            state = recovered
-          }
-        }
+        if (recover === 1) state = applyReplayRecovery(state, ghost)
         const before = state.vehicles[0]
         const tick = state.tick + 1
         const next = stepSoloReplayTick(state, { tick, controls: { player: { steering, throttle, braking: braking === 1 } } }, random)
@@ -62,7 +63,7 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
         if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
           ghost.recover(before, player, state.elapsed)
         }
-        if (state.phase === 'finished') return finishReplay(state, next.events, player, ghost, routeKind, reversed)
+        if (state.phase === 'finished') return finishReplay(state, next.events, player, ghost, { routeKind, reversed })
         ghost.sample(player, state.elapsed)
       }
     }
