@@ -41,7 +41,7 @@ describe('last race storage', () => {
     const data = new Map<string, string>()
     const store = new BrowserLastRaceRepository({ get: (key) => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true }, remove: (key) => data.delete(key) })
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
-      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, braking: 5 } })
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 7, braking: 3 } })
     const race = { trackId: asTrackId('tuned'), course: 'v3:123',
       setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 2,
         mode: 'normal' as const, lighting: 'night' as const, playerTuning } }

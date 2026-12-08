@@ -9,7 +9,7 @@ import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/
 import { CAR_IDS } from '@/domain/carId'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
-import { WEEKLY_EVENTS } from '@/domain/race/weeklyEvents'
+import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
 import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 
@@ -112,6 +112,11 @@ it('uses the actual production settlement for every registered special Cup place
     const podium = weeklyPlacementReward(week, 1, 100)
     expect(podium.podiumOutfitId).toBeDefined()
     expect(podium.skinId).toBe(event.extraReward?.skinId)
+    if (event.extraReward) {
+      const { topRank, skinId } = event.extraReward
+      expect(weeklyPlacementReward(week, topRank, 100).skinId).toBe(skinId)
+      expect(weeklyPlacementReward(week, topRank + 1, 100).skinId).toBeUndefined()
+    }
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
       const reward = weeklyPlacementReward(week, rank, 100)
       expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
@@ -169,4 +174,29 @@ it('previews the standard weekly lineup in order, including rotation wraparound'
     next.click()
   }
   expect(seen.size).toBe(tracks.length)
+})
+
+it('rejects invalid quest preview time and target boundaries', () => {
+  const event = { id: 'winter', title: 'Winter', startsAt: 1, endsAt: 2, activity: 'win', target: 1, outfitId: 'blue:winter' }
+  expect(decodeSeasonalQuestFeatures([event])).toHaveLength(1)
+  for (const invalid of [{ endsAt: 1 }, { startsAt: -1 }, { target: 0 }, { target: 1001 }, { title: ' ' }]) {
+    expect(() => decodeSeasonalQuestFeatures([{ ...event, ...invalid }])).toThrow('Invalid seasonal event definition')
+  }
+})
+
+it('keeps the Feature Lab calendar and skin rewards linked to authoritative production definitions', () => {
+  const catalog = featureLabCatalog()
+  const registered = seasonalFeatureRegistry()
+  for (const event of catalog.weeklyEvents) {
+    const week = Date.parse(event.date + 'T00:00:00Z') / 86_400_000
+    expect(weeklyCalendar.eventAt(week)).toBe(event)
+    expect(registered.find(feature => feature.kind === 'weekly-cup' && feature.id === event.id)?.definition).toBe(event)
+    if (!event.extraReward) continue
+    const skin = catalog.skins.find(candidate => candidate.id === event.extraReward?.skinId)
+    if (!skin) throw new Error('Missing registered reward skin: ' + event.extraReward.skinId)
+    expect(skin.car).toBe(event.car)
+    const wrongCar = CAR_IDS.find(car => car !== skin.car)
+    if (!wrongCar) throw new Error('Missing alternate car')
+    expect(() => compileWeeklyEvents([{ ...event, car: wrongCar }])).toThrow('Invalid extra podium reward')
+  }
 })

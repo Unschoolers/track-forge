@@ -84,18 +84,21 @@ The car selector is sufficient vehicle identification in Tune. Large painted/sto
 
 ## Garage-v3 neutral tuning
 
-Every chassis starts at five points per attribute (25 assigned, five available).
-The cap remains 30; allocations with unused points can be saved and raced.
+Every chassis starts at five points per attribute (25 assigned, zero available).
+The cap is 25 (five attributes × five points); increasing one attribute requires
+freeing points from another. Allocations with unused points can be saved and raced.
 The existing 1–10 bounds, ±15% parameter envelope and terrain identity
 protections are unchanged. The neutral anchor is identical across chassis;
 stock car and AI physics are unchanged. Existing v1/v2 race snapshots retain
 their historical anchors and exact 30-point validation.
 
 Garage preferences store a versioned build payload. Untouched legacy factory
-allocations become the neutral defaults, while explicitly customized legacy
-allocations retain their numeric points under the new mapping. This can change
-their effective physics in future races; Reset build restores stock. Historical
-races and ghosts are not rewritten.
+allocations become the neutral defaults. Customized legacy allocations retain
+their points where possible: excess above 25 is removed one point at a time
+from the highest attribute (ties follow attribute order). Values at or below
+five are not reduced by migration. This can change their effective physics in
+future races; Reset build restores stock. Historical races and ghosts are not
+rewritten. The unreleased v3 keeps its revision and preference format.
 
 The five existing labels display live comparative parameter indices next to
 their names (factory Blue = 100). Speed, acceleration, handling and braking

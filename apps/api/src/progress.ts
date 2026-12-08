@@ -7,7 +7,7 @@ import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleO
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
-import type { SeasonalProgress } from './seasonal.js';
+import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
 
 export interface PlayerProgress {

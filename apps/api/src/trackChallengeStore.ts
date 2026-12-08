@@ -39,6 +39,13 @@ function retryable(error: unknown): boolean {
   return isConflictError(error) || isPreconditionFailedError(error) || isNotFoundError(error)
 }
 
+function validateQuota(quota: Quota, userId: string, day: number): void {
+  if (quota.kind !== 'track-challenge-quota' || quota.userId !== userId ||
+      !quota._etag || !Number.isSafeInteger(quota.day) || quota.day > day ||
+      !Number.isInteger(quota.count) || quota.count < 0 || quota.count > DAILY_LIMIT)
+    throw new Error('Invalid challenge quota.')
+}
+
 /** The quota and idempotent document commit together in one account partition.
  * A failed second (recipient) transaction may consume a sender slot, but never sends twice. */
 async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, direction: 'send' | 'receive', now: number): Promise<T> {
@@ -53,10 +60,7 @@ async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, 
       return prior
     }
     const quota = await read<Quota>(config, document.userId, quotaId)
-    if (quota && (quota.kind !== 'track-challenge-quota' || quota.userId !== document.userId ||
-      !quota._etag || !Number.isSafeInteger(quota.day) || quota.day > day ||
-      !Number.isInteger(quota.count) || quota.count < 0 || quota.count > DAILY_LIMIT))
-      throw new Error('Invalid challenge quota.')
+    if (quota) validateQuota(quota, document.userId, day)
     const count = quota?.day === day ? quota.count : 0
     if (count >= DAILY_LIMIT) throw new HttpError(429, direction === 'send'
       ? 'Daily challenge limit reached. Try tomorrow.' : 'This player cannot receive more challenges today.')

@@ -185,6 +185,20 @@ export async function changeProgress(config: ApiConfig, userId: string, change: 
   return (await changeProgressWithReceipt(config, userId, change, economy, now)).progress;
 }
 
+function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, delta: PaintTransaction['delta'], economy?: EconomyCommand): EconomyCommand {
+  const amounts = PAINT_IDS.map(color => delta[color] ?? 0);
+  let command = economy;
+  if (!command) {
+    const unlocks = CAR_IDS.flatMap(car => getCarPaint(next.ledger.paintGarage, car).owned
+      .filter(color => !getCarPaint(current.ledger.paintGarage, car).owned.includes(color))
+      .map(color => car + ':' + color));
+    if (unlocks.length === 1 && amounts.every(amount => amount <= 0)) command = { type: 'paint-purchase', sourceId: 'unlock:' + unlocks[0] };
+  }
+  if (!command || amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0))
+    throw new Error('Unclassified inventory change.');
+  return command;
+}
+
 export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, 'paint:' + economy.sourceId) : null;
@@ -199,14 +213,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
     if (Object.keys(delta).length) {
       // Only explicit reward receipts and permanent paint unlocks may change balances.
-      let command = economy;
-      if (!command) {
-        const unlocks = CAR_IDS.flatMap(car => getCarPaint(document.ledger.paintGarage, car).owned
-          .filter(color => !getCarPaint(current.ledger.paintGarage, car).owned.includes(color))
-          .map(color => car + ':' + color));
-        if (unlocks.length === 1 && PAINT_IDS.every(color => (delta[color] ?? 0) <= 0)) command = { type: 'paint-purchase', sourceId: 'unlock:' + unlocks[0] };
-      }
-      if (!command || (command.type !== 'paint-purchase' ? PAINT_IDS.some(color => (delta[color] ?? 0) < 0) : PAINT_IDS.some(color => (delta[color] ?? 0) > 0))) throw new Error('Unclassified inventory change.');
+      const command = classifyInventoryChange(current, document, delta, economy);
       const transaction = entry(current, document, now, command.type, command.sourceId, command.type === 'quest-reward' ? command.earnedAt : undefined);
       document.paintSequence = transaction.sequence;
       const publicTransaction = decodePaintTransaction(transaction);
@@ -294,12 +301,19 @@ interface OutfitReceipt {
 function rewardId(spec: RewardSpec): string {
   return spec.source === 'weekly-cup' ? 'reward:cup:' + spec.week : 'reward:quest:' + spec.period + ':' + spec.periodId + ':' + spec.reward;
 }
+function nonnegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validOptionalCount(value: unknown): boolean {
+  return value === undefined || nonnegativeInteger(value);
+}
+
 function validateReward(row: RewardEntitlement, userId: string, id: string): RewardEntitlement {
   if (row.kind !== 'reward-entitlement' || row.schemaVersion !== 1 || row.userId !== userId || row.id !== id ||
-      !row._etag || !Number.isSafeInteger(row.recordedAt) || row.recordedAt < 0 ||
+      !row._etag || !nonnegativeInteger(row.recordedAt) ||
       (row.status !== 'pending' && row.status !== 'granted') ||
-      (row.attempts !== undefined && (!Number.isSafeInteger(row.attempts) || row.attempts < 0)) ||
-      (row.lastAttemptAt !== undefined && (!Number.isSafeInteger(row.lastAttemptAt) || row.lastAttemptAt < 0)) ||
+      !validOptionalCount(row.attempts) || !validOptionalCount(row.lastAttemptAt) ||
       (row.lastFailure !== undefined && row.lastFailure !== 'conflict' && row.lastFailure !== 'unavailable') ||
       (row.status === 'granted' && (row.grantedAt === undefined || !Number.isSafeInteger(row.grantedAt) || row.grantedAt < row.recordedAt)) ||
       !validRewardSpec(row.spec, id)) throw new Error('Invalid reward entitlement.');
@@ -455,18 +469,9 @@ export async function inspectRewardIntegrity(config: ApiConfig, userId: string, 
   const current = await readProgress(config, userId);
   const rows = await rewardRows(config, userId, false);
   const pending = await rewardRows(config, userId, true, now);
-  let missingReceipts = 0;
-  let missingOutfits = 0;
-  if (audit) for (const row of rows.slice(0, 25)) {
-    if (row.status !== 'granted') continue;
-    if (row.spec.source === 'weekly-cup') {
-      if (!await readOutfitReceipt(config, row)) missingReceipts++;
-      if (!current?.ownedOutfits.includes(row.spec.outfitId)) missingOutfits++;
-    } else if (!await readPaintTransaction(config, userId, 'paint:' + row.id.slice('reward:'.length))) missingReceipts++;
-  }
-  if (audit && current) missingOutfits += current.seasonalProgress?.filter(event => event.completed && event.rewardOutfitId && !current.ownedOutfits.includes(event.rewardOutfitId)).length ?? 0;
+  const missing = audit ? await auditRewardReceipts(config, userId, current, rows.slice(0, 25)) : null;
   return { sampled: Math.min(rows.length, 25), complete: rows.length <= 25, pending: Math.min(pending.length, 25),
-    pendingMore: pending.length > 25, audited: audit, missingReceipts: audit ? missingReceipts : null, missingOutfits: audit ? missingOutfits : null,
+    pendingMore: pending.length > 25, audited: audit, missingReceipts: missing?.missingReceipts ?? null, missingOutfits: missing?.missingOutfits ?? null,
     inventoryRevision: current?.revision ?? null,
     currentQuestEntitlements: current ? claimableRewards(current.ledger.daily, 'daily').length + claimableRewards(current.ledger.weekly, 'weekly').length : 0,
     completedSeasonal: current?.seasonalProgress?.filter(event => event.completed).length ?? 0,
@@ -475,6 +480,19 @@ export async function inspectRewardIntegrity(config: ApiConfig, userId: string, 
       lastFailure: row.lastFailure ?? null,
       label: row.spec.source === 'weekly-cup' ? row.spec.outfitId : row.spec.period + ' ' + row.spec.reward })),
   };
+}
+async function auditRewardReceipts(config: ApiConfig, userId: string, current: Awaited<ReturnType<typeof readProgress>>, rows: readonly RewardEntitlement[]) {
+  let missingReceipts = 0;
+  let missingOutfits = 0;
+  for (const row of rows) {
+    if (row.status !== 'granted') continue;
+    if (row.spec.source === 'weekly-cup') {
+      if (!await readOutfitReceipt(config, row)) missingReceipts++;
+      if (!current?.ownedOutfits.includes(row.spec.outfitId)) missingOutfits++;
+    } else if (!await readPaintTransaction(config, userId, 'paint:' + row.id.slice('reward:'.length))) missingReceipts++;
+  }
+  if (current) missingOutfits += current.seasonalProgress?.filter(event => event.completed && event.rewardOutfitId && !current.ownedOutfits.includes(event.rewardOutfitId)).length ?? 0;
+  return { missingReceipts, missingOutfits };
 }
 export async function reconcileRewardEntitlements(config: ApiConfig, userId: string, now: number) {
   const current = await readProgress(config, userId);

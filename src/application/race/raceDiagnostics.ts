@@ -2,7 +2,7 @@ import type { RaceEvent } from '@/domain/race/raceEngine'
 import { RACE_TICK_SECONDS } from '@/domain/race/raceEngine'
 import type { DriverInput, RaceState, RaceVehicle } from '@/domain/race/raceState'
 import type { Track } from '@/domain/model'
-import type { RaceResult, RaceSetup } from './raceSession'
+import type { RaceResult, RaceSetup } from '@/application/race/raceSessionTypes'
 import type { ScoreCategory, ScoreEntry } from '@/application/ports/storage'
 
 /** Diagnostic replay: independent of the best-ghost record and never written to localStorage. */

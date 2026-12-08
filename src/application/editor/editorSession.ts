@@ -8,17 +8,11 @@ type EditorEdit =
   | { readonly rejection: string }
   | { readonly editor: EditorState; readonly track?: Track }
 
-function matchesGestureContent(editor: EditorState, start: NonNullable<EditorState['gestureStart']>): boolean {
-  return editor.points === start.points && editor.trees === start.trees &&
-      editor.start === start.start && editor.terrain === start.terrain &&
-      editor.routeKind === start.routeKind &&
-      editor.recoveryCheckpoints === start.recoveryCheckpoints &&
-      editor.autoCheckpoints === start.autoCheckpoints &&
-      (!editor.recoveryCheckpoints.length || (editor.environmentId === start.environmentId &&
-        editor.scenery === start.scenery))
-}
+type EditableContent = Pick<EditorState,
+  'points' | 'trees' | 'start' | 'terrain' | 'routeKind' | 'recoveryCheckpoints' |
+  'autoCheckpoints' | 'environmentId' | 'scenery'>
 
-function editorContentChanges(previous: EditorState, editor: EditorState) {
+function editorContentChanges(previous: EditableContent, editor: EditableContent) {
   const sceneryChanged = editor.environmentId !== previous.environmentId || editor.scenery !== previous.scenery
   const raceChanged = editor.points !== previous.points ||
     editor.trees !== previous.trees || editor.start !== previous.start ||
@@ -49,18 +43,10 @@ export class EditorSession {
     const editor = result.state
     if (editor === previous) return { editor }
     const previousRevision = currentTrack.raceRevision ?? currentTrack.updatedAt
-    if (!previous.gestureStart && editor.gestureStart) {
-      this.gestureRevision = { trackId: currentTrack.id, start: editor.gestureStart, revision: previousRevision }
-    }
-    const savedGesture = this.gestureRevision
-    const restoresGesture = (command.type === 'cancel-gesture' || command.type === 'undo') &&
-      savedGesture?.trackId === currentTrack.id &&
-      savedGesture.start === previous.gestureStart &&
-      matchesGestureContent(editor, savedGesture.start)
-    if (previous.gestureStart && !editor.gestureStart) this.gestureRevision = null
+    const restoredRevision = this.updateGestureRevision(previous, editor, currentTrack.id, previousRevision, command)
     const { sceneryChanged, raceChanged } = editorContentChanges(previous, editor)
     const contentChanged = raceChanged || sceneryChanged
-    if (!contentChanged && !(restoresGesture && previousRevision !== savedGesture.revision)) {
+    if (!contentChanged && (restoredRevision === undefined || previousRevision === restoredRevision)) {
       return { editor }
     }
     const now = this.now()
@@ -77,10 +63,22 @@ export class EditorSession {
       autoCheckpoints: editor.autoCheckpoints,
       environmentId: editor.environmentId,
       scenery: editor.scenery,
-      raceRevision: restoresGesture ? savedGesture.revision : raceChanged ? Math.max(now, previousRevision + 1) : previousRevision,
+      raceRevision: restoredRevision ?? (raceChanged ? Math.max(now, previousRevision + 1) : previousRevision),
       updatedAt: now,
     }
     return { editor, track: updatedTrack }
+  }
+
+  private updateGestureRevision(previous: EditorState, editor: EditorState, trackId: TrackId,
+    revision: number, command: EditorCommand): number | undefined {
+    if (!previous.gestureStart && editor.gestureStart) {
+      this.gestureRevision = { trackId, start: editor.gestureStart, revision }
+    }
+    const saved = this.gestureRevision
+    if (previous.gestureStart && !editor.gestureStart) this.gestureRevision = null
+    if (command.type !== 'cancel-gesture' && command.type !== 'undo') return undefined
+    if (!saved || saved.trackId !== trackId || saved.start !== previous.gestureStart) return undefined
+    return editorContentChanges(saved.start, editor).raceChanged ? undefined : saved.revision
   }
 
   /** Only deliberate Save/Save As actions write an editor draft. */

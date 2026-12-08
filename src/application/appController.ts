@@ -308,23 +308,33 @@ export class AppController {
     return this.transactions.reportIncomingTrackError(reason)
   }
 
+  // Earlier handlers take precedence; a handled command stops dispatch immediately.
+  private readonly commandHandlers: readonly ((command: AppCommand) => boolean)[] = [
+    command => this.editor.intercept(command),
+    command => this.ranked.dispatch(command),
+    command => this.garage.dispatch(command),
+    command => this.cloud.dispatchQuests(command),
+    command => this.dispatchCup(command),
+    command => this.nearbyFlow.dispatchLobby(command),
+    command => this.trackFlow.dispatchTrackSharing(command),
+    command => this.nearbyFlow.dispatchTrackTransfer(command),
+    command => this.navigation.dispatchModeNavigation(command),
+    command => this.race.dispatchRaceStart(command),
+    command => this.race.dispatchRaceLifecycle(command),
+    command => this.race.dispatchRaceRestart(command),
+    command => this.editor.dispatchEditorUi(command),
+    command => this.editor.dispatchEditorFlow(command),
+    command => this.trackFlow.dispatchLibraryNavigation(command),
+    command => this.trackFlow.dispatchLibraryMutation(command),
+    command => this.navigation.dispatch(command),
+  ]
+
   dispatch(command: AppCommand): void {
-    // Do not allow another edit, navigation or share response to race a commit.
-    const closeMarketDuringCommit = this.transactions.pending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
-    if ((this.transactions.pending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
-    if (this.editor.intercept(command)) return
-    if (this.ranked.dispatch(command)) return
-    if (this.garage.dispatch(command)) return
-    if (this.cloud.dispatchQuests(command)) return
-    if (this.dispatchCup(command)) return
-    if (this.nearbyFlow.dispatchLobby(command)) return
-    if (this.trackFlow.dispatchTrackSharing(command)) return
-    if (this.nearbyFlow.dispatchTrackTransfer(command)) return
-    if (this.navigation.dispatchModeNavigation(command)) return
-    if (this.race.dispatchRaceStart(command) || this.race.dispatchRaceLifecycle(command) || this.race.dispatchRaceRestart(command)) return
-    if (this.editor.dispatchEditorUi(command) || this.editor.dispatchEditorFlow(command)) return
-    if (this.trackFlow.dispatchLibraryNavigation(command) || this.trackFlow.dispatchLibraryMutation(command)) return
-    this.navigation.dispatch(command)
+    if (this.destroyed || this.state.cupPublishing) return
+    // Do not let a second edit or navigation race an active commit.
+    const mayCloseMarket = command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
+    if (this.transactions.pending && !mayCloseMarket) return
+    this.commandHandlers.some(handle => handle(command))
   }
 
   private dispatchCup(command: AppCommand): boolean {

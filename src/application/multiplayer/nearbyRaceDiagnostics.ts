@@ -1,3 +1,4 @@
+import type { NearbyTransport } from './nearbyRaceContracts'
 import type { CarId, LightingMode, Track } from '@/domain/model'
 import { normalizeRouteKind } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
@@ -109,6 +110,16 @@ export class NearbyRaceDiagnostics {
     const context = this.context()
     this.lastFailure = { source, error, phase: context.phase, counts: this.counts(context) }
     this.record('failure', { source, error })
+  }
+
+  async reportWithNative(counters: DiagnosticCounters, transport: Pick<NearbyTransport, 'diagnostics'>, errorKind: (error: unknown) => string): Promise<Record<string, unknown>> {
+    const report = this.report(counters)
+    if (!transport.diagnostics) return { ...report, native: { status: 'unavailable' } }
+    try {
+      return { ...report, native: { status: 'available', report: await transport.diagnostics() } }
+    } catch (error) {
+      return { ...report, native: { status: 'failed', error: errorKind(error) } }
+    }
   }
 
   report(counters: DiagnosticCounters): Record<string, unknown> {

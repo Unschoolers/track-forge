@@ -35,6 +35,11 @@ function object(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+function validTerrainCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) &&
+    value >= TERRAIN_LIMITS.minimumCoordinate && value <= TERRAIN_LIMITS.maximumCoordinate
+}
+
 /** Shared exports must not silently erase malformed authored terrain. */
 function validSharedTerrain(value: unknown): boolean {
   if (value === undefined) return true // older exports can omit terrain
@@ -45,12 +50,7 @@ function validSharedTerrain(value: unknown): boolean {
   const occupied = new Set<string>()
   for (const raw of input.cells) {
     const cell = object(raw)
-    if (!cell || typeof cell.column !== 'number' || typeof cell.row !== 'number' ||
-        !Number.isInteger(cell.column) || !Number.isInteger(cell.row) ||
-        cell.column < TERRAIN_LIMITS.minimumCoordinate ||
-        cell.column > TERRAIN_LIMITS.maximumCoordinate ||
-        cell.row < TERRAIN_LIMITS.minimumCoordinate ||
-        cell.row > TERRAIN_LIMITS.maximumCoordinate ||
+    if (!cell || !validTerrainCoordinate(cell.column) || !validTerrainCoordinate(cell.row) ||
         !TERRAIN_KINDS.some(kind => kind === cell.kind) ||
         (cell.kind === 'hill' && cell.level !== undefined && cell.level !== 1 && cell.level !== 2) ||
         (cell.kind === 'water' && Object.hasOwn(cell, 'level'))) return false

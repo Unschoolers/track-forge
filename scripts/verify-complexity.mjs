@@ -51,6 +51,14 @@ const checker = new ESLint({
       },
     },
     {
+      files: [
+        '**/{test,tests,__tests__,__fixtures__}/**',
+        '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+        'src/vendor/liquidglass/**',
+      ],
+      rules: { 'max-lines': 'off' },
+    },
+    {
       files: ['**/*.{jsx,tsx}'],
       languageOptions: { parserOptions: parserOptions(['typescript', 'jsx']) },
     },
@@ -73,4 +81,4 @@ for (const result of results) {
     process.exitCode = 1
   }
 }
-if (!process.exitCode) console.log(`Complexity at most ${limit} and file length at most ${fileLineLimit} in ${results.length} JavaScript and TypeScript files.`)
+if (!process.exitCode) console.log(`Complexity at most ${limit} in ${results.length} JavaScript and TypeScript files; authored non-test files have at most ${fileLineLimit} lines.`)

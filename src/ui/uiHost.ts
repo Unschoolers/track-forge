@@ -1,50 +1,35 @@
-import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
-import type { RankedPublication } from '@/application/race/rankedRaceFlow'
-import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
-import type { CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
 import type { PaintReward } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
-import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
-import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, createNearbyRaceResults, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
+import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
 import { exportTrack, saveJsonFile, shareTrack } from '@/infrastructure/export/trackExport'
 import { raceDiagnosticsFilename } from '@/infrastructure/export/raceExportName'
 import { formatRaceTime } from '@/ui/format'
-import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track, TrackId } from '@/domain/model'
+import type { CarId, CreatorGhostChallenge, DifficultyId, LightingMode, Track } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import type { TrackGeometry } from '@/domain/track/trackGeometry'
-import type {
-  AppCommand,
-  AppSnapshot,
-} from '@/application/appState'
+import type { AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
-import type { AudioVolumeSetting } from '@/application/audioVolume'
-import type { UpdateInfo, UpdateProvider } from '@/application/updates/updateProvider'
+import type { UpdateInfo } from '@/application/updates/updateProvider'
 import type { UiHost } from '@/app/createApplication'
-import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import { isSceneryRotationPreviewOnly } from '@/application/editor/sceneryRotationPreview'
 import { deferEditorDragChrome } from '@/ui/editor/editorDragRendering'
 import { createAccountWelcomeModal } from '@/ui/modals/accountWelcomeModal'
 import { createQuestsModal } from '@/ui/modals/questsModal'
-import { createHomeScreen, updateInboxShortcut } from '@/ui/screens/homeScreen'
+import { updateInboxShortcut } from '@/ui/screens/homeScreen'
 import { createInboxModal } from '@/ui/modals/inboxModal'
 import { createTrackChallengeSender } from '@/ui/components/trackChallengeSender'
 import { createFriendsModal } from '@/ui/modals/friendsModal'
 import { InboxIndicator } from '@/ui/components/inboxIndicator'
 import type { InboxAction } from '@/domain/progression/inbox'
-import { createRaceHud } from '@/ui/screens/raceHud'
 import { RaceFlyoverLifecycle } from '@/ui/components/raceFlyover'
 import { DialogController } from '@/ui/dialogController'
 import { attachMenuGlass } from '@/ui/menu/menuGlass'
 import { attachGlassTouch } from '@/ui/menu/glassTouch'
 import { attachEditorGlass } from '@/ui/menu/editorGlass'
-import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
-import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
-import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
 import { createEditorMenuModal } from '@/ui/modals/editorMenuModal'
 import { createModalFrame } from '@/ui/modals/modalFrame'
 import { createTrackMarketModal, createTrackPublicationModal } from '@/ui/modals/trackMarketModal'
@@ -61,47 +46,16 @@ import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibr
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import { createQuestToast, createToast } from '@/ui/toast'
-import type { RaceSessionPort } from '@/application/race/raceSession'
-import { garageRematchAvailable } from '@/application/race/raceSetup'
-import type { RaceControlsPort } from '@/application/ports/input'
-import { createResultsModal, createCupFinalModal } from '@/ui/modals/resultsModal'
-import { updateStandings } from '@/ui/components/scoreboard'
-import { VictoryCelebration, type PlayVictoryFireworks } from '@/ui/components/victoryCelebration'
-import type { FeedbackPort } from '@/application/ports/feedback'
-import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
+import { VictoryCelebration } from '@/ui/components/victoryCelebration'
+import type { UiControllerPort, UiRuntime } from './uiHostPorts'
+import { createHostScreen } from './uiHostScreen'
+import { CupResultsPresenter } from './cupResultsPresenter'
 
-export interface UiControllerPort {
-  snapshot(): AppSnapshot
-  dispatch(command: AppCommand): void
-  importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void>
-  importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void>
-  persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
-  subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
-}
-
-export interface UiRuntime {
-  readonly cloudProgress?: CloudProgressPort
-  readonly syncDevice?: (recoverMissing?: boolean) => Promise<string>
-  readonly cloudSyncInfo?: () => CloudSyncInfo
-  readonly subscribeCloudSync?: (listener: () => void) => () => void
-  readonly disableDeviceSync?: () => void
-  readonly enableDeviceSync?: (owner: string) => void
-  readonly exitApp?: () => Promise<void>
-  readonly nearby?: NearbyRace | undefined
-  readonly nearbyConnections?: NearbyConnectionModes
-  readonly playVictoryFireworks?: PlayVictoryFireworks
-  readonly raceSession: RaceSessionPort
-  readonly frameDiagnostics?: () => unknown
-  readonly raceControls: RaceControlsPort
-  readonly feedback: FeedbackPort
-  readonly geometry: TrackGeometryService
-  readonly prepareRace?: (track: Track, geometry: TrackGeometry, lighting: LightingMode, snow?: boolean) => () => void
-  readonly previewAudioVolume?: (setting: AudioVolumeSetting, volume: number) => void
-  readonly updateProvider?: UpdateProvider
-}
+export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
 export class DomUiHost implements UiHost {
   private readonly inboxIndicator: InboxIndicator
+  private readonly cupResults: CupResultsPresenter
   private unsubscribe: Unsubscribe | undefined
   private screenCleanup: (() => void) | undefined
   private overlayCleanup: (() => void) | undefined
@@ -139,6 +93,15 @@ export class DomUiHost implements UiHost {
     private readonly controller: UiControllerPort,
     private readonly runtime: UiRuntime,
   ) {
+    this.cupResults = new CupResultsPresenter(controller, runtime, {
+      getCleanup: () => this.overlayCleanup,
+      setCleanup: cleanup => { this.overlayCleanup = cleanup },
+      isMounted: () => this.mounted,
+      rerender: state => this.render(state),
+      openTrackShare: (track, challenge) => this.openTrackShare(track, challenge),
+      downloadNearbyDiagnostics: (nearby, includeRacePerformance) => this.downloadNearbyDiagnostics(nearby, includeRacePerformance),
+      exportRaceDiagnostics: () => this.exportRaceDiagnostics(),
+    })
     this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, count => {
       const shortcut = this.root.querySelector<HTMLElement>('[data-inbox-shortcut]')
       if (shortcut) updateInboxShortcut(shortcut, count)
@@ -397,7 +360,14 @@ export class DomUiHost implements UiHost {
 
     this.cleanupRenderedUi(state)
     const lobbyTrack = this.beginRender(state)
-    const screen = this.createScreen(state)
+    const screen = createHostScreen(state, {
+      controller: this.controller,
+      runtime: this.runtime,
+      unreadInbox: this.inboxIndicator.unread,
+      availableUpdate: Boolean(this.availableUpdate),
+      editorDiagnosticsMemo: this.editorDiagnosticsMemo,
+      setCleanup: cleanup => { this.screenCleanup = cleanup },
+    })
     this.captureBufferedViewState(state, lobbyTrack)
     const overlay = this.renderOverlay(state)
     this.restoreOverlayInteraction(state, previous, overlay)
@@ -477,117 +447,6 @@ export class DomUiHost implements UiHost {
     return lobbyTrack
   }
 
-  private createScreen(state: AppSnapshot): HTMLElement {
-    const home = () => this.controller.dispatch({ type: 'go-home' })
-    const openLibrary = (purpose: 'edit' | 'race') => this.controller.dispatch({ type: 'open-track-library', purpose })
-    if (state.mode === 'home') {
-      return createHomeScreen(state, {
-            edit: () => openLibrary('edit'),
-            race: () => openLibrary('race'),
-            discover: this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-track-market' }) : undefined,
-            nearby: this.runtime.nearby || this.runtime.cloudProgress ? () => this.controller.dispatch({ type: 'open-nearby' }) : undefined,
-            raceAgain: () => this.controller.dispatch({ type: 'race-again' }),
-            cup: () => this.controller.dispatch({ type: 'open-cup' }),
-            resumeCup: () => this.controller.dispatch({ type: 'resume-cup' }),
-            quests: () => this.controller.dispatch({ type: 'open-quests' }),
-            inbox: this.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => this.controller.dispatch({ type: 'open-inbox' }) : undefined,
-            friends: this.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => this.controller.dispatch({ type: 'open-friends' }) : undefined,
-            unreadInbox: this.inboxIndicator.unread,
-            garage: () => this.controller.dispatch({ type: 'open-garage', returnTo: 'home' }),
-            placeRacer: placement => {
-              const preferences = this.controller.snapshot().preferences
-              const avatarPlacements = normalizeAvatarPlacements({ home: placement })
-              this.controller.dispatch({ type: 'set-preferences', preferences: { ...preferences, avatarPlacements } })
-              return this.controller.snapshot().preferences.avatarPlacements === avatarPlacements
-            },
-            options: () =>
-              this.controller.dispatch({
-                type: 'open-options',
-                returnTo: 'home',
-              }),
-            updates: this.availableUpdate ? () =>
-              this.controller.dispatch({
-                type: 'open-options',
-                returnTo: 'home',
-                tab: 'updates',
-              }) : undefined,
-          })
-    } else if (state.mode === 'editor') {
-      const geometry = this.runtime.geometry.get({
-        routeKind: state.editor.routeKind,
-        points: state.editor.points,
-        terrain: state.editor.terrain,
-        ...(state.editor.start ? { start: state.editor.start } : {}),
-      })
-      return createEditorChrome(state, {
-              home,
-              race: () => openLibrary('race'),
-              menu: () =>
-                this.controller.dispatch({ type: 'open-editor-menu' }),
-              save: () =>
-                this.controller.dispatch({
-                  type: 'save-current-track',
-                }),
-              load: () => openLibrary('edit'),
-              tool: (tool) =>
-                this.controller.dispatch({
-                  type: 'set-editor-tool',
-                  tool,
-                }),
-              surface: (surface) =>
-                this.controller.dispatch({
-                  type: 'set-editor-surface',
-                  surface,
-                }),
-              structure: (structure) =>
-                this.controller.dispatch({
-                  type: 'set-editor-structure',
-                  structure,
-                }),
-              terrainMode: (mode) =>
-                this.controller.dispatch({
-                  type: 'set-editor-terrain-mode',
-                  mode,
-                }),
-              terrainRadius: (radius) =>
-                this.controller.dispatch({
-                  type: 'set-editor-terrain-radius',
-                  radius,
-                }),
-              scenery: (choice) =>
-                this.controller.dispatch({ type: 'set-editor-scenery', choice }),
-              camera: (action) =>
-                this.controller.dispatch({
-                  type: 'request-editor-camera',
-                  action,
-                }),
-              toggleGrid: () =>
-                this.controller.dispatch({
-                  type: 'toggle-editor-grid',
-                }),
-              dismissScenery: () =>
-                this.controller.dispatch({ type: 'select-editor-scenery', target: null }),
-              previewSceneryRotation: (target, rotation) =>
-                this.controller.dispatch({ type: 'preview-scenery-rotation', target, rotation }),
-              edit: (command) =>
-                this.controller.dispatch({ type: 'editor', command }),
-            }, geometry, this.editorDiagnosticsMemo)
-    } else {
-      const raceHud = createRaceHud(
-        state,
-        this.runtime.raceSession,
-        this.runtime.raceControls,
-        {
-          pause: () =>
-            this.controller.dispatch({
-              type: state.paused ? 'resume-race' : 'pause-race',
-            }),
-        },
-      )
-      this.screenCleanup = () => raceHud.destroy()
-      return raceHud.element
-    }
-  }
 
   private captureBufferedViewState(state: AppSnapshot, lobbyTrack: Track | undefined): void {
     this.captureTrackLibraryView(state)
@@ -675,89 +534,6 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
 
-  private attachCupLeaderboard(modal: HTMLElement, state: AppSnapshot): HTMLElement {
-    const panel = createCupLeaderboardPanel(this.runtime.cloudProgress, state.preferences.difficulty, 'weekly-v2')
-    modal.querySelector('.modal-body')?.append(panel.element)
-    const previous = this.overlayCleanup
-    this.overlayCleanup = () => { panel.cleanup(); previous?.() }
-    return modal
-  }
-
-  private publishCompletedCup(index?: number): void {
-    if (window.confirm('Publish this Cup result and accept the community rules?\n\n' + COMMUNITY_POLICY))
-      this.controller.dispatch({ type: 'cup-publish-completed', ...(index === undefined ? {} : { index }) })
-  }
-
-  private finishCup(state: AppSnapshot): void {
-    const cloud = this.runtime.cloudProgress
-    const cup = state.cup
-    const owner = cloud?.snapshot()?.userId
-    const canPublish = cup && completedCupSubmission(cup) && cupPublicationOpen(cup) &&
-      cup.index === cupRoundCount(cup) - 1 && owner && cloud?.publishCupResult && !cloud.requiresReconnect?.() &&
-      (!cupPublicationOwner(cup) || cupPublicationOwner(cup) === owner)
-    const localOnly = canPublish && !window.confirm('Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n' + COMMUNITY_POLICY)
-    this.controller.dispatch({ type: 'next-cup-race', ...(localOnly ? { localOnly: true } : {}) })
-  }
-
-  private decorateCupFinish(modal: HTMLElement, state: AppSnapshot, archived = false): HTMLElement {
-    const cup = archived ? state.cupProgress?.lastCompleted : state.cup
-    const run = cup ? completedCupSubmission(cup) : undefined
-    const owner = cup && cupPublicationOwner(cup)
-    const wrongAccount = Boolean(owner && this.runtime.cloudProgress?.snapshot()?.userId !== owner)
-    const expired = Boolean(cup && run && !cupPublicationOpen(cup))
-    const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
-    if (finish) {
-      finish.disabled = Boolean(state.cupPublishing || (archived && (wrongAccount || expired)))
-      if (state.cupPublishing) finish.textContent = 'Publishing…'
-    }
-    if (run) {
-      const status = element('p', 'cup-final-note')
-      status.setAttribute('role', 'status')
-      status.textContent = state.cupPublishing ? 'Saving your result online…' :
-        archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        expired ? 'Weekly Cup closed · Result remains saved locally.' :
-        wrongAccount ? 'Connect the original account to publish your result.' :
-        archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
-        'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
-      if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
-      else modal.querySelector('.modal-footer')?.prepend(status)
-    }
-    return modal
-  }
-
-  private appendPendingCupResults(modal: HTMLElement, state: AppSnapshot): void {
-    const pending = pendingCupPublications(state.cupProgress)
-    if (!pending.length) return
-    const body = modal.querySelector('.modal-body')
-    const list = element('section', 'cup-pending-results')
-    list.append(element('h3', 'cup-lineup-heading', 'Saved results · ' + pending.length))
-    const cloud = this.runtime.cloudProgress
-    const owner = cloud?.snapshot()?.userId
-    const rememberedOwner = owner ?? cloud?.rememberedUserId?.()
-    for (const [index, cup] of pending.entries()) {
-      const run = completedCupSubmission(cup)
-      if (!run) continue
-      const row = element('div', 'cup-track-row')
-      const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
-      const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-      const expired = !cupPublicationOpen(cup)
-      const bound = cupPublicationOwner(cup)
-      const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
-      const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
-      retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
-      const discard = button('Discard', 'cup-pending-discard-' + index, () => {
-        if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
-      }, 'button')
-      discard.disabled = Boolean(state.cupPublishing || (!expired && bound && bound !== rememberedOwner))
-      const actions = element('div', 'cup-track-actions')
-      // The latest result already has its own primary retry in the footer.
-      if (!state.cupProgress?.lastCompleted || cupPublicationKey(cup) !== cupPublicationKey(state.cupProgress.lastCompleted)) actions.append(retry)
-      actions.append(discard)
-      row.append(label, actions)
-      list.append(row)
-    }
-    body?.append(list)
-  }
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
@@ -775,9 +551,9 @@ export class DomUiHost implements UiHost {
       case 'track-market': return this.renderTrackMarketOverlay(state, close)
       case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
-      case 'cup': return this.renderCupOverlay(state, state.overlay, close)
-      case 'cup-final': return this.renderCupFinalOverlay(state)
-      case 'results': return this.renderResultsOverlay(state)
+      case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
+      case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
+      case 'results': return this.cupResults.renderResultsOverlay(state)
       case 'track-library': return this.renderTrackLibraryOverlay(state, close)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
       case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
@@ -999,115 +775,6 @@ export class DomUiHost implements UiHost {
       saveTrack: () => this.controller.dispatch({ type: 'save-nearby-track' }),
       declineTrack: () => this.controller.dispatch({ type: 'decline-nearby-track' }),
     }, this.runtime.nearbyConnections, flyover)
-  }
-  private renderCupOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>, close: () => void): HTMLElement | undefined {
-    if (overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
-      const latest = state.cupProgress.lastCompleted
-      const pending = pendingCupPublications(state.cupProgress)
-      const latestKey = cupPublicationKey(latest)
-      const modal = createCupFinalModal(latest,
-        () => this.publishCompletedCup(), state.preferences.displayName,
-        { close, retryable: pending.some(cup => cupPublicationKey(cup) === latestKey) })
-      this.appendPendingCupResults(modal, state)
-      return this.decorateCupFinish(modal, state, true)
-    }
-    const modal = createCupModal(state, {
-      close,
-      navigate: view => this.controller.dispatch({ type: 'cup-navigate', view }),
-      difficulty: difficulty => this.controller.dispatch({ type: 'set-preferences', preferences: { ...this.controller.snapshot().preferences, difficulty } }),
-      addTrack: () => this.controller.dispatch({ type: 'cup-add-track' }),
-      loadCurated: () => this.controller.dispatch({ type: 'cup-load-curated' }),
-      loadClassic: () => this.controller.dispatch({ type: 'cup-load-classic' }),
-      removeTrack: (index) => this.controller.dispatch({ type: 'cup-remove-track', index }),
-      moveTrack: (index, direction) => this.controller.dispatch({ type: 'cup-move-track', index, direction }),
-      start: () => this.controller.dispatch({ type: 'start-cup' }),
-      racerCards: () => this.controller.dispatch({ type: 'open-racer-cards' }),
-      startWeekly: week => this.controller.dispatch({ type: 'start-weekly-cup', week }),
-      resume: () => this.controller.dispatch({ type: 'resume-cup' }),
-      ...(this.runtime.nearby ? { hostNearby: () => this.controller.dispatch({ type: 'host-nearby-cup' }) } : {}),
-    }, this.runtime.geometry, { account: this.runtime.cloudProgress?.snapshot() ?? null,
-      rememberedOwner: this.runtime.cloudProgress?.rememberedUserId?.() ?? undefined,
-      reconnectRequired: this.runtime.cloudProgress?.requiresReconnect?.(),
-      integrity: this.runtime.cloudSyncInfo?.().rewardIntegrity })
-    if (overlay.view === 'completed') this.appendPendingCupResults(modal, state)
-    if (overlay.view === 'leaderboard') return this.attachCupLeaderboard(modal, state)
-    if (modal.dataset.cupView === 'hub' || modal.dataset.cupView === 'weekly') {
-      this.overlayCleanup = this.attachCupClock(modal)
-    }
-    return modal
-  }
-  private attachCupClock(modal: HTMLElement): () => void {
-    const rankCleanup = modal.dataset.cupView === 'hub' ? attachWeeklyCupHeroRank(modal, this.runtime.cloudProgress) : undefined
-    const now = Date.now()
-    const boundary = nextCupPresentationBoundary(now)
-    const timer = boundary === undefined ? undefined : setTimeout(() => {
-      if (this.mounted && modal.isConnected) this.render(this.controller.snapshot())
-    }, Math.max(0, boundary - now))
-    return () => { clearTimeout(timer); rankCleanup?.() }
-  }
-  private renderCupFinalOverlay(state: AppSnapshot): HTMLElement | undefined {
-    return state.cup ? this.decorateCupFinish(createCupFinalModal(state.cup, () => this.finishCup(state), state.preferences.displayName), state) : undefined
-  }
-  private completedFriendChallenge(state: AppSnapshot): (() => void) | undefined {
-    const { track, setup, result } = this.runtime.raceSession.snapshot()
-    if (state.cup || !track || !setup || !result || result.outcome !== 'finished' ||
-        result.featureLab || setup.previewSkin || setup.mode === 'nearby' || setup.mode === 'boost-practice' ||
-        isSeededTrack(track) || (track.origin === 'imported' && !track.signedSource)) return undefined
-    // Existing creator-ghost replies retain their dedicated Send back my time action.
-    if (track.origin === 'imported' && track.creatorChallenge && setup.mode === 'ghost') return undefined
-    const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
-    return challenge ? () => this.openTrackShare(track, challenge) : undefined
-  }
-
-  private renderResultsOverlay(state: AppSnapshot): HTMLElement | undefined {
-    const result = this.runtime.raceSession.snapshot().result
-    if (!result) return undefined
-    const nearby = this.runtime.nearby
-    if (result.mode === 'nearby' && nearby) {
-      const results = createNearbyRaceResults(nearby, result, {
-        leave: () => this.controller.dispatch({ type: 'leave-nearby' }),
-        race: () => this.controller.dispatch({ type: 'nearby-race-again' }),
-        selectTrack: () => this.controller.dispatch({ type: 'nearby-select-next-track' }),
-        downloadDiagnostics: () => this.downloadNearbyDiagnostics(nearby, true),
-      })
-      this.overlayCleanup = results.cleanup
-      return results.element
-    }
-    const modal = createResultsModal(result, {
-      retry: () => this.controller.dispatch({ type: 'restart-race' }),
-      exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.exportRaceDiagnostics() } : undefined,
-      diagnosticsOpened: () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }),
-      raceBestGhost: (() => {
-        const { track, setup } = this.runtime.raceSession.snapshot()
-        return track && setup && this.runtime.raceSession.ghostTime?.(track, setup) != null
-          ? () => this.controller.dispatch({ type: 'race-best-ghost' }) : undefined
-      })(),
-      shareChallengeResult: (() => {
-        const { track, setup } = this.runtime.raceSession.snapshot()
-        if (track?.origin !== 'imported' || !track.creatorChallenge ||
-            isSeededTrack(track) || setup?.mode !== 'ghost') return undefined
-        const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
-        return challenge ? () => this.openTrackShare(track, challenge) : undefined
-      })(),
-      ranked: state.rankedRun,
-      submitRanked: () => this.controller.dispatch({ type: 'submit-ranked-race' }),
-      challengeFriend: this.completedFriendChallenge(state),
-      changeTrack: () => this.controller.dispatch({ type: 'open-track-library', purpose: 'race' }),
-      edit: () => this.controller.dispatch({ type: 'open-editor' }),
-      home: () => this.controller.dispatch({ type: 'go-home' }),
-      garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
-        ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
-    }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
-    const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
-    if (standings && result.rivalsFinishing) {
-      let previous = result
-      this.overlayCleanup = this.runtime.raceSession.subscribe(({ result: next }) => {
-        if (!next || next === previous) return
-        previous = next
-        updateStandings(standings, next.standings, next.rivalsFinishing, state.preferences.displayName)
-      })
-    }
-    return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
   }
   private renderTrackLibraryOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
     return createTrackLibraryModal(state, {

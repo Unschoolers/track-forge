@@ -1,5 +1,5 @@
 import { isTreeSeason } from '@/domain/track/treeSeason'
-import { normalizeSceneryTransform } from '@/domain/track/sceneryTransform'
+import { normalizeSceneryTransform, type SceneryTransform } from '@/domain/track/sceneryTransform'
 import { TRACK_CLOSE_DISTANCE } from '@/domain/config'
 import {
   normalizeRouteKind,
@@ -33,20 +33,23 @@ function isFiniteVector(value: Vector2): boolean {
   return Number.isFinite(value.x) && Number.isFinite(value.y)
 }
 
+function validSceneryPlacement(value: Vector2 & SceneryTransform): boolean {
+  return isFiniteVector(value) && normalizeSceneryTransform(value) !== undefined
+}
+
+function validTrackData(track: Track): boolean {
+  return track.name.trim().length > 0 && isLightingMode(track.lighting) &&
+    track.points.every(point => isFiniteVector(point) && isSurfaceId(point.surface)) &&
+    track.trees.every(tree => validSceneryPlacement(tree) && (tree.season === undefined || isTreeSeason(tree.season))) &&
+    (track.scenery ?? []).every(validSceneryPlacement)
+}
+
 export function validateTrack(
   track: Track,
   totalLength: number,
   path?: RoadPath,
 ): TrackValidationResult {
-  if (
-    track.name.trim().length === 0 ||
-    !isLightingMode(track.lighting) ||
-    !track.points.every(
-      (point) => isFiniteVector(point) && isSurfaceId(point.surface),
-    ) ||
-    !track.trees.every(tree => isFiniteVector(tree) && normalizeSceneryTransform(tree) !== undefined && (tree.season === undefined || isTreeSeason(tree.season))) ||
-    !(track.scenery ?? []).every(prop => isFiniteVector(prop) && normalizeSceneryTransform(prop) !== undefined)
-  ) {
+  if (!validTrackData(track)) {
     return {
       ready: false,
       code: 'invalid-data',
