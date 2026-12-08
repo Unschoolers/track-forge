@@ -17,12 +17,7 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
     const userId = await gameUser(request, config.googleClientId)
     const metadata = cosmosTrackMetadata(config)
     if (action === 'library') {
-      if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
-      const cursor = request.query.get('cursor') ?? undefined
-      if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid library cursor.')
-      const page = await metadata.list(userId, cursor)
-      if (page.items.some(item => item.userId !== userId || item.kind !== 'private-track-revision')) throw new Error('Invalid library partition result.')
-      return response(200, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
+      return await listPrivateTracks(request, metadata, userId, origin)
     }
     const store = new TrackBackups(metadata)
     if (action === 'backup' && request.method === 'POST') {
@@ -40,6 +35,15 @@ export function trackHandler(action: 'backup' | 'library' | 'validate') {
     return response(503, { error: 'Track backup unavailable.' }, origin)
   }
   }
+}
+
+async function listPrivateTracks(request: HttpRequest, metadata: ReturnType<typeof cosmosTrackMetadata>, userId: string, origin: string | undefined) {
+  if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
+  const cursor = request.query.get('cursor') ?? undefined
+  if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid library cursor.')
+  const page = await metadata.list(userId, cursor)
+  if (page.items.some(item => item.userId !== userId || item.kind !== 'private-track-revision')) throw new Error('Invalid library partition result.')
+  return response(200, { items: page.items, ...(page.cursor ? { cursor: page.cursor } : {}) }, origin)
 }
 
 export const trackBackupHandler = trackHandler('backup')
