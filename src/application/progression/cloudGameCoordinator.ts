@@ -4,7 +4,7 @@ import type { CloudRewardQueue } from './cloudRewardQueue'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from './cloudProgress'
 import type { QuestSnapshot } from './questService'
 import { CloudHttpError } from './cloudHttp'
-import { syncRetryAt } from './cloudSyncRetry'
+import { AutomaticCloudSync, AutomaticSyncPause } from './automaticCloudSync'
 import { decodeWeeklyRewardSubmission, type RewardIntegrity } from '@/domain/progression/rewards'
 import { PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
 import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
@@ -25,31 +25,30 @@ interface CloudGameDependencies {
   readonly librarySnapshot: () => Pick<AppSnapshot, 'tracks' | 'scoresByTrack'>
 }
 
-/** A deliberate lifecycle pause, not a failed synchronization. */
-class AutomaticSyncPause extends Error {
-  constructor(readonly causeKind: 'background' | 'offline' | 'navigation' | 'account') {
-    super('Automatic synchronization paused: ' + causeKind)
-  }
-}
 
 export class CloudGameCoordinator {
   private readonly cloudSyncEvents = new EventBus<void>()
   private cloudBusy = false
+  private readonly automatic: AutomaticCloudSync
   private readonly presentedRacerCards = new Set<string>()
-  private startupFollowupPending = false
-  private followupOwner: string | undefined
-  private followupReuseFresh = true
-  private followupAttempts = 0
-  private followupRetryAt: number | null = null
-  private followupTimer: ReturnType<typeof setTimeout> | undefined
-  private automaticSync: AbortController | undefined
-  private cloudForeground = true
   private cloudError: string | null = null
   private personalSyncNotice: string | null = null
   private rewardHistory: { owner: string; integrity: RewardIntegrity } | undefined
   private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] } | undefined
 
-  constructor(private readonly dependencies: CloudGameDependencies) {}
+  constructor(private readonly dependencies: CloudGameDependencies) {
+    this.automatic = new AutomaticCloudSync({
+      owner: () => this.cloudOwner(),
+      canQueue: () => Boolean(dependencies.cloudProgress?.snapshot() || dependencies.cloudProgress?.canRestore?.()),
+      isDestroyed: dependencies.isDestroyed,
+      isOnline: () => dependencies.isOnline?.() ?? true,
+      isIdleHome: () => this.state.mode === 'home' && this.state.overlay.type === 'none',
+      isBusy: () => this.cloudBusy,
+      publish: () => this.cloudSyncEvents.publish(),
+      run: operation => this.runCloudMutation(operation, true),
+      synchronize: (cloud, signal, reuseFresh) => this.synchronizeAccount(cloud, false, signal, undefined, false, reuseFresh),
+    })
+  }
 
   private get state(): AppSnapshot { return this.dependencies.snapshot() }
 
@@ -58,8 +57,7 @@ export class CloudGameCoordinator {
   clearError(): void { this.cloudError = null }
 
   destroy(): void {
-    this.automaticSync?.abort(new Error('Synchronization stopped.'))
-    this.clearFollowup()
+    this.automatic.destroy()
     this.cloudSyncEvents.clear()
   }
 
@@ -68,8 +66,8 @@ export class CloudGameCoordinator {
   }
 
   scheduleFollowupAfterTransition(state: AppSnapshot, enteringHome: boolean, requestFollowup: () => void): void {
-    if (this.startupFollowupPending && state.mode === 'home' && state.overlay.type === 'none') {
-      queueMicrotask(() => this.drainStartupFollowup())
+    if (this.automatic.pending && state.mode === 'home' && state.overlay.type === 'none') {
+      queueMicrotask(() => this.automatic.drainStartupFollowup())
     } else if (enteringHome && this.shouldRequestStartupFollowup()) {
       queueMicrotask(() => { if (!this.dependencies.isDestroyed()) requestFollowup() })
     }
@@ -183,8 +181,8 @@ export class CloudGameCoordinator {
       pendingActivities: queues.pendingActivities,
       pendingRewards: queues.pendingRewards,
       rewardIntegrity: this.rewardHistory?.owner === owner ? this.rewardHistory?.integrity ?? null : null,
-      startupFollowupPending: this.startupFollowupPending && this.followupOwner === owner,
-      nextRetryAt: this.followupOwner === owner ? this.followupRetryAt : null,
+      startupFollowupPending: this.automatic.pendingFor(owner),
+      nextRetryAt: this.automatic.retryAtFor(owner),
       phase: history?.phase ?? null,
       errorPhase: history?.errorPhase ?? null,
       phaseDurationsMs: history?.phaseDurationsMs ?? {},
@@ -387,7 +385,7 @@ export class CloudGameCoordinator {
           history.errorPhase = history.phase ?? 'library'
         }
         if (explicit || signal?.aborted) throw error
-        if (signal && this.automaticSync?.signal === signal) this.deferAutomaticRetry(error, true, owner)
+        if (signal && this.automatic.isActiveSignal(signal)) this.automatic.deferAutomaticRetry(error, true, owner)
         this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
         return { result: this.personalSyncNotice, fullSync }
       }
@@ -417,136 +415,37 @@ export class CloudGameCoordinator {
       this.cloudError = null
     } catch (error) {
       this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
-      const owner = this.cloudOwner()
-      const at = syncRetryAt(error, Date.now(), 0, false)
-      // The entry follow-up normally retries immediately. Only a longer
-      // server-imposed delay needs to survive the transition from the title.
-      if (owner && at !== null && at > Date.now() + 1000) {
-        this.followupOwner = owner
-        this.followupRetryAt = at
-      }
+      this.automatic.rememberStartupRetry(error)
       throw error
     } finally {
       this.setCloudBusy(false)
       if (!this.dependencies.isDestroyed() && this.state.mode === 'home' && this.state.overlay.type === 'none') {
         this.dependencies.update({ ...this.state, ...this.dependencies.librarySnapshot() })
       }
-      this.drainStartupFollowup()
+      this.automatic.drainStartupFollowup()
     }
   }
 
-  /** Background/foreground changes never prompt or run library work off the home screen. */
-  setCloudForeground(active: boolean): void {
-    this.cloudForeground = active
-    if (!active) this.pauseAutomaticSync()
-    else this.drainStartupFollowup()
-  }
+
+  setCloudForeground(active: boolean): void { this.automatic.setCloudForeground(active) }
+
+  canRunAutomaticSync(): boolean { return this.automatic.canRunAutomaticSync() }
+
+  pauseAutomaticSync(): void { this.automatic.pauseAutomaticSync() }
+
+  queueAutomaticSync(reuseFresh: boolean): void { this.automatic.queueAutomaticSync(reuseFresh) }
 
   cloudOwner(): string | undefined {
     const cloud = this.dependencies.cloudProgress
     return cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
   }
 
-  private clearFollowup(): void {
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    this.startupFollowupPending = false
-    this.followupOwner = undefined
-    this.followupAttempts = 0
-    this.followupRetryAt = null
-    this.followupReuseFresh = true
-  }
-
-  canRunAutomaticSync(): boolean {
-    return !this.dependencies.isDestroyed() && this.cloudForeground && (this.dependencies.isOnline?.() ?? true) &&
-      this.state.mode === 'home' && this.state.overlay.type === 'none'
-  }
-
-  pauseAutomaticSync(): void {
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    const active = this.automaticSync
-    if (!active || active.signal.aborted) return
-    // Retain the request, not a captured payload or another account's credential.
-    if (!this.dependencies.isDestroyed() && this.followupOwner === this.cloudOwner()) this.startupFollowupPending = true
-    const reason = this.followupOwner !== this.cloudOwner() ? 'account' : !this.cloudForeground ? 'background'
-      : !(this.dependencies.isOnline?.() ?? true) ? 'offline' : 'navigation'
-    active.abort(new AutomaticSyncPause(reason))
-    this.cloudSyncEvents.publish()
-  }
-
-  private deferAutomaticRetry(error: unknown, library: boolean, owner: string | undefined): void {
-    if (this.dependencies.isDestroyed() || !owner || this.followupOwner !== owner || owner !== this.cloudOwner()) return
-    const at = syncRetryAt(error, Date.now(), this.followupAttempts, library)
-    if (at === null) return
-    this.followupAttempts++
-    this.followupRetryAt = at
-    this.followupReuseFresh = library
-    this.startupFollowupPending = true
-    this.cloudSyncEvents.publish()
-  }
-
-  /** Called after entry and on foreground/online changes; requests coalesce by owner. */
-
-  queueAutomaticSync(reuseFresh: boolean): void {
-    const cloud = this.dependencies.cloudProgress
-    const owner = this.cloudOwner()
-    if (this.dependencies.isDestroyed() || !owner || !cloud || (!cloud.snapshot() && !cloud.canRestore?.())) return
-    if (this.followupOwner !== owner) this.clearFollowup()
-    if (!this.startupFollowupPending && !this.automaticSync) {
-      this.followupAttempts = 0
-      if ((this.followupRetryAt ?? 0) <= Date.now()) this.followupRetryAt = null
-      this.followupReuseFresh = reuseFresh
-    } else this.followupReuseFresh &&= reuseFresh
-    this.followupOwner = owner
-    this.startupFollowupPending = true
-    this.cloudSyncEvents.publish()
-    this.drainStartupFollowup()
-  }
-
-  private drainStartupFollowup(): void {
-    if (!this.startupFollowupPending || this.dependencies.isDestroyed()) return
-    if (this.followupOwner !== this.cloudOwner()) {
-      this.clearFollowup()
-      this.cloudSyncEvents.publish()
-      return
-    }
-    if (this.cloudBusy || !this.canRunAutomaticSync()) return
-    const remaining = (this.followupRetryAt ?? 0) - Date.now()
-    if (remaining > 0) {
-      if (this.followupTimer === undefined) this.followupTimer = setTimeout(() => {
-        this.followupTimer = undefined
-        this.drainStartupFollowup()
-      }, Math.min(remaining, 2_147_483_647))
-      return
-    }
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    this.startupFollowupPending = false
-    this.followupRetryAt = null
-    const reuseFresh = this.followupReuseFresh
-    const owner = this.followupOwner
-    const active = new AbortController()
-    this.automaticSync = active
-    this.runCloudMutation(async cloud => {
-      try {
-        await this.synchronizeAccount(cloud, false, active.signal, undefined, false, reuseFresh)
-        if (this.followupOwner === owner && !this.startupFollowupPending) this.clearFollowup()
-      } catch (error) {
-        if (active.signal.aborted) return
-        this.deferAutomaticRetry(error, false, owner)
-        throw error
-      } finally {
-        if (this.automaticSync === active) this.automaticSync = undefined
-      }
-    }, true)
-  }
 
   async syncPersonalData(recoverMissing = false): Promise<string> {
     const cloud = this.dependencies.cloudProgress
     if (!cloud || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
     if (this.cloudBusy) throw new Error('Synchronization already in progress.')
-    if (this.followupOwner === this.cloudOwner() && (this.followupRetryAt ?? 0) > Date.now()) {
+    if (this.automatic.isWaiting()) {
       throw new Error('Cloud synchronization is waiting to retry. Try again shortly.')
     }
     this.setCloudBusy(true)
@@ -558,18 +457,18 @@ export class CloudGameCoordinator {
       const result = await this.synchronizeAccount(cloud, true)
       this.cloudError = null
       return result
-    } finally { this.setCloudBusy(false); this.drainStartupFollowup() }
+    } finally { this.setCloudBusy(false); this.automatic.drainStartupFollowup() }
   }
 
   refreshCloudGameplay(reuseFresh = false): void {
-    if (!(this.dependencies.isOnline?.() ?? true) || !this.cloudForeground ||
+    if (!(this.dependencies.isOnline?.() ?? true) || !this.automatic.foreground ||
         (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.())) return
     if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
       this.queueAutomaticSync(reuseFresh)
       return
     }
     // Navigation may refresh inventory, but never bypass a server retry hint.
-    if (this.followupOwner === this.cloudOwner() && (this.followupRetryAt ?? 0) > Date.now()) return
+    if (this.automatic.isWaiting()) return
     this.runCloudMutation(async cloud => {
       await this.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
     }, true)
@@ -665,7 +564,7 @@ export class CloudGameCoordinator {
     }).finally(() => {
       this.setCloudBusy(false)
       if (!this.dependencies.isDestroyed() && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.dependencies.update({ ...this.state, ...(this.dependencies.personalSync ? this.dependencies.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
-      this.drainStartupFollowup()
+      this.automatic.drainStartupFollowup()
     })
   }
 
@@ -692,7 +591,7 @@ export class CloudGameCoordinator {
   }
 
   private presentPendingRacerReward(state: AppSnapshot, owner: string | undefined, quests: QuestSnapshot | undefined): AppSnapshot {
-    if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.cloudForeground || !owner ||
+    if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.automatic.foreground || !owner ||
       !quests || quests.readOnly || quests.error) return state
     const pending = quests.racerCards?.filter(card => !card.revealed &&
       !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
