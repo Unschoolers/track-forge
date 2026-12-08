@@ -267,6 +267,10 @@ describe('Ghost Race setup', () => {
     modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="share-challenge-result"]')?.click()
     expect(retry).toHaveBeenCalledOnce()
     expect(shareChallengeResult).toHaveBeenCalledOnce()
+    for (const playerTime of [62, 62.01, 61.9998]) {
+      expect(createResultsModal({ ...result, playerTime }, actions)
+        .querySelector('[data-action="share-challenge-result"]')).toBeNull()
+    }
     expect(createResultsModal({ ...result, outcome: 'water', playerTime: null }, actions)
       .querySelector('[data-action="share-challenge-result"]')).toBeNull()
   })
