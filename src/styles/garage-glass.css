@@ -2,19 +2,21 @@
 .modal-overlay.garage-modal {
   background: linear-gradient(125deg, #070d16e0, #071019b8), #080d14 var(--session-artwork-image, none) center / cover no-repeat;
   backdrop-filter: none;
+  padding: 0;
 }
 #app .garage-modal .modal-card {
-  width: min(65rem, 100%); max-height: 100%; min-height: 0; min-width: 0;
+  width: 100%; height: 100%; max-height: 100%; min-height: 0; min-width: 0;
+  border: 0; border-radius: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: rgb(10 19 29 / 78%); border-color: #c9e2f455;
 }
 #app .garage-modal .modal-header {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-items: center; gap: .45rem; padding: .65rem 1rem .45rem;
 }
 #app .garage-modal .modal-header .modal-title { font-size: clamp(1.4rem, 4vw, 2rem); }
 #app .garage-modal .modal-header .modal-subtitle:empty { display: none; }
-#app .garage-modal .modal-header .modal-close { grid-column: 2; grid-row: 1; }
+#app .garage-modal .modal-header .modal-close { grid-column: 1; grid-row: 1; }
 #app .garage-modal .modal-header .garage-mode-tabs { grid-column: 1 / -1; grid-row: 2; }
 .garage-workspace { min-width: 0; display: grid; gap: .6rem; align-content: start; }
 .garage-modal[data-garage-view='performance'] .garage-workspace { width: min(100%, 46rem); justify-self: center; }
@@ -129,7 +131,11 @@
 #app .garage-modal :is(.garage-skin-choice, .garage-paint-choice)[aria-pressed='true'] :is(.garage-skin-state, .garage-paint-rarity, .garage-paint-count, .garage-paint-state) {
   color: #e2f1ff;
 }
-#app .garage-modal .modal-footer:has([data-action='garage-paint-done']:not([hidden])) { grid-template-columns: 1fr; }
+#app .garage-modal .modal-footer:not(:has([data-action='garage-save']:not([hidden]))) { grid-template-columns: 1fr; }
+.garage-save-status { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--menu-muted); font-size: .78rem; }
+.garage-modal [data-action='garage-race-again'] { grid-column: 1 / -1; }
+.garage-leave-confirmation { display: grid; gap: .65rem; width: min(100%, 28rem); justify-self: center; padding: 1rem; }
+.garage-leave-confirmation h3 { margin: 0; }
 @media (max-width: 640px) and (orientation: portrait) {
   .garage-art-slot { grid-row: 1 / 4; }
   .garage-art-slot .garage-car-art { height: clamp(4.5rem, 14svh, 8rem); }
@@ -150,9 +156,9 @@
 /* Use the width of a short landscape display for work, not oversized artwork.
  * The header keeps navigation and the close action visible; the body alone scrolls. */
 @media (min-width: 520px) and (orientation: landscape) {
-  #app .garage-modal .modal-header { grid-template-columns: auto minmax(0, 24rem) auto; justify-content: space-between; }
-  #app .garage-modal .modal-header .garage-mode-tabs { grid-column: 2; grid-row: 1; }
-  #app .garage-modal .modal-header .modal-close { grid-column: 3; grid-row: 1; }
+  #app .garage-modal .modal-header { grid-template-columns: auto minmax(0, 1fr) minmax(0, 24rem); justify-content: space-between; }
+  #app .garage-modal .modal-header .garage-mode-tabs { grid-column: 3; grid-row: 1; }
+  #app .garage-modal 
   .garage-modal[data-garage-view='performance'] .garage-workspace {
     width: 100%; grid-template-columns: minmax(8rem, 24%) minmax(0, 1fr); align-items: start;
   }
