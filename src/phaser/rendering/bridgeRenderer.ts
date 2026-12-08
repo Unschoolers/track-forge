@@ -17,7 +17,7 @@ import {
   WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
 
-import type { BridgePrimitive, BridgePolygonPrimitive } from '@/presentation/environments/bridgePrimitives'
+import type { BridgePrimitive, BridgePolygonPrimitive, BridgePrimitiveBase } from '@/presentation/environments/bridgePrimitives'
 export type { BridgePrimitive, BridgePolygonPrimitive, BridgeLinePrimitive } from '@/presentation/environments/bridgePrimitives'
 
 export interface BridgeRenderPasses {

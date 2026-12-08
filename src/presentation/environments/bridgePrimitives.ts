@@ -9,7 +9,7 @@ type BridgePolygonKind =
   | 'surface'
 type BridgeLineKind = 'pillar' | 'marking' | 'wall'
 
-interface BridgePrimitiveBase {
+export interface BridgePrimitiveBase {
   readonly surface: SurfaceId
   readonly projectedDistance: number
   readonly deckHeight: number
