@@ -38,7 +38,6 @@ export default {
     exclude: { path: '(^|/)(vendor|node_modules|dist)/|\\.(?:test|spec)\\.[cm]?[jt]sx?$' },
     enhancedResolveOptions: {
       extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'],
-      extensionAlias: { '.js': ['.ts', '.tsx', '.js'], '.mjs': ['.mts', '.mjs'], '.cjs': ['.cts', '.cjs'] },
     },
   },
 }
