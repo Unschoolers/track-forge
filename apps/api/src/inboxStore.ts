@@ -98,12 +98,12 @@ async function readStored(config: ApiConfig, userId: string, id: string): Promis
 }
 
 /** False requests a new read after an ETag conflict or concurrent deletion. */
-async function markStoredMessageRead(config: ApiConfig, userId: string, id: string, row: StoredMessage, now: number): Promise<boolean> {
+async function markStoredMessageRead(inbox: ReturnType<typeof cosmosContainer>, userId: string, id: string, row: StoredMessage, now: number): Promise<boolean> {
   if (row.userId !== userId || row.id !== id || row.kind !== 'inbox-message' || !row._etag) throw new Error('Invalid inbox state.')
   if (row.expiresAt <= now || row.readAt !== null) return true
   const { _etag, ...document } = row
   try {
-    await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
+    await withCosmosRetry(() => inbox.item(id, userId).replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
       accessCondition: { type: 'IfMatch', condition: _etag },
     }))
     return true
@@ -118,7 +118,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await readStored(config, userId, id)
     if (row) {
-      if (await markStoredMessageRead(config, userId, id, row, now)) return
+      if (await markStoredMessageRead(inbox, userId, id, row, now)) return
       continue
     }
     const message = (await projectMessages(config, userId, now, { announcements: true, challenges: true, friends: true })).find(candidate => candidate.id === id)
