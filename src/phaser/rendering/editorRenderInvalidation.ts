@@ -58,6 +58,18 @@ export function treePreviewRenderRequired(
     before.position.y !== after.position.y
 }
 
+function geometryChangedBetween(previous: EditorRenderState, current: EditorRenderState): boolean {
+  return previous.routeKind !== current.routeKind || previous.points !== current.points ||
+    previous.terrain !== current.terrain || previous.start !== current.start
+}
+
+function selectionChangedBetween(previous: EditorRenderState, current: EditorRenderState, sceneryChanged: boolean): boolean {
+  return previous.recoveryCheckpoints !== current.recoveryCheckpoints ||
+    previous.selectedScenery !== current.selectedScenery ||
+    (current.selectedScenery != null && sceneryChanged) ||
+    previous.selectedPoint !== current.selectedPoint || previous.selectedCrossing !== current.selectedCrossing
+}
+
 export function editorSnapshotRenderChanges(
   previous: EditorRenderState | undefined,
   current: EditorRenderState,
@@ -66,11 +78,7 @@ export function editorSnapshotRenderChanges(
   if (!previous) {
     return { world: true, appearance: true, grid: true, overlay: true, preview: true }
   }
-  const geometryChanged =
-    previous.routeKind !== current.routeKind ||
-    previous.points !== current.points ||
-    previous.terrain !== current.terrain ||
-    previous.start !== current.start
+  const geometryChanged = geometryChangedBetween(previous, current)
   const lightingChanged = previous.night !== current.night
   const environmentChanged = previous.environmentId !== current.environmentId
   const sceneryChanged = previous.scenery !== current.scenery || previous.trees !== current.trees
@@ -87,11 +95,7 @@ export function editorSnapshotRenderChanges(
     overlay:
       cameraChanged ||
       geometryChanged ||
-      previous.recoveryCheckpoints !== current.recoveryCheckpoints ||
-      previous.selectedScenery !== current.selectedScenery ||
-      (current.selectedScenery != null && sceneryChanged) ||
-      previous.selectedPoint !== current.selectedPoint ||
-      previous.selectedCrossing !== current.selectedCrossing,
+      selectionChangedBetween(previous, current, sceneryChanged),
     preview:
       lightingChanged ||
       toolChanged ||

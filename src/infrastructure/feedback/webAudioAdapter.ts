@@ -475,6 +475,19 @@ function playFinish(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'finis
   }
 }
 
+function playCountdown(sink: ToneSink, cue: Extract<FeedbackEvent, { type: 'countdown' }>['cue']): void {
+  const go = cue === 'go'
+  sink.play(go ? 880 : 660, go ? 0.22 : 0.14, 0.105, 'sine')
+}
+
+function playBoost(sink: ToneSink): void {
+  if (sink.playBoostIgnition) sink.playBoostIgnition()
+  else {
+    sink.play(180, 0.09, 0.055, 'sawtooth')
+    sink.play(420, 0.13, 0.045, 'triangle', 0.035)
+  }
+}
+
 const UI_TONE: Readonly<Record<string, number>> = { danger: 210, confirm: 620 }
 
 export class WebAudioAdapter implements FeedbackPort {
@@ -501,7 +514,7 @@ export class WebAudioAdapter implements FeedbackPort {
   handle(event: FeedbackEvent): void {
     if (!this.enabled || !this.unlocked || !this.sink) return
     if (event.type === 'countdown') {
-      this.sink.play(event.cue === 'go' ? 880 : 660, event.cue === 'go' ? 0.22 : 0.14, 0.105, 'sine')
+      playCountdown(this.sink, event.cue)
     } else if (event.type === 'engine') {
       this.sink.setEngine(
         event.car,
@@ -534,11 +547,7 @@ export class WebAudioAdapter implements FeedbackPort {
     } else if (event.type === 'curb') {
       this.sink.play(120, 0.025, 0.015, 'square')
     } else if (event.type === 'boost-ignition') {
-      if (this.sink.playBoostIgnition) this.sink.playBoostIgnition()
-      else {
-        this.sink.play(180, 0.09, 0.055, 'sawtooth')
-        this.sink.play(420, 0.13, 0.045, 'triangle', 0.035)
-      }
+      playBoost(this.sink)
     }
   }
 

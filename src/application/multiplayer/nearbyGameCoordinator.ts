@@ -49,6 +49,16 @@ export class NearbyGameCoordinator {
     return this.state.mode === 'race' && this.activeRace
   }
 
+  private get nearbyOverlay() {
+    const overlay = this.state.overlay
+    return overlay.type === 'nearby' ? overlay : undefined
+  }
+
+  private scan(purpose?: 'share'): void {
+    if (!this.nearbyOverlay) return
+    this.dependencies.nearby?.scan(this.state.preferences.car, purpose)
+  }
+
   private leaveFailedRace(error: string): void {
     this.dependencies.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: error })
   }
@@ -79,16 +89,8 @@ export class NearbyGameCoordinator {
       if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
         this.dependencies.update({ ...this.state, notice: null })
       }
-      if (this.state.overlay.type === 'nearby' && !this.state.overlay.shareReturnTo && this.state.mode === 'race' &&
-          status?.phase === 'idle' && status.error) {
-        this.leaveFailedRace(status.error)
-        return
-      }
-      if (this.state.overlay.type === 'nearby') {
-        // A failed/disconnected initial lobby must not keep a stale confirmation.
-        this.dependencies.update(status?.phase === 'idle' && this.state.overlay.confirmLeave
-          ? { ...this.state, overlay: { type: 'nearby' } }
-          : { ...this.state })
+      if (this.nearbyOverlay) {
+        this.refreshNearbyOverlay(status)
         return
       }
       if (status?.phase === 'lobby' && this.activeRace && this.showingRaceResults) {
@@ -104,6 +106,19 @@ export class NearbyGameCoordinator {
     })
   }
 
+  private refreshNearbyOverlay(status: ReturnType<NearbyRace['snapshot']> | undefined): void {
+    const overlay = this.nearbyOverlay
+    if (!overlay) return
+    if (!overlay.shareReturnTo && this.state.mode === 'race' && status?.phase === 'idle' && status.error) {
+      this.leaveFailedRace(status.error)
+      return
+    }
+    // A failed/disconnected initial lobby must not keep a stale confirmation.
+    this.dependencies.update(status?.phase === 'idle' && overlay.confirmLeave
+      ? { ...this.state, overlay: { type: 'nearby' } }
+      : { ...this.state })
+  }
+
   destroy(): void {
     this.unsubscribeNearby?.()
     this.unsubscribeNearbyStart?.()
@@ -116,16 +131,8 @@ export class NearbyGameCoordinator {
       case 'open-nearby':
         if (this.dependencies.nearby || this.dependencies.hasCloud) this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
-      case 'scan-nearby':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car)
-        }
-        break
-      case 'scan-nearby-track':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car, 'share')
-        }
-        break
+      case 'scan-nearby': this.scan(); break
+      case 'scan-nearby-track': this.scan('share'); break
       case 'nearby-scene-ready':
         if (this.inNearbyRace) {
           this.dependencies.nearby?.sceneReady()
@@ -145,7 +152,7 @@ export class NearbyGameCoordinator {
       case 'leave-nearby':
         if (this.inNearbyRace) {
           this.dependencies.dispatch({ type: 'go-home' })
-        } else if (this.state.overlay.type === 'nearby' && this.state.overlay.confirmLeave) {
+        } else if (this.nearbyOverlay?.confirmLeave) {
           this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
         }
         break
