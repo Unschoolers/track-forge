@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isCarId, type CarId } from '../../../src/domain/carId.js'
-import { WEEKLY_EVENTS, compileWeeklyEvents, validCupReward, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
+import { WEEKLY_EVENTS, compileWeeklyEvents, validCupReward, type CupReward, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
@@ -29,7 +29,7 @@ function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Invalid Cup draft.')
   return value as Record<string, unknown>
 }
-function reward(value: unknown, car: CarId) {
+function reward(value: unknown, car: CarId): CupReward | undefined {
   if (value === undefined) return undefined
   const row = object(value)
   if (!validCupReward(row, car))
