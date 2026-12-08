@@ -57,7 +57,7 @@ async function reserveAttempt(config: ApiConfig, owner: string, name: string, ke
   validateReservation(existing, key)
   if (existing && existing.owner !== owner) throw new HttpError(409, 'This player name is already taken.')
   if ((sameKey && !existing) || (!sameKey && existing)) return false
-  return commitReservation(config, owner, name, key, current, sameKey)
+  return commitReservation(config, owner, { name, key }, current, sameKey)
 }
 
 function validateReservation(existing: Reservation | null, key: string): void {
@@ -65,7 +65,7 @@ function validateReservation(existing: Reservation | null, key: string): void {
     throw new Error('Invalid player name reservation.')
 }
 
-async function commitReservation(config: ApiConfig, owner: string, name: string, key: string,
+async function commitReservation(config: ApiConfig, owner: string, { name, key }: { name: string; key: string },
   current: Owner | null, sameKey: boolean): Promise<boolean> {
   const container = cosmosContainer(config, 'players')
   const document: Owner = { id: ownerId(owner), userId: partition, kind: 'player-name-owner', owner, name }
