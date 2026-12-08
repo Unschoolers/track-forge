@@ -113,19 +113,25 @@ async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
     const page = await nextPage(query(records, where + ' ORDER BY c.id', parameters,
       { maxItemCount: Math.min(PAGE_SIZE, MAX_WORK - budget.used) }), budget)
     if (!page) return false
-    for (const row of page.rows) {
-      if (budget.used >= MAX_WORK) return false
-      if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')
-      if (row.leaderboardId && ownsCupRecord({ ...row, kind: row.kind ?? '', leaderboardId: row.leaderboardId }, userId)) {
-        await deleteOwned(records, row, row.leaderboardId)
-        budget.used++
-      }
-      // Unowned legacy rows stay in place, but cannot pin this keyset scan.
-      context.cursor = row.id
-    }
+    if (!await purgeLegacyCupPage(context, page.rows)) return false
     if (page.exhausted) return true
   }
   return false
+}
+
+async function purgeLegacyCupPage(context: PurgeContext, rows: readonly Row[]): Promise<boolean> {
+  const { records, userId, budget } = context
+  for (const row of rows) {
+    if (budget.used >= MAX_WORK) return false
+    if (row.userId !== undefined && row.userId !== userId) throw new Error('Invalid account Cup record owner.')
+    if (row.leaderboardId && ownsCupRecord({ ...row, kind: row.kind ?? '', leaderboardId: row.leaderboardId }, userId)) {
+      await deleteOwned(records, row, row.leaderboardId)
+      budget.used++
+    }
+    // Unowned legacy rows stay in place, but cannot pin this keyset scan.
+    context.cursor = row.id
+  }
+  return true
 }
 
 async function drainVerifiedHistory(context: PurgeContext): Promise<boolean> {
@@ -158,7 +164,7 @@ async function drainVerifiedHistory(context: PurgeContext): Promise<boolean> {
 }
 
 async function purgeRecords(context: PurgeContext): Promise<boolean> {
-  const { records, userId, budget, syncPartition } = context
+  const { records, userId, budget } = context
   while (budget.used < MAX_WORK) {
     if (context.recordBoard) {
       if (!await drainVerifiedHistory(context)) return false
@@ -166,23 +172,28 @@ async function purgeRecords(context: PurgeContext): Promise<boolean> {
     }
     const page = await nextPage(readOwner(records, userId), budget)
     if (!page) return false
-    let foundVerified = false
-    for (const row of page.rows) {
-      if (budget.used >= MAX_WORK) return false
-      if (row.userId !== userId || !isDigest(row.leaderboardId)) throw new Error('Invalid account record.')
-      if (row.kind === 'verified-best' && row.id === digest(JSON.stringify(['player', userId]))) {
-        context.recordBoard = row.leaderboardId
-        foundVerified = true
-        break
-      }
-      if (row.kind !== 'personal-sync' || row.leaderboardId !== syncPartition) throw new Error('Unknown account record.')
-      await deleteOwned(records, row, row.leaderboardId)
-      budget.used++
-    }
-    if (foundVerified) continue
+    const outcome = await purgeRecordPage(context, page.rows)
+    if (outcome === 'budget') return false
+    if (outcome === 'verified') continue
     if (page.exhausted) return true
   }
   return false
+}
+
+async function purgeRecordPage(context: PurgeContext, rows: readonly Row[]): Promise<'budget' | 'verified' | 'done'> {
+  const { records, userId, budget, syncPartition } = context
+  for (const row of rows) {
+    if (budget.used >= MAX_WORK) return 'budget'
+    if (row.userId !== userId || !isDigest(row.leaderboardId)) throw new Error('Invalid account record.')
+    if (row.kind === 'verified-best' && row.id === digest(JSON.stringify(['player', userId]))) {
+      context.recordBoard = row.leaderboardId
+      return 'verified'
+    }
+    if (row.kind !== 'personal-sync' || row.leaderboardId !== syncPartition) throw new Error('Unknown account record.')
+    await deleteOwned(records, row, row.leaderboardId)
+    budget.used++
+  }
+  return 'done'
 }
 
 function validPurgeTrack(row: Row, syncPartition: string): boolean {
