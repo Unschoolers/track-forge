@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/model'
-import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_ATTRIBUTES, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_STAT_BUDGET, PLAYER_ATTRIBUTES, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
 import { createPlayerTuning, playerTuningForBuild, resolvePlayerTuning, PLAYER_TUNING_REVISION, PLAYER_MAX_STAT_CHANGE, playerStatFactor, playerPerformanceIndices } from '@/domain/race/playerTuning'
 import { CAR_PHYSICS_SPECS, VEHICLE_TERRAIN_PHYSICS_SPECS } from '@/domain/race/vehiclePhysicsConfig'
 import { runPlayerBalanceProbe } from '../../qa/lanes/balancePlayerProbes'
@@ -24,7 +24,7 @@ describe('playable garage mapping', () => {
     const allocations: PlayerStatAllocation[] = []
     for (let speed = 1; speed <= 10; speed++) for (let acceleration = 1; acceleration <= 10; acceleration++)
       for (let handling = 1; handling <= 10; handling++) for (let braking = 1; braking <= 10; braking++) {
-        const offroad = 30 - speed - acceleration - handling - braking
+        const offroad = PLAYER_STAT_BUDGET - speed - acceleration - handling - braking
         if (offroad >= 1 && offroad <= 10) allocations.push({ speed, acceleration, handling, braking, offroad })
       }
     const builds = (car: 'red' | 'yellow') => allocations.map(allocation =>
@@ -40,7 +40,8 @@ describe('playable garage mapping', () => {
     const allocation = { ...LEGACY_PLAYER_BUILDS.red, braking: 1, handling: 2, offroad: 10 }
     const legacy = resolvePlayerTuning('red', createPlayerTuning({ revision: 'garage-v1', allocation }))
     const previous = resolvePlayerTuning('red', createPlayerTuning({ revision: 'garage-v2', allocation }))
-    const current = resolvePlayerTuning('red', createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation }))
+    expect(() => createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation })).toThrow(RangeError)
+    const current = resolvePlayerTuning('red', createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation: { ...allocation, acceleration: 3 } }))
     expect(previous.car.max).toBe(CAR_PHYSICS_SPECS.red.max)
     expect(current.car.max).toBeGreaterThan(previous.car.max)
     expect(legacy.terrain.grass.max / VEHICLE_TERRAIN_PHYSICS_SPECS.red.grass.max).toBeCloseTo(1.07)
@@ -49,12 +50,12 @@ describe('playable garage mapping', () => {
   it('shows comparable live indices at the same allocation', () => {
     expect(playerPerformanceIndices('blue', DEFAULT_PLAYER_BUILDS.blue))
       .toEqual({ speed: 100, acceleration: 100, handling: 100, braking: 100, offroad: 100 })
-    const maxSpeed = { ...DEFAULT_PLAYER_BUILDS.red, speed: 10 }
+    const maxSpeed = { ...DEFAULT_PLAYER_BUILDS.red, speed: 10, acceleration: 1, braking: 4 }
     expect(playerPerformanceIndices('red', maxSpeed).speed).toBeGreaterThan(playerPerformanceIndices('yellow', maxSpeed).speed)
     expect(playerPerformanceIndices('red', maxSpeed).speed).toBeGreaterThan(playerPerformanceIndices('red', DEFAULT_PLAYER_BUILDS.red).speed)
   })
   it('applies a real tradeoff in the player pedal pipeline without mutating stock', () => {
-    const allocation = { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 4 }
+    const allocation = { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 }
     const tuning = requireFixture(playerTuningForBuild('blue', allocation))
     const physics = resolvePlayerTuning('blue', tuning)
     const stock = runPlayerBalanceProbe('blue', 'street')
