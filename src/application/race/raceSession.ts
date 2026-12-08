@@ -604,13 +604,11 @@ export class RaceSession implements RaceSessionPort {
         if (before && player) this.recording?.recover(before, player, state.elapsed)
         continue
       }
-      {
-        const time = this.startsAt === undefined ? event.time : event.time + this.nearbyTimingOffset -
-          (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
-        this.timing.accept(event.lap, event.gate, time)
-        if (this.startsAt !== undefined && state.phase === 'finished' && event.gate === (state.timingGates?.length ?? 0) + 1) {
-          nearbyFinishTime = time
-        }
+      const time = this.startsAt === undefined ? event.time : event.time + this.nearbyTimingOffset -
+        (1 - (next.playerGateFractions?.[playerGateIndex++] ?? 1)) * RACE_TICK_SECONDS
+      this.timing.accept(event.lap, event.gate, time)
+      if (this.startsAt !== undefined && state.phase === 'finished' && event.gate === (state.timingGates?.length ?? 0) + 1) {
+        nearbyFinishTime = time
       }
     }
     return nearbyFinishTime
