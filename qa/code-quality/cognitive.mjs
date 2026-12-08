@@ -8,7 +8,7 @@ import sonarjs from 'eslint-plugin-sonarjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const sourceExtension = /\.[cm]?[jt]sx?$/
 const excluded = /(^|\/)(vendor|node_modules|dist)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/
-const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src', 'apps/admin/src'], {
+const files = execFileSync('git', ['ls-files', '-z', '--', 'src', 'apps/api/src', 'apps/api/validation', 'apps/admin'], {
   cwd: root,
   encoding: 'utf8',
 }).split('\0').filter(file => sourceExtension.test(file) && !excluded.test(file))
