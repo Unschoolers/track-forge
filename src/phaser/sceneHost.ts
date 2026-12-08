@@ -82,21 +82,7 @@ export class PhaserSceneHost implements SceneHost {
         this.resizeObserver.observe(this.parent)
       }
       window.addEventListener('resize', this.resizeCanvas)
-      const frameDiagnostics = this.frameDiagnostics
-      if (frameDiagnostics) {
-        this.game.events.on(Phaser.Core.Events.PRE_RENDER, () => frameDiagnostics.beginRender())
-        this.game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
-          const state = this.raceSession.snapshot().state
-          frameDiagnostics.afterRender(time, state?.tick ?? 0, state?.phase === 'running' && !state.paused)
-        })
-      }
-      const racePerformance = this.racePerformance
-      if (racePerformance) {
-        this.game.events.on(Phaser.Core.Events.PRE_RENDER, () => racePerformance.beginRender())
-        this.game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
-          racePerformance.afterRender(time, this.raceSession.snapshot())
-        })
-      }
+      this.observeRendering(this.game)
       return
     }
     const trackId = mode === 'race' ? this.controller.snapshot().currentTrack?.id : undefined
@@ -116,6 +102,24 @@ export class PhaserSceneHost implements SceneHost {
     else if (sceneChanged) {
       this.game.scene.stop('RaceScene')
       this.game.scene.start('RaceScene')
+    }
+  }
+
+  private observeRendering(game: Phaser.Game): void {
+    const frameDiagnostics = this.frameDiagnostics
+    if (frameDiagnostics) {
+      game.events.on(Phaser.Core.Events.PRE_RENDER, () => frameDiagnostics.beginRender())
+      game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
+        const state = this.raceSession.snapshot().state
+        frameDiagnostics.afterRender(time, state?.tick ?? 0, state?.phase === 'running' && !state.paused)
+      })
+    }
+    const racePerformance = this.racePerformance
+    if (racePerformance) {
+      game.events.on(Phaser.Core.Events.PRE_RENDER, () => racePerformance.beginRender())
+      game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
+        racePerformance.afterRender(time, this.raceSession.snapshot())
+      })
     }
   }
 

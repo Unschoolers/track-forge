@@ -9,6 +9,11 @@ export interface MeadowGroundMark {
   readonly alpha: number
 }
 
+const PATCH_PALETTES = {
+  day: { mud: [0x76603b, 0xa58b56, 0xc0a16c], grass: [0x214a29, 0x557d32, 0x89a94c] },
+  night: { mud: [0x302d22, 0x51432e, 0x685638], grass: [0x142f1c, 0x294b26, 0x476133] },
+} as const
+
 /** Decorative groundcover, not solid scenery: safe underneath an authored
  * road, water or collision prop. The existing padded tile cache bakes this
  * once; all lobes fit inside its 64-unit gutter, even at tile boundaries. */
@@ -26,9 +31,7 @@ export function meadowGroundPatches(variant: number, night: boolean): readonly M
     const angle = random() * Math.PI * 2
     const mud = patch === 0
     const flowers = patch === 1
-    const shadow = mud ? (night ? 0x302d22 : 0x76603b) : (night ? 0x142f1c : 0x214a29)
-    const mid = mud ? (night ? 0x51432e : 0xa58b56) : (night ? 0x294b26 : 0x557d32)
-    const light = mud ? (night ? 0x685638 : 0xc0a16c) : (night ? 0x476133 : 0x89a94c)
+    const [shadow, mid, light] = PATCH_PALETTES[night ? 'night' : 'day'][mud ? 'mud' : 'grass']
     // Overlapping soft-edged lobes form irregular patches instead of stamps
     // with rectangular boundaries. Ground stays visible through the edges.
     paint(x, y, rx + 5, ry + 5, shadow, 0.2)

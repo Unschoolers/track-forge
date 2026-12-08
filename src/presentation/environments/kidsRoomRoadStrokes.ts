@@ -9,6 +9,8 @@ export interface RoadMaterialStroke {
   readonly width: number
 }
 
+const TOY_ROAD_SPACING: Record<SurfaceId, number> = { street: 74, dirt: 38, ice: 42 }
+
 /**
  * Embossed details follow road distance, not the draw chunk or the viewport.
  * Called only while baking the ribbon or rendering the small flyover.
@@ -29,7 +31,7 @@ export function kidsRoomRoadStrokes(
 
   const tangent = { x: dx / length, y: dy / length }
   const normal = { x: -tangent.y, y: tangent.x }
-  const spacing = surface === 'street' ? 74 : surface === 'dirt' ? 38 : 42
+  const spacing = TOY_ROAD_SPACING[surface]
   const first = Math.floor(from.distance / spacing) + 1
   // Bound work for abnormally long preview segments; normal six-unit samples
   // cross at most one interval.
@@ -54,8 +56,8 @@ export function kidsRoomRoadStrokes(
     if (surface === 'street') {
       // Subtle seams and short stitches suggest a rolled-out toy play mat.
       add(center, 0, -31, 0, 31, night ? 0x9bb1d2 : 0x233d60, 0.3, 1.7)
-      add(center, -6, -29, 5, -29, night ? 0xd6c9a8 : 0xf4ddb1, 0.72, 1.6)
-      add(center, -6, 29, 5, 29, night ? 0xd6c9a8 : 0xf4ddb1, 0.72, 1.6)
+      const stitch = night ? 0xd6c9a8 : 0xf4ddb1
+      for (const edge of [-29, 29]) add(center, -6, edge, 5, edge, stitch, 0.72, 1.6)
     } else if (surface === 'dirt') {
       // Staggered paper fibers and occasional cardboard panel joins.
       const shift = (marker % 5 - 2) * 5
@@ -69,8 +71,9 @@ export function kidsRoomRoadStrokes(
       add(center, -17, shift, 19, shift + 2, night ? 0x9cd8e7 : 0xeaffff, 0.72, 2.2)
       add(center, -9, shift + 5, 8, shift + 5, night ? 0x74bad5 : 0xffffff, 0.36, 1.3)
       if (marker % 3 === 0) {
-        add(center, 0, -3, 0, 5, night ? 0xc9eafb : 0xffffff, 0.7, 1.5)
-        add(center, -4, 1, 4, 1, night ? 0xc9eafb : 0xffffff, 0.7, 1.5)
+        const highlight = night ? 0xc9eafb : 0xffffff
+        add(center, 0, -3, 0, 5, highlight, 0.7, 1.5)
+        add(center, -4, 1, 4, 1, highlight, 0.7, 1.5)
       }
     }
   }
