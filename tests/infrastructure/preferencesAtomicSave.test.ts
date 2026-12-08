@@ -110,7 +110,7 @@ describe('durable preferences snapshot', () => {
     store.values.set(STORAGE_KEYS.car, 'yellow')
     expect(repo.load().car).toBe('red')
     expect(repo.load().playerBuilds).toBeUndefined()
-    const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, braking: 7 } }
+    const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, braking: 2 } }
     expect(repo.save({ ...repo.load(), playerBuilds: builds })).toBe(true)
     expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
     store.failed.add(STORAGE_KEYS.preferencesSnapshot)
