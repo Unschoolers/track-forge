@@ -1,20 +1,14 @@
 import { createHash } from 'node:crypto'
 import type { QuestEvent } from '../../../src/domain/progression/quests.js'
-import type { SeasonalQuestDefinition, AvatarReward } from '../../../src/domain/progression/seasonalFeature.js'
+import type { SeasonalQuestDefinition } from '../../../src/domain/progression/seasonalFeature.js'
 import { advanceSeasonalQuestCount, decodeSeasonalQuestFeatures, seasonalQuestMatchesActivity, seasonalAvatarReward } from '../../../src/domain/progression/seasonalQuest.js'
 import { HttpError } from './http.js'
 import { grantVerifiedOutfit, type PlayerProgress } from './progress.js'
 
 const MAX_EVENT_HISTORY = 128
 export type SeasonalEvent = SeasonalQuestDefinition
-export interface SeasonalProgress {
-  readonly id: string
-  readonly fingerprint: string
-  readonly count: number
-  readonly completed: boolean
-  readonly rewardOutfitId?: string
-  readonly avatarReward?: AvatarReward
-}
+import type { SeasonalProgress } from './seasonalProgress.js'
+export type { SeasonalProgress } from './seasonalProgress.js'
 
 /** Server-owned configuration only. An absent or empty catalog offers no events. */
 export function readSeasonalCatalog(): SeasonalEvent[] {

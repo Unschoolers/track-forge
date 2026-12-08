@@ -14,6 +14,7 @@ import {
   ARCADE_BRAKE_TIMING,
   BRAKE_CORNER_RESPONSE,
   type CarPhysicsSpec,
+  type PlayerPhysicsOverride,
   type TerrainPhysicsModifier,
   brakingTractionForSurface,
   VEHICLE_DYNAMICS_TUNING,
@@ -34,13 +35,7 @@ export const BRAKE_TAP_DRIFT_TUNING = {
   targetSlipRadians: 25 * Math.PI / 180,
 } as const
 
-/** Explicit, race-local player physics. Omitted by all stock race callers.
- * Offline calibration uses the same integrator without changing global specs.
- */
-export interface PlayerPhysicsOverride {
-  readonly car: CarPhysicsSpec
-  readonly terrain: Readonly<Record<SurfaceId | 'grass', TerrainPhysicsModifier>>
-}
+export type { PlayerPhysicsOverride } from './vehiclePhysicsConfig'
 
 export interface SpeedAssist {
   readonly multiplier: number

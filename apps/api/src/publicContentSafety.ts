@@ -1,11 +1,12 @@
 import type { Container, ItemDefinition } from '@azure/cosmos'
-import { COMMUNITY_REPORT_REASONS, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '../../../src/domain/community/publicContentPolicy.js'
+import { COMMUNITY_REPORT_REASONS, type BlockedCreator } from '../../../src/domain/community/publicContentPolicy.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import type { ApiConfig } from './config.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { HttpError } from './http.js'
 import { digest, isDigest } from './trackBackup.js'
-import type { ModerationLookup } from './moderationTriage.js'
+import type { ModerationLookup, Report, ReportInput, ReviewAction } from './moderationContracts.js'
+export type { Report, ReportInput } from './moderationContracts.js'
 
 const blockId = 'public-content-blocks-v1'
 const registry = 'public-content-suspensions-v1'
@@ -13,12 +14,7 @@ const maxBlocks = 200
 const quotaId = 'public-content-report-quota-v1'
 const maxReportsPerDay = 20
 type Quota = { id: string; userId: string; day: number; count: number; _etag?: string }
-type ReviewAction = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
-export type ReportInput = { kind: CommunityReportKind; reason: CommunityReportReason; revision: string; cupBoardId?: string; cupLegacy?: true }
-export type Report = ReportInput & {
-  id: string; userId: string; trackId: string; creatorKey: string; createdAt: number;
-  type: 'public-content-report'; review: 'pending' | ReviewAction; requestedReview?: ReviewAction; _etag?: string
-}
+
 type BlockList = { id: string; userId: string; kind: 'public-content-blocks'; creators: BlockedCreator[]; _etag?: string }
 export function creatorSafetyKey(userId: string): string {
   return digest(JSON.stringify(['public-content-creator-v1', userId]))

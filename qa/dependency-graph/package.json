@@ -1,0 +1,9 @@
+{
+  "name": "trackforge-dependency-graph",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "dependency-cruiser": "18.8.0",
+    "typescript": "6.0.3"
+  }
+}

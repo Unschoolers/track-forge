@@ -9,10 +9,8 @@ export const WEEKLY_ROTATION_FEATURE = {
   preview: { mode: 'calendar' },
 } as const satisfies SeasonalFeature<'weekly-rotation'>
 export const WEEKLY_CUP_START = WEEKLY_ROTATION_FEATURE.definition.startWeek
-export interface CupReward {
-  readonly skinId: VehicleSkinId
-  readonly topRank: number
-}
+import type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
+export type { CupReward, WeeklyEventDefinition } from './weeklyEventDefinition.js'
 /** A podium reward must be registered for the featured car and a real podium position. */
 export function validCupReward(value: unknown, car: CarId | undefined): value is CupReward {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -22,14 +20,7 @@ export function validCupReward(value: unknown, car: CarId | undefined): value is
     typeof topRank === 'number' && Number.isSafeInteger(topRank) && topRank >= 1 && topRank <= 3
 }
 
-type ThreeTracks = readonly [string, string, string]
-export type WeeklyEventDefinition = {
-  readonly date: string
-  readonly id: string
-  readonly title: string
-  readonly trackIds: ThreeTracks
-  readonly extraReward?: CupReward
-} & ({ readonly kind: 'special'; readonly car: CarId } | { readonly kind: 'standard'; readonly car?: CarId })
+
 
 /** Append future events here. Never edit an active or historical week. */
 export const WEEKLY_EVENT_FEATURES: readonly SeasonalFeature<'weekly-cup'>[] = [
