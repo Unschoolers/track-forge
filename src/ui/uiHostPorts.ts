@@ -18,7 +18,7 @@ export interface UiControllerPort {
   snapshot(): AppSnapshot
   dispatch(command: AppCommand): void
   importMarketplaceTrack?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void>
-  importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void>
+  importInboxChallenge?(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void>
   persistPublishedShortCode?(id: TrackId, shortCode: string): Promise<void>
   subscribe(listener: (snapshot: AppSnapshot) => void): Unsubscribe
 }
