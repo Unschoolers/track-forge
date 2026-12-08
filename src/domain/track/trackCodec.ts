@@ -167,17 +167,21 @@ function decodeLighting(item: Record<string, unknown>): Track['lighting'] {
   return isLightingMode(item.timeOfDay) ? item.timeOfDay : 'day'
 }
 
+interface DecodedTrackContent {
+  readonly name: string
+  readonly points: readonly TrackPoint[]
+  readonly trees: readonly Tree[]
+  readonly tags: Track['tags']
+  readonly shortCode: Track['shortCode']
+  readonly creator: Track['creator']
+  readonly creatorChallenge: Track['creatorChallenge']
+}
+
 function buildTrack(
   item: Record<string, unknown>,
   id: string,
   now: number,
-  name: string,
-  points: readonly TrackPoint[],
-  trees: readonly Tree[],
-  tags: Track['tags'],
-  shortCode: Track['shortCode'],
-  creator: Track['creator'],
-  creatorChallenge: Track['creatorChallenge'],
+  { name, points, trees, tags, shortCode, creator, creatorChallenge }: DecodedTrackContent,
 ): Track {
   return {
     id: asTrackId(id),
@@ -260,12 +264,14 @@ export function decodeTrack(value: unknown, now: number): Track | undefined {
     item,
     item.id,
     now,
-    name,
-    migratedPoints,
-    trees.filter((tree): tree is Tree => tree !== undefined),
-    tags,
-    shortCode,
-    creator,
-    creatorChallenge,
+    {
+      name,
+      points: migratedPoints,
+      trees: trees.filter((tree): tree is Tree => tree !== undefined),
+      tags,
+      shortCode,
+      creator,
+      creatorChallenge,
+    },
   )
 }
