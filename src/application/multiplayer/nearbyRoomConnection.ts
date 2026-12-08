@@ -59,6 +59,10 @@ export class NearbyRoomConnection {
     return room
   }
 
+  endpoints(exclude?: string): string[] {
+    return this.hostId ? [this.hostId] : [...this.guests.keys()].filter((id) => id !== exclude)
+  }
+
   removePending(id: string): void { this.pendingPairs.delete(id) }
   clearHost(): void { this.hostId = null }
   removeGuest(id: string): number | undefined {

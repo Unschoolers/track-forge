@@ -23,6 +23,12 @@ export async function withLobbyDeliveryDeadline(operation: Promise<void>): Promi
   }
 }
 
+export function nearbyErrorKind(error: unknown): string {
+  // Arbitrary exception text can contain endpoint IDs, room names or track data.
+  if (error instanceof LobbyDeliveryTimeoutError) return 'lobby_delivery_timeout'
+  return error instanceof Error ? 'Error' : 'unknown'
+}
+
 interface LobbyDeliveryPorts {
   transport: Pick<NearbyTransport, 'send' | 'lock'>
   guests: ReadonlyMap<string, number>

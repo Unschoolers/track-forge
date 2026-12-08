@@ -25,7 +25,7 @@ import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
 
 import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
-import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError } from './nearbyLobbyDelivery'
+import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, nearbyErrorKind } from './nearbyLobbyDelivery'
 import { NearbyRoomConnection } from './nearbyRoomConnection'
 import { NearbyControlDelivery } from './nearbyControlDelivery'
 export type { NearbyEvent, NearbyStart, NearbyTransport } from './nearbyRaceContracts'
@@ -103,7 +103,7 @@ export class NearbyRace {
       setError: error => { this.error = error },
       armTimeout: message => this.armTimeout(message), clearTimeout: () => this.clearTimeout(),
       perform: (operation, action, active) => this.perform(operation, action, active),
-      record: (event, details) => this.record(event, details), errorKind: error => this.errorKind(error),
+      record: (event, details) => this.record(event, details), errorKind: nearbyErrorKind,
       changed: () => this.changed(), sendControl: (ids, message) => this.sendControl(ids, message),
       sendShareToReadyPeer: id => this.sendShareToReadyPeer(id),
       disconnected: id => this.disconnected(id), receive: (id, bytes) => this.receive(id, bytes),
@@ -137,7 +137,7 @@ export class NearbyRace {
       isConnected: peer => peer === this.hostId || this.guests.has(peer),
       send: (ids, bytes) => transport.send(ids, bytes),
       record: (event, details) => this.record(event, details),
-      errorKind: error => this.errorKind(error),
+      errorKind: nearbyErrorKind,
       changed: () => this.changed(),
       failed: () => { this.error = RESULT_DELIVERY_ERROR },
     })
@@ -145,7 +145,7 @@ export class NearbyRace {
       transport, resultDelivery: this.resultDelivery, generation: () => this.generation,
       obsoleteReady: (round, choice) => round !== this.round || this.phase !== 'lobby' ||
         choice < this.lobby.localChoice || this.lobby.acknowledgedChoice(this.slot, choice),
-      record: (event, details) => this.record(event, details), errorKind: error => this.errorKind(error),
+      record: (event, details) => this.record(event, details), errorKind: nearbyErrorKind,
       fail: (message, source, error) => this.fail(message, source, error),
     })
     this.lobbyDelivery = new NearbyLobbyDelivery({
@@ -155,7 +155,7 @@ export class NearbyRace {
       round: () => this.round,
       cupMetadata: () => this.cupTotal ? { cupIndex: this.cupIndex, cupTotal: this.cupTotal } : {},
       record: (event, details) => this.record(event, details),
-      errorKind: error => this.errorKind(error),
+      errorKind: nearbyErrorKind,
       subscribe: listener => this.subscribe(listener),
       completeTransfer: () => { this.lobby.completeTransfer(); this.startHost() },
     })
@@ -216,7 +216,7 @@ export class NearbyRace {
 
   diagnostics(): Promise<Record<string, unknown>> {
     return this.diagnostic.reportWithNative({ ...this.diagnosticCounters(), synchronization: this.diagnosticSynchronization() },
-      this.transport, error => this.errorKind(error))
+      this.transport, nearbyErrorKind)
   }
 
   subscribe(listener: () => void) { return this.changes.subscribe(listener) }
@@ -478,7 +478,7 @@ export class NearbyRace {
     if (this.phase !== 'racing') return
     this.raceClock.advanceClockAudit()
     if (state) this.diagnostic.captureTraceFrame(vehicle, state)
-    const recipients = this.endpoints()
+    const recipients = this.connection.endpoints()
     this.poseSync.update(vehicle, this.slot, this.hostId, recipients, this.racers)
     if (state) {
       this.raceClock.recordSimulationElapsed(state.elapsed)
@@ -512,7 +512,7 @@ export class NearbyRace {
     })))
     const round = this.round
     this.ranking.publish(order, this.now(), (sequence, order) =>
-      this.transport.send(this.endpoints(), encodeControl({ type: 'ranking', round, sequence, order })),
+      this.transport.send(this.connection.endpoints(), encodeControl({ type: 'ranking', round, sequence, order })),
     () => this.record('ranking_delivery_failed'))
   }
 
@@ -567,7 +567,7 @@ export class NearbyRace {
 
   finish(time: number | null): void {
     if (this.phase !== 'racing' || !this.canRecordFinish(this.slot)) return
-    this.sendControl(this.endpoints(), { type: 'finish', slot: this.slot, time, round: this.round })
+    this.sendControl(this.connection.endpoints(), { type: 'finish', slot: this.slot, time, round: this.round })
     this.recordFinish(this.slot, time)
   }
 
@@ -631,7 +631,7 @@ export class NearbyRace {
         const accepted = this.progressSync.receive(packet)
         this.diagnostic.recordProgress(packet.slot, packet.sequence, accepted, this.now())
         if (accepted && !fromHost) {
-          this.progressSync.relay(bytes, this.endpoints(id))
+          this.progressSync.relay(bytes, this.connection.endpoints(id))
           this.publishRanking()
         }
       }
@@ -644,7 +644,7 @@ export class NearbyRace {
       // Keep relaying active guest poses even while the results overlay is open.
       if (this.role === 'host' && guestSlot !== undefined && bytes[0] === Packet.Pose &&
           this.racers.get(this.slot)?.time !== undefined) {
-        this.poseSync.relayRemaining(this.endpoints(), this.racers)
+        this.poseSync.relayRemaining(this.connection.endpoints(), this.racers)
       }
     return true
   }
@@ -798,7 +798,7 @@ export class NearbyRace {
     if (this.phase === 'racing' && incomingRound === this.round && message.type === 'finish' &&
         message.slot !== this.slot && (fromHost || message.slot === guestSlot)) {
       if (this.canRecordFinish(message.slot)) {
-        if (!fromHost) this.sendControl(this.endpoints(id), message)
+        if (!fromHost) this.sendControl(this.connection.endpoints(id), message)
         this.recordFinish(message.slot, message.time)
       }
     } else if (this.phase === 'racing' && incomingRound === this.round && fromHost && message.type === 'left' && message.slot !== this.slot) {
@@ -905,7 +905,7 @@ export class NearbyRace {
         return
       }
       if (this.phase === 'racing') {
-        this.sendControl(this.endpoints(), { type: 'left', slot, round: this.round })
+        this.sendControl(this.connection.endpoints(), { type: 'left', slot, round: this.round })
         this.markLeft(slot)
         return
       }
@@ -916,10 +916,6 @@ export class NearbyRace {
   private markLeft(slot: number): void {
     const racer = this.racers.get(slot)
     if (racer) { racer.left = true; this.publishRanking(); this.scoreCupRound(); this.changed() }
-  }
-
-  private endpoints(exclude?: string): string[] {
-    return this.hostId ? [this.hostId] : [...this.guests.keys()].filter((id) => id !== exclude)
   }
 
   private sendControl(ids: string[], message: Control): void { this.controlDelivery.send(ids, message) }
@@ -940,7 +936,7 @@ export class NearbyRace {
       this.record('operation', { operation, result: outcome ?? 'succeeded' })
       if (!outcome) complete?.()
     }, (error) => {
-      this.record('operation', { operation, result: 'failed', error: this.errorKind(error) })
+      this.record('operation', { operation, result: 'failed', error: nearbyErrorKind(error) })
       this.fail(error instanceof Error ? error.message : 'Nearby connection failed.', operation, error)
     })
   }
@@ -951,12 +947,12 @@ export class NearbyRace {
       await this.transport.stop()
       this.record('operation', { operation: 'stop', result: 'succeeded' })
     }, (error) => {
-      this.record('operation', { operation: 'stop', result: 'failed', error: this.errorKind(error) })
+      this.record('operation', { operation: 'stop', result: 'failed', error: nearbyErrorKind(error) })
     })
   }
 
   private fail(message: string, source = 'flow', error?: unknown): void {
-    this.diagnostic.failure(source, error === undefined ? 'flow_error' : this.errorKind(error))
+    this.diagnostic.failure(source, error === undefined ? 'flow_error' : nearbyErrorKind(error))
     this.reset(message)
     this.queueStop()
   }
@@ -990,12 +986,6 @@ export class NearbyRace {
 
   private clearTimeout(): void { clearTimeout(this.timeout) }
   private changed(): void { this.changes.publish() }
-  private errorKind(error: unknown): string {
-    // Arbitrary exception text can contain endpoint IDs, room names or track data.
-    if (error instanceof LobbyDeliveryTimeoutError) return 'lobby_delivery_timeout'
-    return error instanceof Error ? 'Error' : 'unknown'
-  }
-
   private record(event: string, details: Record<string, unknown> = {}): void {
     this.diagnostic.record(event, details)
   }
