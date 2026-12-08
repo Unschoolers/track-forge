@@ -311,10 +311,8 @@ function initialLibraryScope(state: AppSnapshot, initial: TrackLibraryViewState 
   return scope === 'official' && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit' ? 'all' : scope
 }
 
-function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryViewState | undefined,
-  onChange: () => void): TrackLibraryControls {
-  const toolbar = element('div', 'track-library-toolbar')
-  const view: MutableLibraryView = {
+function initialLibraryView(state: AppSnapshot, initial: TrackLibraryViewState | undefined): MutableLibraryView {
+  return {
     filter: initial?.filter ?? 'all',
     scope: initialLibraryScope(state, initial),
     environment: initial?.environment ?? 'all',
@@ -322,6 +320,12 @@ function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryVie
     tags: new Set<TrackTagId>((initial?.tags ?? []).slice(0, 3)),
     page: initial?.page ?? 0,
   }
+}
+
+function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryViewState | undefined,
+  onChange: () => void): TrackLibraryControls {
+  const toolbar = element('div', 'track-library-toolbar')
+  const view = initialLibraryView(state, initial)
   const search = document.createElement('input')
   search.type = 'search'
   search.className = 'track-library-search'

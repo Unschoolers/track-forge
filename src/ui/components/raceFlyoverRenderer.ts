@@ -37,6 +37,23 @@ function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewpo
   }
 }
 
+function previewRoadSections(path: TrackGeometry['path']): { a: RoadPathPoint; b: RoadPathPoint }[] {
+  const points = path.points
+  const stride = Math.max(1, Math.ceil(points.length / 1200))
+  const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
+  for (let i = 0; i < points.length - 1; i += stride) {
+    const a = points[i]
+    const b = points[Math.min(i + stride, points.length - 1)]
+    if (a && b) sections.push({ a, b })
+  }
+  if (path.closed && points.length > 1) {
+    const a = points[points.length - 1]
+    const b = points[0]
+    if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
+  }
+  return sections
+}
+
 /** Preview-only presentation: no race bitmap baking or cast shadows.
  * Prepared terrain, road and scenery do not depend on the selected car. */
 export function createRaceFlyoverRenderer(
@@ -61,18 +78,7 @@ export function createRaceFlyoverRenderer(
   const props = track.scenery ?? []
   let sceneryWindow = ''
   let scenery = buildSceneryRenderPlan(environmentId, [], lighting, { left: 0, top: 0, right: 0, bottom: 0 })
-  const stride = Math.max(1, Math.ceil(points.length / 1200))
-  const sections: { a: RoadPathPoint; b: RoadPathPoint }[] = []
-  for (let i = 0; i < points.length - 1; i += stride) {
-    const a = points[i]
-    const b = points[Math.min(i + stride, points.length - 1)]
-    if (a && b) sections.push({ a, b })
-  }
-  if (path.closed && points.length > 1) {
-    const a = points[points.length - 1]
-    const b = points[0]
-    if (a && b) sections.push({ a, b: { ...b, distance: path.totalLength } })
-  }
+  const sections = previewRoadSections(path)
   // Cache actual water contour bounds once. No new geometry is compiled per frame.
   const waterRings = palette.shorelineBands ? path.terrainSurface.contours
     .filter(contour => contour.kind === 'water' && contour.points.length >= 3)
@@ -158,24 +164,7 @@ export function createRaceFlyoverRenderer(
     ctx.restore()
   }
 
-  function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
-    const cellSize = track.terrain.cellSize
-    for (let i = 0; i < runs.length; i++) {
-      const run = runs[i]
-      if (!run || (palette.shorelineBands && run.kind === 'water')) continue
-      const x = run.column * cellSize
-      const y = run.row * cellSize
-      const runWidth = run.count * cellSize
-      if (x > player.x + radius || x + runWidth < player.x - radius || Math.abs(y - player.y) > radius + cellSize) continue
-      ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
-      ctx.fillRect(x, y, runWidth, cellSize)
-      // Shade the whole higher plateau, not the top of every row: row highlights
-      // produce dark/light stripes across large contiguous hills.
-      if (run.kind === 'hill' && run.level > 1) {
-        ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
-        ctx.fillRect(x, y, runWidth, cellSize)
-      }
-    }
+  function drawWaterRings(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     if (waterRings.length) {
       // Use complete rings and even-odd fill to preserve land islands inside
       // water. Paint only rings intersecting the overscanned preview window.
@@ -200,6 +189,27 @@ export function createRaceFlyoverRenderer(
       }
       ctx.globalAlpha = 1
     }
+  }
+
+  function drawTerrain(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
+    const cellSize = track.terrain.cellSize
+    for (let i = 0; i < runs.length; i++) {
+      const run = runs[i]
+      if (!run || (palette.shorelineBands && run.kind === 'water')) continue
+      const x = run.column * cellSize
+      const y = run.row * cellSize
+      const runWidth = run.count * cellSize
+      if (x > player.x + radius || x + runWidth < player.x - radius || Math.abs(y - player.y) > radius + cellSize) continue
+      ctx.fillStyle = run.kind === 'water' ? (palette.flyoverWater ?? (night ? '#214b5c' : '#4d9cb1')) : palette.flyoverHill
+      ctx.fillRect(x, y, runWidth, cellSize)
+      // Shade the whole higher plateau, not the top of every row: row highlights
+      // produce dark/light stripes across large contiguous hills.
+      if (run.kind === 'hill' && run.level > 1) {
+        ctx.fillStyle = night ? 'rgba(20,18,14,.30)' : 'rgba(20,18,14,.24)'
+        ctx.fillRect(x, y, runWidth, cellSize)
+      }
+    }
+    drawWaterRings(ctx, player, radius)
   }
 
   function drawScenery(

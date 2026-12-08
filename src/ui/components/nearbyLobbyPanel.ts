@@ -29,24 +29,7 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
   return 'Choose your car. The race starts when everyone is ready.'
 }
 
-export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
-  const localSlot = nearby.localSlot()
-  const laps = snapshot.laps ?? 1
-  const metadata = [
-    snapshot.lobbyTrack?.routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
-    snapshot.lighting === 'night' ? 'Night race' : 'Day race',
-    ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
-  ]
-  const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
-  const heading = element('div', 'nearby-lobby-roster-header')
-  const players = lobbyRoster(snapshot, localSlot)
-  const accepted = players.filter(player => player.status === 'ready').length
-  const count = element('span', 'nearby-lobby-count', accepted + '/' + players.length + ' READY')
-  count.setAttribute('role', 'status')
-  count.dataset.pending = String(snapshot.readyPending || snapshot.unlockPending)
-  heading.append(element('h3', 'setup-label', 'PLAYERS'), count)
-  const roster = element('ol', 'nearby-lobby-players')
-  for (const { player, local, car, status } of players) {
+function createLobbyPlayerRow({ player, local, car, status }: ReturnType<typeof lobbyRoster>[number]): HTMLElement {
     const row = element('li', 'nearby-lobby-player' + (local ? ' player' : ''))
     row.dataset.slot = String(player.slot)
     row.dataset.status = status
@@ -65,8 +48,27 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     const captions = { ready: 'READY', choosing: 'CHOOSING', loading: 'LOADING', confirming: 'CONFIRMING', updating: 'UPDATING' }
     state.append(mark, element('span', undefined, captions[status]))
     row.append(swatch, copy, state)
-    roster.append(row)
-  }
+    return row
+}
+
+export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
+  const localSlot = nearby.localSlot()
+  const laps = snapshot.laps ?? 1
+  const metadata = [
+    snapshot.lobbyTrack?.routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
+    snapshot.lighting === 'night' ? 'Night race' : 'Day race',
+    ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
+  ]
+  const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
+  const heading = element('div', 'nearby-lobby-roster-header')
+  const players = lobbyRoster(snapshot, localSlot)
+  const accepted = players.filter(player => player.status === 'ready').length
+  const count = element('span', 'nearby-lobby-count', accepted + '/' + players.length + ' READY')
+  count.setAttribute('role', 'status')
+  count.dataset.pending = String(snapshot.readyPending || snapshot.unlockPending)
+  heading.append(element('h3', 'setup-label', 'PLAYERS'), count)
+  const roster = element('ol', 'nearby-lobby-players')
+  for (const player of players) roster.append(createLobbyPlayerRow(player))
   rosterPanel.append(heading, roster)
   populateRacePreparation(frame.body, {
     car: snapshot.localCar,

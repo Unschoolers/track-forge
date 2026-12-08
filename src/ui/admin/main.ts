@@ -83,6 +83,18 @@ let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let busy = false
 let epoch = 0
+function renderQueueSummary(): void {
+  summary.replaceChildren()
+  if (queue) {
+    const stats = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
+    for (const stat of stats) {
+      const metric = element('div', 'admin-metric')
+      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
+      summary.append(metric)
+    }
+  }
+}
+
 function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
@@ -96,15 +108,7 @@ function render(): void {
   summary.hidden = !authenticated || tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
-  summary.replaceChildren()
-  if (queue) {
-    const stats = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
-    for (const stat of stats) {
-      const metric = element('div', 'admin-metric')
-      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
-      summary.append(metric)
-    }
-  }
+  renderQueueSummary()
   list.replaceChildren()
   if (!authenticated) return
   if (tab === 'cups') {
@@ -170,25 +174,33 @@ async function invalidateSession(message: string): Promise<void> {
     googleSlot.hidden = true
   }
 }
+function adminRequestOptions(token: string, body?: Record<string, unknown>): RequestInit {
+  return {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
+  }
+}
+
+function isSessionDenied(status: number): boolean {
+  return status === 401 || status === 403
+}
+
 async function request(body?: Record<string, unknown>, route = 'review'): Promise<unknown> {
   if (!authenticated || authBusy || !endpoint || !sessionClient) throw new Error('Sign in first.')
   const session = epoch
   try {
     const token = await sessionClient.token()
     if (session !== epoch || authBusy) throw new Error('Account changed.')
-    const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, {
-      method: body ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
-    })
+    const response = await fetch(endpoint.replace(/\/$/, '') + '/api/trackforge/admin/' + route, adminRequestOptions(token, body))
     if (session !== epoch) throw new Error('Account changed.')
-    if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
+    if (isSessionDenied(response.status)) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
     if (response.status === 204) return undefined
     const result = await response.json() as { error?: string }
     if (!response.ok) throw new Error(result.error ?? 'Request failed.')
     return result
   } catch (error) {
-    if (session === epoch && error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
+    if (session === epoch && error instanceof AdminSessionError && isSessionDenied(error.status)) {
       await invalidateSession(error.message)
     }
     throw error
@@ -245,6 +257,18 @@ async function loadQueue(): Promise<void> {
   } catch (error) { if (session === epoch || !authenticated) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false } }
 }
+function appendEvidenceNavigation(item: ModerationCase, index: number, target: HTMLElement): void {
+  if (target.isConnected && item.evidenceCount > 1) {
+    const navigation = element('div', 'admin-actions')
+    const previous = button('Previous', 'admin-evidence-prev', () => { void inspect(item, index - 1, target) }, 'tf-menu-action')
+    previous.disabled = index === 0
+    const next = button('Next', 'admin-evidence-next', () => { void inspect(item, index + 1, target) }, 'tf-menu-action')
+    next.disabled = index + 1 >= item.evidenceCount
+    navigation.append(previous, element('span', '', (index + 1) + ' / ' + item.evidenceCount), next)
+    target.append(navigation)
+  }
+}
+
 async function inspect(item: ModerationCase, index: number, target: HTMLElement): Promise<void> {
   if (busy) return
   busy = true
@@ -282,15 +306,7 @@ async function inspect(item: ModerationCase, index: number, target: HTMLElement)
   finally {
     if (session === epoch) {
       busy = false
-      if (target.isConnected && item.evidenceCount > 1) {
-        const navigation = element('div', 'admin-actions')
-        const previous = button('Previous', 'admin-evidence-prev', () => { void inspect(item, index - 1, target) }, 'tf-menu-action')
-        previous.disabled = index === 0
-        const next = button('Next', 'admin-evidence-next', () => { void inspect(item, index + 1, target) }, 'tf-menu-action')
-        next.disabled = index + 1 >= item.evidenceCount
-        navigation.append(previous, element('span', '', (index + 1) + ' / ' + item.evidenceCount), next)
-        target.append(navigation)
-      }
+      appendEvidenceNavigation(item, index, target)
     }
   }
 }
