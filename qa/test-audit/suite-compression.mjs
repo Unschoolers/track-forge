@@ -196,9 +196,46 @@ export function recoverSelection(selected, lost) {
     unexplained: [...affected].filter(file => !changed.has(file)).sort() }
 }
 
+function fileUnion(tests, observations) {
+  const files = new Map()
+  for (const test of tests.values()) {
+    if (test.status !== 'passed') continue
+    const ranges = files.get(test.file) ?? new Set()
+    for (const range of observations.get(key(test.file, test.title)) ?? []) ranges.add(range)
+    files.set(test.file, ranges)
+  }
+  return files
+}
+
+export function traceDifferences(before, after) {
+  const lost = []
+  for (const [file, ranges] of before) {
+    for (const range of ranges) if (!after.get(file)?.has(range)) lost.push({ file, range })
+  }
+  return lost
+}
+
+function assertInventoryEqual(before, after) {
+  if (before.size !== after.size) throw Error('Control test count changed')
+  for (const [id, test] of before) if (after.get(id)?.status !== test.status) throw Error('Control case changed: ' + id)
+}
+
+function controlEvidence(tests, observed) {
+  const control = inventory(read(dir + '/control.json'))
+  assertInventoryEqual(tests, control)
+  const tracesByCase = traces(dir + '/control-traces', control)
+  const first = fileUnion(tests, observed)
+  const second = fileUnion(control, tracesByCase)
+  const lost = traceDifferences(first, second)
+  const gained = traceDifferences(second, first)
+  const unstable = new Set([...lost, ...gained].map(item => item.file))
+  return { unstable, lost, gained, tracesByCase }
+}
+
 function plan() {
   const tests = inventory(read(dir + '/baseline.json'))
   const tracesByCase = traces(dir + '/baseline-traces', tests)
+  const control = controlEvidence(tests, tracesByCase)
   const files = new Map()
   const names = new Map()
   for (const test of tests.values()) {
@@ -212,23 +249,24 @@ function plan() {
     const decl = files.get(test.file).declarations.get(test.title)
     const id = key(test.file, test.title)
     const unique = names.get(id) === 1
-    const ranges = tracesByCase.get(id) ?? new Set()
-    const eligible = Boolean(decl?.oracles.size && unique && ranges.size && !risk.test(test.file) && !risk.test(test.title) &&
+    const ranges = new Set([...(tracesByCase.get(id) ?? []), ...(control.tracesByCase.get(id) ?? [])])
+    const eligible = Boolean(!control.unstable.has(test.file) && decl?.oracles.size && unique && ranges.size && !risk.test(test.file) && !risk.test(test.title) &&
       /^tests\/(application|domain|ui|phaser)\//.test(test.file))
     cases.push({ ...test, ...(decl ?? {}), ranges, eligible })
   }
   const maximum = select(cases, Infinity)
   const initial = select(cases, 100)
-  const prior = process.argv[3] ? read(process.argv[3]) : null
-  const recovery = prior ? recoverSelection(initial, prior.lost) : null
+  const priors = process.argv.slice(3).map(path => read(path))
+  const recovery = priors.length ? recoverSelection(initial, priors.flatMap(prior => prior.lost)) : null
   const selected = recovery?.remaining ?? initial
   if (recovery) console.log(JSON.stringify({ restored: recovery.restored.length, affected: recovery.affected, unexplained: recovery.unexplained }))
   const portfolio = mutationPortfolio(cases, selected)
-  const report = { portfolio, recovery, baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
+  const report = { portfolio, recovery, control: { unstableFiles: [...control.unstable].sort(), lost: control.lost, gained: control.gained }, baselineExecuted: cases.length, target: Math.floor(cases.length / 2), observedCases: cases.filter(t => t.ranges.size).length,
     eligible: cases.filter(t => t.eligible).length, modeledRemovals: maximum.length, selected,
     strictOracleMatches: selected.filter(t => t.closest?.oracleSimilarity === 1).length,
     disclaimer: 'Exploratory physical deletion only. Coverage preservation does not prove unique assertions or boundary contracts; no automatic merge.' }
   write(dir + '/plan.json', report)
+  console.log('Baseline control: ' + control.unstable.size + ' unstable files protected; ' + control.lost.length + ' lost and ' + control.gained.length + ' gained features')
   console.log('Executed baseline: ' + report.baselineExecuted + '; observed: ' + report.observedCases + '; eligible: ' + report.eligible)
   console.log('Model suggests ' + report.modeledRemovals + ' removals; trial deletes ' + selected.length + '; exact oracle matches: ' + report.strictOracleMatches)
   if (!selected.length || !portfolio.length) throw Error('No deletion candidates satisfied trace preservation')
@@ -259,27 +297,24 @@ function verify() {
   for (const id of candidate.keys()) if (!baseline.has(id)) throw Error('Unexpected new test: ' + id)
   const before = traces(dir + '/baseline-traces', baseline)
   const after = traces(dir + '/traces', candidate)
-  const union = (tests, observations) => {
-    const files = new Map()
-    for (const test of tests.values()) {
-      if (test.status !== 'passed') continue
-      const ranges = files.get(test.file) ?? new Set()
-      for (const range of observations.get(key(test.file, test.title)) ?? []) ranges.add(range)
-      files.set(test.file, ranges)
-    }
-    return files
-  }
-  const oldUnion = union(baseline, before)
-  const newUnion = union(candidate, after)
-  const lost = []
-  for (const [file, ranges] of oldUnion) {
-    for (const range of ranges) if (!newUnion.get(file)?.has(range)) lost.push({ file, range })
-  }
+
+  const control = controlEvidence(baseline, before)
+  const changed = new Set(plan.selected.map(test => test.file))
+  const oldUnion = fileUnion(baseline, before)
+  const newUnion = fileUnion(candidate, after)
+  const differences = traceDifferences(oldUnion, newUnion)
+  const lost = differences.filter(item => changed.has(item.file))
+  const unchangedDifferences = differences.filter(item => !changed.has(item.file))
+  const actualChanged = execFileSync('git', ['diff', '--name-only', '--', 'tests'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  if (actualChanged.length !== changed.size || actualChanged.some(file => !changed.has(file))) throw Error('Changed-file inventory mismatch')
+  if ([...changed].some(file => control.unstable.has(file))) throw Error('A nondeterministic baseline file was changed')
   const summary = { executedBefore: plan.baselineExecuted, executedAfter: [...candidate.values()].filter(test => test.status === 'passed').length,
-    removed: removed.size, lostTraceFeatures: lost.length, lost, status: lost.length ? 'coverage-regression' : 'coverage-preserved' }
+    removed: removed.size, lostTraceFeatures: lost.length, lost, unchangedDifferences,
+    baselineUnstableFiles: [...control.unstable].sort(), status: lost.length ? 'coverage-regression' : 'changed-file-coverage-preserved' }
   write(dir + '/verification.json', summary)
-  console.log(JSON.stringify({ ...summary, lost: lost.slice(0, 5) }))
-  if (lost.length) throw Error('Observed trace features lost; candidate not validated')
+  console.log(JSON.stringify({ ...summary, lost: lost.slice(0, 5), unchangedDifferences: unchangedDifferences.length }))
+  if (lost.length) throw Error('Observed trace features lost in changed files; candidate not validated')
+
 }
 
 if (process.argv[2] === 'plan') plan()
