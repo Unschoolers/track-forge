@@ -27,6 +27,12 @@ function jumpPath(track: Track, compiledPath?: RoadPath): RoadPath {
   return path
 }
 
+function jumpOverlapsStartGrid(path: RoadPath, startDistance: number, jumpDistance: number): boolean {
+  const approachDistance = startDistance - jumpDistance
+  const aheadOfGrid = path.closed ? (approachDistance + path.totalLength) % path.totalLength : approachDistance
+  return aheadOfGrid >= 0 && aheadOfGrid <= MAX_GRID_BACK + ROAD_GEOMETRY.surfaceWidth / 2
+}
+
 /** Only jump tracks need the additional geometry checks; ordinary tracks keep their existing path. */
 export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): string | undefined {
   if (!track.points.some(point => point.structure === 'jump')) return undefined
@@ -53,9 +59,7 @@ export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): st
     jumpSegments.add(point.segment)
     if (!lipRuns.has(path.roadSurface.at(index).structureRunId ?? '')) return 'Each jump needs a valid takeoff lip.'
     if (findRoadWaterExposure(path, index)) return 'Jump ramps must be placed on dry terrain.'
-    const approachDistance = startDistance - point.distance
-    const aheadOfGrid = path.closed ? (approachDistance + path.totalLength) % path.totalLength : approachDistance
-    if (aheadOfGrid >= 0 && aheadOfGrid <= MAX_GRID_BACK + ROAD_GEOMETRY.surfaceWidth / 2) return 'Move the start grid away from the jump ramp.'
+    if (jumpOverlapsStartGrid(path, startDistance, point.distance)) return 'Move the start grid away from the jump ramp.'
   }
   if (path.crossings.some(crossing => jumpSegments.has(crossing.firstSegment) || jumpSegments.has(crossing.secondSegment))) {
     return 'Jump ramps cannot overlap a road crossing.'

@@ -205,6 +205,10 @@ function forwardArcDistance(path: RoadPath, start: number, end: number, directio
   return Math.max(0, distance)
 }
 
+function outsideOpenPath(path: RoadPath, index: number): boolean {
+  return !path.closed && (index < 0 || index >= path.points.length)
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -225,7 +229,7 @@ export function safeEntrySpeedAhead(
   playerPhysics?: PlayerPhysicsOverride,
 ): number {
   const count = path.points.length
-  if (!count || path.totalLength <= 0) return 225
+  if (path.totalLength <= 0) return 225
   const at = path.points[((nearestIndex % count) + count) % count]
   if (!at) return 225
   const direction = reversed ? -1 : 1
@@ -246,7 +250,7 @@ export function safeEntrySpeedAhead(
   let allowed = straightSpeed
   for (const step of ENTRY_BRAKE_LOOKAHEAD) {
     const raw = nearestIndex + direction * step
-    if (!path.closed && (raw < 0 || raw >= count)) break
+    if (outsideOpenPath(path, raw)) break
     const index = ((raw % count) + count) % count
     const point = path.points[index]
     if (!point) continue
