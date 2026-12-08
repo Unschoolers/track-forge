@@ -43,6 +43,23 @@ function boolean(value: string | null, fallback: boolean): boolean {
   return value === null ? fallback : value !== '0'
 }
 
+function encodeBoolean(value: boolean): string {
+  return value ? '1' : '0'
+}
+
+function readControls(read: (key: string) => string | null): Pick<Preferences, 'steeringLayout' | 'steeringHand' | 'controlSize' | 'steeringSensitivity' | 'pedalMode'> {
+  const sensitivity = read(STORAGE_KEYS.steeringSensitivity)
+  const pedalMode = read(STORAGE_KEYS.pedalMode) ??
+    (read(LEGACY_HANDLING_KEY) === 'simulation' ? 'manual' : 'auto')
+  return {
+    steeringLayout: read(STORAGE_KEYS.steeringLayout) === 'buttons' ? 'buttons' : 'drag',
+    steeringHand: read(STORAGE_KEYS.steeringHand) === 'right' ? 'right' : 'left',
+    controlSize: read(STORAGE_KEYS.controlSize) === 'large' ? 'large' : 'standard',
+    steeringSensitivity: sensitivity === '0.75' ? 0.75 : sensitivity === '1.5' ? 1.5 : 1,
+    pedalMode: pedalMode === 'manual' ? 'manual' : 'auto',
+  }
+}
+
 function volume(value: string | null, fallback: number): number {
   const parsed = value?.trim() ? Number(value) : Number.NaN
   return Number.isFinite(parsed) ? Math.round(Math.max(0, Math.min(100, parsed))) : fallback
@@ -147,8 +164,6 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const difficulty = read(STORAGE_KEYS.difficulty)
     const graphicsQuality = read(STORAGE_KEYS.graphicsQuality)
     const neonColor = read(STORAGE_KEYS.neonColor)
-    const pedalMode = read(STORAGE_KEYS.pedalMode) ??
-      (read(LEGACY_HANDLING_KEY) === 'simulation' ? 'manual' : 'auto')
     const storedLaps = read(STORAGE_KEYS.raceLaps)
     const raceLaps = Number(storedLaps)
     const raceMode = read(STORAGE_KEYS.raceMode)
@@ -166,7 +181,6 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         playerIdentity = DEFAULT_PLAYER_IDENTITY
       }
     }
-    const steeringSensitivity = read(STORAGE_KEYS.steeringSensitivity)
     const displayName = normalizeDisplayName(read(STORAGE_KEYS.displayName))
     const creatorId = normalizeCreatorId(read(STORAGE_KEYS.creatorId))
     const legacyAudio = boolean(read(STORAGE_KEYS.audio), DEFAULT_PREFERENCES.audioEnabled)
@@ -177,15 +191,11 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       avatarPlacements: parseAvatarPlacements(read(STORAGE_KEYS.avatarPlacements)),
       ...(playerBuilds ? { playerBuilds } : {}),
       ...(isPaintColor(neonColor) ? { neonColor } : {}),
-      steeringLayout: read(STORAGE_KEYS.steeringLayout) === 'buttons' ? 'buttons' : 'drag',
-      steeringHand: read(STORAGE_KEYS.steeringHand) === 'right' ? 'right' : 'left',
-      controlSize: read(STORAGE_KEYS.controlSize) === 'large' ? 'large' : 'standard',
-      steeringSensitivity: steeringSensitivity === '0.75' ? 0.75 : steeringSensitivity === '1.5' ? 1.5 : 1,
+      ...readControls(read),
       car: isCarId(car) ? car : DEFAULT_PREFERENCES.car,
       difficulty: isDifficultyId(difficulty)
         ? difficulty
         : DEFAULT_PREFERENCES.difficulty,
-      pedalMode: pedalMode === 'manual' ? 'manual' : 'auto',
       raceLaps: isRaceLapCount(raceLaps) && String(raceLaps) === storedLaps ? raceLaps : 2,
       raceMode: raceMode === 'ghost' || raceMode === 'time-trial' || raceMode === 'boost-practice' ? raceMode : 'normal',
       playerIdentity,
@@ -225,14 +235,14 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.displayName]: normalizeDisplayName(preferences.displayName) ?? '',
       [STORAGE_KEYS.creatorId]: normalizeCreatorId(preferences.creatorId) ?? '',
       [STORAGE_KEYS.favoriteTrackIds]: JSON.stringify((preferences.favoriteTrackIds ?? []).slice(0, 256)),
-      [STORAGE_KEYS.audio]: soundEffectsVolume > 0 ? '1' : '0',
+      [STORAGE_KEYS.audio]: encodeBoolean(soundEffectsVolume > 0),
       [STORAGE_KEYS.musicVolume]: String(musicVolume),
       [STORAGE_KEYS.soundEffectsVolume]: String(soundEffectsVolume),
-      [STORAGE_KEYS.haptics]: preferences.hapticsEnabled ? '1' : '0',
-      [STORAGE_KEYS.dynamicZoom]: preferences.dynamicZoomEnabled ? '1' : '0',
-      [STORAGE_KEYS.comfortCamera]: preferences.comfortCameraEnabled ? '1' : '0',
+      [STORAGE_KEYS.haptics]: encodeBoolean(preferences.hapticsEnabled),
+      [STORAGE_KEYS.dynamicZoom]: encodeBoolean(preferences.dynamicZoomEnabled),
+      [STORAGE_KEYS.comfortCamera]: encodeBoolean(preferences.comfortCameraEnabled === true),
       [STORAGE_KEYS.graphicsQuality]: preferences.graphicsQuality ?? 'medium',
-      [STORAGE_KEYS.showFps]: preferences.showFps ? '1' : '0',
+      [STORAGE_KEYS.showFps]: encodeBoolean(preferences.showFps === true),
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
       [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? { version: 3, builds: createPlayerBuilds(preferences.playerBuilds) } : null),
