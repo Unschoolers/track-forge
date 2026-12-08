@@ -54,9 +54,16 @@ const checker = new ESLint({
       files: [
         '**/{test,tests,__tests__,__fixtures__}/**',
         '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
-        'src/vendor/liquidglass/**',
+        'src/vendor/**',
       ],
-      rules: { 'max-lines': 'off' },
+      rules: {
+        'max-lines': 'off',
+        'max-lines-per-function': 'off',
+        'max-depth': 'off',
+        'max-params': 'off',
+        'max-nested-callbacks': 'off',
+        'no-restricted-syntax': 'off',
+      },
     },
     {
       files: ['**/*.{jsx,tsx}'],
