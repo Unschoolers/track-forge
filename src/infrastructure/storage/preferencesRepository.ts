@@ -167,20 +167,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     const storedLaps = read(STORAGE_KEYS.raceLaps)
     const raceLaps = Number(storedLaps)
     const raceMode = read(STORAGE_KEYS.raceMode)
-    const storedIdentity = read(STORAGE_KEYS.playerIdentity)
-    let playerIdentity: PlayerIdentity
-    if (storedIdentity === null) {
-      // Assign once, persist immediately, and keep the same choice this session
-      // even if the storage write fails. Existing selections are never rerolled.
-      playerIdentity = this.firstIdentity ??= normalizePlayerIdentity(this.createIdentity())
-      this.storage.set(STORAGE_KEYS.playerIdentity, JSON.stringify(playerIdentity))
-    } else {
-      try {
-        playerIdentity = normalizePlayerIdentity(JSON.parse(storedIdentity))
-      } catch {
-        playerIdentity = DEFAULT_PLAYER_IDENTITY
-      }
-    }
+    const playerIdentity = this.loadIdentity(read(STORAGE_KEYS.playerIdentity))
     const displayName = normalizeDisplayName(read(STORAGE_KEYS.displayName))
     const creatorId = normalizeCreatorId(read(STORAGE_KEYS.creatorId))
     const legacyAudio = boolean(read(STORAGE_KEYS.audio), DEFAULT_PREFERENCES.audioEnabled)
@@ -216,6 +203,21 @@ export class BrowserPreferencesRepository implements PreferencesStore {
         read(STORAGE_KEYS.dynamicZoom),
         DEFAULT_PREFERENCES.dynamicZoomEnabled,
       ),
+    }
+  }
+
+  private loadIdentity(storedIdentity: string | null): PlayerIdentity {
+    if (storedIdentity === null) {
+      // Assign once, persist immediately, and keep the same choice this session
+      // even if the storage write fails. Existing selections are never rerolled.
+      const identity = this.firstIdentity ??= normalizePlayerIdentity(this.createIdentity())
+      this.storage.set(STORAGE_KEYS.playerIdentity, JSON.stringify(identity))
+      return identity
+    }
+    try {
+      return normalizePlayerIdentity(JSON.parse(storedIdentity))
+    } catch {
+      return DEFAULT_PLAYER_IDENTITY
     }
   }
 
