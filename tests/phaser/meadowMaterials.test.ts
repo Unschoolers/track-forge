@@ -30,6 +30,21 @@ describe('Meadow layered materials', () => {
     }
   })
 
+  it('keeps the ground patch painter order and seeded geometry identical across lighting', () => {
+    const day = meadowGroundPatches(0, false)
+    const night = meadowGroundPatches(0, true)
+    expect(day).toHaveLength(316)
+    expect(night.map(({ color: _color, ...mark }) => mark))
+      .toEqual(day.map(({ color: _color, ...mark }) => mark))
+    // The first patch is mud; the first blade of the second patch carries a flower.
+    expect(day.slice(58, 66).map(mark => mark.color)).toEqual([
+      0x214a29, 0x89a94c, 0xfff2db, 0xfff2db, 0xfff2db, 0xfff2db, 0xfff2db, 0xe5b641,
+    ])
+    expect(night.slice(58, 66).map(mark => mark.color)).toEqual([
+      0x142f1c, 0x476133, 0xc4c6a0, 0xc4c6a0, 0xc4c6a0, 0xc4c6a0, 0xc4c6a0, 0xa58a46,
+    ])
+  })
+
   it.each(['street', 'dirt', 'ice'] as const)('repeats the %s tile in path coordinates without chunk resets', surface => {
     const length = MEADOW_ROAD_TILE_LENGTH
     const first = meadowRoadTileStrokes(surface, at(0), at(length), false)
