@@ -397,3 +397,11 @@ export const VERTICAL_DYNAMICS = {
   minimumContactLoad: 0.55,
   maximumContactLoad: 1.35,
 } as const satisfies VerticalDynamicsTuning
+
+/** Explicit, race-local player physics. Omitted by all stock race callers.
+ * Offline calibration uses the same integrator without changing global specs.
+ */
+export interface PlayerPhysicsOverride {
+  readonly car: CarPhysicsSpec
+  readonly terrain: Readonly<Record<SurfaceId | 'grass', TerrainPhysicsModifier>>
+}
