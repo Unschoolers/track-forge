@@ -6,6 +6,20 @@ import { decodeControls, replayRandom, validSetup, type ReplayOutcome, type Repl
 
 const compiledTracks = new CompiledReplayTracks()
 
+/** Final proof validation is independent of the control replay loop. */
+function finishReplay(state: ReturnType<typeof createRace>, events: ReturnType<typeof stepSoloReplayTick>['events'],
+  player: ReturnType<typeof createRace>['vehicles'][number], ghost: GhostRecording,
+  routeKind: Extract<ReplayOutcome, { finished: true }>['routeKind'], reversed: boolean): ReplayOutcome {
+  if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
+      !events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
+    return { finished: false, reason: 'Race did not finish legally.' }
+  }
+  const timeMicros = Math.round(player.finishedAt * 1_000_000)
+  const frames = ghost.finish(player, timeMicros / 1_000_000)
+  if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
+  return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
+}
+
 /** Headless stock solo time trial, fixed normal difficulty/default grid.
  * Bounded work; only authoritative inputs influence the simulation. */
 export async function simulateReplay(content: string, setup: ReplaySetup, rawControls: unknown): Promise<ReplayOutcome> {
@@ -48,16 +62,7 @@ export async function simulateReplay(content: string, setup: ReplaySetup, rawCon
         if (next.events.some(event => event.type === 'vehicle-recovered' && event.vehicleId === player.id)) {
           ghost.recover(before, player, state.elapsed)
         }
-        if (state.phase === 'finished') {
-          if (player.finishedAt === null || !Number.isFinite(player.finishedAt) || player.lap < state.totalLaps ||
-              !next.events.some(event => event.type === 'race-finished' && event.reason === 'finished')) {
-            return { finished: false, reason: 'Race did not finish legally.' }
-          }
-          const timeMicros = Math.round(player.finishedAt * 1_000_000)
-          const frames = ghost.finish(player, timeMicros / 1_000_000)
-          if (!frames || frames.length < 2 || timeMicros < 1) throw new Error('Missing generated ghost.')
-          return { finished: true, ticks: state.tick, timeMicros, frames, routeKind, direction: reversed ? 'reverse' : 'forward' }
-        }
+        if (state.phase === 'finished') return finishReplay(state, next.events, player, ghost, routeKind, reversed)
         ghost.sample(player, state.elapsed)
       }
     }
