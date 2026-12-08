@@ -18,73 +18,18 @@ import { NearbyProgressSync } from './nearbyProgressSync'
 import { awardNearbyCupRound, nearbyCupStandings } from './nearbyCupScoring'
 import { NearbyPoseSync, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
-import { packTrack, TrackReceiver } from './trackTransfer'
+import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
 import { randomGridPositions } from '@/domain/race/startGrid'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeControl, encodeControl, validLineupPositions, MAX_PLAYERS, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
 
-export type NearbyEvent =
-  | { type: 'found'; id: string; name: string }
-  | { type: 'lost' | 'connected'; id: string }
-  | { type: 'disconnected'; id: string; reason?: string }
-  | { type: 'pairing'; id: string }
-  | { type: 'packet'; id: string; bytes: Uint8Array<ArrayBuffer> }
-  | { type: 'error'; message: string; id?: string }
+import type { Course, NearbyEvent, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
+import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, withLobbyDeliveryDeadline } from './nearbyLobbyDelivery'
+export type { NearbyEvent, NearbyStart, NearbyTransport } from './nearbyRaceContracts'
+export { LOBBY_DELIVERY_TIMEOUT_MS } from './nearbyLobbyDelivery'
 
-export interface NearbyTransport {
-  subscribe(listener: (event: NearbyEvent) => void): () => void
-  host(name: string): Promise<void>
-  scan(): Promise<void>
-  connect(id: string): Promise<void>
-  /** LAN-only: connect directly to an RFC1918 host even when UDP discovery is blocked. */
-  connectDirect?(ip: string): Promise<void>
-  hostAddress?(): string | null
-  respond(id: string, accepted: boolean): Promise<void>
-  lock(): Promise<void>
-  send(ids: string[], bytes: Uint8Array): Promise<void>
-  stop(): Promise<void>
-  diagnostics?(): Promise<Record<string, unknown>>
-  deliveryQuality?(): Promise<Record<string, unknown>>
-}
-
-interface Course {
-  readonly track: Track
-  readonly laps: number
-  readonly lighting: LightingMode
-  readonly car: CarId
-}
-
-export interface NearbyStart extends Course {
-  /** Unique physical start pad assigned by the host. */
-  readonly gridSlot: number
-  /** The race scene is staged first; GO is scheduled after every scene is ready. */
-  readonly startsAt?: number
-}
-
-type Phase = 'idle' | 'opening' | 'hosting' | 'scanning' | 'connecting' | 'waiting' | 'preparing' | 'lobby' | 'share-review' | 'staging' | 'racing'
-type Purpose = 'race' | 'share'
-// Network operations have a finite deadline; human car selection does not.
-export const LOBBY_DELIVERY_TIMEOUT_MS = 10_000
 const LOBBY_ACK_TIMEOUT_MS = 30_000
-
-class LobbyDeliveryTimeoutError extends Error {
-  constructor() { super('Lobby delivery timed out.') }
-}
-
-async function withLobbyDeliveryDeadline(operation: Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      operation,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new LobbyDeliveryTimeoutError()), LOBBY_DELIVERY_TIMEOUT_MS)
-      }),
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
 
 const INCOMPATIBLE_RACE_VERSION = 'Multiplayer version mismatch. Update Track Forge on every device.'
 /** No DNS, public addresses, loopback, multicast or metacharacters from untrusted input. */
@@ -145,6 +90,7 @@ export class NearbyRace {
   private readonly poseSync: NearbyPoseSync
   private readonly progressSync: NearbyProgressSync
   private readonly resultDelivery: NearbyResultDelivery
+  private readonly lobbyDelivery: NearbyLobbyDelivery
   private timeout: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -186,6 +132,17 @@ export class NearbyRace {
       errorKind: error => this.errorKind(error),
       changed: () => this.changed(),
       failed: () => { this.error = RESULT_DELIVERY_ERROR },
+    })
+    this.lobbyDelivery = new NearbyLobbyDelivery({
+      transport,
+      guests: this.guests,
+      currentLobby: (active, round) => this.currentLobby(active, round),
+      round: () => this.round,
+      cupMetadata: () => this.cupTotal ? { cupIndex: this.cupIndex, cupTotal: this.cupTotal } : {},
+      record: (event, details) => this.record(event, details),
+      errorKind: error => this.errorKind(error),
+      subscribe: listener => this.subscribe(listener),
+      completeTransfer: () => { this.lobby.completeTransfer(); this.startHost() },
     })
     this.unsubscribe = transport.subscribe((event) => this.onEvent(event))
   }
@@ -440,7 +397,7 @@ export class NearbyRace {
     this.rosterDelivery.reset()
     this.setPhase('lobby')
     this.armTimeout('A player did not load the track in time.')
-    void this.prepareGuests(course, active, first).catch((error: unknown) => {
+    void this.lobbyDelivery.prepareGuests(course, active, first).catch((error: unknown) => {
       if (active === this.generation) this.fail(error instanceof Error ? error.message : 'Could not share the track.', 'prepare', error)
     })
   }
@@ -481,7 +438,7 @@ export class NearbyRace {
     const ids = this.lobby.peerIds().filter(id => this.guests.has(id))
     this.rosterDelivery.publish(ids, {
       revision,
-      send: id => this.deliverLobbyPeer(id, bytes, active, round, 'roster'),
+      send: id => this.lobbyDelivery.deliverLobbyPeer(id, bytes, active, round, 'roster'),
       settled: () => { if (this.currentLobby(active, round)) this.startHost() },
       failed: error => {
         if (this.currentLobby(active, round)) this.fail(error instanceof LobbyDeliveryTimeoutError
@@ -536,58 +493,6 @@ export class NearbyRace {
     return active === this.generation && round === this.round && this.phase === 'lobby'
   }
 
-  /** Native send rejection can precede its disconnect callback. Allow that
-   * callback to settle before classifying a failed delivery as a live-peer error.
-   * Never drop a still-connected peer's control or track packet silently.
-   */
-  private async deliverLobbyPeer(
-    id: string, bytes: Uint8Array, active: number, round: number, kind: 'roster' | 'prepare' | 'track',
-  ): Promise<void> {
-    if (!this.currentLobby(active, round) || !this.guests.has(id)) return
-    try {
-      await withLobbyDeliveryDeadline(this.transport.send([id], bytes))
-    } catch (error: unknown) {
-      this.record('lobby_delivery_failed', { kind, error: this.errorKind(error) })
-      if (!this.currentLobby(active, round) || !this.guests.has(id)) return
-      await new Promise<void>(resolve => {
-        const finish = () => { clearTimeout(timer); unsubscribe(); resolve() }
-        const unsubscribe = this.subscribe(() => {
-          if (!this.currentLobby(active, round) || !this.guests.has(id)) finish()
-        })
-        const timer = setTimeout(finish, 500)
-      })
-      if (!this.currentLobby(active, round) || !this.guests.has(id)) {
-        this.record('lobby_delivery_obsolete', { kind })
-        return
-      }
-      throw error
-    }
-  }
-
-  private async prepareGuests(course: Course, active: number, lock: boolean): Promise<void> {
-    const round = this.round
-    if (lock) {
-      this.record('transfer', { stage: 'lock' })
-      await withLobbyDeliveryDeadline(this.transport.lock())
-    }
-    if (!this.currentLobby(active, round)) return
-    const chunks = await packTrack(course.track)
-    if (!this.currentLobby(active, round)) return
-    this.record('transfer', { stage: 'packed', chunks: chunks.length, bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0), recipients: this.guests.size })
-    await Promise.all([...this.guests].map(([id, slot]) =>
-      this.deliverLobbyPeer(id, encodeControl({ type: 'prepare', slot, laps: course.laps, lighting: course.lighting, round,
-        protocolVersion: NEARBY_WIRE_PROTOCOL_VERSION,
-        ...(this.cupTotal ? { cupIndex: this.cupIndex, cupTotal: this.cupTotal } : {}) }), active, round, 'prepare')))
-    for (const chunk of chunks) {
-      if (!this.currentLobby(active, round)) return
-      // Membership is live; each peer's reliable delivery has its own outcome.
-      await Promise.all([...this.guests.keys()].map(id => this.deliverLobbyPeer(id, chunk, active, round, 'track')))
-    }
-    if (!this.currentLobby(active, round)) return
-    this.record('transfer', { stage: 'sent', chunks: chunks.length, recipients: this.guests.size })
-    this.lobby.completeTransfer()
-    this.startHost()
-  }
 
   update(vehicle: RaceVehicle, state?: RaceState): void {
     if (this.phase !== 'racing') return
