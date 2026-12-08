@@ -93,17 +93,17 @@ describe('garage modal', () => {
       return result
     }
     const index = () => control('garage-minus-speed').closest('.garage-stat-row')?.querySelector('.garage-stat-label')?.textContent
-    expect(index()).toBe('Speed · 110')
+    expect(index()).toBe('Top speed · 110')
     for (let i = 0; i < 5; i++) control('garage-plus-speed').click()
-    expect(index()).toBe('Speed · 127')
+    expect(index()).toBe('Top speed · 127')
     expect(control('garage-plus-speed').disabled).toBe(true)
     expect(control('garage-plus-braking').disabled).toBe(true)
     control('garage-car-yellow').click()
-    expect(index()).toBe('Speed · 93')
+    expect(index()).toBe('Top speed · 93')
     expect(control('garage-plus-speed').disabled).toBe(false)
     expect(control('garage-save').disabled).toBe(false)
     control('garage-car-red').click()
-    expect(index()).toBe('Speed · 127')
+    expect(index()).toBe('Top speed · 127')
     control('garage-save').click()
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 10 } }, 'red')
     control('garage-reset').click()
