@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import parser from '@babel/eslint-parser'
 import { ESLint } from 'eslint'
 
-const limit = 30
+const limit = 20
+// Keep the pre-existing ceiling for unmodified upstream Liquid Glass sources.
+const vendorLimit = 30
 const fileLineLimit = 1000
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
@@ -66,6 +68,10 @@ const checker = new ESLint({
       },
     },
     {
+      files: ['src/vendor/liquidglass/**'],
+      rules: { complexity: ['error', { max: vendorLimit, variant: 'classic' }] },
+    },
+    {
       files: ['**/*.{jsx,tsx}'],
       languageOptions: { parserOptions: parserOptions(['typescript', 'jsx']) },
     },
@@ -88,4 +94,4 @@ for (const result of results) {
     process.exitCode = 1
   }
 }
-if (!process.exitCode) console.log(`Complexity at most ${limit} in ${results.length} JavaScript and TypeScript files; authored non-test files have at most ${fileLineLimit} lines.`)
+if (!process.exitCode) console.log(`Complexity at most ${limit} in authored code and ${vendorLimit} in upstream Liquid Glass (${results.length} JavaScript and TypeScript files); authored non-test files have at most ${fileLineLimit} lines.`)
