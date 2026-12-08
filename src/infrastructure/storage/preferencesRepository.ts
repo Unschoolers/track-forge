@@ -1,7 +1,7 @@
 import { normalizeAvatarPlacements, type AvatarPlacements } from '@/application/avatarPlacement'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor } from '@/domain/progression/carPaint'
-import { createPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { createPlayerBuilds, migrateLegacyPlayerBuilds, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type {
   KeyValueStore,
   Preferences,
@@ -109,7 +109,12 @@ function snapshotValues(raw: string | null): Record<string, string> | null {
 function parsePlayerBuilds(raw: string | null): PlayerBuilds | undefined {
   if (!raw || raw === 'null') return undefined
   try {
-    return createPlayerBuilds(JSON.parse(raw))
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && 'version' in parsed) {
+      if (parsed.version !== 3 || !('builds' in parsed)) throw new Error('Unknown garage build format')
+      return createPlayerBuilds(parsed.builds)
+    }
+    return migrateLegacyPlayerBuilds(parsed)
   } catch (error) {
     console.error('Invalid saved player garage builds; using draft defaults', error)
     return undefined
@@ -230,7 +235,7 @@ export class BrowserPreferencesRepository implements PreferencesStore {
       [STORAGE_KEYS.showFps]: preferences.showFps ? '1' : '0',
       [STORAGE_KEYS.avatarPlacements]: JSON.stringify(normalizeAvatarPlacements(preferences.avatarPlacements)),
       [STORAGE_KEYS.neonColor]: isPaintColor(preferences.neonColor) ? preferences.neonColor : '',
-      [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? createPlayerBuilds(preferences.playerBuilds) : null),
+      [STORAGE_KEYS.playerBuilds]: JSON.stringify(preferences.playerBuilds ? { version: 3, builds: createPlayerBuilds(preferences.playerBuilds) } : null),
     }
     // A failed authoritative commit leaves every visible preference unchanged.
     if (!this.storage.set(STORAGE_KEYS.preferencesSnapshot,
