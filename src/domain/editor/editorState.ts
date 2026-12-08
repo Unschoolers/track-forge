@@ -269,6 +269,47 @@ function validateSceneryCommand(state: EditorState, command: EditorCommand): Edi
   }
 }
 
+function applyTerrainPaint(state: EditorState, command: Extract<EditorCommand, { type: 'paint-terrain' }>): EditorCommandResult {
+  const plan = planTerrainPaint(state.terrain, command.cells, command.kind)
+  if (!plan.ok) {
+    return {
+      state,
+      rejection:
+        plan.reason === 'coordinate-bounds'
+          ? TERRAIN_COORDINATE_BOUNDS_REJECTION
+          : TERRAIN_CAPACITY_REJECTION,
+    }
+  }
+  // Reuse the validated result instead of rescanning the terrain field.
+  return {
+    state: plan.terrain === state.terrain
+      ? state
+      : patchEditorState(state, { terrain: plan.terrain }),
+    rejection: null,
+  }
+}
+
+function validateExpansion(state: EditorState, command: Extract<EditorCommand, { type: 'expand' }>): EditorCommandResult | undefined {
+  const plan = planTerrainExpansionAroundBoundsCenter(
+    state.points,
+    state.trees,
+    state.terrain,
+    command.factor,
+    state.scenery,
+  )
+  const expanded = expandAroundBoundsCenter(state.points, state.trees, command.factor, state.scenery)
+  if (!expanded.scenery.every(isSceneryPosition)) return { state, rejection: EXPAND_TERRAIN_BOUNDS_REJECTION }
+  if (!plan.ok) {
+    return {
+      state,
+      rejection:
+        plan.reason === 'coordinate-bounds'
+          ? EXPAND_TERRAIN_BOUNDS_REJECTION
+          : EXPAND_TERRAIN_CAPACITY_REJECTION,
+    }
+  }
+}
+
 export function applyEditorCommand(
   state: EditorState,
   command: EditorCommand,
@@ -276,43 +317,11 @@ export function applyEditorCommand(
   const sceneryResult = validateSceneryCommand(state, command)
   if (sceneryResult) return sceneryResult
   if (command.type === 'paint-terrain') {
-    const plan = planTerrainPaint(state.terrain, command.cells, command.kind)
-    if (!plan.ok) {
-      return {
-        state,
-        rejection:
-          plan.reason === 'coordinate-bounds'
-            ? TERRAIN_COORDINATE_BOUNDS_REJECTION
-            : TERRAIN_CAPACITY_REJECTION,
-      }
-    }
-    // Reuse the validated result instead of rescanning the terrain field.
-    return {
-      state: plan.terrain === state.terrain
-        ? state
-        : patchEditorState(state, { terrain: plan.terrain }),
-      rejection: null,
-    }
+    return applyTerrainPaint(state, command)
   }
   if (command.type === 'expand') {
-    const plan = planTerrainExpansionAroundBoundsCenter(
-      state.points,
-      state.trees,
-      state.terrain,
-      command.factor,
-      state.scenery,
-    )
-    const expanded = expandAroundBoundsCenter(state.points, state.trees, command.factor, state.scenery)
-    if (!expanded.scenery.every(isSceneryPosition)) return { state, rejection: EXPAND_TERRAIN_BOUNDS_REJECTION }
-    if (!plan.ok) {
-      return {
-        state,
-        rejection:
-          plan.reason === 'coordinate-bounds'
-            ? EXPAND_TERRAIN_BOUNDS_REJECTION
-            : EXPAND_TERRAIN_CAPACITY_REJECTION,
-      }
-    }
+    const rejected = validateExpansion(state, command)
+    if (rejected) return rejected
   }
   const next = reduceEditorUnchecked(state, command)
   // History must be able to restore the original legacy geometry after repair.
