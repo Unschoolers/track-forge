@@ -74,6 +74,17 @@ export function createRaceSetupModal(
   if (initial.currentTrack?.inboxChallengeOrigin && initial.currentTrack.creatorChallenge) {
     return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
   }
+  return createSoloRaceSetupModal(initial, actions, availability, flyover, availableSetups, existing)
+}
+
+function createSoloRaceSetupModal(
+  initial: AppSnapshot,
+  actions: Actions,
+  availability: GhostAvailability | number | null = null,
+  flyover?: HTMLElement,
+  availableSetups?: readonly GhostSetup[],
+  existing?: HTMLElement,
+): HTMLElement {
   const updateExisting = existing && updates.get(existing)
   if (existing && updateExisting) {
     updateExisting(initial, availability, flyover, availableSetups)
