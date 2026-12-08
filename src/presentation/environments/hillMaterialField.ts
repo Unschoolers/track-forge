@@ -13,6 +13,18 @@ export function smoothHillField(input: Uint8ClampedArray, width: number, height:
     throw new RangeError('Invalid hill material field dimensions')
   }
   let source = input.slice()
+  premultiplyHillField(source)
+  let target = new Uint8ClampedArray(source.length)
+  for (let pass = 0; pass < 4; pass++) {
+    blurHillFieldPass(source, target, width, height, pass % 2 === 0)
+    const previous = source
+    source = target
+    target = previous
+  }
+  return source
+}
+
+function premultiplyHillField(source: Uint8ClampedArray): void {
   // Store premultiplied values so transparent pixels do not contribute shade.
   for (let i = 0; i < source.length; i += 4) {
     const alpha = (source[i + 3] ?? 0) / 255
@@ -20,30 +32,29 @@ export function smoothHillField(input: Uint8ClampedArray, width: number, height:
       source[i + channel] = (source[i + channel] ?? 0) * alpha
     }
   }
-  let target = new Uint8ClampedArray(source.length)
-  for (let pass = 0; pass < 4; pass++) {
-    const horizontal = pass % 2 === 0
-    const lines = horizontal ? height : width
-    const length = horizontal ? width : height
-    const stride = horizontal ? 4 : width * 4
-    for (let line = 0; line < lines; line++) {
-      const base = line * (horizontal ? width * 4 : 4)
-      for (let channel = 0; channel < 4; channel++) {
-        const at = (position: number): number =>
-          source[base + Math.max(0, Math.min(length - 1, position)) * stride + channel] ?? 0
-        let sum = 0
-        for (let offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) sum += at(offset)
-        for (let position = 0; position < length; position++) {
-          target[base + position * stride + channel] = sum / (BLUR_RADIUS * 2 + 1)
-          sum += at(position + BLUR_RADIUS + 1) - at(position - BLUR_RADIUS)
-        }
-      }
+}
+
+function blurHillFieldPass(source: Uint8ClampedArray, target: Uint8ClampedArray, width: number, height: number, horizontal: boolean): void {
+  const lines = horizontal ? height : width
+  const length = horizontal ? width : height
+  const stride = horizontal ? 4 : width * 4
+  for (let line = 0; line < lines; line++) {
+    const base = line * (horizontal ? width * 4 : 4)
+    for (let channel = 0; channel < 4; channel++) {
+      blurHillFieldChannel(source, target, { base, length, stride, channel })
     }
-    const previous = source
-    source = target
-    target = previous
   }
-  return source
+}
+
+function blurHillFieldChannel(source: Uint8ClampedArray, target: Uint8ClampedArray, { base, length, stride, channel }: { base: number; length: number; stride: number; channel: number }): void {
+  const at = (position: number): number =>
+    source[base + Math.max(0, Math.min(length - 1, position)) * stride + channel] ?? 0
+  let sum = 0
+  for (let offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) sum += at(offset)
+  for (let position = 0; position < length; position++) {
+    target[base + position * stride + channel] = sum / (BLUR_RADIUS * 2 + 1)
+    sum += at(position + BLUR_RADIUS + 1) - at(position - BLUR_RADIUS)
+  }
 }
 
 /** Convert blurred coverage into a feathered foot and a continuous material
