@@ -4,9 +4,7 @@ import type { AppSnapshot } from '@/application/appState'
  * Preserve it while only the road position changes; refresh diagnostics and
  * selection panels at gesture end, and never defer menus or other UI changes. */
 export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: AppSnapshot): boolean {
-  if (!previous || previous.mode !== 'editor' || next.mode !== 'editor' ||
-    previous.overlay.type !== 'none' || next.overlay.type !== 'none' ||
-    previous.editorUi.tool !== 'select' || next.editorUi.tool !== 'select' ||
+  if (!previous || !isUncoveredSelectEditor(previous) || !isUncoveredSelectEditor(next) ||
     !next.editor.gestureStart || previous.editor.gestureStart !== next.editor.gestureStart ||
     next.editor.points === previous.editor.points ||
     next.editor.points.length !== previous.editor.points.length ||
@@ -20,6 +18,10 @@ export function deferEditorDragChrome(previous: AppSnapshot | undefined, next: A
     a.structure === b.structure && a.terrainBrush === b.terrainBrush &&
     a.grid === b.grid && a.cameraRequest === b.cameraRequest &&
     a.selectedPoint === b.selectedPoint && a.selectedCrossing === b.selectedCrossing
+}
+
+function isUncoveredSelectEditor(state: AppSnapshot): boolean {
+  return state.mode === 'editor' && state.overlay.type === 'none' && state.editorUi.tool === 'select'
 }
 
 function changedTrackOrScenery(previous: AppSnapshot, next: AppSnapshot): boolean {
