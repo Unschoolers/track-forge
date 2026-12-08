@@ -29,14 +29,19 @@ function lobbyFeedback(snapshot: LobbySnapshot): string {
   return 'Choose your car. The race starts when everyone is ready.'
 }
 
-export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
-  const localSlot = nearby.localSlot()
+function lobbyMetadata(snapshot: LobbySnapshot): string[] {
   const laps = snapshot.laps ?? 1
   const metadata = [
     snapshot.lobbyTrack?.routeKind === 'point-to-point' ? 'Single run' : laps + (laps === 1 ? ' lap' : ' laps'),
     snapshot.lighting === 'night' ? 'Night race' : 'Day race',
     ...(snapshot.cup ? ['Cup ' + (snapshot.cup.index + 1) + '/' + snapshot.cup.total] : []),
   ]
+  return metadata
+}
+
+export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
+  const localSlot = nearby.localSlot()
+  const metadata = lobbyMetadata(snapshot)
   const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
   const heading = element('div', 'nearby-lobby-roster-header')
   const players = lobbyRoster(snapshot, localSlot)

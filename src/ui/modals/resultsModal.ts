@@ -231,7 +231,7 @@ function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
 function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
-  const completed = result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
+  const completed = isCompletedRace(result)
   const shareChallengeResult = completed ? actions.shareChallengeResult : undefined
   const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
@@ -257,6 +257,10 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   }
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
+}
+
+function isCompletedRace(result: RaceResult): boolean {
+  return result.outcome === 'finished' && result.playerTime !== null && !result.featureLab
 }
 
 type NextRaceAction = 'retry' | 'share' | 'ghost'

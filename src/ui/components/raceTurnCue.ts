@@ -26,6 +26,17 @@ function validPathIndex(index: number, count: number): boolean {
 	return Number.isInteger(index) && index >= 0 && index < count
 }
 
+function turnLookaheadLimit(path: RoadPath, playerPathIndex: number, step: number): number {
+	const count = path.points.length
+	const openPathRemaining =
+		step > 0 ? count - playerPathIndex - 1 : playerPathIndex
+	const lookaheadLimit = Math.min(
+		MAX_LOOKAHEAD_SAMPLES,
+		path.closed ? count - 1 : openPathRemaining,
+	)
+	return lookaheadLimit
+}
+
 /**
  * Finds the first sustained change in the sampled road heading ahead of the
  * player. The fixed scan budget keeps this suitable for per-frame HUD updates.
@@ -67,12 +78,7 @@ export function upcomingRaceTurnCue(
 	let persistentDirection: 'left' | 'right' | null = null
 	let persistentCount = 0
 	let candidateDistance = 0
-	const openPathRemaining =
-		step > 0 ? count - playerPathIndex - 1 : playerPathIndex
-	const lookaheadLimit = Math.min(
-		MAX_LOOKAHEAD_SAMPLES,
-		path.closed ? count - 1 : openPathRemaining,
-	)
+	const lookaheadLimit = turnLookaheadLimit(path, playerPathIndex, step)
 
 	for (let ahead = 1; ahead <= lookaheadLimit; ahead += 1) {
 		const current = sample(ahead)

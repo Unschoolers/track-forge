@@ -185,7 +185,7 @@ export class RaceScene extends Phaser.Scene {
       weatherDefinition(this.raceSession.snapshot().setup?.weather).surfaceWeathering,
     )
     this.createVehicleLayers(this.snapshot, night)
-    this.createEffectLayers(night)
+    this.createEffectLayers(night, this.snapshot)
     const geometry = this.geometry.get(track)
     this.isCoveredByBridgeDeck = getBridgeDeckOcclusion(geometry)
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
@@ -204,14 +204,14 @@ export class RaceScene extends Phaser.Scene {
     this.bindRaceSceneLifecycle()
   }
 
-  private createEffectLayers(night: boolean): void {
+  private createEffectLayers(night: boolean, snapshot: AppSnapshot): void {
     this.effectGraphics = this.add
       .graphics()
       .setDepth(WORLD_RENDER_DEPTH.effect)
     this.lowerRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lowerRaceEffect)
     this.upperRaceEffects = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.upperRaceEffect)
     if (this.game.renderer && this.game.renderer.type === Phaser.WEBGL && typeof this.add.particles === 'function') {
-      this.nativeParticles = new NativeRaceParticles(this, WORLD_RENDER_DEPTH.lowerRaceEffect + 0.01, this.desertParticles, this.snapshot.preferences.graphicsQuality === 'low', WORLD_RENDER_DEPTH.upperRaceEffect + 0.01)
+      this.nativeParticles = new NativeRaceParticles(this, WORLD_RENDER_DEPTH.lowerRaceEffect + 0.01, this.desertParticles, snapshot.preferences.graphicsQuality === 'low', WORLD_RENDER_DEPTH.upperRaceEffect + 0.01)
     }
     if (night) this.nightBeamRenderer = new NightBeamRenderer(this, Phaser.BlendModes.ADD)
     this.nightLightGraphics = this.add
