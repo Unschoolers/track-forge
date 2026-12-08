@@ -500,6 +500,14 @@ export function* prepareBridgePresentation(
     ...markings,
     ...walls,
   ]
+  return publishBridgePresentation(geometry, shadowMode, presentation, deckCells)
+}
+
+function publishBridgePresentation(
+  geometry: TrackGeometry, shadowMode: TrackShadowMode,
+  presentation: readonly BridgePrimitive[], deckCells: ReadonlyMap<string, BridgePolygonPrimitive[]>,
+): readonly BridgePrimitive[] {
+  const cache = presentationCaches[shadowMode]
   const completed = cache.get(geometry)
   if (completed) return completed
   cache.set(geometry, presentation)

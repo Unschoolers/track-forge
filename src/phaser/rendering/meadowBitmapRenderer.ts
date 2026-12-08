@@ -303,14 +303,7 @@ export class BitmapTileRenderer {
     for (const tile of currentTiles) this.current.add(tileKey(tile))
     for (const tile of candidates) this.wanted.add(tileKey(tile))
 
-    this.visibleResident = 0
-    for (const [key, item] of this.images) {
-      const visible = this.current.has(key)
-      if (visible) this.visibleResident++
-      if (!this.coherentWindow && item.image.visible !== visible) item.image.setVisible(visible)
-      if (this.wanted.has(key)) this.touch(key, item)
-    }
-    if (this.coherentWindow) this.syncWindowVisibility()
+    this.updateResidentVisibility()
 
     const requests: UploadRequest[] = []
     const addRequest = (tile: GroundTile, priority: number) => {
@@ -337,6 +330,17 @@ export class BitmapTileRenderer {
       if (!this.current.has(tileKey(tile))) addRequest(tile, 1)
     }
     this.scheduler.replace(this, requests)
+  }
+
+  private updateResidentVisibility(): void {
+    this.visibleResident = 0
+    for (const [key, item] of this.images) {
+      const visible = this.current.has(key)
+      if (visible) this.visibleResident++
+      if (!this.coherentWindow && item.image.visible !== visible) item.image.setVisible(visible)
+      if (this.wanted.has(key)) this.touch(key, item)
+    }
+    if (this.coherentWindow) this.syncWindowVisibility()
   }
 
   setSuspended(suspended: boolean): void {
@@ -531,26 +535,29 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
   const renderers = (): readonly BitmapTileRenderer[] => [
     ...(water ? [water] : []), ...(hill ? [hill] : []), ...roadLayers.values(),
   ]
+  const resetTerrainSources = (terrain: TerrainMap, night: boolean, environment: TrackEnvironmentId): void => {
+    const changed = previousTerrain !== terrain || previousNight !== night || previousEnvironment !== environment
+    if (changed) {
+      water?.destroy()
+      water = undefined
+      hill?.destroy()
+      hill = undefined
+      previousHillInfluence = undefined
+      previousTerrain = terrain
+      previousNight = night
+      previousEnvironment = environment
+      hasWater = terrain.cells.some(cell => cell.kind === 'water')
+      hasHill = terrain.cells.some(cell => cell.kind === 'hill')
+      // Keep the original combined terrain cap even when the map contains
+      // both materials. Each source and GPU cache enforces its allocation.
+      waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+      hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+    }
+  }
   return {
     update(geometry, terrain, hillInfluence, gestureActive, night, environment) {
       if (destroyed) return
-      const changed = previousTerrain !== terrain || previousNight !== night || previousEnvironment !== environment
-      if (changed) {
-        water?.destroy()
-        water = undefined
-        hill?.destroy()
-        hill = undefined
-        previousHillInfluence = undefined
-        previousTerrain = terrain
-        previousNight = night
-        previousEnvironment = environment
-        hasWater = terrain.cells.some(cell => cell.kind === 'water')
-        hasHill = terrain.cells.some(cell => cell.kind === 'hill')
-        // Keep the original combined terrain cap even when the map contains
-        // both materials. Each source and GPU cache enforces its allocation.
-        waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-        hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-      }
+      resetTerrainSources(terrain, night, environment)
       // Preserve the committed hill bitmap during an unrelated live gesture.
       // If slope influence changes, hide that pass until commit so stale hill
       // shading cannot cover the updated vector geometry.

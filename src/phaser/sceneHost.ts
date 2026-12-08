@@ -49,42 +49,7 @@ export class PhaserSceneHost implements SceneHost {
     if (mode === 'race') this.racePreparation.cancel()
     const modeChanged = this.mode !== mode
     this.mode = mode
-    if (!this.game) {
-      this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
-      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
-      this.game = new Phaser.Game({
-        type: Phaser.AUTO,
-        parent: this.parent,
-        width: initial.width,
-        height: initial.height,
-        backgroundColor: '#2d7344',
-        scene: [
-          new BootScene(),
-          new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
-          new RaceScene(
-            this.controller,
-            this.raceSession,
-            this.raceControls,
-            this.geometry,
-            this.racePerformance,
-            this.frameDiagnostics,
-            () => this.renderPixelRatio,
-          ),
-        ],
-        input: { activePointers: 3 },
-        scale: {
-          // CSS owns display size; resize the backing buffer explicitly.
-          mode: Phaser.Scale.NONE,
-        },
-      })
-      if (typeof ResizeObserver !== 'undefined') {
-        this.resizeObserver = new ResizeObserver(this.resizeCanvas)
-        this.resizeObserver.observe(this.parent)
-      }
-      window.addEventListener('resize', this.resizeCanvas)
-      this.observeRendering(this.game)
-      return
-    }
+    if (!this.game) { this.createGame(mode); return }
     const trackId = mode === 'race' ? this.controller.snapshot().currentTrack?.id : undefined
     const race = mode === 'race' ? this.raceSession.snapshot() : undefined
     const lighting = race?.setup?.lighting
@@ -103,6 +68,42 @@ export class PhaserSceneHost implements SceneHost {
       this.game.scene.stop('RaceScene')
       this.game.scene.start('RaceScene')
     }
+  }
+
+  private createGame(mode: AppMode): void {
+    this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
+    const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
+    this.game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: this.parent,
+      width: initial.width,
+      height: initial.height,
+      backgroundColor: '#2d7344',
+      scene: [
+        new BootScene(),
+        new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
+        new RaceScene(
+          this.controller,
+          this.raceSession,
+          this.raceControls,
+          this.geometry,
+          this.racePerformance,
+          this.frameDiagnostics,
+          () => this.renderPixelRatio,
+        ),
+      ],
+      input: { activePointers: 3 },
+      scale: {
+        // CSS owns display size; resize the backing buffer explicitly.
+        mode: Phaser.Scale.NONE,
+      },
+    })
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.resizeCanvas)
+      this.resizeObserver.observe(this.parent)
+    }
+    window.addEventListener('resize', this.resizeCanvas)
+    this.observeRendering(this.game)
   }
 
   private observeRendering(game: Phaser.Game): void {

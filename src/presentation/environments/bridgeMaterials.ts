@@ -114,6 +114,66 @@ function appendBridgeLine(primitive: Extract<BridgePrimitive, { start: Vector2 }
   }
 }
 
+interface BridgePolygonStyle {
+  readonly theme: BridgeTheme
+  readonly palette: BridgePalette
+  readonly spec: ReturnType<typeof roadColorsForEnvironment>
+  readonly environment: TrackEnvironmentId
+  readonly night: boolean
+  readonly bitmapSurface: boolean
+  readonly loopLength: number | undefined
+}
+
+function appendBridgePolygon(primitive: Extract<BridgePrimitive, { polygon: readonly Vector2[] }>, style: BridgePolygonStyle,
+  commands: BridgePaintCommand[], line: BridgeLinePainter): void {
+  const { theme, palette, spec, environment, night, bitmapSurface, loopLength } = style
+  const fill = (color: number, alpha = 1) => commands.push({ kind: 'fill', polygon: primitive.polygon, color, alpha })
+  const [faceA, faceB, faceC, faceD] = primitive.polygon
+  const faceBand = (start: number, end: number, color: number, alpha: number) => {
+    commands.push({ kind: 'fill', polygon: [lerp(faceA, faceD, start), lerp(faceB, faceC, start), lerp(faceB, faceC, end), lerp(faceA, faceD, end)], color, alpha })
+  }
+  switch (primitive.kind) {
+    case 'shadow-soft': if (!night) fill(0x050807, 0.15); break
+    case 'shadow-core': if (!night) fill(0x050807, 0.29); break
+    case 'side-face':
+      fill(palette.face, night ? 0.94 : 0.90)
+      // Light catches the deck lip; the lower fascia falls into shadow.
+      faceBand(0, 0.13, palette.highlight, night ? 0.28 : 0.50)
+      faceBand(0.13, 0.25, palette.edge, 0.36)
+      faceBand(0.64, 1, palette.seam, night ? 0.40 : 0.28)
+      faceBand(0.90, 1, palette.seam, 0.38)
+      break
+    case 'edge': fill(palette.edge); break
+    case 'surface': {
+      const quad = primitive.roadQuad
+      if (!bitmapSurface) {
+        fill(hex(night ? spec.nightRoad : spec.road))
+        if (quad) {
+          appendVectorRoadDetails(commands, primitive.polygon, quad, environment, night, loopLength)
+        }
+      }
+      if (!quad) break
+      const [a, b, c, d] = quad.road
+      // Contact shadow under both rails gives the road a recessed deck.
+      // Stay within the surface so the underlying texture remains visible.
+      if (!primitive.rampApproach) {
+        for (const t of [0.055, 0.945]) {
+          const start = lerp(a, d, t), end = lerp(b, c, t)
+          line(start, end, 3.5, palette.seam, 0.26)
+          line(start, end, 1.2, palette.seam, 0.22)
+        }
+      }
+      // Thin expansion joints / material seams across the road, inset from
+      // the existing guardrails. Do not add a new physical road surface.
+      for (const t of bridgeJointFractions(quad.from.distance, quad.to.distance, theme.jointSpacing)) {
+        const left = lerp(a, b, t), right = lerp(d, c, t)
+        line(lerp(left, right, 0.10), lerp(left, right, 0.90), theme.jointWidth, palette.seam, 0.56)
+      }
+      break
+    }
+  }
+}
+
 /** Shared visual commands for Phaser graphics, bitmap overlays and flyover.
  * Bitmap surfaces retain the exact road texture; their base fill and vector
  * road-detail fallback are omitted, while the themed joints stay identical. */
@@ -128,55 +188,8 @@ export function bridgePaintCommands(
   const line = (start: Vector2, end: Vector2, width: number, color: number, alpha = 1) => {
     commands.push({ kind: 'line', start, end, width, color, alpha })
   }
-  if ('polygon' in primitive) {
-    const fill = (color: number, alpha = 1) => commands.push({ kind: 'fill', polygon: primitive.polygon, color, alpha })
-    const [faceA, faceB, faceC, faceD] = primitive.polygon
-    const faceBand = (start: number, end: number, color: number, alpha: number) => {
-      commands.push({ kind: 'fill', polygon: [lerp(faceA, faceD, start), lerp(faceB, faceC, start), lerp(faceB, faceC, end), lerp(faceA, faceD, end)], color, alpha })
-    }
-    switch (primitive.kind) {
-      case 'shadow-soft': if (!night) fill(0x050807, 0.15); break
-      case 'shadow-core': if (!night) fill(0x050807, 0.29); break
-      case 'side-face':
-        fill(palette.face, night ? 0.94 : 0.90)
-        // Light catches the deck lip; the lower fascia falls into shadow.
-        faceBand(0, 0.13, palette.highlight, night ? 0.28 : 0.50)
-        faceBand(0.13, 0.25, palette.edge, 0.36)
-        faceBand(0.64, 1, palette.seam, night ? 0.40 : 0.28)
-        faceBand(0.90, 1, palette.seam, 0.38)
-        break
-      case 'edge': fill(palette.edge); break
-      case 'surface': {
-        const quad = primitive.roadQuad
-        if (!bitmapSurface) {
-          fill(hex(night ? spec.nightRoad : spec.road))
-          if (quad) {
-            appendVectorRoadDetails(commands, primitive.polygon, quad, environment, night, loopLength)
-          }
-        }
-        if (!quad) break
-        const [a, b, c, d] = quad.road
-        // Contact shadow under both rails gives the road a recessed deck.
-        // Stay within the surface so the underlying texture remains visible.
-        if (!primitive.rampApproach) {
-          for (const t of [0.055, 0.945]) {
-            const start = lerp(a, d, t), end = lerp(b, c, t)
-            line(start, end, 3.5, palette.seam, 0.26)
-            line(start, end, 1.2, palette.seam, 0.22)
-          }
-        }
-        // Thin expansion joints / material seams across the road, inset from
-        // the existing guardrails. Do not add a new physical road surface.
-        for (const t of bridgeJointFractions(quad.from.distance, quad.to.distance, theme.jointSpacing)) {
-          const left = lerp(a, b, t), right = lerp(d, c, t)
-          line(lerp(left, right, 0.10), lerp(left, right, 0.90), theme.jointWidth, palette.seam, 0.56)
-        }
-        break
-      }
-    }
-  } else {
-    appendBridgeLine(primitive, theme, palette, spec, night, line)
-  }
+  if ('polygon' in primitive) appendBridgePolygon(primitive, { theme, palette, spec, environment, night, bitmapSurface, loopLength }, commands, line)
+  else appendBridgeLine(primitive, theme, palette, spec, night, line)
   return commands
 }
 
