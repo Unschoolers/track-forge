@@ -165,12 +165,26 @@ function indexSegment(cells: Map<string, SegmentCandidate[]>, segment: SegmentCa
   }
 }
 
-function* cellPairs(contents: readonly SegmentCandidate[]): Generator<[SegmentCandidate | undefined, SegmentCandidate | undefined]> {
+function collectCellPairs(
+  contents: readonly SegmentCandidate[],
+  pairs: Map<string, [SegmentCandidate, SegmentCandidate]>,
+  pairChecks: number,
+  maximumPairChecks: number,
+  route: { readonly segmentCount: number; readonly closed: boolean },
+): number {
   for (let left = 0; left < contents.length; left += 1) {
     for (let right = left + 1; right < contents.length; right += 1) {
-      yield [contents[left], contents[right]]
+      if (++pairChecks > maximumPairChecks) throw new CrossingWorkLimitError()
+      const first = contents[left]
+      const second = contents[right]
+      if (!first || !second) continue
+      const low = first.index < second.index ? first : second
+      const high = first.index < second.index ? second : first
+      if (sourceSegmentsAdjacent(low.index, high.index, route.segmentCount, route.closed)) continue
+      pairs.set(`${low.index}:${high.index}`, [low, high])
     }
   }
+  return pairChecks
 }
 
 function crossingCandidates(
@@ -187,15 +201,9 @@ function crossingCandidates(
   }
   const pairs = new Map<string, [SegmentCandidate, SegmentCandidate]>()
   let pairChecks = 0
+  const route = { segmentCount, closed: path.closed }
   for (const contents of cells.values()) {
-    for (const [first, second] of cellPairs(contents)) {
-      if (++pairChecks > maximumPairChecks) throw new CrossingWorkLimitError()
-      if (!first || !second) continue
-      const low = first.index < second.index ? first : second
-      const high = first.index < second.index ? second : first
-      if (sourceSegmentsAdjacent(low.index, high.index, segmentCount, path.closed)) continue
-      pairs.set(`${low.index}:${high.index}`, [low, high])
-    }
+    pairChecks = collectCellPairs(contents, pairs, pairChecks, maximumPairChecks, route)
   }
   return [...pairs.values()]
 }
