@@ -50,16 +50,18 @@ function validStoredRound(round: CircuitCup['rounds'][number]): boolean {
     round.some(driver => driver.id === 'player')
 }
 
+function validCupSchedule(cup: CircuitCup): boolean {
+  if (cup.trackIds !== undefined && (!validCupLineup(cup.trackIds) || cup.trackIds.length === 0)) return false
+  if (cup.weeklyId !== undefined && (!cup.trackIds || !matchesWeeklyCup(cup.weeklyId, cup.trackIds))) return false
+  if (cup.rewardOwner !== undefined && (cup.weeklyId === undefined || !validOwner(cup.rewardOwner))) return false
+  return cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)
+}
+
 function validCup(value: unknown): value is CircuitCup {
   if (!value || typeof value !== 'object') return false
   const cup = value as CircuitCup
   return isCarId(cup.car) && isDifficultyId(cup.difficulty) &&
-    (cup.trackIds === undefined || (validCupLineup(cup.trackIds) && cup.trackIds.length > 0)) &&
-    (cup.weeklyId === undefined || (cup.trackIds !== undefined && matchesWeeklyCup(cup.weeklyId, cup.trackIds))) &&
-    validStoredSoloCup(cup) &&
-    (cup.rewardOwner === undefined || (cup.weeklyId !== undefined && validOwner(cup.rewardOwner))) &&
-    validOptionalOwner(cup.publicationOwner) &&
-    (cup.completedAt === undefined || (cup.weeklyId !== undefined && Number.isSafeInteger(cup.completedAt) && cup.completedAt >= 0)) &&
+    validCupSchedule(cup) && validStoredSoloCup(cup) && validOptionalOwner(cup.publicationOwner) &&
     Number.isInteger(cup.index) && cup.index >= 0 && cup.index < cupRoundCount(cup) &&
     Array.isArray(cup.rounds) &&
     (cup.rounds.length === cup.index || cup.rounds.length === cup.index + 1) &&

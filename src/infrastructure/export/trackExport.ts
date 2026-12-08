@@ -41,6 +41,22 @@ export function serializeTrack(track: Track): { filename: string; content: strin
   }
 }
 
+async function verifiedOriginalReply(track: Track, source: string): Promise<string> {
+  let parsed: unknown
+  try { parsed = JSON.parse(source) as unknown }
+  catch { throw new Error('The original track reply signature is invalid.') }
+  const envelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown> : undefined
+  if (track.signedSource && envelope?.original === track.signedSource &&
+      envelope.format === 'trackforge-track-reply' && await verifySignedTrackReply(envelope)) {
+    if (source.length > MAX_TRACK_EXPORT_CHARS) {
+      throw new Error('Track and creator ghost challenge are too large to share together.')
+    }
+    return source
+  }
+  throw new Error('The original track reply signature is invalid.')
+}
+
 export async function serializeSharedTrack(track: Track, creatorChallenge?: CreatorGhostChallenge): Promise<string> {
   const challenge = creatorChallenge === undefined ? undefined : decodeCreatorGhostChallenge(creatorChallenge)
   if (creatorChallenge !== undefined && !challenge) throw new Error('Creator ghost challenge is invalid or oversized.')
@@ -51,19 +67,7 @@ export async function serializeSharedTrack(track: Track, creatorChallenge?: Crea
     return content
   }
   if (!challenge && track.signedChallengeSource) {
-    let parsed: unknown
-    try { parsed = JSON.parse(track.signedChallengeSource) as unknown }
-    catch { throw new Error('The original track reply signature is invalid.') }
-    const envelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown> : undefined
-    if (track.signedSource && envelope?.original === track.signedSource &&
-        envelope.format === 'trackforge-track-reply' && await verifySignedTrackReply(envelope)) {
-      if (track.signedChallengeSource.length > MAX_TRACK_EXPORT_CHARS) {
-        throw new Error('Track and creator ghost challenge are too large to share together.')
-      }
-      return track.signedChallengeSource
-    }
-    throw new Error('The original track reply signature is invalid.')
+    return verifiedOriginalReply(track, track.signedChallengeSource)
   }
 
   const authoredTrack = { ...track }

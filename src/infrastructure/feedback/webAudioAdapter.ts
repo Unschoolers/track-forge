@@ -454,6 +454,29 @@ export class BrowserToneSink implements ToneSink {
   }
 }
 
+function playPositionChange(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'position-change' }>): void {
+  if (event.direction === 'gain') {
+    sink.play(660, 0.13, 0.035, 'triangle')
+    sink.play(event.place === 1 ? 1109 : 880, 0.24, 0.058, 'triangle', 0.11)
+  } else {
+    sink.play(440, 0.18, 0.035, 'triangle')
+    sink.play(330, 0.22, 0.03, 'triangle', 0.09)
+  }
+}
+
+function playFinish(sink: ToneSink, event: Extract<FeedbackEvent, { type: 'finish' }>): void {
+  if (event.place === 1) {
+    // Rising victory fanfare: short, layered notes scheduled on the audio clock.
+    sink.play(659, 0.22, 0.05, 'triangle')
+    sink.play(880, 0.28, 0.065, 'triangle', 0.14)
+    sink.play(event.newRecord ? 1319 : 1175, 0.43, 0.085, 'triangle', 0.32)
+  } else {
+    sink.play(event.newRecord ? 1040 : 440, 0.3, 0.06, 'triangle')
+  }
+}
+
+const UI_TONE: Readonly<Record<string, number>> = { danger: 210, confirm: 620 }
+
 export class WebAudioAdapter implements FeedbackPort {
   private sink: ToneSink | undefined
   private unlocked = false
@@ -498,29 +521,12 @@ export class WebAudioAdapter implements FeedbackPort {
     } else if (event.type === 'landing') {
       this.sink.playLanding(event.strength)
     } else if (event.type === 'position-change') {
-      if (event.direction === 'gain') {
-        this.sink.play(660, 0.13, 0.035, 'triangle')
-        this.sink.play(event.place === 1 ? 1109 : 880, 0.24, 0.058, 'triangle', 0.11)
-      } else {
-        this.sink.play(440, 0.18, 0.035, 'triangle')
-        this.sink.play(330, 0.22, 0.03, 'triangle', 0.09)
-      }
+      playPositionChange(this.sink, event)
     } else if (event.type === 'finish') {
-      if (event.place === 1) {
-        // Rising victory fanfare: short, layered notes scheduled on the audio clock.
-        this.sink.play(659, 0.22, 0.05, 'triangle')
-        this.sink.play(880, 0.28, 0.065, 'triangle', 0.14)
-        this.sink.play(event.newRecord ? 1319 : 1175, 0.43, 0.085, 'triangle', 0.32)
-      } else {
-        this.sink.play(event.newRecord ? 1040 : 440, 0.3, 0.06, 'triangle')
-      }
+      playFinish(this.sink, event)
     } else if (event.type === 'ui') {
       this.sink.play(
-        event.emphasis === 'danger'
-          ? 210
-          : event.emphasis === 'confirm'
-            ? 620
-            : 420,
+        UI_TONE[event.emphasis ?? ''] ?? 420,
         0.06,
         0.025,
         'sine',
