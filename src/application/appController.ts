@@ -9,8 +9,8 @@ import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueu
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { PlayerIdentityCoordinator } from '@/application/progression/playerIdentityCoordinator'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
-import { getCarPaint } from '@/domain/progression/carPaint'
-import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
+import { questEventForRace } from '@/application/progression/questService'
+import { NearbyGameCoordinator } from '@/application/multiplayer/nearbyGameCoordinator'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
 import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race/raceRecords'
@@ -33,7 +33,6 @@ import {
   type EditorCommand,
 } from '@/domain/editor/editorState'
 import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
-import { gridPositionsForPlayer } from '@/domain/race/startGrid'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { garageRematchAvailable, raceSetupFromPreferences, retuneRaceSetup, withFreshStartGrid } from '@/application/race/raceSetup'
 import {
@@ -87,6 +86,7 @@ export class AppController {
   private state: AppSnapshot
   private readonly cloud: CloudGameCoordinator
   private readonly identity: PlayerIdentityCoordinator
+  private readonly nearbyFlow: NearbyGameCoordinator
   private readonly cupFlow: CupFlow
   private readonly rankedFlow: RankedRaceFlow | undefined
   private rankedCandidate: MarketplaceRaceCandidate | undefined
@@ -94,13 +94,8 @@ export class AppController {
   private destroyed = false
   private editorSessionInstance: EditorSession | undefined
   private editorExitFlowInstance: EditorExitFlow | undefined
-  private beforeNearbyTrack: Track | null | undefined
-  private readonly unsubscribeNearby: (() => void) | undefined
-  private readonly unsubscribeNearbyStart: (() => void) | undefined
-  private readonly unsubscribeNearbyCountdown: (() => void) | undefined
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
-  private nearbyQuestWinRecorded = false
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -213,54 +208,22 @@ export class AppController {
       raceSession: dependencies.raceSession,
       geometry: dependencies.geometry,
     })
-    dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
-    dependencies.nearby?.setPaintProvider?.(car => getCarPaint(this.state.quests?.ledger.paintGarage, car).equipped)
-    dependencies.nearby?.setNeonColorProvider?.(() => this.state.preferences.neonColor)
-    dependencies.nearby?.setSkinProvider?.(car => car === 'yellow' && this.state.quests?.vintageSkin === 'equipped' ? 'yellow:vintage' : undefined)
-    dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
-    this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, gridSlot, startsAt }) => {
-      if (this.state.overlay.type !== 'nearby' &&
-          !(this.state.mode === 'race' && this.state.overlay.type === 'results')) return
-      this.nearbyQuestWinRecorded = false
-      if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
-      dependencies.raceSession.start(track, {
-        car, laps, lighting, difficulty: this.state.preferences.difficulty, mode: 'nearby',
-        gridPositions: gridPositionsForPlayer(gridSlot),
-      }, startsAt)
-      this.update({ ...this.state, mode: 'race', currentTrack: track, paused: false, cup: null, overlay: { type: 'none' }, notice: null })
+    this.nearbyFlow = new NearbyGameCoordinator({
+      nearby: dependencies.nearby,
+      raceSession: dependencies.raceSession,
+      library: this.library,
+      trackStore: dependencies.trackStore,
+      hasCloud: Boolean(dependencies.cloudProgress),
+      snapshot: () => this.state,
+      update: state => this.update(state),
+      dispatch: command => this.dispatch(command),
+      librarySnapshot: () => this.librarySnapshot(),
+      persist: (result, complete) => this.transactions.completePersistence(result, complete),
+      discardPendingEditorSave: () => this.editorSessionInstance?.discardPendingSave(),
+      economyAvailable: () => this.cloud.economyAvailable(),
+      recordQuestActivity: event => this.cloud.recordQuestActivity(event),
     })
-    this.unsubscribeNearbyCountdown = dependencies.nearby?.onCountdown((startsAt) => {
-      dependencies.raceSession.scheduleNearbyStart?.(startsAt)
-    })
-    this.unsubscribeNearby = dependencies.nearby?.subscribe(() => {
-      const status = dependencies.nearby?.snapshot()
-      if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
-        this.update({ ...this.state, notice: null })
-      }
-      if (this.state.overlay.type === 'nearby' && !this.state.overlay.shareReturnTo && this.state.mode === 'race' &&
-          status?.phase === 'idle' && status.error) {
-        this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
-        return
-      }
-      if (this.state.overlay.type === 'nearby') {
-        // A failed/disconnected initial lobby must not keep a stale confirmation.
-        this.update(status?.phase === 'idle' && this.state.overlay.confirmLeave
-          ? { ...this.state, overlay: { type: 'nearby' } }
-          : { ...this.state })
-        return
-      }
-      if (status?.phase === 'lobby' && this.state.mode === 'race' && this.beforeNearbyTrack !== undefined && this.state.overlay.type === 'results') {
-        this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
-        return
-      }
-      if (status?.phase !== 'idle' || !status.error || this.state.mode !== 'race' ||
-          this.beforeNearbyTrack === undefined) return
-      if (this.state.overlay.type === 'results') {
-        this.update({ ...this.state, notice: status.error })
-      } else {
-        this.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
-      }
-    })
+    this.nearbyFlow.connect()
     this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => this.handleRaceSnapshot(snapshot))
   }
 
@@ -314,7 +277,7 @@ export class AppController {
       this.lastQuestRunId = snapshot.runId
       this.cloud.recordQuestActivity(questEvent)
     }
-    if (result.mode === 'nearby') this.recordNearbyQuestWin()
+    if (result.mode === 'nearby') this.nearbyFlow.recordNearbyQuestWin()
     if (result.mode === 'nearby' || result.mode === 'boost-practice') {
       this.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
@@ -403,7 +366,7 @@ export class AppController {
     if (this.state.mode === 'editor' && this.editorExitFlow.intercept(command)) return
     if (this.dispatchRanked(command)) return
     if (this.dispatchGarage(command) || this.cloud.dispatchQuests(command) || this.dispatchCup(command) ||
-        this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
+        this.nearbyFlow.dispatchLobby(command) || this.dispatchTrackSharing(command) || this.nearbyFlow.dispatchTrackTransfer(command) ||
         this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
         this.dispatchEditorUi(command) || this.dispatchEditorFlow(command) ||
         this.dispatchLibraryNavigation(command) || this.dispatchLibraryMutation(command) || this.dispatchNavigation(command)) return
@@ -474,7 +437,7 @@ case 'select-cloud-outfit':
   }
 
   private openResultsGarage(): void {
-    if (this.state.mode !== 'race' || this.state.overlay.type !== 'results' || this.state.cup || this.beforeNearbyTrack !== undefined) return
+    if (this.state.mode !== 'race' || this.state.overlay.type !== 'results' || this.state.cup || this.nearbyFlow.activeRace) return
     const race = this.dependencies.raceSession.snapshot()
     if (!garageRematchAvailable(race) || !race.setup) return
     this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'results', car: race.setup.car }, notice: null })
@@ -517,50 +480,6 @@ case 'select-cloud-outfit':
     return true
   }
 
-    private dispatchNearbyLobby(command: AppCommand): boolean {
-    switch (command.type) {
-      case 'open-nearby':
-        if (this.dependencies.nearby || this.dependencies.cloudProgress) this.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
-        break
-case 'scan-nearby':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car)
-        }
-        break
-case 'scan-nearby-track':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car, 'share')
-        }
-        break
-case 'nearby-scene-ready':
-        if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
-          this.dependencies.nearby?.sceneReady()
-        }
-        break
-case 'nearby-race-again':
-        if (this.state.mode === 'race' && this.state.overlay.type === 'results') {
-          this.dependencies.nearby?.start()
-        }
-        break
-case 'nearby-select-next-track':
-        if (this.state.mode === 'race' && this.state.overlay.type === 'results' &&
-            this.dependencies.nearby?.snapshot().canRematch) {
-          this.update({ ...this.state, overlay: { type: 'track-library', purpose: 'nearby' }, ...this.librarySnapshot() })
-        }
-        break
-case 'leave-nearby':
-        if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
-          this.dispatch({ type: 'go-home' })
-        } else if (this.state.overlay.type === 'nearby' && this.state.overlay.confirmLeave) {
-          this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
-        }
-        break
-      default:
-        return false
-    }
-    return true
-  }
-
     private dispatchNearbySharing(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-track-market':
@@ -590,50 +509,6 @@ case 'leave-nearby':
               this.update({ ...this.state, overlay: { type: 'track-share', track: command.track, challenge: command.challenge, friendId: command.friendId, returnTo }, notice: null })
               break
             }
-      case 'save-nearby-track': {
-              const nearby = this.dependencies.nearby
-              const track = nearby?.pendingSharedTrack()
-              if (!track) break
-              this.transactions.completePersistence(this.library.importShared(track), saved => {
-                const currentShare = nearby?.pendingSharedTrack() === track
-                if (!saved.ok) {
-                  if (currentShare) nearby?.recordShareSaveFailure(this.dependencies.trackStore.failureReason?.() ?? 'storage_rejected')
-                  this.update({ ...this.state, notice: saved.message })
-                  return
-                }
-                if (currentShare) nearby?.respondToShare(true)
-                this.update({ ...this.state, ...this.librarySnapshot(), notice: `Saved "${saved.track.name}" to your library.` })
-              })
-              break
-            }
-      case 'decline-nearby-track':
-              this.dependencies.nearby?.respondToShare(false)
-              break
-      default:
-        return false
-    }
-    return true
-  }
-
-  private dispatchNearbyTrackTransfer(command: AppCommand): boolean {
-    switch (command.type) {
-      case 'send-nearby-track': {
-  const nearby = this.dependencies.nearby
-  if (nearby?.snapshot().phase !== 'idle') {
-    this.update({ ...this.state, notice: 'Nearby sharing is unavailable right now.' })
-    break
-  }
-  const overlay = this.state.overlay
-  if (overlay.type !== 'track-share' || overlay.track !== command.track) break
-  const track = overlay.track
-  if (isSeededTrack(track)) {
-    this.update({ ...this.state, notice: 'Built-in tracks cannot be shared.' })
-    break
-  }
-  nearby.hostShare(track, overlay.challenge)
-  this.update({ ...this.state, overlay: { type: 'nearby', shareReturnTo: overlay.returnTo }, notice: null })
-  break
-}
       default:
         return false
     }
@@ -714,7 +589,7 @@ case 'race-again': {
               if (this.state.mode === 'race' && this.state.overlay.type !== 'results' &&
                   !(this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results') &&
                   !(this.state.overlay.type === 'nearby' && this.state.overlay.shareReturnTo?.type === 'results')) {
-                if (this.beforeNearbyTrack === undefined) this.dependencies.raceSession.setPaused(true)
+                if (!this.nearbyFlow.activeRace) this.dependencies.raceSession.setPaused(true)
                 this.update({
                   ...this.state,
                   paused: true,
@@ -751,7 +626,7 @@ case 'race-again': {
   private dispatchRaceRestart(command: AppCommand): boolean {
     switch (command.type) {
       case 'restart-race':
-  if (this.state.mode === 'race' && this.beforeNearbyTrack === undefined) {
+  if (this.state.mode === 'race' && !this.nearbyFlow.activeRace) {
     const cup = this.state.cup ? retryCupRace(this.state.cup) : null
     const savedCup = cup ? this.cupFlow.persistCup(cup) : null
     this.dependencies.raceSession.restart()
@@ -1047,10 +922,7 @@ case 'select-track-for-race':
     this.events.clear()
     this.unsubscribeRace?.()
     this.unsubscribeRace = undefined
-    this.unsubscribeNearby?.()
-    this.unsubscribeNearbyStart?.()
-    this.unsubscribeNearbyCountdown?.()
-    this.dependencies.nearby?.destroy()
+    this.nearbyFlow.destroy()
     this.dependencies.raceSession.destroy()
   }
 
@@ -1251,10 +1123,10 @@ case 'select-track-for-race':
         this.selectCupTrack(track, overlay, decision.lineupFull)
         return
       case 'nearby-rematch':
-        this.selectNearbyRematch(track)
+        this.nearbyFlow.selectNearbyRematch(track)
         return
       case 'nearby-host':
-        this.selectNearbyHost(track, decision.available)
+        this.nearbyFlow.selectNearbyHost(track, decision.available)
         return
       case 'solo':
         this.selectSoloRaceTrack(track)
@@ -1273,33 +1145,6 @@ case 'select-track-for-race':
     }
     this.cupFlow.setCupLineup([...lineup, track.id])
     this.update({ ...this.state, overlay: cupOverlay })
-  }
-
-  private selectNearbyRematch(track: Track): void {
-    if (!this.dependencies.nearby?.selectNextTrack(track)) return
-    this.update({ ...this.state, overlay: { type: 'results' }, notice: null })
-    this.dependencies.nearby.start()
-  }
-
-  private selectNearbyHost(track: Track, available: boolean): void {
-    const nearby = this.dependencies.nearby
-    if (!nearby || !available) {
-      this.update({ ...this.state, notice: 'Nearby hosting is unavailable. Try again.' })
-      return
-    }
-    this.editorSessionInstance?.discardPendingSave()
-    this.update({
-      ...this.state,
-      currentTrack: track,
-      editor: createEditorState(track.points, track.trees, track.start, track.terrain, track),
-      raceLighting: track.lighting,
-      overlay: { type: 'nearby' },
-      notice: null,
-    })
-    nearby.host({
-      track, car: this.state.preferences.car, lighting: track.lighting,
-      laps: track.routeKind === 'point-to-point' ? 1 : this.state.preferences.raceLaps ?? 2,
-    })
   }
 
   private selectSoloRaceTrack(track: Track, preferences = this.state.preferences): void {
@@ -1387,7 +1232,7 @@ case 'select-track-for-race':
 
   private closeOverlay(): void {
     const overlay = this.state.overlay
-    if (this.closePrimaryOverlay(overlay) || this.closeNearbyOverlay(overlay) ||
+    if (this.closePrimaryOverlay(overlay) || this.nearbyFlow.closeNearbyOverlay(overlay) ||
       this.closeCupOverlay(overlay) || this.closeNameAndPauseOverlay(overlay) ||
       this.closeTrackLibraryOverlay(overlay) || this.closeRaceSetupAndOptions(overlay)) return
     this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
@@ -1433,29 +1278,6 @@ case 'select-track-for-race':
     return false
   }
 
-  private closeNearbyOverlay(overlay: AppSnapshot['overlay']): boolean {
-    if (overlay.type !== 'nearby') return false
-    if (overlay.shareReturnTo) {
-      this.update({ ...this.state, overlay: overlay.shareReturnTo, notice: null })
-      if (this.state.mode === 'race') this.dependencies.nearby?.close()
-      return true
-    }
-    if (overlay.confirmLeave) {
-      this.update({ ...this.state, overlay: { type: 'nearby' } })
-      return true
-    }
-    const status = this.dependencies.nearby?.snapshot()
-    const connectedRace = status?.purpose === 'race' &&
-      (status.phase === 'hosting' || status.phase === 'waiting' || status.phase === 'preparing' ||
-        status.phase === 'lobby' || status.phase === 'staging')
-    if (connectedRace || (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined)) {
-      this.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
-      return true
-    }
-    this.update({ ...this.state, overlay: { type: 'none' }, notice: null })
-    return true
-  }
-
   private closeCupOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type === 'cup-final' || overlay.type === 'results') {
       this.dispatch({ type: 'go-home' })
@@ -1478,7 +1300,7 @@ case 'select-track-for-race':
       this.update({ ...this.state, overlay: overlay.returnTo, notice: null })
       return true
     }
-    if (overlay.type === 'pause' && this.beforeNearbyTrack !== undefined) {
+    if (overlay.type === 'pause' && this.nearbyFlow.activeRace) {
       this.dispatch({ type: 'resume-race' })
       return true
     }
@@ -1577,16 +1399,6 @@ case 'select-track-for-race':
     this.identity.registerLocalPlayerName()
   }
 
-  private recordNearbyQuestWin(): boolean {
-    const { nearby } = this.dependencies
-    if (!this.cloud.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
-        this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
-        !isNearbyQuestWin(nearby.standings())) return false
-    this.nearbyQuestWinRecorded = true
-    this.cloud.recordQuestActivity({ kind: 'race', activities: ['win'] })
-    return true
-  }
-
   private saveCurrentTrack(): void {
     const track = this.state.currentTrack
     if (!track) return
@@ -1638,17 +1450,10 @@ case 'select-track-for-race':
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
-    const restoredTrack = this.restoreNearbyTrack(normalizedEditor, leavingRace)
+    const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
     const normalized = this.rankedPresentation(this.cloud.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
-  }
-
-  private restoreNearbyTrack(state: AppSnapshot, leavingRace: boolean): AppSnapshot {
-    if (!leavingRace || this.beforeNearbyTrack === undefined) return state
-    const restored = { ...state, currentTrack: this.beforeNearbyTrack }
-    this.beforeNearbyTrack = undefined
-    return restored
   }
 
   private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, leavingLobby: boolean): void {
