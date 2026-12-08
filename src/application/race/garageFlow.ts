@@ -35,7 +35,7 @@ export class GarageFlow {
           this.dependencies.cloud.refreshCloudGameplay()
         }
         break
-case 'save-player-builds': {
+      case 'save-player-builds': {
         const overlay = this.state.overlay
         if (overlay.type !== 'garage') break
         if (overlay.returnTo === 'results' && !garageRematchAvailable(this.dependencies.raceSession.snapshot())) {
@@ -57,12 +57,12 @@ case 'save-player-builds': {
           ? restoreRaceSetup(overlay) : { type: 'none' }, notice: 'Garage builds saved.' })
         break
       }
-case 'select-car-paint':
+      case 'select-car-paint':
         if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
         }
         break
-case 'open-racer-cards':
+      case 'open-racer-cards':
         if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
           this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', showCards: true }, notice: null })
           this.dependencies.cloud.runCloudMutation(async cloud => {
@@ -72,10 +72,10 @@ case 'open-racer-cards':
           }, true)
         }
         break
-case 'racer-card-revealed':
+      case 'racer-card-revealed':
         this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
         return true
-case 'select-cloud-outfit':
+      case 'select-cloud-outfit':
         if (this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
         }

@@ -105,33 +105,33 @@ export class NearbyGameCoordinator {
       case 'open-nearby':
         if (this.dependencies.nearby || this.dependencies.hasCloud) this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
-case 'scan-nearby':
+      case 'scan-nearby':
         if (this.state.overlay.type === 'nearby') {
           this.dependencies.nearby?.scan(this.state.preferences.car)
         }
         break
-case 'scan-nearby-track':
+      case 'scan-nearby-track':
         if (this.state.overlay.type === 'nearby') {
           this.dependencies.nearby?.scan(this.state.preferences.car, 'share')
         }
         break
-case 'nearby-scene-ready':
+      case 'nearby-scene-ready':
         if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
           this.dependencies.nearby?.sceneReady()
         }
         break
-case 'nearby-race-again':
+      case 'nearby-race-again':
         if (this.state.mode === 'race' && this.state.overlay.type === 'results') {
           this.dependencies.nearby?.start()
         }
         break
-case 'nearby-select-next-track':
+      case 'nearby-select-next-track':
         if (this.state.mode === 'race' && this.state.overlay.type === 'results' &&
             this.dependencies.nearby?.snapshot().canRematch) {
           this.dependencies.update({ ...this.state, overlay: { type: 'track-library', purpose: 'nearby' }, ...this.dependencies.librarySnapshot() })
         }
         break
-case 'leave-nearby':
+      case 'leave-nearby':
         if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
           this.dependencies.dispatch({ type: 'go-home' })
         } else if (this.state.overlay.type === 'nearby' && this.state.overlay.confirmLeave) {
@@ -143,7 +143,6 @@ case 'leave-nearby':
     }
     return true
   }
-
 
   dispatchTrackTransfer(command: AppCommand): boolean {
     switch (command.type) {
@@ -189,7 +188,6 @@ case 'leave-nearby':
     return true
   }
 
-
   selectNearbyRematch(track: Track): void {
     if (!this.dependencies.nearby?.selectNextTrack(track)) return
     this.dependencies.update({ ...this.state, overlay: { type: 'results' }, notice: null })
@@ -217,7 +215,6 @@ case 'leave-nearby':
     })
   }
 
-
   closeNearbyOverlay(overlay: AppSnapshot['overlay']): boolean {
     if (overlay.type !== 'nearby') return false
     if (overlay.shareReturnTo) {
@@ -241,7 +238,6 @@ case 'leave-nearby':
     return true
   }
 
-
   recordNearbyQuestWin(): boolean {
     const { nearby } = this.dependencies
     if (!this.dependencies.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
@@ -251,7 +247,6 @@ case 'leave-nearby':
     this.dependencies.recordQuestActivity({ kind: 'race', activities: ['win'] })
     return true
   }
-
 
   restoreNearbyTrack(state: AppSnapshot, leavingRace: boolean): AppSnapshot {
     if (!leavingRace || this.beforeNearbyTrack === undefined) return state

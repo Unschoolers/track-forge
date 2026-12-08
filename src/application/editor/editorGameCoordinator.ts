@@ -84,20 +84,19 @@ export class EditorGameCoordinator {
     return this.editorExitFlowInstance
   }
 
-
   dispatchEditorUi(command: AppCommand): boolean {
     switch (command.type) {
       case 'select-editor-scenery':
-case 'set-editor-scenery':
-case 'set-editor-tool':
-case 'select-editor-crossing':
-case 'select-editor-point':
-case 'set-editor-surface':
-case 'set-editor-structure':
-case 'set-editor-terrain-mode':
-case 'set-editor-terrain-radius':
-case 'toggle-editor-grid':
-case 'request-editor-camera':
+      case 'set-editor-scenery':
+      case 'set-editor-tool':
+      case 'select-editor-crossing':
+      case 'select-editor-point':
+      case 'set-editor-surface':
+      case 'set-editor-structure':
+      case 'set-editor-terrain-mode':
+      case 'set-editor-terrain-radius':
+      case 'toggle-editor-grid':
+      case 'request-editor-camera':
         this.dependencies.update({
           ...this.state,
           editorUi: reduceEditorUi(this.state.editorUi, command, this.state.editor.environmentId),
@@ -120,28 +119,28 @@ case 'request-editor-camera':
           })
         }
         break
-case 'save-current-track':
+      case 'save-current-track':
         this.saveCurrentTrack()
         break
-case 'save-as-track':
+      case 'save-as-track':
         this.editorExitFlow.saveAs(command.name)
         break
       case 'save-new-track':
         this.editorExitFlow.saveNew(command.name, command.tags)
         break
-case 'resolve-editor-exit':
+      case 'resolve-editor-exit':
         this.editorExitFlow.resolve(command.choice)
         break
-case 'preview-scenery-rotation': {
+      case 'preview-scenery-rotation': {
         const patch = projectSceneryRotation(this.state, command)
         if (!patch) break
         this.dependencies.publishPreview({ ...this.state, ...patch })
         break
       }
-case 'editor':
+      case 'editor':
         this.edit(command.command)
         break
-case 'report-editor-rejection':
+      case 'report-editor-rejection':
         this.dependencies.update({
           ...this.state,
           notice: command.rejection.message,
@@ -152,8 +151,6 @@ case 'report-editor-rejection':
     }
     return true
   }
-
-
 
   private saveCurrentTrack(): void {
     const track = this.state.currentTrack
@@ -173,7 +170,6 @@ case 'report-editor-rejection':
       })
     })
   }
-
 
   private edit(command: EditorCommand): void {
     if (!this.state.currentTrack) return

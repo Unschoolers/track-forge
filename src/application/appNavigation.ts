@@ -48,10 +48,10 @@ export class AppNavigation {
           notice: null,
         })
         break
-case 'open-editor':
+      case 'open-editor':
         this.dependencies.trackFlow.openEditor()
         break
-case 'race-current-track':
+      case 'race-current-track':
         if (this.state.mode === 'editor' && this.state.currentTrack) {
           // Resolve the ID now, after any Save As, not before the save dialog.
           this.dependencies.trackFlow.selectTrackForRace(this.state.currentTrack.id)
@@ -121,8 +121,6 @@ case 'race-current-track':
     }
     return true
   }
-
-
 
   private closeOverlay(): void {
     const overlay = this.state.overlay
@@ -223,7 +221,6 @@ case 'race-current-track':
     this.dependencies.update({ ...this.state, ...(this.state.mode === 'home' && this.dependencies.hasPersonalSync ? this.dependencies.trackFlow.librarySnapshot() : {}), overlay: next, notice: null })
     return true
   }
-
 
   private setPreferences(
     preferences: Preferences,

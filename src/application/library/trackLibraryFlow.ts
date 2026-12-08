@@ -78,13 +78,12 @@ export class TrackLibraryFlow {
     return true
   }
 
-
   dispatchLibraryNavigation(command: AppCommand): boolean {
     switch (command.type) {
       case 'select-track':
         this.selectTrack(command.id)
         break
-case 'open-track-library': {
+      case 'open-track-library': {
         if (command.purpose === 'nearby-host' &&
             (this.state.overlay.type !== 'nearby' || this.dependencies.nearby?.snapshot().phase !== 'idle')) break
         const library = this.librarySnapshot()
@@ -99,7 +98,7 @@ case 'open-track-library': {
         })
         break
       }
-case 'open-track-name':
+      case 'open-track-name':
         if (command.purpose === 'rename' && isSharedTrack(this.state.currentTrack)) {
           this.dependencies.update({ ...this.state, notice: SHARED_TRACK_READ_ONLY_MESSAGE })
           break
@@ -114,7 +113,7 @@ case 'open-track-name':
           notice: null,
         })
         break
-case 'toggle-track-favorite': {
+      case 'toggle-track-favorite': {
         if (this.state.overlay.type !== 'track-library') break
         const track = this.library.select(command.id) ??
           OFFICIAL_COURSES.find(({ track: candidate }) => candidate.id === command.id)?.track
@@ -135,7 +134,7 @@ case 'toggle-track-favorite': {
         this.dependencies.update({ ...this.state, preferences, notice: null })
         break
       }
-case 'delete-track': {
+      case 'delete-track': {
         const returnTo = this.state.overlay
         if (returnTo.type !== 'track-library' ||
             (returnTo.purpose !== 'edit' && returnTo.purpose !== 'race')) break
@@ -144,7 +143,7 @@ case 'delete-track': {
         this.dependencies.update({ ...this.state, overlay: { type: 'track-delete', track, returnTo }, notice: null })
         break
       }
-case 'confirm-track-delete': {
+      case 'confirm-track-delete': {
         const overlay = this.state.overlay
         if (overlay.type !== 'track-delete' || overlay.track.id !== command.id) break
         this.dependencies.update({ ...this.state, overlay: overlay.returnTo, notice: null })
@@ -176,7 +175,7 @@ case 'confirm-track-delete': {
       case 'create-track':
         this.dependencies.transactions.completePersistence(this.library.create(command.name, this.dependencies.creator()), result => this.applyTrackMutation(result, true))
         break
-case 'rename-track':
+      case 'rename-track':
         if (this.state.currentTrack) {
           const mutation = this.state.mode === 'editor'
             ? this.library.renameDraft(this.state.currentTrack, command.name)
@@ -199,13 +198,13 @@ case 'rename-track':
           })
         }
         break
-case 'import-track':
+      case 'import-track':
         this.dependencies.transactions.importTrack(command.content, command.preserveUi)
         break
-case 'select-track-for-edit':
+      case 'select-track-for-edit':
         this.selectTrackForEdit(command.id)
         break
-case 'select-track-for-race':
+      case 'select-track-for-race':
         this.selectTrackForRace(command.id)
         break
       default:
@@ -213,8 +212,6 @@ case 'select-track-for-race':
     }
     return true
   }
-
-
 
   private selectTrack(id: TrackId): void {
     const track = this.library.select(id)
@@ -401,7 +398,6 @@ case 'select-track-for-race':
     })
   }
 
-
   private openTrackMarket(): void {
     const origin = this.state.overlay
     if (origin.type === 'track-library' && origin.purpose === 'race') {
@@ -412,14 +408,12 @@ case 'select-track-for-race':
     }
   }
 
-
   private overlayReturn(): OverlayReturn {
     const overlay = this.state.overlay
     if (overlay.type === 'track-library') return overlay
     if (overlay.type === 'editor-menu' || overlay.type === 'editor-exit') return overlay
     return { type: 'none' }
   }
-
 
   scoresForTracks(
     tracks: readonly Track[],
@@ -441,7 +435,6 @@ case 'select-track-for-race':
       scoresByTrack: this.scoresForTracks(tracks),
     }
   }
-
 
   openEditor(): void {
     if (this.state.currentTrack && !isSharedTrack(this.state.currentTrack) && isSeededTrack(this.state.currentTrack)) {

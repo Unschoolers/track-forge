@@ -82,21 +82,21 @@ export class CloudGameCoordinator {
           this.dependencies.update({ ...this.state, overlay: { type: 'quests', period: command.period }, notice: null })
         }
         break
-case 'refresh-cloud-gameplay':
+      case 'refresh-cloud-gameplay':
         if (this.state.mode === 'home') this.refreshCloudGameplay()
         break
-case 'claim-cloud-quests':
+      case 'claim-cloud-quests':
         if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests(command.claims, command.period)
         break
-case 'claim-quest':
+      case 'claim-quest':
         if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests([command.claim], command.claim.period)
         break
-case 'open-account-welcome':
+      case 'open-account-welcome':
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
           this.dependencies.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
         }
         break
-case 'open-quests':
+      case 'open-quests':
         if (this.state.mode === 'home' && this.economyAvailable()) {
           this.dependencies.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
           this.refreshCloudGameplay()
@@ -108,11 +108,9 @@ case 'open-quests':
     return true
   }
 
-
   hasFeatureLab(): boolean {
     return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
   }
-
 
   economyAvailable(): boolean {
     const cloud = this.dependencies.cloudProgress
@@ -120,7 +118,6 @@ case 'open-quests':
   }
 
   /** Offline gameplay remains available; only the reward economy is disabled. */
-
   recordQuestActivity(event: QuestEvent): void {
     if (!this.economyAvailable()) return
     const cloud = this.dependencies.cloudProgress
@@ -578,7 +575,7 @@ case 'open-quests':
     }, true)
   }
 
-  claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
+  private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
     this.runCloudMutation(cloud => this.processCloudQuestClaims(cloud, claims, period))
   }
 
@@ -672,7 +669,6 @@ case 'open-quests':
     })
   }
 
-
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
     const quests = this.gameplayQuests()
     const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
@@ -704,7 +700,6 @@ case 'open-quests':
     this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
     return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
   }
-
 
   private shouldRequestStartupFollowup(): boolean {
     return this.usesCloudProgress() && Boolean(

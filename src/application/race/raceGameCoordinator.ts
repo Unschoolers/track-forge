@@ -114,25 +114,24 @@ export class RaceGameCoordinator {
     return { ...cup, roundGhosts: [...rounds, ghost ?? null] }
   }
 
-
   dispatchRaceStart(command: AppCommand): boolean {
     switch (command.type) {
-case 'start-race':
+      case 'start-race':
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
         if (this.state.overlay.type === 'nearby' ||
             (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'nearby-host')) break
         this.startRace()
         break
-case 'start-feature-lab-race':
+      case 'start-feature-lab-race':
         if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
         break
-case 'set-race-lighting':
+      case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup') this.dependencies.update({ ...this.state, raceLighting: command.lighting })
         break
-case 'set-race-weather':
+      case 'set-race-weather':
         if (this.state.overlay.type === 'race-setup') this.dependencies.update({ ...this.state, raceWeather: command.weather })
         break
-case 'race-again': {
+      case 'race-again': {
         const saved = this.resolveLastRace()
         if (!saved) {
           this.dependencies.update({ ...this.state, mode: 'home', raceAgainTrackName: undefined, overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
@@ -157,7 +156,6 @@ case 'race-again': {
     }
     return true
   }
-
 
   dispatchRaceLifecycle(command: AppCommand): boolean {
     switch (command.type) {
@@ -199,7 +197,6 @@ case 'race-again': {
     return true
   }
 
-
   dispatchRaceRestart(command: AppCommand): boolean {
     switch (command.type) {
       case 'restart-race':
@@ -223,7 +220,6 @@ case 'race-again': {
     return true
   }
 
-
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
@@ -239,7 +235,6 @@ case 'race-again': {
     if (race.setup.mode === 'ghost' && this.dependencies.raceSession.ghostTime?.(track, race.setup) == null) return null
     return { race, track }
   }
-
 
   private startRace(previewSkin?: VehicleSkinId): void {
     this.dependencies.ranked.cancel()

@@ -343,8 +343,8 @@ export class AppController {
       case 'next-cup-race':
       case 'cup-publish-completed':
       case 'cup-discard-publication':
-              this.cupFlow.dispatch(command)
-              break
+        this.cupFlow.dispatch(command)
+        break
       default:
         return false
     }
@@ -426,5 +426,4 @@ export class AppController {
     }
     this.cloud.scheduleFollowupAfterTransition(state, enteringHome, () => this.requestStartupFollowup())
   }
-
 }
