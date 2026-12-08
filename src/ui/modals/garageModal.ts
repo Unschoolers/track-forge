@@ -159,13 +159,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     historyReturn = from
     setTab('history')
   }
-  function updatePaintPanel(): void {
-    const focused = document.activeElement
-    const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
-    const historyAction = actions.history && paintSnapshot && !paintSnapshot.unavailable
-      ? createMenuAction('History', 'garage-appearance-history', () => openHistory('paint')) : undefined
-    historyAction?.setAttribute('aria-label', 'Transaction history')
-    paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint, collectionTab, historyAction))
+  function appendNeonChoices(): void {
     if (actions.neon) {
       const heading = element('strong', 'garage-neon-heading', 'Neon color')
       const hint = element('p', 'garage-neon-hint', 'Rare & super rare · Save with Done')
@@ -186,6 +180,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       neon.append(heading, hint, grid)
       paintContent.append(neon)
     }
+  }
+  function prependVintageSkin(): void {
     if (selected === 'yellow') {
       const skin = paintSnapshot?.vintageSkin
       const section = element('div', 'garage-paint-choices garage-skin-section')
@@ -206,6 +202,16 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       section.append(heading, grid)
       paintContent.prepend(section)
     }
+  }
+  function updatePaintPanel(): void {
+    const focused = document.activeElement
+    const action = focused instanceof HTMLElement && paintContent.contains(focused) ? focused.dataset.action : undefined
+    const historyAction = actions.history && paintSnapshot && !paintSnapshot.unavailable
+      ? createMenuAction('History', 'garage-appearance-history', () => openHistory('paint')) : undefined
+    historyAction?.setAttribute('aria-label', 'Transaction history')
+    paintContent.replaceChildren(createGaragePaintPanel(selected, paintSnapshot, actions.paint, collectionTab, historyAction))
+    appendNeonChoices()
+    prependVintageSkin()
     if (action) {
       const replacement = [...paintContent.querySelectorAll<HTMLButtonElement>('button')].find(control => control.dataset.action === action)
       if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true })
@@ -232,6 +238,30 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     reveal.dataset.avatarOutfit = reward.outfitId
     outfitPanel.replaceChildren(reveal)
     reveal.querySelector<HTMLButtonElement>('[data-action="racer-reveal-flip"]')?.focus()
+  }
+
+  function updateCollectionTabs(): void {
+    performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
+    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
+    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
+    collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
+    workspace.hidden = tabs.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history'
+    collectionPanel.hidden = activeTab !== 'collection' && activeTab !== 'history'
+    if (activeTab === 'collection' && paintSnapshot) {
+      collectionPanel.replaceChildren(paintSnapshot.unavailable
+        ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
+        : createPaintCollection(paintSnapshot.ledger))
+      const toolbar = element('nav', 'garage-collection-toolbar')
+      toolbar.setAttribute('aria-label', 'Paint collection navigation')
+      toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
+      if (actions.history && !paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => openHistory('collection')))
+      toolbar.querySelector('[data-action="garage-paint-history"]')?.setAttribute('aria-label', 'Transaction history')
+      collectionPanel.prepend(toolbar)
+    } else if (activeTab === 'history' && actions.history && paintSnapshot && !history) {
+      history = createPaintHistory(actions.history, () => setTab(historyReturn),
+        historyReturn === 'paint' ? 'Back to appearance' : 'Back to collection')
+      collectionPanel.replaceChildren(history.root)
+    }
   }
 
   function update(): void {
@@ -302,27 +332,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     }
     updateStatRows()
     const edits = CAR_IDS.filter(changed).length
-    performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
-    paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
-    collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))
-    collectionTab.disabled = !paintSnapshot || Boolean(paintSnapshot.unavailable)
-    workspace.hidden = tabs.hidden = layout.hidden = activeTab === 'collection' || activeTab === 'history'
-    collectionPanel.hidden = activeTab !== 'collection' && activeTab !== 'history'
-    if (activeTab === 'collection' && paintSnapshot) {
-      collectionPanel.replaceChildren(paintSnapshot.unavailable
-        ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
-        : createPaintCollection(paintSnapshot.ledger))
-      const toolbar = element('nav', 'garage-collection-toolbar')
-      toolbar.setAttribute('aria-label', 'Paint collection navigation')
-      toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
-      if (actions.history && !paintSnapshot.unavailable) toolbar.append(createMenuAction('History', 'garage-paint-history', () => openHistory('collection')))
-      toolbar.querySelector('[data-action="garage-paint-history"]')?.setAttribute('aria-label', 'Transaction history')
-      collectionPanel.prepend(toolbar)
-    } else if (activeTab === 'history' && actions.history && paintSnapshot && !history) {
-      history = createPaintHistory(actions.history, () => setTab(historyReturn),
-        historyReturn === 'paint' ? 'Back to appearance' : 'Back to collection')
-      collectionPanel.replaceChildren(history.root)
-    }
+    updateCollectionTabs()
     outfitTab.hidden = false
     outfitTab.setAttribute('aria-pressed', String(activeTab === 'outfits'))
     outfitPanel.hidden = activeTab !== 'outfits'

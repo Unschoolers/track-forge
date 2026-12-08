@@ -160,7 +160,9 @@ export function createResultsModal(
   }
   }
   appendRaceSummary()
-  if (cupAction && finalCup) {
+  function appendCupResult(): void {
+    if (!cupAction) return
+    if (finalCup) {
     const details = element('details', 'cup-final-details')
     details.append(element('summary', 'results-history-toggle', 'Last race details'), ...Array.from(frame.body.childNodes),
       button('Retry last race', 'retry-race', actions.retry, 'button'))
@@ -175,9 +177,9 @@ export function createResultsModal(
     appendChampionshipSummary(frame, cupAction.cup, playerName)
     frame.body.append(details)
     frame.footer.append(button('Finish Cup', 'next-cup-race', cupAction.next, 'button button-primary'))
-    return frame.overlay
+    return
   }
-  if (cupAction) {
+    {
     const cup = cupAction.cup
     if (cup.solo) {
       frame.body.append(element('h3', 'results-heading', `WORLD CUP · ROUND ${cup.index + 1}/${cupRoundCount(cup)}`))
@@ -197,6 +199,11 @@ export function createResultsModal(
       button('RETRY', 'retry-race', actions.retry, 'button'),
       next,
     )
+    return
+  }
+  }
+  if (cupAction) {
+    appendCupResult()
     return frame.overlay
   }
   appendRaceActions(frame, result, actions)

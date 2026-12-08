@@ -24,6 +24,21 @@ interface CupResultsPorts {
   exportRaceDiagnostics(): Promise<void>
 }
 
+function cupFinishStatus(state: AppSnapshot, archived: boolean, expired: boolean, wrongAccount: boolean, hasFinish: boolean): string {
+  if (state.cupPublishing) return 'Saving your result online…'
+  if (archived && state.cupProgress?.lastCompletedPublished) return 'Published · Your best was saved online.'
+  if (expired) return 'Weekly Cup closed · Result remains saved locally.'
+  if (wrongAccount) return 'Connect the original account to publish your result.'
+  if (!archived) return 'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
+  return state.notice ?? (hasFinish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.')
+}
+
+function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmission>>, expired: boolean, wrongAccount: boolean): string {
+  const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+  const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
+  return name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : wrongAccount ? ' · Original account required' : '')
+}
+
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
 export class CupResultsPresenter {
   constructor(
@@ -70,12 +85,7 @@ export class CupResultsPresenter {
     if (run) {
       const status = element('p', 'cup-final-note')
       status.setAttribute('role', 'status')
-      status.textContent = state.cupPublishing ? 'Saving your result online…' :
-        archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        expired ? 'Weekly Cup closed · Result remains saved locally.' :
-        wrongAccount ? 'Connect the original account to publish your result.' :
-        archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
-        'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
+      status.textContent = cupFinishStatus(state, archived, expired, wrongAccount, Boolean(finish))
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
       else modal.querySelector('.modal-footer')?.prepend(status)
     }
@@ -95,13 +105,12 @@ export class CupResultsPresenter {
       const run = completedCupSubmission(cup)
       if (!run) continue
       const row = element('div', 'cup-track-row')
-      const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
-      const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
       const expired = !cupPublicationOpen(cup)
       const bound = cupPublicationOwner(cup)
-      const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
+      const wrongAccount = Boolean(bound && bound !== owner)
+      const label = element('span', 'cup-track-name', pendingCupLabel(run, expired, wrongAccount))
       const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
-      retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
+      retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || wrongAccount)
       const discard = button('Discard', 'cup-pending-discard-' + index, () => {
         if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
       }, 'button')
