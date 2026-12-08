@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   compress:
@@ -22,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 26
@@ -29,22 +31,24 @@ jobs:
       - run: npm ci
       - run: npm run test:audit:install
       - run: node --test qa/test-audit/suite-compression.check.mjs
-      - name: Validate trace instrumentation on a small contract
-        shell: bash
+      - name: Confirm exact baseline inputs are unchanged
+        run: git diff --exit-code 0bce5b30a084509b99e231451923863915d79ff0 HEAD -- src apps tests package.json package-lock.json vite.config.ts qa/test-audit/suite-compression-trace.mjs qa/test-audit/vitest.compression.config.mjs
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-patch
+          run-id: 47946008614
+          github-token: ${{ github.token }}
+          path: qa/results/suite-compression
+      - uses: actions/download-artifact@v7
+        with:
+          name: compression-traces
+          run-id: 47946008614
+          github-token: ${{ github.token }}
+          path: qa/results/suite-compression/baseline-traces
+      - name: Verify recovered baseline files
         run: |
-          set -euo pipefail
-          mkdir -p qa/results/suite-compression
-          npx vitest run --config qa/test-audit/vitest.compression.config.mjs tests/application/editorExitFlow.test.ts
-          node --input-type=module -e 'import {readdirSync,readFileSync} from "node:fs"; import {gunzipSync} from "node:zlib"; const dir="qa/results/suite-compression/traces"; const files=readdirSync(dir); if(files.length!==1) throw Error("Unexpected trace inventory"); const trace=JSON.parse(gunzipSync(readFileSync(dir+"/"+files[0]))); if(trace.cases.length!==1 || !trace.keys.length || !trace.cases[0].ranges.length) throw Error("No production ranges observed: "+JSON.stringify(trace.sampleUrls)); console.log("Pilot observed "+trace.keys.length+" features")'
-          rm -rf qa/results/suite-compression/traces
-      - name: Trace the current fast suite
-        shell: bash
-        run: |
-          set -euo pipefail
-          start=$SECONDS
-          npx vitest run --config qa/test-audit/vitest.compression.config.mjs --reporter=json --outputFile=qa/results/suite-compression/baseline.json
-          echo "Baseline instrumented wall seconds: $((SECONDS-start))" | tee -a "$GITHUB_STEP_SUMMARY"
-          mv qa/results/suite-compression/traces qa/results/suite-compression/baseline-traces
+          test -s qa/results/suite-compression/baseline.json
+          test "$(find qa/results/suite-compression/baseline-traces -name '*.json.gz' | wc -l)" -eq 342
       - name: Select and physically delete up to 100 cases
         id: plan
         shell: bash
