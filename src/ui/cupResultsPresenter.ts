@@ -1,3 +1,5 @@
+import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
+import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
@@ -48,6 +50,7 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
 
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
 export class CupResultsPresenter {
+  readonly inboxReply = new InboxGhostReply()
   constructor(
     private readonly controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>,
     private readonly runtime: Pick<UiRuntime, 'cloudProgress' | 'nearby' | 'geometry' | 'cloudSyncInfo' | 'raceSession' | 'feedback'>,
@@ -216,10 +219,18 @@ export class CupResultsPresenter {
         return track && setup && this.runtime.raceSession.ghostTime?.(track, setup) != null
           ? () => this.controller.dispatch({ type: 'race-best-ghost' }) : undefined
       })(),
+      replyChallengeResult: (() => {
+        const { track, setup } = this.runtime.raceSession.snapshot()
+        if (!track || setup?.mode !== 'ghost' || result.outcome !== 'finished' ||
+            result.playerTime === null || result.ghostTime === undefined || !beatsGhost(result.playerTime, result.ghostTime) ||
+            !this.inboxReply.matches(track)) return undefined
+        const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
+        return challenge ? this.inboxReply.action(track, challenge, result, this.runtime.cloudProgress) : undefined
+      })(),
       shareChallengeResult: (() => {
         const { track, setup } = this.runtime.raceSession.snapshot()
         if (track?.origin !== 'imported' || !track.creatorChallenge ||
-            isSeededTrack(track) || setup?.mode !== 'ghost') return undefined
+            isSeededTrack(track) || setup?.mode !== 'ghost' || this.inboxReply.matches(track)) return undefined
         const challenge = this.runtime.raceSession.creatorGhostChallenge?.(track, setup, true)
         return challenge ? () => this.ports.openTrackShare(track, challenge) : undefined
       })(),

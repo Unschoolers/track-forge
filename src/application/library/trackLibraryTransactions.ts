@@ -1,3 +1,4 @@
+import { inboxId, type InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import type { AppSnapshot } from '@/application/appState'
 import type { Unsubscribe } from '@/application/eventBus'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
@@ -91,14 +92,14 @@ export class TrackLibraryTransactions {
   }
 
   /** Only open the exact signed ghost from the current authenticated inbox. */
-  async importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+  async importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void> {
     const cloud = this.dependencies.cloudProgress
     const origin = this.state.overlay
     const active = () => !this.dependencies.isDestroyed() && isCurrent() && this.state.mode === 'home' &&
       origin.type === 'inbox' && this.state.overlay === origin &&
       cloud?.snapshot()?.userId === owner && cloud.snapshot()?.trackChallengesAllowed === true && cloud.accountEpoch?.() === epoch
-    if (!active()) throw new Error('Inbox account or screen changed.')
-    const result = await this.importSharedTrack(content, active, undefined, undefined, true, true)
+    if (!active() || !inboxId(messageId)) throw new Error('Inbox account or screen changed.')
+    const result = await this.importSharedTrack(content, active, undefined, undefined, true, { id: messageId, owner })
     if (!result.ok) throw new Error(result.message)
     if (!active()) return
     const challenge = result.track.creatorChallenge
@@ -165,11 +166,11 @@ export class TrackLibraryTransactions {
   }
 
   private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.dependencies.isDestroyed(),
-    onStart?: () => void, trustedShortCode?: string, race = false, requireGhost = false): Promise<TrackMutationResult> {
+    onStart?: () => void, trustedShortCode?: string, race = false, inboxOrigin?: InboxChallengeOrigin): Promise<TrackMutationResult> {
     await this.waitForImportAvailability()
     if (this.dependencies.isDestroyed()) return { ok: false, message: 'Track import was canceled.' }
     // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race, requireGhost)
+    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race, inboxOrigin)
     if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
     // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
     const finishPersistence = this.beginPersistence()
@@ -184,8 +185,8 @@ export class TrackLibraryTransactions {
       }
       if (this.dependencies.isDestroyed()) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
-      if (requireGhost && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
-      if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
+      if (inboxOrigin && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
+      if (race) return await this.prepareMarketplaceRace(inboxOrigin ? { ...track, inboxChallengeOrigin: inboxOrigin } : track, trustedShortCode)
       return await this.dependencies.library.importShared(track, trustedShortCode)
     } finally {
       finishPersistence()

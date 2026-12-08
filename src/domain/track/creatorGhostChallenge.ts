@@ -17,6 +17,11 @@ export interface CreatorGhostChallenge {
   readonly splits?: readonly number[]
 }
 
+/** A half-millisecond difference is the existing results tie tolerance. */
+export function beatsGhost(time: number, target: number): boolean {
+  return Number.isFinite(time) && Number.isFinite(target) && time > 0 && target - time >= 0.0005
+}
+
 export const MAX_CREATOR_GHOST_FRAMES = 3_000
 export const MAX_CREATOR_GHOST_SPLITS = 1_200
 export const MAX_CREATOR_GHOST_SECONDS = 86_400

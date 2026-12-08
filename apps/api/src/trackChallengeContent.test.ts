@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { prepareTrackChallenge } from './trackChallengeContent.js'
+import { assertWinningChallengeReply, prepareTrackChallenge } from './trackChallengeContent.js'
 import { decodeTrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
 import { decodeContent } from './compressedContent.js'
 import type { validatePublication } from './publicationValidation.js'
@@ -36,4 +36,30 @@ it('rejects malformed inbox metadata and strips arbitrary commands and links', (
     { targetTime: Infinity }, { targetTime: 0 }, { trackName: ' '.repeat(10) }]) {
     expect(decodeTrackChallengeEvent({ ...valid, ...fields })).toBeNull()
   }
+})
+
+function replay(time: number, laps = 4) {
+  return { car: 'green', laps, time, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: time, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+  ] }
+}
+it('requires a winning reply to the same signed course and lap count, including chained replies', () => {
+  const root = JSON.stringify({ track: { creatorChallenge: replay(42) } })
+  const reply = (time: number, laps = 4, original = root) => JSON.stringify({
+    format: 'trackforge-track-reply', original, creatorChallenge: replay(time, laps),
+  })
+  expect(() => assertWinningChallengeReply(root, reply(41), 42)).not.toThrow()
+  expect(() => assertWinningChallengeReply(reply(41), reply(40), 41)).not.toThrow()
+  for (const invalid of [reply(42), reply(43), reply(41, 3), reply(41, 4, 'other'), 'invalid']) {
+    expect(() => assertWinningChallengeReply(root, invalid, 42)).toThrow()
+  }
+})
+it('only accepts preset reaction IDs', () => {
+  const event = { kind: 'track-challenge', sender: 'Julien', senderKey: 'a'.repeat(64),
+    trackName: 'Rally', revision: 'b'.repeat(64), targetTime: 42 }
+  for (const reaction of ['kiss', 'smile', 'cry', 'angry', 'skull', 'peace']) {
+    expect(decodeTrackChallengeEvent({ ...event, reaction })).toEqual({ ...event, reaction })
+  }
+  expect(decodeTrackChallengeEvent({ ...event, reaction: 'custom text' })).toBeNull()
 })

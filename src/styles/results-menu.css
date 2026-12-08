@@ -412,3 +412,15 @@
 
 .cup-final-stats .cup-local-points { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
 .cup-final-stats .cup-local-points strong { font-size: 1rem; }
+
+/* One compact shared glass group; no nested optical implementation. */
+.ghost-reaction-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  gap: .35rem;
+  padding: .35rem;
+}
+.ghost-reaction-picker .button { min-height: 44px; min-width: 0; padding: .25rem; font-size: 1.25rem; }
+.ghost-reaction-picker:has([aria-pressed="true"]) [aria-pressed="false"] { opacity: .65; }
+.ghost-reaction-picker [aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
+@media (min-width: 380px) { .ghost-reaction-picker { grid-template-columns: repeat(6, minmax(44px, 1fr)); } }

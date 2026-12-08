@@ -267,6 +267,10 @@ describe('Ghost Race setup', () => {
     modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="share-challenge-result"]')?.click()
     expect(retry).toHaveBeenCalledOnce()
     expect(shareChallengeResult).toHaveBeenCalledOnce()
+    for (const playerTime of [62, 62.01, 61.9998]) {
+      expect(createResultsModal({ ...result, playerTime }, actions)
+        .querySelector('[data-action="share-challenge-result"]')).toBeNull()
+    }
     expect(createResultsModal({ ...result, outcome: 'water', playerTime: null }, actions)
       .querySelector('[data-action="share-challenge-result"]')).toBeNull()
   })
@@ -375,4 +379,25 @@ describe('Ghost Race setup', () => {
     modal.remove()
   })
 
+})
+
+it('offers optional reactions only on a winning direct reply and sends the selected reaction once', async () => {
+  const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+    playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [], ghostTime: 62 }
+  const action: import('@/ui/components/ghostChallengeReply').GhostReplyAction = {
+    reaction: undefined, status: 'ready',
+    async send() { this.status = 'sent' },
+  }
+  const send = vi.spyOn(action, 'send')
+  const actions = { retry() {}, edit() {}, home() {}, replyChallengeResult: action }
+  const modal = createResultsModal(result, actions)
+  expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(6)
+  modal.querySelector<HTMLButtonElement>('[data-reaction="skull"]')?.click()
+  expect(action.reaction).toBe('skull')
+  const reply = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')
+  reply?.click()
+  await vi.waitFor(() => expect(reply?.textContent).toBe('SENT'))
+  expect(reply?.disabled).toBe(true)
+  expect(send).toHaveBeenCalledOnce()
+  expect(createResultsModal({ ...result, playerTime: 62 }, actions).querySelector('[data-reaction]')).toBeNull()
 })

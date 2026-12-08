@@ -196,6 +196,7 @@ export interface CloudProgressPort {
   requestFriend?(name: string, signal?: AbortSignal): Promise<void>
   creatorFriend?(trackId: string, request?: boolean, signal?: AbortSignal): Promise<Friend | null>
   actOnFriend?(id: string, action: FriendAction, signal?: AbortSignal): Promise<void>
+  replyTrackChallenge?(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void>
   sendTrackChallenge?(recipient: string, content: string, policyVersion: string, signal?: AbortSignal): Promise<void>
   downloadTrackChallenge?(id: string, revision: string, signal?: AbortSignal): Promise<string>
   blockChallengeSender?(id: string, signal?: AbortSignal): Promise<void>

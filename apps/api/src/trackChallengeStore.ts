@@ -1,6 +1,6 @@
 import type { ItemDefinition } from '@azure/cosmos'
 import { INBOX_RETENTION_MS, inboxId } from '../../../src/domain/progression/inbox.js'
-import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
+import { decodeTrackChallengeEvent, type TrackChallengeEvent, type RaceReaction } from '../../../src/domain/progression/trackChallenge.js'
 import type { CommunityReportReason } from '../../../src/domain/community/publicContentPolicy.js'
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -12,7 +12,7 @@ import { registeredPlayerName } from './playerNames.js'
 import { challengeFriend, requireAcceptedFriend } from './friendService.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
 import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
-import { prepareTrackChallenge } from './trackChallengeContent.js'
+import { assertWinningChallengeReply, prepareTrackChallenge } from './trackChallengeContent.js'
 
 const DAY = 86_400_000
 const DAILY_LIMIT = 5
@@ -92,9 +92,22 @@ async function checkDelivery(config: ApiConfig, sender: string, recipient: strin
 }
 
 export async function sendTrackChallenge(config: ApiConfig, sender: string, recipientName: unknown, content: string, now: number): Promise<void> {
-  const [recipient, senderName] = await Promise.all([
-    challengeFriend(config, sender, recipientName, now), registeredPlayerName(config, sender),
-  ])
+  const recipient = await challengeFriend(config, sender, recipientName, now)
+  await deliverTrackChallenge(config, sender, recipient, content, now)
+}
+
+export async function replyTrackChallenge(config: ApiConfig, sender: string, id: string, content: string, now: number, reaction?: RaceReaction): Promise<void> {
+  const original = await ownedChallenge(config, sender, id, now)
+  await checkDelivery(config, sender, original.owner)
+  await requireAcceptedFriend(config, sender, original.owner, now)
+  const source = decodeContent(original.payload, MAX_TRACK_BYTES)
+  if (digest(source) !== original.event.revision) throw new Error('Track challenge content is corrupted.')
+  assertWinningChallengeReply(source, content, original.event.targetTime)
+  await deliverTrackChallenge(config, sender, original.owner, content, now, reaction)
+}
+
+async function deliverTrackChallenge(config: ApiConfig, sender: string, recipient: string | undefined | null, content: string, now: number, reaction?: RaceReaction): Promise<void> {
+  const senderName = await registeredPlayerName(config, sender)
   if (!senderName) throw new HttpError(409, 'Choose your registered player name first.')
   if (!recipient || recipient === sender) throw new HttpError(404, 'Player unavailable for challenges.')
   await checkDelivery(config, sender, recipient)
@@ -108,7 +121,7 @@ export async function sendTrackChallenge(config: ApiConfig, sender: string, reci
   const expiresAt = createdAt + INBOX_RETENTION_MS
   const record: Challenge = { id: storageId(messageId(sourceId, createdAt)), userId: recipient,
     kind: 'track-challenge', owner: sender, sourceId, createdAt, expiresAt,
-    ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared }
+    ttl: Math.max(1, Math.ceil((expiresAt - now) / 1000)), ...prepared, event: { ...prepared.event, ...(reaction === undefined ? {} : { reaction }) } }
   ensureDocumentFits(record)
   await checkDelivery(config, sender, recipient)
   await requireAcceptedFriend(config, sender, recipient, now)

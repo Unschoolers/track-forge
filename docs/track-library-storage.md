@@ -43,3 +43,7 @@ untrusted imported files are not treated as marketplace assignments; the
 marketplace supplies the code separately after validating the download.
 
 New tracks start as unsaved editor drafts. The first deliberate Save (including Save during exit confirmation) requests a unique name and up to three optional tags, then commits both metadata and geometry in one library write. Cancel preserves the draft; Discard creates no library row. Later saves do not prompt for metadata. Rename and tag editing remain separate actions.
+
+## Inbox challenge provenance
+
+Imported signed ghost challenges can carry optional private routing metadata (original inbox message ID and receiving account). This is persisted atomically with the track and restored by the track codec and private account backup. Reuse only copies with the same signed bytes and same message/account identity. Read-only tracks without this metadata remain valid; no destructive migration is necessary. Editable copies, shared exports and Nearby geometry exclude it; external track imports cannot supply trusted inbox provenance. Reverting the feature ignores the optional field.

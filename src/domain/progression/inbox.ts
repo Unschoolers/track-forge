@@ -1,3 +1,4 @@
+import { inboxId } from './inboxChallengeOrigin.js'
 import { isCarId, type CarId } from '../carId.js'
 import { isWeeklyCupId } from '../race/cupLeaderboard.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from './trackChallenge.js'
@@ -41,9 +42,7 @@ export function inboxAction(event: InboxEvent): InboxAction | undefined {
   }
 }
 
-export function inboxId(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{13}:[a-f0-9]{64}$/.test(value)
-}
+export { inboxId } from './inboxChallengeOrigin.js'
 
 function timestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 9_999_999_999_999

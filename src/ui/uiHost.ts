@@ -585,7 +585,7 @@ export class DomUiHost implements UiHost {
       ...(cloud.claimInboxGift ? { claim: cloud.claimInboxGift.bind(cloud) } : {}),
       ...(cloud.downloadTrackChallenge && this.controller.importInboxChallenge ? { openChallenge: async (id, revision, signal) => {
         const content = await cloud.downloadTrackChallenge!(id, revision, signal)
-        if (current() && !signal.aborted) await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted)
+        if (current() && !signal.aborted) await this.controller.importInboxChallenge!(content, owner, epoch, () => current() && !signal.aborted, id)
       } } : {}),
       ...(cloud.blockChallengeSender ? { blockChallenge: cloud.blockChallengeSender.bind(cloud) } : {}),
       ...(cloud.reportChallengeSender ? { reportChallenge: cloud.reportChallengeSender.bind(cloud) } : {}),

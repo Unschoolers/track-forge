@@ -4,6 +4,10 @@ import { asTrackId } from '@/domain/model'
 import { shareTrack, serializeSharedTrack, serializeTrack } from '@/infrastructure/export/trackExport'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import type { Track, TrackId } from '@/domain/model'
+import { decodeTrack } from '@/domain/track/trackCodec'
+import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import type { RaceResult } from '@/application/race/raceSession'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 
 vi.mock('@/infrastructure/storage/trackSigningKeyStore', async () => {
@@ -84,4 +88,50 @@ it('preserves the signed payload across exports and re-exports a legacy themed i
   const roundTrip = JSON.parse(await serializeSharedTrack(imported.track))
   expect(roundTrip.signature.publicKey).toEqual(first.signature.publicKey)
   expect(roundTrip.track).toMatchObject({ name: 'Dune Loop', environmentId: 'desert', scenery })
+})
+
+it('does not expose the private inbox route in portable track exports or accept it from an external file', async () => {
+  const inboxChallengeOrigin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'private-account' }
+  const source = { ...track, inboxChallengeOrigin }
+  const ghost = { car: 'blue' as const, laps: 1 as const, time: 1, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 1, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+  ] }
+  expect(serializeTrack(source).content).not.toContain('private-account')
+  expect(await serializeSharedTrack(source, ghost)).not.toContain('private-account')
+  const envelope = JSON.parse(serializeTrack(source).content)
+  envelope.track.inboxChallengeOrigin = inboxChallengeOrigin
+  envelope.track.origin = 'imported'
+  const imported = await parseSharedTrackImport(JSON.stringify(envelope))
+  expect(imported.ok).toBe(true)
+  if (imported.ok) expect(imported.track.inboxChallengeOrigin).toBeUndefined()
+})
+
+it('sends directly from a restored track only for the receiving account', async () => {
+  const ghost = (time: number) => ({ car: 'blue' as const, laps: 1 as const, time, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: time, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+  ] })
+  const origin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'account-a' }
+  const signedSource = await serializeSharedTrack(track, ghost(5))
+  const restored = decodeTrack(JSON.parse(JSON.stringify({ ...track, origin: 'imported',
+    signedSource, creatorChallenge: ghost(5), inboxChallengeOrigin: origin })), 600)
+  if (!restored) throw new Error('Failed to restore signed ghost')
+  const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+    playerPlace: 1, playerTime: 4, newRecord: false, standings: [], highScores: [], ghostTime: 5 }
+  let owner = 'account-b'
+  let epoch = 1
+  const send = vi.fn(async () => {})
+  const cloud = { snapshot: () => ({ userId: owner }), accountEpoch: () => epoch, replyTrackChallenge: send } as unknown as CloudProgressPort
+  const presenter = new InboxGhostReply()
+  expect(presenter.action(restored, ghost(4), result, cloud)).toBeUndefined()
+  owner = origin.owner
+  epoch++
+  const reply = presenter.action(restored, ghost(4), result, cloud)
+  if (!reply) throw new Error('Missing restored reply')
+  reply.reaction = 'skull'
+  await reply.send()
+  await reply.send()
+  expect(reply.status).toBe('sent')
+  expect(send).toHaveBeenCalledExactlyOnceWith(origin.id, expect.any(String), 'skull')
 })

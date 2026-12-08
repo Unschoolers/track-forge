@@ -1,10 +1,20 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { COMMUNITY_POLICY_VERSION, COMMUNITY_REPORT_REASONS } from '../../../src/domain/community/publicContentPolicy.js'
+import { isRaceReaction } from '../../../src/domain/progression/trackChallenge.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
-import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, sendTrackChallenge } from './trackChallengeStore.js'
+import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, replyTrackChallenge, sendTrackChallenge } from './trackChallengeStore.js'
+
+function decodeReply(body: Awaited<ReturnType<typeof readBody>>, id: string) {
+  const keys = Object.keys(body).length
+  if ((keys !== 3 && keys !== 4) || typeof body.content !== 'string' || !body.content ||
+      body.policyVersion !== COMMUNITY_POLICY_VERSION ||
+      (keys === 4 && !isRaceReaction(body.reaction)))
+    throw new HttpError(400, 'Invalid challenge reply.')
+  return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined }
+}
 
 /** Validate the complete command before any write; each accepted action has one payload shape. */
 function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: string | undefined) {
@@ -15,6 +25,7 @@ function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: 
       throw new HttpError(400, 'Invalid track challenge or community policy.')
     return { type: 'send' as const, recipient: body.recipient, content: body.content }
   }
+  if (body.action === 'reply') return decodeReply(body, id)
   if (body.action === 'block' && keys === 1) return { type: 'block' as const, id }
   if (body.action === 'report' && keys === 2) {
     const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === body.reason)?.[0]
@@ -38,11 +49,14 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
     if (request.method === 'GET' && id)
       return response(200, { content: await downloadTrackChallenge(config, owner, id, now) }, origin)
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
-    const body = await readBody(request, id ? 1024 : MAX_TRACK_BYTES + 4096)
+    const body = await readBody(request, MAX_TRACK_BYTES + 4096)
     const command = decodeChallengeCommand(body, id)
     switch (command.type) {
       case 'send':
         await sendTrackChallenge(config, owner, command.recipient, command.content, now)
+        break
+      case 'reply':
+        await replyTrackChallenge(config, owner, command.id, command.content, now, command.reaction)
         break
       case 'block':
         await blockChallengeSender(config, owner, command.id, now)

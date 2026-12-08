@@ -15,6 +15,7 @@ import {
   type Tree,
 } from '@/domain/model'
 import { normalizeTerrain } from '@/domain/terrain/terrainField'
+import { decodeInboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
 import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { isTrackShortCode, normalizeTrackTags } from '@/domain/track/trackDiscovery'
 
@@ -177,6 +178,18 @@ interface DecodedTrackContent {
   readonly creatorChallenge: Track['creatorChallenge']
 }
 
+function importedProvenance(item: Record<string, unknown>, hasGhost: boolean): Pick<Track, 'signedSource' | 'signedChallengeSource' | 'inboxChallengeOrigin'> {
+  if (item.origin !== 'imported') return {}
+  const inboxChallengeOrigin = decodeInboxChallengeOrigin(item, hasGhost)
+  return {
+    ...(typeof item.signedSource === 'string' && item.signedSource.length <= MAX_TRACK_EXPORT_CHARS
+      ? { signedSource: item.signedSource } : {}),
+    ...(typeof item.signedChallengeSource === 'string' && item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS
+      ? { signedChallengeSource: item.signedChallengeSource } : {}),
+    ...(inboxChallengeOrigin ? { inboxChallengeOrigin } : {}),
+  }
+}
+
 function buildTrack(
   item: Record<string, unknown>,
   id: string,
@@ -190,10 +203,7 @@ function buildTrack(
     ...(shortCode ? { shortCode } : {}),
     ...(creator ? { creator } : {}),
     ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
-    ...(item.origin === 'imported' && typeof item.signedSource === 'string' &&
-      item.signedSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedSource: item.signedSource } : {}),
-    ...(item.origin === 'imported' && typeof item.signedChallengeSource === 'string' &&
-      item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedChallengeSource: item.signedChallengeSource } : {}),
+    ...importedProvenance(item, creatorChallenge !== undefined),
     version: 8,
     points,
     routeKind: normalizeRouteKind(item.routeKind),

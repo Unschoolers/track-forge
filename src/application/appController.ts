@@ -296,8 +296,8 @@ export class AppController {
     return this.transactions.importMarketplaceTrack(content, owner, epoch, isCurrent, shortCode, intent, publication)
   }
 
-  importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
-    return this.transactions.importInboxChallenge(content, owner, epoch, isCurrent)
+  importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, messageId: string): Promise<void> {
+    return this.transactions.importInboxChallenge(content, owner, epoch, isCurrent, messageId)
   }
 
   persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {

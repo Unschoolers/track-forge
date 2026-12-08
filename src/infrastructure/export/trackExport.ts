@@ -32,6 +32,7 @@ export function serializeTrack(track: Track): { filename: string; content: strin
   const legacyTrack = { ...track }
   delete legacyTrack.signedSource
   delete legacyTrack.signedChallengeSource
+  delete legacyTrack.inboxChallengeOrigin
   delete legacyTrack.creatorChallenge
   const content = JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(legacyTrack),
     track: legacyTrack })
@@ -73,6 +74,7 @@ export async function serializeSharedTrack(track: Track, creatorChallenge?: Crea
   const authoredTrack = { ...track }
   delete authoredTrack.signedSource
   delete authoredTrack.signedChallengeSource
+  delete authoredTrack.inboxChallengeOrigin
   if (challenge) authoredTrack.creatorChallenge = challenge
   const content = await serializeSignedTrack(authoredTrack, getTrackSigningKeys, challenge ? undefined : track.signedSource)
   if (content.length > MAX_TRACK_EXPORT_CHARS) throw new Error('Track export is too large to import safely.')
