@@ -12,7 +12,7 @@ import { CAR_IDS, normalizeRouteKind, type CarId, type CreatorGhostChallenge, ty
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceProgress } from '@/domain/race/ranking'
 import { decodeProgress, Packet, RemoteGhost } from './raceWire'
-import { CLOCK_PROBE_COUNT, NearbyClock, type ClockEstimate } from './nearbyClock'
+import { NearbyRaceClock } from './nearbyRaceClock'
 import { NearbyRanking, rankNearby } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
 import { awardNearbyCupRound, nearbyCupStandings } from './nearbyCupScoring'
@@ -67,9 +67,6 @@ type Purpose = 'race' | 'share'
 // Network operations have a finite deadline; human car selection does not.
 export const LOBBY_DELIVERY_TIMEOUT_MS = 10_000
 const LOBBY_ACK_TIMEOUT_MS = 30_000
-const CLOCK_AUDIT_INTERVAL_MS = 15_000
-const CLOCK_AUDIT_TIMEOUT_MS = 5000
-const CLOCK_STAGING_PROBE_TIMEOUT_MS = 1000
 
 class LobbyDeliveryTimeoutError extends Error {
   constructor() { super('Lobby delivery timed out.') }
@@ -141,18 +138,9 @@ export class NearbyRace {
   private readonly racers = new Map<number, PoseRacer>()
   private receiver: TrackReceiver | null = null
   private prepared: Pick<Course, 'laps' | 'lighting'> | null = null
-  private readonly clock = new NearbyClock()
-  private clockProbeTimer: ReturnType<typeof setTimeout> | undefined
-  private readonly clockAudit = new NearbyClock(CLOCK_PROBE_COUNT)
-  private clockAuditNextAt = Infinity
-  private clockAuditDeadline: number | null = null
-  private clockAuditResult: (ClockEstimate & { atMs: number; offsetDriftMs: number }) | null = null
-  private clockAuditFailures = 0
+  private readonly raceClock: NearbyRaceClock
   private readonly ranking = new NearbyRanking()
   private localProgress: number | null = null
-  private sharedStartAt: number | null = null
-  private lastSimulationElapsed: number | null = null
-  private finalClockElapsed: number | null = null
   private slot = 0
   private readonly poseSync: NearbyPoseSync
   private readonly progressSync: NearbyProgressSync
@@ -178,6 +166,16 @@ export class NearbyRace {
     this.poseSync = new NearbyPoseSync((ids, bytes) => transport.send(ids, bytes), this.now,
       (slot, sequence, accepted, at) => this.diagnostic.recordPose(slot, sequence, accepted, at))
     this.progressSync = new NearbyProgressSync((ids, bytes) => transport.send(ids, bytes), this.now)
+    this.raceClock = new NearbyRaceClock({
+      hostId: () => this.hostId,
+      phase: () => this.phase,
+      round: () => this.round,
+      localSceneReady: () => this.localSceneReady,
+      now: this.now,
+      record: (event, details) => this.record(event, details),
+      sendControl: (ids, message) => this.sendControl(ids, message),
+      fail: (message, source) => this.fail(message, source),
+    })
     this.resultDelivery = new NearbyResultDelivery({
       generation: () => this.generation,
       round: () => this.round,
@@ -232,14 +230,7 @@ export class NearbyRace {
   }
 
   private diagnosticSynchronization() {
-    const clockElapsed = this.synchronizedElapsed()
-    return { clock: this.clock.estimate, localGoAtMs: this.sharedStartAt, hostGoAtMs: this.sharedStartAt === null ? null :
-        this.sharedStartAt + (this.clock.estimate?.offsetMs ?? 0),
-      clockAudit: this.clockAuditResult, clockAuditFailures: this.clockAuditFailures,
-      ranking: this.ranking.diagnostics(), simulationElapsedSeconds: this.lastSimulationElapsed,
-      clockElapsedSeconds: clockElapsed,
-      simulationDriftMs: this.lastSimulationElapsed === null || clockElapsed === null ? null :
-        (clockElapsed - this.lastSimulationElapsed) * 1000 }
+    return { ...this.raceClock.diagnostics(), ranking: this.ranking.diagnostics() }
   }
 
   private archiveRace(): void {
@@ -532,12 +523,9 @@ export class NearbyRace {
     this.racers.clear()
     this.lineup = null
     this.localSceneReady = false
-    this.resetRoundClock()
+    this.raceClock.reset()
     this.ranking.reset()
     this.localProgress = null
-    this.sharedStartAt = null
-    this.lastSimulationElapsed = null
-    this.finalClockElapsed = null
     this.receiver = null
     this.prepared = null
     this.poseSync.reset()
@@ -603,12 +591,12 @@ export class NearbyRace {
 
   update(vehicle: RaceVehicle, state?: RaceState): void {
     if (this.phase !== 'racing') return
-    this.advanceClockAudit()
+    this.raceClock.advanceClockAudit()
     if (state) this.diagnostic.captureTraceFrame(vehicle, state)
     const recipients = this.endpoints()
     this.poseSync.update(vehicle, this.slot, this.hostId, recipients, this.racers)
     if (state) {
-      this.lastSimulationElapsed = state.elapsed
+      this.raceClock.recordSimulationElapsed(state.elapsed)
       this.localProgress = raceProgress(vehicle, state.path.points.length, state.startPathIndex,
         state.reversed, normalizeRouteKind(state.routeKind))
       this.progressSync.update(this.slot, this.localProgress, recipients)
@@ -619,8 +607,7 @@ export class NearbyRace {
   /** The finishing sample remains available after the room stops sending poses. */
   captureFinalFrame(vehicle: RaceVehicle, state: RaceState): void {
     if (this.phase === 'racing') {
-      this.lastSimulationElapsed = state.elapsed
-      this.finalClockElapsed = this.synchronizedElapsed()
+      this.raceClock.captureFinal(state.elapsed)
       this.diagnostic.captureTraceFrame(vehicle, state, true)
     }
   }
@@ -644,81 +631,8 @@ export class NearbyRace {
     () => this.record('ranking_delivery_failed'))
   }
 
-  private probeClock(): void {
-    if (!this.hostId || this.phase !== 'staging') return
-    const estimate = this.clock.estimate
-    if (estimate) {
-      this.record('clock_synchronized', estimate)
-      this.sendControl([this.hostId], { type: 'armed', round: this.round })
-      return
-    }
-    const request = this.clock.request(this.now())
-    if (!request) {
-      this.fail('Could not synchronize the multiplayer clock. Rejoin the room and try again.', 'clock')
-      return
-    }
-    const { probe } = request
-    this.clockProbeTimer = setTimeout(() => {
-      if (!this.clock.expire(probe)) return
-      this.record('clock_probe_timeout', { probe })
-      this.probeClock()
-    }, CLOCK_STAGING_PROBE_TIMEOUT_MS)
-    this.sendControl([this.hostId], { type: 'clock-probe', round: this.round, probe })
-  }
-
-  private resetStagingClock(): void {
-    clearTimeout(this.clockProbeTimer)
-    this.clock.reset()
-  }
-
-  private resetRoundClock(): void {
-    this.resetStagingClock()
-    this.clockAudit.reset()
-    this.clockAuditNextAt = Infinity
-    this.clockAuditDeadline = null
-    this.clockAuditResult = null
-    this.clockAuditFailures = 0
-  }
-
-  /** Low-rate diagnostic probes never move GO or change local physics speed. */
-  private advanceClockAudit(): void {
-    if (!this.hostId || !this.clock.estimate) return
-    const now = this.now()
-    if (this.clockAuditDeadline !== null) {
-      if (now < this.clockAuditDeadline) return
-      this.clockAuditFailures++
-      this.record('clock_audit_timeout')
-      this.clockAuditDeadline = null
-      this.clockAuditNextAt = now + CLOCK_AUDIT_INTERVAL_MS
-      return
-    }
-    if (now < this.clockAuditNextAt) return
-    this.clockAudit.restart()
-    this.clockAuditDeadline = now + CLOCK_AUDIT_TIMEOUT_MS
-    this.sendAuditProbe()
-  }
-
-  private sendAuditProbe(): void {
-    if (!this.hostId || this.clockAuditDeadline === null) return
-    const now = this.now()
-    const estimate = this.clockAudit.estimate
-    const baseline = this.clock.estimate
-    if (estimate && baseline) {
-      this.clockAuditResult = { ...estimate, atMs: now, offsetDriftMs: estimate.offsetMs - baseline.offsetMs }
-      this.clockAuditDeadline = null
-      this.clockAuditNextAt = now + CLOCK_AUDIT_INTERVAL_MS
-      this.record('clock_audit', this.clockAuditResult)
-      return
-    }
-    const request = this.clockAudit.request(now)
-    if (request) this.sendControl([this.hostId], { type: 'clock-probe', round: this.round, probe: request.probe })
-  }
-
   /** Real elapsed race time; independent of capped physics catch-up. */
-  synchronizedElapsed(): number | null {
-    if (this.finalClockElapsed !== null) return this.finalClockElapsed
-    return this.sharedStartAt === null ? null : Math.max(0, (this.now() - this.sharedStartAt) / 1000)
-  }
+  synchronizedElapsed(): number | null { return this.raceClock.synchronizedElapsed() }
 
   recovered(): void { this.poseSync.recovered() }
 
@@ -756,7 +670,7 @@ export class NearbyRace {
     this.localSceneReady = true
     this.record('scene_ready')
     if (this.role === 'guest' && this.hostId) {
-      this.probeClock()
+      this.raceClock.probeClock()
     } else if (this.role === 'host') {
       this.scheduleHostCountdown()
     }
@@ -977,8 +891,8 @@ export class NearbyRace {
     if (this.receiveReady(id, message, guestSlot, incomingRound)) return
     if (this.receiveRoster(message, fromHost, incomingRound)) return
     if (this.receiveLineup(message, fromHost, incomingRound)) return
-    if (this.receiveClockProbe(id, message, guestSlot, incomingRound)) return
-    if (this.receiveClockReply(message, fromHost, incomingRound)) return
+    if (this.raceClock.receiveClockProbe(id, message, guestSlot, incomingRound)) return
+    if (this.raceClock.receiveClockReply(message, fromHost, incomingRound)) return
     if (this.receiveRanking(message, fromHost, incomingRound)) return
     if (this.receiveArmed(id, message, guestSlot, incomingRound)) return
     if (this.receiveStart(message, fromHost, incomingRound)) return
@@ -1048,28 +962,6 @@ export class NearbyRace {
     return true
   }
 
-  private receiveClockProbe(id: string, message: Control, guestSlot: number | undefined, incomingRound: number): boolean {
-    if (guestSlot === undefined || message.type !== 'clock-probe' || incomingRound !== this.round ||
-        !(this.phase === 'staging' && message.probe < CLOCK_PROBE_COUNT ||
-          this.phase === 'racing' && message.probe >= CLOCK_PROBE_COUNT)) return false
-      const receivedAt = this.now()
-      this.sendControl([id], { type: 'clock-reply', round: this.round, probe: message.probe,
-        receivedAt, sentAt: this.now() })
-    return true
-  }
-
-  private receiveClockReply(message: Control, fromHost: boolean, incomingRound: number): boolean {
-    if (!fromHost || message.type !== 'clock-reply' || incomingRound !== this.round) return false
-    if (this.phase === 'staging' && this.localSceneReady) {
-      if (this.clock.receive(message.probe, message.receivedAt, message.sentAt, this.now())) {
-        clearTimeout(this.clockProbeTimer)
-        this.probeClock()
-      }
-    } else if (this.phase === 'racing' && this.clockAuditDeadline !== null && this.now() <= this.clockAuditDeadline) {
-      if (this.clockAudit.receive(message.probe, message.receivedAt, message.sentAt, this.now())) this.sendAuditProbe()
-    }
-    return true
-  }
 
   private receiveRanking(message: Control, fromHost: boolean, incomingRound: number): boolean {
     if (!fromHost || this.phase !== 'racing' || message.type !== 'ranking' || incomingRound !== this.round) return false
@@ -1089,7 +981,7 @@ export class NearbyRace {
   private receiveStart(message: Control, fromHost: boolean, incomingRound: number): boolean {
     if (!fromHost || this.phase !== 'staging' || message.type !== 'start' || incomingRound !== this.round ||
         !this.course || !message.cars[0] || message.cars[this.slot] !== this.localCar || !this.localSceneReady) return false
-      const estimate = this.clock.estimate
+      const estimate = this.raceClock.estimate
       if (!estimate) {
         this.fail('Multiplayer clock synchronization incomplete.', 'clock')
         return true
@@ -1192,8 +1084,7 @@ export class NearbyRace {
       return
     }
     this.clearTimeout()
-    this.sharedStartAt = startsAt
-    this.clockAuditNextAt = startsAt + CLOCK_AUDIT_INTERVAL_MS
+    this.raceClock.begin(startsAt)
     this.poseSync.setStartAt(startsAt)
     this.setPhase('racing')
     this.record('countdown_scheduled', { remainingMs: Math.round(startsAt - this.now()) })
