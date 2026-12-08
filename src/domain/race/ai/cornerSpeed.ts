@@ -18,6 +18,7 @@ const BRAKE_LOOKAHEAD = [0, 6, 12, 20, 30, 42, 58, 78, 100]
 // Six-unit spacing matches resampled road arc-length. A sparse long scan can
 // skip a sharp icy apex entirely, falsely permitting full-speed approach.
 const LOW_GRIP_BRAKE_LOOKAHEAD = Array.from({ length: 18 }, (_, i) => 106 + i * 6)
+const ENTRY_BRAKE_LOOKAHEAD = [...BRAKE_LOOKAHEAD, ...LOW_GRIP_BRAKE_LOOKAHEAD]
 const BRAKE_TRACTION = VEHICLE_DYNAMICS_TUNING.forces.gravityAcceleration *
   VEHICLE_DYNAMICS_TUNING.forces.brakeGripUsage
 const PAVEMENT_PREVIEW = [0, 6, 12, 20, 30, 39, 48, 58]
@@ -184,6 +185,26 @@ function entryPaceFactors(
   return { corneringPace, icePace }
 }
 
+function targetApexSpeed(bend: number, grip: number, surfaceMax: number, straightSpeed: number,
+  steeringResponse: number, cornerSafety: number, useSharpBendSafety: boolean, fastCorners: boolean): number {
+  const cornerBaseline = fastCorners ? 270 : 225
+  const sharpBendSafety = clamp(SHARP_BEND_SAFETY_BASE + bend * SHARP_BEND_SAFETY_GAIN, 0, SHARP_BEND_SAFETY_MAX)
+  const effectiveSafety = useSharpBendSafety ? Math.max(cornerSafety, sharpBendSafety) : cornerSafety
+  const nimbleGrip = Math.max(0, steeringResponse - 1) * clamp((grip - 0.75) / 0.2, 0, 1)
+  const apexMinimum = 70 + Math.min(14, nimbleGrip * 35)
+  return bend < 0.001 ? surfaceMax : Math.min(surfaceMax, clamp(
+    (cornerBaseline - bend * (fastCorners ? 600 : 350) * effectiveSafety) * Math.sqrt(grip) +
+      Math.max(0, straightSpeed - cornerBaseline) * Math.exp(-bend * (fastCorners ? 1.5 : 20)),
+    apexMinimum, straightSpeed,
+  ))
+}
+
+function forwardArcDistance(path: RoadPath, start: number, end: number, direction: number): number {
+  let distance = direction * (end - start)
+  if (path.closed && distance < 0) distance += path.totalLength
+  return Math.max(0, distance)
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -208,7 +229,6 @@ export function safeEntrySpeedAhead(
   const at = path.points[((nearestIndex % count) + count) % count]
   if (!at) return 225
   const direction = reversed ? -1 : 1
-  const cornerBaseline = fastCorners ? 270 : 225
   const straightSpeed = car.max * pace
   // Higher tire grip does not make a heavy, slow-yaw chassis turn instantly.
   // Apply the correction only near bends; straight-line pace is untouched.
@@ -222,8 +242,9 @@ export function safeEntrySpeedAhead(
   // no bonus on ice and does not change car physics or surface speed limits.
   const turningPace = useAutomaticCornerPlanning ? clamp(steeringResponse, 0.84, 1) : 1
   const iceApexReserve = 1 - clamp(iceApexPaceScale, 0, 1)
+  const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId]
   let allowed = straightSpeed
-  for (const step of [...BRAKE_LOOKAHEAD, ...LOW_GRIP_BRAKE_LOOKAHEAD]) {
+  for (const step of ENTRY_BRAKE_LOOKAHEAD) {
     const raw = nearestIndex + direction * step
     if (!path.closed && (raw < 0 || raw >= count)) break
     const index = ((raw % count) + count) % count
@@ -231,31 +252,12 @@ export function safeEntrySpeedAhead(
     if (!point) continue
     const bend = Math.abs(turnAmountAt(path, index, 6))
     const surface = SURFACE_SPECS[point.surface]
-    const terrain: TerrainPhysicsModifier = (playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId])[point.surface]
+    const terrain: TerrainPhysicsModifier = terrainSpecs[point.surface]
     if (step > 100 && surface.grip * terrain.grip >= 0.82) continue
     const grip = car.grip * surface.grip * terrain.grip * (terrain.highSpeedGrip ?? 1)
     const surfaceMax = straightSpeed * surface.max * terrain.max
-    // Allow the chassis more time to rotate through tight bends, especially
-    // when traffic places it away from the center of the racing line.
-    const sharpBendSafety = clamp(
-      SHARP_BEND_SAFETY_BASE + bend * SHARP_BEND_SAFETY_GAIN, 0, SHARP_BEND_SAFETY_MAX,
-    )
-    const effectiveSafety = useSharpBendSafety ? Math.max(cornerSafety, sharpBendSafety) : cornerSafety
-    // Green's very quick-yaw, high-grip chassis can safely retain a little
-    // more speed at the tightest dirt/pavement apexes. Keep the historical
-    // minimum on ice and for less responsive cars; this is a target speed,
-    // never a physics or traction exemption.
-    const nimbleGrip = Math.max(0, steeringResponse - 1) *
-      clamp((grip - 0.75) / 0.2, 0, 1)
-    const apexMinimum = 70 + Math.min(14, nimbleGrip * 35)
-    const apexSpeed = bend < 0.001 ? surfaceMax : Math.min(surfaceMax, clamp(
-      (cornerBaseline - bend * (fastCorners ? 600 : 350) * effectiveSafety) * Math.sqrt(grip) +
-        Math.max(0, straightSpeed - cornerBaseline) * Math.exp(-bend * (fastCorners ? 1.5 : 20)),
-      apexMinimum, straightSpeed,
-    ))
-    let distance = direction * (point.distance - at.distance)
-    if (path.closed && distance < 0) distance += path.totalLength
-    distance = Math.max(0, distance)
+    const apexSpeed = targetApexSpeed(bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners)
+    const distance = forwardArcDistance(path, at.distance, point.distance, direction)
     const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, bend, point.surface, carId, useAutomaticCornerPlanning, playerPhysics)
     const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
       VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
