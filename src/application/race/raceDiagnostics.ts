@@ -137,6 +137,8 @@ export class RaceDiagnosticsRecording {
 
   /** Snapshot the recording without ending it; null denotes an unfinished race. */
   report(track: Track, setup: RaceSetup, result: RaceResult | null): RaceDiagnosticsReport {
+    const publicTrack = { ...track }
+    delete publicTrack.inboxChallengeOrigin
     return {
       format: 'trackforge-race-replay',
       formatVersion: 1,
@@ -144,7 +146,7 @@ export class RaceDiagnosticsRecording {
       sampleTicks: this.sampleTicks,
       playerInputSampleTicks: this.playerInputSampleTicks,
       playerControls: [...this.playerControls],
-      track,
+      track: publicTrack,
       setup: { ...setup, handling: 'arcade' },
       result: result ? {
         ...result,
