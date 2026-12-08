@@ -118,7 +118,7 @@ If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, 
 
 ### Browser action timeout
 
-Playwright locator actions (including clicks) and navigation default to 15 seconds in both development and production browser QA. A missing locator must fail within the action budget, even in a longer scenario. Full-test, assertion, Vitest, Node QA, and server startup budgets remain independent and unchanged. Fix stale locators rather than extending action timeouts to hide regressions.
+Playwright locator actions (including clicks) and navigation default to 15 seconds in both development and production browser QA. A missing locator must fail within the action budget, even in a longer scenario. Use Playwright's native 30-second full-test and 5-second assertion defaults. Explicit longer scenario budgets are allowed for measured gameplay journeys that exceed the default; locator actions remain capped at 15 seconds. Vitest, Node QA, and server startup budgets remain independent and unchanged. Fix stale locators rather than extending action timeouts to hide regressions.
 
 ### Vitest worker isolation
 
