@@ -74,37 +74,9 @@ export function chunkRaceTerrain(
 			// Preserve complete rings and their join behavior.
 			add(primitive, primitive.rings.flat())
 		} else if (primitive.kind === 'water') {
-			for (let i = 0; i < primitive.triangles.length; i += size) {
-				const triangles = primitive.triangles.slice(i, i + size)
-				add({ ...primitive, triangles, texture: [] }, triangles.flat())
-			}
-			for (let i = 0; i < primitive.texture.length; i += size) {
-				const texture = primitive.texture.slice(i, i + size)
-				add(
-					{ ...primitive, triangles: [], texture },
-					texture.flatMap((line) => [line.start, line.end]),
-				)
-			}
+			chunkWater(primitive, size, add)
 		} else if (primitive.kind === 'hill-slope') {
-			// The renderer paints shade buckets in ascending order.
-			for (let bucket = 0; bucket < 9; bucket += 1) {
-				const facets = primitive.facets.filter(
-					(facet) =>
-						Math.max(0, Math.min(8, Math.round((facet.shade + 1) * 4))) ===
-						bucket,
-				)
-				for (let i = 0; i < facets.length; i += size) {
-					const batch = facets.slice(i, i + size)
-					add(
-						{
-							...primitive,
-							facets: batch,
-							triangles: batch.map((facet) => facet.triangle),
-						},
-						batch.flatMap((facet) => [...facet.triangle]),
-					)
-				}
-			}
+			chunkHillSlope(primitive, size, add)
 		} else {
 			for (let i = 0; i < primitive.triangles.length; i += size) {
 				const triangles = primitive.triangles.slice(i, i + size)
@@ -113,6 +85,44 @@ export function chunkRaceTerrain(
 		}
 	}
 	return result
+}
+
+type AddTerrainChunk = (primitive: TerrainPrimitive, points: readonly Vector2[]) => void
+
+function chunkWater(primitive: Extract<TerrainPrimitive, { kind: 'water' }>, size: number, add: AddTerrainChunk): void {
+	for (let i = 0; i < primitive.triangles.length; i += size) {
+		const triangles = primitive.triangles.slice(i, i + size)
+		add({ ...primitive, triangles, texture: [] }, triangles.flat())
+	}
+	for (let i = 0; i < primitive.texture.length; i += size) {
+		const texture = primitive.texture.slice(i, i + size)
+		add(
+			{ ...primitive, triangles: [], texture },
+			texture.flatMap((line) => [line.start, line.end]),
+		)
+	}
+}
+
+function chunkHillSlope(primitive: Extract<TerrainPrimitive, { kind: 'hill-slope' }>, size: number, add: AddTerrainChunk): void {
+	// The renderer paints shade buckets in ascending order.
+	for (let bucket = 0; bucket < 9; bucket += 1) {
+		const facets = primitive.facets.filter(
+			(facet) =>
+				Math.max(0, Math.min(8, Math.round((facet.shade + 1) * 4))) ===
+				bucket,
+		)
+		for (let i = 0; i < facets.length; i += size) {
+			const batch = facets.slice(i, i + size)
+			add(
+				{
+					...primitive,
+					facets: batch,
+					triangles: batch.map((facet) => facet.triangle),
+				},
+				batch.flatMap((facet) => [...facet.triangle]),
+			)
+		}
+	}
 }
 
 /** A safety gutter lets the camera move between visibility updates without
