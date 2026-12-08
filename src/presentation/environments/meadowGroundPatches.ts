@@ -9,11 +9,25 @@ export interface MeadowGroundMark {
   readonly alpha: number
 }
 
+const PATCH_PALETTES = {
+  day: {
+    mud: { shadow: 0x76603b, mid: 0xa58b56, light: 0xc0a16c },
+    grass: { shadow: 0x214a29, mid: 0x557d32, light: 0x89a94c },
+    petals: [0xfff2db, 0xffe9a1], flowerCenter: 0xe5b641,
+  },
+  night: {
+    mud: { shadow: 0x302d22, mid: 0x51432e, light: 0x685638 },
+    grass: { shadow: 0x142f1c, mid: 0x294b26, light: 0x476133 },
+    petals: [0xc4c6a0, 0xc4c6a0], flowerCenter: 0xa58a46,
+  },
+} as const
+
 /** Decorative groundcover, not solid scenery: safe underneath an authored
  * road, water or collision prop. The existing padded tile cache bakes this
  * once; all lobes fit inside its 64-unit gutter, even at tile boundaries. */
 export function meadowGroundPatches(variant: number, night: boolean): readonly MeadowGroundMark[] {
   const random = createGroundTileRandom(variant, 0x671ead)
+  const palette = PATCH_PALETTES[night ? 'night' : 'day']
   const marks: MeadowGroundMark[] = []
   const paint = (x: number, y: number, radiusX: number, radiusY: number, color: number, alpha: number) =>
     marks.push({ x, y, radiusX, radiusY, color, alpha })
@@ -26,9 +40,7 @@ export function meadowGroundPatches(variant: number, night: boolean): readonly M
     const angle = random() * Math.PI * 2
     const mud = patch === 0
     const flowers = patch === 1
-    const shadow = mud ? (night ? 0x302d22 : 0x76603b) : (night ? 0x142f1c : 0x214a29)
-    const mid = mud ? (night ? 0x51432e : 0xa58b56) : (night ? 0x294b26 : 0x557d32)
-    const light = mud ? (night ? 0x685638 : 0xc0a16c) : (night ? 0x476133 : 0x89a94c)
+    const { shadow, mid, light } = palette[mud ? 'mud' : 'grass']
     // Overlapping soft-edged lobes form irregular patches instead of stamps
     // with rectangular boundaries. Ground stays visible through the edges.
     paint(x, y, rx + 5, ry + 5, shadow, 0.2)
@@ -51,12 +63,12 @@ export function meadowGroundPatches(variant: number, night: boolean): readonly M
         paint(px, py - 1, 1.4 + random(), 2.8 + random() * 2, blade % 3 ? mid : light, 0.84)
       }
       if (flowers && blade % 3 === 0) {
-        const petal = night ? 0xc4c6a0 : (blade % 2 ? 0xffe9a1 : 0xfff2db)
+        const petal = palette.petals[blade % 2 === 0 ? 0 : 1]
         for (let i = 0; i < 5; i++) {
           const a = i * Math.PI * 2 / 5
           paint(px + Math.cos(a) * 1.7, py + Math.sin(a) * 1.7, 1.15, 1.15, petal, 0.94)
         }
-        paint(px, py, 0.9, 0.9, night ? 0xa58a46 : 0xe5b641, 1)
+        paint(px, py, 0.9, 0.9, palette.flowerCenter, 1)
       }
     }
   }

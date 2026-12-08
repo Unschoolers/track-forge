@@ -9,6 +9,19 @@ export interface RoadMaterialStroke {
   readonly width: number
 }
 
+const ROAD_STROKE_PALETTES = {
+  day: {
+    seam: 0x233d60, stitch: 0xf4ddb1, fiber: 0x67472c, fiberLight: 0xffe4b7,
+    join: 0x896446, reflection: 0xeaffff, reflectionLight: 0xffffff, glint: 0xffffff,
+  },
+  night: {
+    seam: 0x9bb1d2, stitch: 0xd6c9a8, fiber: 0xd1ad87, fiberLight: 0xe8c9a4,
+    join: 0x493727, reflection: 0x9cd8e7, reflectionLight: 0x74bad5, glint: 0xc9eafb,
+  },
+} as const
+
+const STROKE_SPACING: Readonly<Record<SurfaceId, number>> = { street: 74, dirt: 38, ice: 42 }
+
 /**
  * Embossed details follow road distance, not the draw chunk or the viewport.
  * Called only while baking the ribbon or rendering the small flyover.
@@ -29,7 +42,8 @@ export function kidsRoomRoadStrokes(
 
   const tangent = { x: dx / length, y: dy / length }
   const normal = { x: -tangent.y, y: tangent.x }
-  const spacing = surface === 'street' ? 74 : surface === 'dirt' ? 38 : 42
+  const spacing = STROKE_SPACING[surface]
+  const colors = ROAD_STROKE_PALETTES[night ? 'night' : 'day']
   const first = Math.floor(from.distance / spacing) + 1
   // Bound work for abnormally long preview segments; normal six-unit samples
   // cross at most one interval.
@@ -53,24 +67,24 @@ export function kidsRoomRoadStrokes(
     const center = { x: from.x + dx * t, y: from.y + dy * t }
     if (surface === 'street') {
       // Subtle seams and short stitches suggest a rolled-out toy play mat.
-      add(center, 0, -31, 0, 31, night ? 0x9bb1d2 : 0x233d60, 0.3, 1.7)
-      add(center, -6, -29, 5, -29, night ? 0xd6c9a8 : 0xf4ddb1, 0.72, 1.6)
-      add(center, -6, 29, 5, 29, night ? 0xd6c9a8 : 0xf4ddb1, 0.72, 1.6)
+      add(center, 0, -31, 0, 31, colors.seam, 0.3, 1.7)
+      add(center, -6, -29, 5, -29, colors.stitch, 0.72, 1.6)
+      add(center, -6, 29, 5, 29, colors.stitch, 0.72, 1.6)
     } else if (surface === 'dirt') {
       // Staggered paper fibers and occasional cardboard panel joins.
       const shift = (marker % 5 - 2) * 5
-      add(center, -10, shift - 8, 10, shift - 12, night ? 0xd1ad87 : 0x67472c, 0.38, 1.8)
-      add(center, -6, shift + 8, 4, shift + 11, night ? 0xe8c9a4 : 0xffe4b7, 0.48, 1.4)
-      if (marker % 3 === 0) add(center, 0, -32, 0, 32, night ? 0x493727 : 0x896446, 0.4, 2.1)
+      add(center, -10, shift - 8, 10, shift - 12, colors.fiber, 0.38, 1.8)
+      add(center, -6, shift + 8, 4, shift + 11, colors.fiberLight, 0.48, 1.4)
+      if (marker % 3 === 0) add(center, 0, -32, 0, 32, colors.join, 0.4, 2.1)
     } else {
       // Elongated directional reflections make the smooth plastic visually
       // distinct from the grippy mat (ice physics remain unchanged).
       const shift = marker % 2 === 0 ? -17 : 16
-      add(center, -17, shift, 19, shift + 2, night ? 0x9cd8e7 : 0xeaffff, 0.72, 2.2)
-      add(center, -9, shift + 5, 8, shift + 5, night ? 0x74bad5 : 0xffffff, 0.36, 1.3)
+      add(center, -17, shift, 19, shift + 2, colors.reflection, 0.72, 2.2)
+      add(center, -9, shift + 5, 8, shift + 5, colors.reflectionLight, 0.36, 1.3)
       if (marker % 3 === 0) {
-        add(center, 0, -3, 0, 5, night ? 0xc9eafb : 0xffffff, 0.7, 1.5)
-        add(center, -4, 1, 4, 1, night ? 0xc9eafb : 0xffffff, 0.7, 1.5)
+        add(center, 0, -3, 0, 5, colors.glint, 0.7, 1.5)
+        add(center, -4, 1, 4, 1, colors.glint, 0.7, 1.5)
       }
     }
   }

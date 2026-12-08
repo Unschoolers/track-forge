@@ -4,6 +4,32 @@ import { drawMetallicReflection, METALLIC_STUDIO_ANGLE } from './metallicVehicle
 
 const FACTORY_HUE: Record<CarId, number> = { blue: 210, red: 0, green: 110, yellow: 50 }
 
+/** HSV hue conversion for non-achromatic pixels. Channel ties follow RGB order. */
+function rgbHue(r: number, g: number, b: number, max: number, delta: number): number {
+  const sector = max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4
+  return (sector * 60 + 360) % 360
+}
+
+/** Convert the destination hue sector to RGB while retaining the source chroma. */
+function hueChannels(hue: number, chroma: number): readonly [number, number, number] {
+  const x = chroma * (1 - Math.abs(hue % 2 - 1))
+  if (hue < 1) return [chroma, x, 0]
+  if (hue < 2) return [x, chroma, 0]
+  if (hue < 3) return [0, chroma, x]
+  if (hue < 4) return [0, x, chroma]
+  if (hue < 5) return [x, 0, chroma]
+  return [chroma, 0, x]
+}
+
+function neutralShade(paint: PaintColor, luminance: number): number | undefined {
+  switch (paint) {
+    case 'black': return 12 + luminance * .24
+    case 'white': return 135 + luminance * .47
+    case 'silver': return 55 + luminance * .72
+    default: return undefined
+  }
+}
+
 /** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
  * A supplied mask records the same body pixels before their hue changes. */
 export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray): void {
@@ -15,27 +41,23 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     const r = data[i] ?? 0, g = data[i + 1] ?? 0, b = data[i + 2] ?? 0
     const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min
     if (max < 35 || delta < 20 || delta / max < 0.25) continue
-    const hue = ((max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4) * 60 + 360) % 360
+    const hue = rgbHue(r, g, b, max, delta)
     const offset = ((hue - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
     if (mask) mask[i + 3] = alpha
-    if (paint === 'black' || paint === 'white' || paint === 'silver') {
-      const luminance = .2126 * r + .7152 * g + .0722 * b
-      const shade = paint === 'black' ? 12 + luminance * .24 : paint === 'white' ? 135 + luminance * .47 : 55 + luminance * .72
+    const shade = neutralShade(paint, .2126 * r + .7152 * g + .0722 * b)
+    if (shade !== undefined) {
       data[i] = shade
       data[i + 1] = shade
       data[i + 2] = shade
       continue
     }
     const newHue = ((target + offset + 360) % 360) / 60
-    const x = delta * (1 - Math.abs(newHue % 2 - 1))
-    const rgb = newHue < 1 ? [delta, x, 0] : newHue < 2 ? [x, delta, 0] :
-      newHue < 3 ? [0, delta, x] : newHue < 4 ? [0, x, delta] :
-        newHue < 5 ? [x, 0, delta] : [delta, 0, x]
+    const [red, green, blue] = hueChannels(newHue, delta)
     const saturation = paint === 'gold' ? .82 : 1
-    data[i] = (rgb[0] ?? 0) * saturation + min
-    data[i + 1] = (rgb[1] ?? 0) * saturation + min
-    data[i + 2] = (rgb[2] ?? 0) * saturation + min
+    data[i] = red * saturation + min
+    data[i + 1] = green * saturation + min
+    data[i + 2] = blue * saturation + min
   }
 }
 
