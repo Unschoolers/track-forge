@@ -57,12 +57,9 @@ export function upcomingRaceTurnCue(
 	const baselineStart = sample(-TANGENT_SPAN)
 	const baselineEnd = baselineStart ? origin : sample(TANGENT_SPAN)
 	if (!origin || !baselineEnd) return null
-	const baselineX = baselineStart
-		? origin.x - baselineStart.x
-		: baselineEnd.x - origin.x
-	const baselineY = baselineStart
-		? origin.y - baselineStart.y
-		: baselineEnd.y - origin.y
+	const baselineFrom = baselineStart ?? origin
+	const baselineX = baselineEnd.x - baselineFrom.x
+	const baselineY = baselineEnd.y - baselineFrom.y
 	if (Math.hypot(baselineX, baselineY) < 0.001) return null
 
 	let cumulativeDistance = 0
@@ -88,10 +85,9 @@ export function upcomingRaceTurnCue(
 		if (ahead < TANGENT_SPAN) continue
 
 		const start = sample(ahead - TANGENT_SPAN)
-		const end = sample(ahead)
-		if (!start || !end) break
-		const tangentX = end.x - start.x
-		const tangentY = end.y - start.y
+		if (!start) break
+		const tangentX = current.x - start.x
+		const tangentY = current.y - start.y
 		const direction = turnDirection(baselineX, baselineY, tangentX, tangentY)
 		if (!direction) {
 			persistentDirection = null
