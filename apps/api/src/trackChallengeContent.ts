@@ -1,3 +1,4 @@
+import { beatsGhost, decodeCreatorGhostChallenge } from '../../../src/domain/track/creatorGhostChallenge.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
 import { encodeContent, ensureDocumentFits } from './compressedContent.js'
 import { HttpError } from './http.js'
@@ -23,4 +24,26 @@ export async function prepareTrackChallenge(senderId: string, senderName: string
   const prepared = { event, payload: encodeContent(content, MAX_TRACK_BYTES) }
   ensureDocumentFits(prepared)
   return prepared
+}
+
+/** The reply must reference the exact signed course and lap count of the received challenge.
+ * Publication validation independently verifies the new signature before delivery. */
+export function assertWinningChallengeReply(source: string, content: string, targetTime: number): void {
+  function envelope(raw: string): Record<string, unknown> {
+    try {
+      const value: unknown = JSON.parse(raw)
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+    } catch { /* Invalid external JSON is rejected below. */ }
+    throw new HttpError(400, 'Invalid challenge reply.')
+  }
+  const original = envelope(source)
+  const reply = envelope(content)
+  const root = typeof original.original === 'string' ? original.original : source
+  const track = original.track
+  const target = decodeCreatorGhostChallenge(original.creatorChallenge ??
+    (track && typeof track === 'object' ? (track as Record<string, unknown>).creatorChallenge : undefined))
+  const ghost = decodeCreatorGhostChallenge(reply.creatorChallenge)
+  if (reply.format !== 'trackforge-track-reply' || reply.original !== root || !target || !ghost ||
+      ghost.laps !== target.laps || !beatsGhost(ghost.time, targetTime))
+    throw new HttpError(400, 'Beat the original ghost on the same track and lap count before replying.')
 }
