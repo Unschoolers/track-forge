@@ -50,8 +50,11 @@ function trackBounds(points: readonly Vector2[]) {
   }
 }
 
-/** Find the visible horizontal gaps in one vertical band. */
-function appendClearBandAreas(areas: ViewportArea[], controls: readonly ViewportArea[], band: ViewportArea): void {
+function appendBandGaps(
+  areas: ViewportArea[],
+  controls: readonly ViewportArea[],
+  band: ViewportArea,
+): void {
   const { top, bottom, right: rightEdge } = band
   let left = band.left
   for (const control of controls) {
@@ -85,7 +88,7 @@ function clearFitAreas(viewport: EditorViewport): readonly ViewportArea[] {
   for (const top of tops) {
     for (const bottom of bottoms) {
       if (bottom <= top) continue
-      appendClearBandAreas(areas, controls, { left: horizontalMargin, right: rightEdge, top, bottom })
+      appendBandGaps(areas, controls, { left: horizontalMargin, right: rightEdge, top, bottom })
     }
   }
   return areas.length ? areas : [fallback]

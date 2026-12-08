@@ -1,3 +1,4 @@
+import { createFriendChallengeModal } from './friendChallengeModal'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
@@ -63,6 +64,20 @@ function paintCycle(control: HTMLButtonElement, label: string, title: string, ne
 }
 
 export function createRaceSetupModal(
+  initial: AppSnapshot,
+  actions: Actions,
+  availability: GhostAvailability | number | null = null,
+  flyover?: HTMLElement,
+  availableSetups?: readonly GhostSetup[],
+  existing?: HTMLElement,
+): HTMLElement {
+  if (initial.currentTrack?.inboxChallengeOrigin && initial.currentTrack.creatorChallenge) {
+    return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
+  }
+  return createSoloRaceSetupModal(initial, actions, availability, flyover, availableSetups, existing)
+}
+
+function createSoloRaceSetupModal(
   initial: AppSnapshot,
   actions: Actions,
   availability: GhostAvailability | number | null = null,

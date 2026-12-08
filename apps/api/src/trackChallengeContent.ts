@@ -1,4 +1,4 @@
-import { beatsGhost, decodeCreatorGhostChallenge } from '../../../src/domain/track/creatorGhostChallenge.js'
+import { beatsGhost, decodeCreatorGhostChallenge, matchesChallengeSettings } from '../../../src/domain/track/creatorGhostChallenge.js'
 import { decodeTrackChallengeEvent, type TrackChallengeEvent } from '../../../src/domain/progression/trackChallenge.js'
 import { encodeContent, ensureDocumentFits } from './compressedContent.js'
 import { HttpError } from './http.js'
@@ -44,6 +44,6 @@ export function assertWinningChallengeReply(source: string, content: string, tar
     (track && typeof track === 'object' ? (track as Record<string, unknown>).creatorChallenge : undefined))
   const ghost = decodeCreatorGhostChallenge(reply.creatorChallenge)
   if (reply.format !== 'trackforge-track-reply' || reply.original !== root || !target || !ghost ||
-      ghost.laps !== target.laps || !beatsGhost(ghost.time, targetTime))
-    throw new HttpError(400, 'Beat the original ghost on the same track and lap count before replying.')
+      !matchesChallengeSettings(target, ghost) || !beatsGhost(ghost.time, targetTime))
+    throw new HttpError(400, 'Beat the original ghost on the same track, car, laps and race conditions before replying.')
 }

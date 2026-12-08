@@ -3,6 +3,50 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 
+function* laneModeCases(options, difficulty, car) {
+	for (const mode of options.modes)
+		for (const reversed of options.directions)
+			for (const seed of options.seeds) yield { difficulty, car, mode, reversed, seed }
+}
+
+function* laneCases(options) {
+	for (const difficulty of options.difficulties)
+		for (const car of options.cars) yield* laneModeCases(options, difficulty, car)
+}
+
+function runTrackCases(track, options, { prepareLanePath, runLaneCheck, laneRegressions }, { runs, regressions }) {
+	const path = prepareLanePath(track)
+	for (const { difficulty, car, mode, reversed, seed } of laneCases(options)) {
+		const run = runLaneCheck({
+			path,
+			trackName: track.name,
+			seed,
+			difficulty,
+			car,
+			mode,
+			reversed,
+			startRatio: track.start?.ratio ?? 0,
+			seconds: options.seconds,
+			laps: options.laps,
+		})
+		runs.push(run)
+		const errors = run.issues.filter(
+			(issue) => issue.severity === 'error',
+		).length
+		const label = `${track.name} | ${mode} ${difficulty} ${car} ${reversed ? 'reverse' : 'forward'} seed ${seed}`
+		console.log(
+			`${runs.length}. ${label}: ${run.vehicles.filter((v) => v.finishedAt !== null).length}/${run.vehicles.length} finished, ${errors} errors, ${run.issues.length - errors} warnings`,
+		)
+		for (const issue of run.issues.filter(issue => issue.severity === 'error' || issue.code === 'missed-gate')) {
+			console.log('LANE_DIAGNOSTIC ' + JSON.stringify({ label, ...issue }))
+		}
+		if (options.failOnRegressions) {
+			const failures = laneRegressions(run, options.trackFiles.length ? undefined : track.id)
+			if (failures.length) regressions.push(`${label}: ${failures.join(', ')}`)
+		}
+	}
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 let server
 try {
@@ -62,42 +106,8 @@ Default directions test both ways. Reports: report.html and report.json.`)
 		const runs = []
 		const regressions = []
 		const started = performance.now()
-		for (const track of tracks) {
-			const path = prepareLanePath(track)
-			for (const difficulty of options.difficulties)
-				for (const car of options.cars)
-					for (const mode of options.modes)
-						for (const reversed of options.directions)
-							for (const seed of options.seeds) {
-								const run = runLaneCheck({
-									path,
-									trackName: track.name,
-									seed,
-									difficulty,
-									car,
-									mode,
-									reversed,
-									startRatio: track.start?.ratio ?? 0,
-									seconds: options.seconds,
-									laps: options.laps,
-								})
-								runs.push(run)
-								const errors = run.issues.filter(
-									(issue) => issue.severity === 'error',
-								).length
-								const label = `${track.name} | ${mode} ${difficulty} ${car} ${reversed ? 'reverse' : 'forward'} seed ${seed}`
-								console.log(
-									`${runs.length}. ${label}: ${run.vehicles.filter((v) => v.finishedAt !== null).length}/${run.vehicles.length} finished, ${errors} errors, ${run.issues.length - errors} warnings`,
-								)
-								for (const issue of run.issues.filter(issue => issue.severity === 'error' || issue.code === 'missed-gate')) {
-									console.log('LANE_DIAGNOSTIC ' + JSON.stringify({ label, ...issue }))
-								}
-								if (options.failOnRegressions) {
-									const failures = laneRegressions(run, options.trackFiles.length ? undefined : track.id)
-									if (failures.length) regressions.push(`${label}: ${failures.join(', ')}`)
-								}
-							}
-		}
+		const dependencies = { prepareLanePath, runLaneCheck, laneRegressions }
+		for (const track of tracks) runTrackCases(track, options, dependencies, { runs, regressions })
 		const elapsed = (performance.now() - started) / 1000
 		const simulated = runs.reduce((sum, run) => sum + run.simulatedSeconds, 0)
 		const out = resolve(options.out)

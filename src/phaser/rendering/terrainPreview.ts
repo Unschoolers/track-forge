@@ -105,6 +105,12 @@ function containsCell(
   )
 }
 
+function appendCellsWithinBounds(cells: TerrainCell[], bucket: readonly TerrainCell[], bounds: TerrainPreviewBounds): void {
+  for (const cell of bucket) {
+    if (containsCell(bounds, cell)) cells.push(cell)
+  }
+}
+
 function cellsWithinBounds(
   buckets: ReadonlyMap<string, readonly TerrainCell[]>,
   bounds: TerrainPreviewBounds,
@@ -120,14 +126,28 @@ function cellsWithinBounds(
       column <= bucketCoordinate(bounds.maximumColumn);
       column += 1
     ) {
-      for (const cell of buckets.get(`${column}:${row}`) ?? []) {
-        if (containsCell(bounds, cell)) cells.push(cell)
-      }
+      appendCellsWithinBounds(cells, buckets.get(`${column}:${row}`) ?? [], bounds)
     }
   }
   return cells.sort((left, right) =>
     left.row - right.row || left.column - right.column,
   )
+}
+
+function applyPreviewBucket(
+  cells: Map<string, TerrainCell>,
+  bucket: readonly TerrainCellCoordinate[],
+  bounds: TerrainPreviewBounds,
+  kind: TerrainImpactPreview['kind'],
+): void {
+  for (const changed of bucket) {
+    if (!containsCell(bounds, changed)) continue
+    const key = `${changed.column}:${changed.row}`
+    if (kind === 'ground') cells.delete(key)
+    else cells.set(key, kind === 'hill2'
+      ? { ...changed, kind: 'hill', level: 2 }
+      : { ...changed, kind })
+  }
 }
 
 function impactTerrainWithinBounds(
@@ -142,14 +162,7 @@ function impactTerrainWithinBounds(
   }
   for (let row = bucketCoordinate(bounds.minimumRow); row <= bucketCoordinate(bounds.maximumRow); row += 1) {
     for (let column = bucketCoordinate(bounds.minimumColumn); column <= bucketCoordinate(bounds.maximumColumn); column += 1) {
-      for (const changed of sparseBuckets.get(`${column}:${row}`) ?? []) {
-        if (!containsCell(bounds, changed)) continue
-        const key = `${changed.column}:${changed.row}`
-        if (preview.kind === 'ground') cells.delete(key)
-        else cells.set(key, preview.kind === 'hill2'
-          ? { ...changed, kind: 'hill', level: 2 }
-          : { ...changed, kind: preview.kind })
-      }
+      applyPreviewBucket(cells, sparseBuckets.get(`${column}:${row}`) ?? [], bounds, preview.kind)
     }
   }
   return {

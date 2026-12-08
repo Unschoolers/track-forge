@@ -63,3 +63,19 @@ it('only accepts preset reaction IDs', () => {
   }
   expect(decodeTrackChallengeEvent({ ...event, reaction: 'custom text' })).toBeNull()
 })
+
+it('rejects changed car, difficulty, weather, lighting or missing recorded conditions', () => {
+  const conditions = { difficulty: 'hard', lighting: 'night', weather: 'snowstorm' }
+  const root = JSON.stringify({ track: { creatorChallenge: { ...replay(42), conditions } } })
+  const reply = (override: Record<string, unknown> = {}) => JSON.stringify({
+    format: 'trackforge-track-reply', original: root,
+    creatorChallenge: { ...replay(41), conditions, ...override },
+  })
+  expect(() => assertWinningChallengeReply(root, reply(), 42)).not.toThrow()
+  for (const change of [{ car: 'red' }, { conditions: undefined },
+    { conditions: { ...conditions, lighting: 'day' } },
+    { conditions: { ...conditions, weather: 'clear' } },
+    { conditions: { ...conditions, difficulty: 'normal' } }]) {
+    expect(() => assertWinningChallengeReply(root, reply(change), 42)).toThrow()
+  }
+})

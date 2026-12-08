@@ -183,13 +183,18 @@ export function hillRoadInfluenceKey(
       intersects = hills.some(cell => cell.column >= minX && cell.column <= maxX &&
         cell.row >= minY && cell.row <= maxY)
     } else {
-      for (let y = minY; y <= maxY && !intersects; y++) {
-        for (let x = minX; x <= maxX && !intersects; x++) {
-          intersects = occupied.has(`${x}:${y}`)
-        }
-      }
+      intersects = hasOccupiedCell(occupied, minX, maxX, minY, maxY)
     }
     if (intersects) keys.push(`${a.x},${a.y}:${b.x},${b.y}`)
   }
   return keys.join('|')
+}
+
+function hasOccupiedCell(occupied: ReadonlySet<string>, minX: number, maxX: number, minY: number, maxY: number): boolean {
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (occupied.has(`${x}:${y}`)) return true
+    }
+  }
+  return false
 }
