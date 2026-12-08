@@ -105,10 +105,10 @@ export class CloudGameCoordinator {
         if (this.state.mode === 'home') this.refreshCloudGameplay()
         break
       case 'claim-cloud-quests':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.quests.claimCloudQuests(command.claims, command.period)
+        if (this.canClaimQuests()) this.quests.claimCloudQuests(command.claims, command.period)
         break
       case 'claim-quest':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.quests.claimCloudQuests([command.claim], command.claim.period)
+        if (this.canClaimQuests()) this.quests.claimCloudQuests([command.claim], command.claim.period)
         break
       case 'open-account-welcome':
         if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
@@ -116,15 +116,22 @@ export class CloudGameCoordinator {
         }
         break
       case 'open-quests':
-        if (this.state.mode === 'home' && this.economyAvailable()) {
-          this.dependencies.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
-          this.refreshCloudGameplay()
-        }
+        this.openQuests()
         break
       default:
         return false
     }
     return true
+  }
+
+  private canClaimQuests(): boolean {
+    return this.state.overlay.type === 'quests' && this.economyAvailable()
+  }
+
+  private openQuests(): void {
+    if (this.state.mode !== 'home' || !this.economyAvailable()) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
+    this.refreshCloudGameplay()
   }
 
   hasFeatureLab(): boolean {
