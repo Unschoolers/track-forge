@@ -16,6 +16,7 @@ export async function packTrack(
   const geometry = { ...track }
   delete geometry.signedSource
   delete geometry.signedChallengeSource
+  delete geometry.inboxChallengeOrigin
   delete geometry.creatorChallenge
   const input = serialize ? await serialize(track) :
     JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(geometry), track: geometry })
