@@ -109,6 +109,43 @@ export class NearbyRoomConnection {
     }, this.ports.generation())
   }
 
+  private onPairing(id: string): void {
+    // Race rooms can host seven guests; track sharing retains the
+    // original three-recipient limit instead of changing its contract.
+    const guestLimit = this.purpose === 'share' ? 3 : MAX_PLAYERS - 1
+    const incomingGuest = this.phase === 'hosting' &&
+      !this.pendingPairs.has(id) && !this.guests.has(id) &&
+      this.guests.size + this.pendingPairs.size < guestLimit
+    const invitedHost = this.phase === 'connecting' && id === this.hostId
+    if (incomingGuest || invitedHost) {
+      this.pendingPairs.add(id)
+      this.ports.record('pairing_auto_accept')
+      this.ports.perform('respond', async () => {
+        // On LAN, a guest can disappear between the incoming pairing
+        // event and the queued host acceptance command. This is a
+        // per-peer failure, not a reason to close the host's entire room.
+        if (this.role === 'host' && !this.pendingPairs.has(id)) {
+          this.ports.record('pairing_peer_left', { stage: 'before_accept' })
+          return 'skipped'
+        }
+        try {
+          await this.ports.transport.respond(id, true)
+        } catch (error: unknown) {
+          if (this.role === 'host' && !this.pendingPairs.has(id)) {
+            this.ports.record('pairing_peer_left', { stage: 'during_accept', error: this.ports.errorKind(error) })
+            return 'failed'
+          }
+          throw error
+        }
+      }, this.ports.generation())
+      this.ports.changed()
+    } else {
+      void this.ports.transport.respond(id, false).catch((error: unknown) => {
+        this.ports.record('pairing_reject_failed', { error: this.ports.errorKind(error) })
+      })
+    }
+  }
+
   onEvent(event: NearbyEvent): void {
     if (this.phase === 'idle') return
     if (event.type !== 'packet') this.ports.record('event', { event: event.type })
@@ -124,43 +161,7 @@ export class NearbyRoomConnection {
       case 'lost':
         if (this.rooms.delete(event.id)) this.ports.changed()
         break
-      case 'pairing': {
-        // Race rooms can host seven guests; track sharing retains the
-        // original three-recipient limit instead of changing its contract.
-        const guestLimit = this.purpose === 'share' ? 3 : MAX_PLAYERS - 1
-        const incomingGuest = this.phase === 'hosting' &&
-          !this.pendingPairs.has(event.id) && !this.guests.has(event.id) &&
-          this.guests.size + this.pendingPairs.size < guestLimit
-        const invitedHost = this.phase === 'connecting' && event.id === this.hostId
-        if (incomingGuest || invitedHost) {
-          this.pendingPairs.add(event.id)
-          this.ports.record('pairing_auto_accept')
-          this.ports.perform('respond', async () => {
-            // On LAN, a guest can disappear between the incoming pairing
-            // event and the queued host acceptance command. This is a
-            // per-peer failure, not a reason to close the host's entire room.
-            if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-              this.ports.record('pairing_peer_left', { stage: 'before_accept' })
-              return 'skipped'
-            }
-            try {
-              await this.ports.transport.respond(event.id, true)
-            } catch (error: unknown) {
-              if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-                this.ports.record('pairing_peer_left', { stage: 'during_accept', error: this.ports.errorKind(error) })
-                return 'failed'
-              }
-              throw error
-            }
-          }, this.ports.generation())
-          this.ports.changed()
-        } else {
-          void this.ports.transport.respond(event.id, false).catch((error: unknown) => {
-            this.ports.record('pairing_reject_failed', { error: this.ports.errorKind(error) })
-          })
-        }
-        break
-      }
+      case 'pairing': this.onPairing(event.id); break
       case 'connected':
         if (!this.pendingPairs.delete(event.id)) break
         if (event.id === this.hostId) {
