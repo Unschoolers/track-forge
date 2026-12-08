@@ -169,6 +169,13 @@ export class RaceGameCoordinator {
     }
   }
 
+  /** Only a paused solo run may be abandoned; cancel any ranked proof before publishing DNF. */
+  private abandonPausedRace(): void {
+    if (this.state.mode !== 'race' || this.state.overlay.type !== 'pause' || this.dependencies.nearbyActive()) return
+    this.dependencies.ranked.cancel()
+    this.dependencies.raceSession.abandon()
+  }
+
   dispatchRaceLifecycle(command: AppCommand): boolean {
     switch (command.type) {
       case 'pause-race':
@@ -182,10 +189,7 @@ export class RaceGameCoordinator {
               }
               break
       case 'abandon-race':
-        if (this.state.mode === 'race' && this.state.overlay.type === 'pause' && !this.dependencies.nearbyActive()) {
-          this.dependencies.ranked.cancel()
-          this.dependencies.raceSession.abandon()
-        }
+        this.abandonPausedRace()
         break
       case 'resume-race':
               if (this.state.mode === 'race' && this.state.overlay.type !== 'results') {
