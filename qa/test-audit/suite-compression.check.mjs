@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { select } from './suite-compression.mjs'
+import { inventory, select } from './suite-compression.mjs'
 
 function fixture(title, ranges, options = {}) {
   return { file: 'tests/domain/example.test.ts', title, name: title, start: 0, end: 1,
@@ -28,4 +28,13 @@ test('obeys the actual deletion cap and keeps at least one representative', () =
   const cases = Array.from({ length: 120 }, (_, i) => fixture('case-' + i, ['a']))
   assert.equal(select(cases, 100).length, 100)
   assert.equal(select(cases, Infinity).length, 119)
+})
+
+test('keeps all same-name parameterized cases with distinct identities', () => {
+  const row = { fullName: 'invalid replay 0', title: 'invalid replay 0', status: 'passed' }
+  const report = { success: true, testResults: [{ name: process.cwd() + '/tests/domain/example.test.ts', assertionResults: [row, row, { ...row, status: 'pending' }] }] }
+  const cases = [...inventory(report).values()]
+  assert.equal(cases.length, 3)
+  assert.equal(new Set(cases.map(item => item.id)).size, 3)
+  assert.deepEqual(cases.map(item => item.status), ['passed', 'passed', 'pending'])
 })
