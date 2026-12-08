@@ -34,24 +34,29 @@ export function buildRoadTextureStrip(source: Uint8ClampedArray, size: number): 
   }
 
   for (let variant = 0; variant < ROAD_TEXTURE_VARIANTS; variant++) {
-    for (let y = 0; y < size; y++) {
-      const fromStart = y
-      const fromEnd = size - 1 - y
-      const neighbor = fromStart < fromEnd
-        ? (variant + ROAD_TEXTURE_VARIANTS - 1) % ROAD_TEXTURE_VARIANTS
-        : (variant + 1) % ROAD_TEXTURE_VARIANTS
-      const t = Math.min(1, Math.min(fromStart, fromEnd) / fade)
-      const mix = 0.5 * (1 - t * t * (3 - 2 * t))
-      for (let x = 0; x < size; x++) {
-        for (let c = 0; c < 4; c++) {
-          const value = sample(variant, x, y, c)
-          strip[((variant * size + y) * size + x) * 4 + c] =
-            mix === 0 ? value : value * (1 - mix) + sample(neighbor, x, y, c) * mix
-        }
+    blendRoadVariant(strip, size, fade, variant, sample)
+  }
+  return strip
+}
+
+type RoadSample = (variant: number, x: number, y: number, channel: number) => number
+
+function blendRoadVariant(strip: Uint8ClampedArray, size: number, fade: number, variant: number, sample: RoadSample): void {
+  for (let y = 0; y < size; y++) {
+    const fromEnd = size - 1 - y
+    const neighbor = y < fromEnd
+      ? (variant + ROAD_TEXTURE_VARIANTS - 1) % ROAD_TEXTURE_VARIANTS
+      : (variant + 1) % ROAD_TEXTURE_VARIANTS
+    const t = Math.min(1, Math.min(y, fromEnd) / fade)
+    const mix = 0.5 * (1 - t * t * (3 - 2 * t))
+    for (let x = 0; x < size; x++) {
+      for (let c = 0; c < 4; c++) {
+        const value = sample(variant, x, y, c)
+        strip[((variant * size + y) * size + x) * 4 + c] =
+          mix === 0 ? value : value * (1 - mix) + sample(neighbor, x, y, c) * mix
       }
     }
   }
-  return strip
 }
 
 /** Fit whole strips on closed circuits; preserve the nominal scale on open routes. */
