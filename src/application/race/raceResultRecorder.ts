@@ -62,63 +62,46 @@ function recordPlayerTime(
   })
 }
 
+function isNewRecord(time: number | null, previous: number | undefined): boolean {
+  return time !== null && (previous === undefined || time < previous)
+}
+
 /** Record a completed race once, preserving category matching and write failures. */
 export function createRaceResult({ track, setup, state, terminalReason, scoreStore, now, splits, bestGhostTime, ghostPlayerTuning }: RaceResultInput): RaceResult | null {
     if (!track || !setup) return null
-    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track?.routeKind))
+    const ranked = rankVehicles(state.vehicles, state.path.points.length, state.startPathIndex, state.reversed, normalizeRouteKind(track.routeKind))
     const player = ranked.find((vehicle) => vehicle.player)
     if (!player) return null
-    const outcome =
-      terminalReason ??
-      (player.finishedAt !== null ? 'finished' : null)
+    const outcome = terminalReason ?? (player.finishedAt !== null ? 'finished' : null)
     if (!outcome) return null
+    const playerTime = outcome === 'finished' ? player.finishedAt : null
+    const identity = { outcome, trackId: track.id, trackName: track.name, playerTime }
+    const timing = { routeKind: normalizeRouteKind(track.routeKind), splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1 }
+    const unrecorded = { ...identity, newRecord: false, highScores: [] }
     if (setup.previewSkin) {
       return {
-        featureLab: true, mode: setup.mode ?? 'normal', outcome, routeKind: normalizeRouteKind(track.routeKind),
-        trackId: track.id, trackName: track.name, playerPlace: ranked.indexOf(player) + 1,
-        playerTime: outcome === 'finished' ? player.finishedAt : null, newRecord: false,
-        splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1,
-        standings: ranked.map(toRaceStanding), highScores: [],
+        ...unrecorded, ...timing, featureLab: true, mode: setup.mode ?? 'normal',
+        playerPlace: ranked.indexOf(player) + 1, standings: ranked.map(toRaceStanding),
       }
     }
     if (setup.mode === 'nearby') {
       return {
-        mode: 'nearby', outcome, trackId: track.id, trackName: track.name,
-        playerPlace: 1, playerTime: outcome === 'finished' ? player.finishedAt : null,
-        newRecord: false, standings: [], highScores: [],
+        ...unrecorded, mode: 'nearby', playerPlace: 1, standings: [],
       }
     }
     if (setup.mode === 'boost-practice') {
-      const playerTime = outcome === 'finished' ? player.finishedAt : null
-      return {
-        mode: 'boost-practice', outcome, routeKind: normalizeRouteKind(track.routeKind),
-        splits: [...splits], finishGate: (state.timingGates?.length ?? 0) + 1,
-        trackId: track.id, trackName: track.name, playerPlace: 1, playerTime,
-        newRecord: false,
-        standings: [toRaceStanding(player, 0)],
-        highScores: [],
-      }
+      return { ...unrecorded, ...timing, mode: 'boost-practice', playerPlace: 1, standings: [toRaceStanding(player, 0)] }
     }
     const category = raceCategory(track, setup)
     const comparable = (score: ScoreEntry) => sameCategory(score, category, setup)
     const previousBestTime = bestComparableTime(scoreStore.forTrack(track.id), comparable)
-    const playerTime =
-      outcome === 'finished' ? player.finishedAt : null
-    const recordCandidate =
-      playerTime !== null &&
-      (previousBestTime === undefined || playerTime < previousBestTime)
+    const recordCandidate = isNewRecord(playerTime, previousBestTime)
     const scoreSaved = recordPlayerTime(scoreStore, track, setup, category, playerTime, now)
     return {
-      outcome,
+      ...identity, ...timing,
       mode: setup.mode ?? 'normal',
       ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}),
-      routeKind: normalizeRouteKind(track.routeKind),
-      splits: [...splits],
-      finishGate: (state.timingGates?.length ?? 0) + 1,
-      trackId: track.id,
-      trackName: track.name,
       playerPlace: ranked.indexOf(player) + 1,
-      playerTime,
       newRecord: recordCandidate && scoreSaved,
       ...(previousBestTime !== undefined ? { previousBestTime } : {}),
       ...(playerTime !== null && !scoreSaved ? { scoreSaveFailed: true } : {}),

@@ -663,6 +663,14 @@ export class RaceSession implements RaceSessionPort {
     return progress
   }
 
+  private observePlayerTransition(state: RaceState, before: RaceState['vehicles'][number] | undefined,
+    player: RaceState['vehicles'][number] | undefined): void {
+    if (player?.manualRecoveryUntilTick === state.tick && state.phase === 'running') {
+      this.dependencies.feedback.handle({ type: 'countdown', cue: 'go' })
+    }
+    if (before && player && player.lap === before.lap && player.nextSector < before.nextSector) this.timing.abandonLap(player.lap)
+  }
+
   private stepOneRaceTick(state: RaceState, input: DriverInput, nearby: RaceSessionDependencies['nearby']): RaceTickResult {
     const before = state.vehicles.find((vehicle) => vehicle.player)
     const next = this.proofCapture
@@ -676,10 +684,7 @@ export class RaceSession implements RaceSessionPort {
     state = next.state
     const player = state.vehicles.find((vehicle) => vehicle.player)
     const boostIgnited = before?.driftBoost?.phase !== 'active' && player?.driftBoost?.phase === 'active'
-    if (player?.manualRecoveryUntilTick === state.tick && state.phase === 'running') {
-      this.dependencies.feedback.handle({ type: 'countdown', cue: 'go' })
-    }
-    if (before && player && player.lap === before.lap && player.nextSector < before.nextSector) this.timing.abandonLap(player.lap)
+    this.observePlayerTransition(state, before, player)
     const nearbyFinishTime = this.processPlayerEvents(next, state, before, player, nearby)
     this.diagnostics?.record(state, next.events, input)
     if (player && state.phase !== 'finished') this.recording?.sample(player, state.elapsed)
