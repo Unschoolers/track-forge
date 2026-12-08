@@ -28,8 +28,8 @@ interface Verifier {
  * authenticated subject and owned/published revision before returning it.
  * Never accept this descriptor back from an untrusted client as authority. */
 export async function createRaceProofSession(userId: string, trackId: string, revision: string,
-  car: ReplaySetup['car'], laps: number, now: number): Promise<RaceProofSession> {
-  const setup = { car, laps, seed: randomBytes(4).readUInt32LE(0) }
+  race: Pick<ReplaySetup, 'car' | 'laps'>, now: number): Promise<RaceProofSession> {
+  const setup = { car: race.car, laps: race.laps, seed: randomBytes(4).readUInt32LE(0) }
   if (!validUserId(userId) || !isDigest(trackId) || !isDigest(revision) ||
       !Number.isSafeInteger(now) || now < 0 || !validSetup(setup)) throw new Error('Invalid race session.')
   return Object.freeze({ sessionId: randomUUID(), userId, trackId, revision, physicsVersion: await physicsVersion(),

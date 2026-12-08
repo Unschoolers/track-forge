@@ -22,8 +22,8 @@ describe('missed timing gate recovery', () => {
     if (!point || !player) throw new Error('Missing checkpoint fixture')
     const before = { ...player, x: point.x, y: point.y + 90, pathIndex: index }
     const after = { ...before, x: before.x + 2 }
-    expect(crossesRoadGate(path, before, after, race.timingGates![0]!, Infinity)).toBe(false)
-    const result = advanceArcadeTimingGate(race, before, after, 6, false, () => false)
+    expect(crossesRoadGate(path, before, after, race.timingGates![0]!, { roadRadius: Infinity })).toBe(false)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 6, onRoad: false, wasOnRoad: () => false })
 
     expect(result.vehicle.nextSector).toBe(1)
     expect(result.missedCheckpoint).toMatchObject({ gate: 1, remainingSeconds: 2 })
@@ -40,9 +40,9 @@ describe('missed timing gate recovery', () => {
     if (!player || !finish) throw new Error('Missing finish fixture')
     const before = { ...player, nextSector: 4 as const, x: finish.x + 10, y: finish.y + 90, pathIndex: last - 1 }
     const after = { ...before, x: before.x + 2, pathIndex: last }
-    expect(crossesRoadGate(path, before, after, last, Infinity)).toBe(false)
+    expect(crossesRoadGate(path, before, after, last, { roadRadius: Infinity })).toBe(false)
 
-    const result = advanceArcadeTimingGate(race, before, after, 6, false, () => false)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 6, onRoad: false, wasOnRoad: () => false })
     expect(result.vehicle.finishedAt).toBeNull()
     expect(result.missedCheckpoint).toMatchObject({ gate: 4, remainingSeconds: 2 })
   })
@@ -67,15 +67,15 @@ describe('missed timing gate recovery', () => {
     }
     // The grid behind Start must never be mistaken for a skipped first sector.
     const behindStart = atProgress(count - Math.min(20, Math.floor(count / 16)))
-    expect(advanceArcadeTimingGate(race, behindStart, behindStart, 1, false, () => false)
+    expect(advanceArcadeTimingGate(race, behindStart, behindStart, { elapsed: 1, onRoad: false, wasOnRoad: () => false })
       .missedCheckpoint).toBeUndefined()
 
     const firstGateProgress = pendingGateProgress(race, 1)
     const afterGate = atProgress(Math.floor(firstGateProgress) + 5)
     const later = atProgress(Math.floor(firstGateProgress) + 6)
     const gatePosition = race.timingGates![0]!
-    expect(crossesRoadGate(path, afterGate, later, gatePosition, Infinity, reversed)).toBe(false)
-    const missed = advanceArcadeTimingGate(race, afterGate, later, 6, false, () => false)
+    expect(crossesRoadGate(path, afterGate, later, gatePosition, { roadRadius: Infinity, reversed })).toBe(false)
+    const missed = advanceArcadeTimingGate(race, afterGate, later, { elapsed: 6, onRoad: false, wasOnRoad: () => false })
     expect(missed.vehicle.nextSector).toBe(1)
     expect(missed.missedCheckpoint).toMatchObject({ gate: 1, remainingSeconds: 2 })
 
@@ -84,7 +84,7 @@ describe('missed timing gate recovery', () => {
       race,
       { ...afterGate, recoveryAnchorIndex: race.startPathIndex },
       { ...later, recoveryAnchorIndex: race.startPathIndex },
-      6, false, () => false,
+      { elapsed: 6, onRoad: false, wasOnRoad: () => false },
     )
     expect(changingArms.missedCheckpoint).toBeUndefined()
   })
@@ -139,7 +139,7 @@ describe('missed timing gate recovery', () => {
       { ...missed, missedCheckpoint: undefined },
       { ...recovered, x: beforeFinish.point.x, y: beforeFinish.point.y, pathIndex: beforeFinish.index },
       { ...recovered, x: afterFinish.point.x, y: afterFinish.point.y, pathIndex: afterFinish.index },
-      31, true, () => true,
+      { elapsed: 31, onRoad: true, wasOnRoad: () => true },
     )
     expect(crossing.vehicle.lap).toBe(2)
     expect(crossing.vehicle.finishedAt).toBe(31)

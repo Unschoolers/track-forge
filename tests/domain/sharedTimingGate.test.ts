@@ -29,7 +29,7 @@ describe('shared checkpoint authority', () => {
     // Actual lane-check failure, seven to twelve samples before Start.
     const before = { ...car, player: false, x: -290.30348985865214, y: -119.33487130584501, pathIndex: 444, nextSector: 4 }
     const after = { ...before, x: -289.07875102012434, y: -121.47788609288719 }
-    const result = advanceArcadeTimingGate(race, before, after, 15.516666666667017, true, () => true)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 15.516666666667017, onRoad: true, wasOnRoad: () => true })
     expect(result.vehicle.finishedAt).toBeNull()
     expect(result.missedCheckpoint).toBeUndefined()
   })
@@ -48,7 +48,7 @@ describe('shared checkpoint authority', () => {
     for (const player of [false, true]) {
       const before = { ...car, player, ...frames[0]!, nextSector: 4 }
       const after = { ...before, ...frames[1]! }
-      const result = advanceArcadeTimingGate(race, before, after, 18, !reversed, () => !reversed)
+      const result = advanceArcadeTimingGate(race, before, after, { elapsed: 18, onRoad: !reversed, wasOnRoad: () => !reversed })
       expect(result.vehicle.finishedAt).toBe(18)
       expect(result.missedCheckpoint).toBeUndefined()
     }
@@ -64,14 +64,14 @@ describe('shared checkpoint authority', () => {
     const radius = ROAD_GEOMETRY.onRoadRadius + ROAD_GEOMETRY.checkpointGrace
     for (const car of race.vehicles) {
       const before = { ...car, ...at(-2, radius - 1), pathIndex: gate, nextSector: 1 }
-      const valid = advanceArcadeTimingGate(race, before, { ...before, ...at(2, radius - 1) }, 3, false, () => false)
+      const valid = advanceArcadeTimingGate(race, before, { ...before, ...at(2, radius - 1) }, { elapsed: 3, onRoad: false, wasOnRoad: () => false })
       expect(valid.vehicle.nextSector).toBe(2)
       expect(valid.missedCheckpoint).toBeUndefined()
       const invalid = { ...before, ...at(-2, radius + 8) }
-      const missed = advanceArcadeTimingGate(race, invalid, { ...invalid, ...at(2, radius + 8) }, 3, false, () => false)
+      const missed = advanceArcadeTimingGate(race, invalid, { ...invalid, ...at(2, radius + 8) }, { elapsed: 3, onRoad: false, wasOnRoad: () => false })
       expect(missed.vehicle.nextSector).toBe(1)
       expect(missed.missedCheckpoint).toMatchObject({ gate: 1, remainingSeconds: 2 })
-      const backwards = advanceArcadeTimingGate(race, { ...before, ...at(2, 0) }, { ...before, ...at(-2, 0) }, 3, true, () => true)
+      const backwards = advanceArcadeTimingGate(race, { ...before, ...at(2, 0) }, { ...before, ...at(-2, 0) }, { elapsed: 3, onRoad: true, wasOnRoad: () => true })
       expect(backwards.vehicle.nextSector).toBe(1)
     }
   })

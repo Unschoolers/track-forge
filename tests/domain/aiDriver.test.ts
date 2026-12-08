@@ -67,9 +67,15 @@ function driveWithTraffic(
   vehicle: RaceVehicle,
   traffic: ReturnType<typeof getTrafficState>,
 ) {
-  return stepAiVehicle(vehicle, path, traffic, 'normal', 0.05, {
+  return stepAiVehicle(
+    vehicle,
+    path,
+    traffic,
+    'normal',
+    { deltaSeconds: 0.05, random: {
     next: () => 0.5,
-  })
+  } },
+  )
 }
 
 describe('rival tendencies', () => {
@@ -83,8 +89,13 @@ describe('rival tendencies', () => {
     const defaults = structuredClone(CAR_DRIVING_PROFILES)
     const policies = structuredClone(CAR_PASSING_POLICIES)
     const step = (vehicle: RaceVehicle, overrides: Partial<Pick<RaceState, 'aiProfileOverrides' | 'aiPassingPolicyOverrides'>> = {}) =>
-      advanceVehicle(vehicle, { ...race, ...overrides, vehicles: [vehicle] },
-        undefined, 1 / 60, { next: () => 0.5 }, undefined)
+      advanceVehicle(
+        vehicle,
+        { ...race, ...overrides, vehicles: [vehicle] },
+        undefined,
+        1 / 60,
+        { random: { next: () => 0.5 } },
+      )
     const baseline = step(initial)
     const profileOverride = { blue: { ...CAR_DRIVING_PROFILES.blue, hardSteerGain: 0 } }
     expect(step(initial, { aiProfileOverrides: profileOverride }).ai?.steer).not.toBe(baseline.ai?.steer)
@@ -104,8 +115,13 @@ describe('rival tendencies', () => {
     }
     const redPolicy = { red: { ...CAR_PASSING_POLICIES.red, abandonAfterSeconds: 4 } }
     const stepPassing = (vehicle: RaceVehicle, overrides?: RaceState['aiPassingPolicyOverrides']) =>
-      advanceVehicle(vehicle, { ...race, vehicles: [vehicle, target], ...(overrides ? { aiPassingPolicyOverrides: overrides } : {}) },
-        undefined, 0.1, { next: () => 0.5 }, undefined)
+      advanceVehicle(
+        vehicle,
+        { ...race, vehicles: [vehicle, target], ...(overrides ? { aiPassingPolicyOverrides: overrides } : {}) },
+        undefined,
+        0.1,
+        { random: { next: () => 0.5 } },
+      )
     const defaultPass = stepPassing(passing)
     expect(defaultPass.ai?.phase).toBe('passing')
     expect(stepPassing(passing, { red: CAR_PASSING_POLICIES.red })).toEqual(defaultPass)
@@ -124,14 +140,23 @@ describe('rival tendencies', () => {
     const roadSample = vi.spyOn(path.roadSurface, 'at')
 
     const traffic = getTrafficState(rival, [], path)
-    stepAiVehicle(rival, path, traffic, 'normal', 1 / 60,
-      { next: () => 0.5 }, false, Number.POSITIVE_INFINITY, undefined,
-      undefined, undefined, 'compact', context)
+    stepAiVehicle(
+      rival,
+      path,
+      traffic,
+      'normal',
+      { deltaSeconds: 1 / 60, random: { next: () => 0.5 }, reversed: false, speedLimit: Number.POSITIVE_INFINITY, aiAiTrafficMode: 'compact', resolvedContext: context },
+    )
     const reusedContextSamples = roadSample.mock.calls.length
 
     roadSample.mockClear()
-    stepAiVehicle(rival, path, traffic, 'normal', 1 / 60,
-      { next: () => 0.5 }, false, Number.POSITIVE_INFINITY)
+    stepAiVehicle(
+      rival,
+      path,
+      traffic,
+      'normal',
+      { deltaSeconds: 1 / 60, random: { next: () => 0.5 }, reversed: false, speedLimit: Number.POSITIVE_INFINITY },
+    )
     expect(roadSample.mock.calls.length - reusedContextSamples).toBe(1)
     roadSample.mockRestore()
   })
@@ -191,10 +216,20 @@ describe('AI off-road recovery', () => {
     expect(offRoadContext.onRoad).toBe(false)
     expect(offRoadContext.nearest.distance).toBeLessThan(72)
 
-    const recovering = stepAiVehicle(offRoad, straight, getTrafficState(offRoad, [], straight),
-      'normal', 1 / 60)
-    const cruise = stepAiVehicle(onRoad, straight, getTrafficState(onRoad, [], straight),
-      'normal', 1 / 60)
+    const recovering = stepAiVehicle(
+      offRoad,
+      straight,
+      getTrafficState(offRoad, [], straight),
+      'normal',
+      { deltaSeconds: 1 / 60 },
+    )
+    const cruise = stepAiVehicle(
+      onRoad,
+      straight,
+      getTrafficState(onRoad, [], straight),
+      'normal',
+      { deltaSeconds: 1 / 60 },
+    )
     expect(recovering.braking).toBe(false)
     expect(recovering.speed).toBeLessThan(offRoad.speed)
     expect(cruise.braking).toBe(false)
@@ -404,9 +439,7 @@ describe('overtaking AI', () => {
         path,
         traffic,
         'normal',
-        0.05,
-        { next: () => 0.5 },
-        reversed,
+        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
       )
 
       expect(traffic.ahead?.distance).toBeCloseTo(2)
@@ -431,9 +464,7 @@ describe('overtaking AI', () => {
         path,
         traffic,
         'normal',
-        0.05,
-        { next: () => 0.5 },
-        reversed,
+        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
       )
 
       expect(traffic.ahead).toBeNull()
@@ -457,9 +488,7 @@ describe('overtaking AI', () => {
         path,
         traffic,
         'normal',
-        0.05,
-        { next: () => 0.5 },
-        reversed,
+        { deltaSeconds: 0.05, random: { next: () => 0.5 }, reversed },
       )
 
       expect(traffic.ahead?.vehicle.id).toBe(rival.id)
@@ -515,8 +544,7 @@ describe('overtaking AI', () => {
       path,
       traffic,
       'hard',
-      0.1,
-      { next: () => 0.5 },
+      { deltaSeconds: 0.1, random: { next: () => 0.5 } },
     )
 
     expect(stepped.speed).toBeLessThan(moving.speed)
@@ -544,8 +572,7 @@ describe('overtaking AI', () => {
       path,
       traffic,
       'normal',
-      0.1,
-      { next: () => 0.5 },
+      { deltaSeconds: 0.1, random: { next: () => 0.5 } },
     )
     const committedLane = passing.ai?.passLane
     const changedTraffic = getTrafficState(
@@ -558,8 +585,7 @@ describe('overtaking AI', () => {
       path,
       changedTraffic,
       'normal',
-      0.1,
-      { next: () => 0.5 },
+      { deltaSeconds: 0.1, random: { next: () => 0.5 } },
     )
 
     expect(passing.ai).toMatchObject({
@@ -582,7 +608,7 @@ describe('overtaking AI', () => {
     ], EMPTY_TERRAIN)
     const index = straight.points.findIndex((point) => point.distance > 600)
     const moving = onPath({ ...ego, car: 'red', aiPace: 1 }, straight, index, 0, 240)
-    const result = stepAiVehicle(moving, straight, getTrafficState(moving, [], straight), 'hard', 0.05)
+    const result = stepAiVehicle(moving, straight, getTrafficState(moving, [], straight), 'hard', { deltaSeconds: 0.05 })
     expect(result.braking).toBe(false)
   })
 
@@ -601,7 +627,7 @@ describe('overtaking AI', () => {
     const onset = (road: RoadPath) => road.points.findIndex((point, index) => {
       if (point.distance < 500 || point.distance > 1000) return false
       const car = onPath({ ...ego, aiPace: 1 }, road, index, 0, 180)
-      return stepAiVehicle(car, road, getTrafficState(car, [], road), 'normal', 0.05).braking
+      return stepAiVehicle(car, road, getTrafficState(car, [], road), 'normal', { deltaSeconds: 0.05 }).braking
     })
     const streetOnset = onset(street)
     const iceOnset = onset(ice)
@@ -629,7 +655,7 @@ describe('overtaking AI', () => {
     const passing = { ...ego, ai: { ...createAiDriverState(0), phase, passLane: 35,
       targetLane: phase === 'rejoin' ? 0 : 35, holdRemaining: 0, clearTime: 0.3 } }
     const rival = onPath({ ...second, player: true }, path, 31, 17, 100)
-    const result = stepAiVehicle(passing, path, getTrafficState(passing, [rival], path), 'normal', 0.05)
+    const result = stepAiVehicle(passing, path, getTrafficState(passing, [rival], path), 'normal', { deltaSeconds: 0.05 })
     expect(result.ai?.phase).toBe('passing')
     expect(result.ai?.targetLane).toBe(35)
   })
@@ -678,16 +704,14 @@ describe('overtaking AI', () => {
       path,
       traffic,
       'easy',
-      1,
-      { next: () => 0 },
+      { deltaSeconds: 1, random: { next: () => 0 } },
     )
     const clean = stepAiVehicle(
       base,
       path,
       traffic,
       'easy',
-      1,
-      { next: () => 0.99 },
+      { deltaSeconds: 1, random: { next: () => 0.99 } },
     )
 
     expect(mistake.ai?.mistakeOffset).not.toBe(0)
@@ -713,8 +737,7 @@ describe('overtaking AI', () => {
       path,
       getTrafficState(passing, [], path.points.length),
       'normal',
-      0.3,
-      { next: () => 0.5 },
+      { deltaSeconds: 0.3, random: { next: () => 0.5 } },
     )
     expect(cleared.ai).toMatchObject({
       phase: 'rejoin',
@@ -727,8 +750,7 @@ describe('overtaking AI', () => {
       path,
       getTrafficState(centered, [], path.points.length),
       'normal',
-      0.1,
-      { next: () => 0.5 },
+      { deltaSeconds: 0.1, random: { next: () => 0.5 } },
     )
     expect(rejoined.ai?.phase).toBe('follow')
     expect(rejoined.ai?.cooldownRemaining).toBeGreaterThan(0)

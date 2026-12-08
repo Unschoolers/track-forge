@@ -40,27 +40,35 @@ describe('diagonal checkpoint crossing', () => {
     const gate = race.timingGates?.[0] ?? -1
     const { before, after } = crossing(path, gate, 28)
     const result = updateOpenRouteProgress(
-      { ...player, ...before }, { ...player, ...after },
-      path, after.pathIndex, 12, false, true, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...before },
+      { ...player, ...after },
+      path,
+      { nextPathIndex: after.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: true, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(result.nextSector).toBe(2)
 
     const nearEdge = crossing(path, gate, ROAD_GEOMETRY.onRoadRadius + ROAD_GEOMETRY.checkpointGrace - 1)
     const forgiven = updateOpenRouteProgress(
-      { ...player, ...nearEdge.before }, { ...player, ...nearEdge.after },
-      path, nearEdge.after.pathIndex, 12, false, true, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...nearEdge.before },
+      { ...player, ...nearEdge.after },
+      path,
+      { nextPathIndex: nearEdge.after.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: true, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(forgiven.nextSector).toBe(2)
 
     const outside = crossing(path, gate, ROAD_GEOMETRY.onRoadRadius + ROAD_GEOMETRY.checkpointGrace + 4)
     const bypass = updateOpenRouteProgress(
-      { ...player, ...outside.before }, { ...player, ...outside.after },
-      path, outside.after.pathIndex, 12, false, true, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...outside.before },
+      { ...player, ...outside.after },
+      path,
+      { nextPathIndex: outside.after.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: true, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(bypass.nextSector).toBe(1)
     const backwards = updateOpenRouteProgress(
-      { ...player, ...after }, { ...player, ...before },
-      path, before.pathIndex, 12, false, false, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...after },
+      { ...player, ...before },
+      path,
+      { nextPathIndex: before.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: false, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(backwards.nextSector).toBe(1)
   })
@@ -95,7 +103,8 @@ describe('diagonal checkpoint crossing', () => {
       return updateOpenRouteProgress(
         { ...player, ...before, nextSector: 4 },
         { ...player, ...after, nextSector: 4 },
-        path, after.pathIndex, 15, false, false, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+        path,
+        { nextPathIndex: after.pathIndex, elapsed: 15, onRoadBefore: false, onRoadAfter: false, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
       )
     }
 
@@ -122,13 +131,17 @@ describe('diagonal checkpoint crossing', () => {
     const gate = (base.points.length - 1) / 4
     const { before, after } = crossing(base, gate, 0)
     const under = updateOpenRouteProgress(
-      { ...player, ...before, z: 0 }, { ...player, ...after, z: 0 },
-      bridge, after.pathIndex, 12, false, false, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...before, z: 0 },
+      { ...player, ...after, z: 0 },
+      bridge,
+      { nextPathIndex: after.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: false, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(under.nextSector).toBe(1)
     const over = updateOpenRouteProgress(
-      { ...player, ...before, z: 24 }, { ...player, ...after, z: 24 },
-      bridge, after.pathIndex, 12, false, false, ROAD_GEOMETRY.onRoadRadius, race.timingGates,
+      { ...player, ...before, z: 24 },
+      { ...player, ...after, z: 24 },
+      bridge,
+      { nextPathIndex: after.pathIndex, elapsed: 12, onRoadBefore: false, onRoadAfter: false, roadRadius: ROAD_GEOMETRY.onRoadRadius, timingGates: race.timingGates },
     )
     expect(over.nextSector).toBe(2)
   })

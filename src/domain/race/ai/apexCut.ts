@@ -42,10 +42,9 @@ export function plannedApexCut(
   targetIndex: number,
   reversed: boolean,
   difficulty: DifficultyId,
-  car: CarId,
-  currentRoadOffset: number,
-  currentLateralVelocity: number,
-  speed = 100,
+  { car, currentRoadOffset, currentLateralVelocity, speed = 100 }: {
+    car: CarId; currentRoadOffset: number; currentLateralVelocity: number; speed?: number | undefined
+  },
 ): Vector2 {
   const none = { x: 0, y: 0 }
   if (difficulty === 'easy' || path.points.length < 8) return none

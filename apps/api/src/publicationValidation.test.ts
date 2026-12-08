@@ -49,7 +49,7 @@ it('requires full race readiness and a valid signed creator ghost for marketplac
   const sourceTrack = JSON.parse(raw).track
   const signedTrack = await serializeSignedTrack({ ...sourceTrack, creatorChallenge: ghost }, async () => keys)
   const store: TrackMarketplaceStore = {
-    async publish(userId, localTrackId, content, author, authorVerified, now) {
+    async publish(userId, localTrackId, content, { author, authorVerified, now }) {
       const row: PublicTrackRow = { id: 'published', trackId: digest(JSON.stringify(['public-track-v1', userId, localTrackId])),
         userId, localTrackId, kind: 'public-track', revision: digest(content), name: sourceTrack.name, author, authorVerified,
         publishedAt: now, payload: encodeContent(content, 6_000_000) }

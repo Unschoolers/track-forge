@@ -54,8 +54,7 @@ function run(
     control,
     parameters,
     FLAT,
-    1 / 60,
-    tuning,
+    { deltaSeconds: 1 / 60, tuning },
   )
   for (let frame = 1; frame < frames; frame += 1) {
     state = result
@@ -64,8 +63,7 @@ function run(
       control,
       parameters,
       FLAT,
-      1 / 60,
-      tuning,
+      { deltaSeconds: 1 / 60, tuning },
     )
   }
   return result
@@ -101,9 +99,13 @@ describe('dynamic bicycle vehicle model', () => {
     const left = run(initial, { steering: -1, throttle: 0, braking: false }, 12)
     expect(right.angle).toBeGreaterThan(0)
     expect(left.angle).toBeCloseTo(-right.angle, 10)
-    const airborne = stepVehicleDynamics(initial,
-      { steering: 1, throttle: 0, braking: false }, PARAMETERS,
-      { ...FLAT, contactLoad: 0 }, 1 / 60)
+    const airborne = stepVehicleDynamics(
+      initial,
+      { steering: 1, throttle: 0, braking: false },
+      PARAMETERS,
+      { ...FLAT, contactLoad: 0 },
+      { deltaSeconds: 1 / 60 },
+    )
     expect(airborne.yawRate).toBe(0)
     expect(airborne.angle).toBe(0)
   })
@@ -138,8 +140,7 @@ describe('dynamic bicycle vehicle model', () => {
           { steering: 0, throttle: 0, braking: true },
           parameters,
           FLAT,
-          1 / 60,
-          tuning,
+          { deltaSeconds: 1 / 60, tuning },
         )
         distance += next.vx / 60
         state = next
@@ -277,14 +278,14 @@ describe('dynamic bicycle vehicle model', () => {
       { steering: 0, throttle: 1, braking: false },
       { ...PARAMETERS, mass: 1_000 },
       FLAT,
-      0.05,
+      { deltaSeconds: 0.05 },
     )
     const heavy = stepVehicleDynamics(
       stopped,
       { steering: 0, throttle: 1, braking: false },
       { ...PARAMETERS, mass: 1_600 },
       FLAT,
-      0.05,
+      { deltaSeconds: 0.05 },
     )
     expect(light.speed).toBeGreaterThan(heavy.speed)
 
@@ -294,21 +295,21 @@ describe('dynamic bicycle vehicle model', () => {
       { steering: 0, throttle: 0, braking: false },
       PARAMETERS,
       { ...FLAT, grade: 0.15 },
-      0.05,
+      { deltaSeconds: 0.05 },
     )
     const flat = stepVehicleDynamics(
       moving,
       { steering: 0, throttle: 0, braking: false },
       PARAMETERS,
       FLAT,
-      0.05,
+      { deltaSeconds: 0.05 },
     )
     const downhill = stepVehicleDynamics(
       moving,
       { steering: 0, throttle: 0, braking: false },
       PARAMETERS,
       { ...FLAT, grade: -0.15 },
-      0.05,
+      { deltaSeconds: 0.05 },
     )
 
     expect(uphill.speed).toBeLessThan(flat.speed)
@@ -322,14 +323,14 @@ describe('dynamic bicycle vehicle model', () => {
       { steering: 1, throttle: 1, braking: true },
       PARAMETERS,
       { ...FLAT, contactLoad: 0 },
-      0.05,
+      { deltaSeconds: 0.05 },
     )
     const grounded = stepVehicleDynamics(
       initial,
       { steering: 1, throttle: 1, braking: true },
       PARAMETERS,
       FLAT,
-      0.05,
+      { deltaSeconds: 0.05 },
     )
 
     expect(airborne.yawRate).toBeCloseTo(initial.yawRate, 5)

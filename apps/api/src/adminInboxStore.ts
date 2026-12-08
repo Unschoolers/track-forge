@@ -55,8 +55,12 @@ export async function liveAnnouncement(config: ApiConfig, id: string, now: numbe
   return row?.state === 'sent' && row.expiresAt > now ? row : undefined
 }
 
+type AnnouncementText = Pick<Announcement, 'title' | 'body'>
+type AnnouncementCopy = AnnouncementText & Pick<Announcement, 'sprayCans'>
+
 /** Publish one shared record only after the immutable audience snapshot is complete. */
-export async function sendAnnouncement(config: ApiConfig, id: string, title: string, body: string, sprayCans: number, now: number) {
+export async function sendAnnouncement(config: ApiConfig, id: string, copy: AnnouncementCopy, now: number) {
+  const { title, body, sprayCans } = copy
   let row = await get(config, id)
   if (!row) {
     const recipients = await activePlayerIds(config, now)
@@ -88,7 +92,9 @@ export async function retractAnnouncement(config: ApiConfig, id: string, now: nu
 }
 
 /** Edit content only. The original audience, attachment, expiry and recipient IDs are immutable. */
-export async function editAnnouncement(config: ApiConfig, id: string, title: string, body: string, previousTitle: string, previousBody: string, now: number) {
+export async function editAnnouncement(config: ApiConfig, id: string, copy: AnnouncementText, previous: AnnouncementText, now: number) {
+  const { title, body } = copy
+  const { title: previousTitle, body: previousBody } = previous
   const row = await liveAnnouncement(config, id, now)
   if (!row) throw new HttpError(409, 'Only active, sent announcements can be edited.')
   if (row.title === title && row.body === body) return publicAnnouncement(row)

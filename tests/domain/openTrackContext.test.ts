@@ -53,7 +53,7 @@ describe('open route endpoints', () => {
     const end = path.points[index + 1]!
     const angle = Math.atan2(end.y - point.y, end.x - point.x)
     const rival = { ...vehicle, player: false, lane: 0, ai: createAiDriverState(0), x: point.x, y: point.y, pathIndex: index, angle, speed: 60, vx: Math.cos(angle) * 60, vy: Math.sin(angle) * 60 }
-    const result = stepAiVehicle(rival, path, getTrafficState(rival, [], path), 'normal', 0.05)
+    const result = stepAiVehicle(rival, path, getTrafficState(rival, [], path), 'normal', { deltaSeconds: 0.05 })
     expect(Math.abs(result.ai!.steer)).toBeLessThan(0.05)
   })
 

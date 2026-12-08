@@ -68,11 +68,9 @@ export function planCornerTactics(
   path: RoadPath,
   index: number,
   reversed: boolean,
-  speed: number,
-  slipAngle: number,
-  roadOffset: number,
-  roadRadius: number,
-  lateralVelocity = 0,
+  { speed, slipAngle, roadOffset, roadRadius, lateralVelocity = 0 }: {
+    speed: number; slipAngle: number; roadOffset: number; roadRadius: number; lateralVelocity?: number | undefined
+  },
 ): CornerTactics {
   const direction = reversed ? -1 : 1
   const past = turnAmountAt(path, index - direction * 12, 6) * direction

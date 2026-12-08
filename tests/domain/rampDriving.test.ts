@@ -113,8 +113,13 @@ describe('driving onto a raised road', () => {
     // Verify the full physical trajectory independently of the race's recovery policy.
     let falling = departed
     for (let frame = 0; frame < 90 && !falling.grounded; frame++) {
-      const next = advanceVehicle(falling, race, { steering: 0, throttle: 0, braking: false },
-        1 / 60, { next: () => 0.5 }, undefined)
+      const next = advanceVehicle(
+        falling,
+        race,
+        { steering: 0, throttle: 0, braking: false },
+        1 / 60,
+        { random: { next: () => 0.5 } },
+      )
       expect(next.z).toBeLessThan(falling.z)
       falling = next
     }

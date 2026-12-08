@@ -25,7 +25,7 @@ export class PublicRankedRace {
     if (!isDigest(trackId) || !isDigest(revision) || !isCarId(car)) throw new HttpError(400, 'Invalid ranked race setup.')
     await this.dependencies.authorize(userId, trackId, revision)
     const now = this.dependencies.now()
-    const session = await (this.dependencies.createSession ?? createRaceProofSession)(userId, trackId, revision, car, 1, now)
+    const session = await (this.dependencies.createSession ?? createRaceProofSession)(userId, trackId, revision, { car, laps: 1 }, now)
     await this.dependencies.sessions.issue(session, now)
     const { sessionId, physicsVersion, setup, issuedAt, expiresAt } = session
     return { sessionId, trackId, revision, physicsVersion, setup, issuedAt, expiresAt }

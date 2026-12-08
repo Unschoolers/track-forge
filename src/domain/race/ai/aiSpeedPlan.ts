@@ -82,10 +82,11 @@ function baseCurveTarget({ vehicle, path, context, direction, arcadePavement, sw
       (RACING_PAVEMENT_CORNER_PACE + sweep * RACING_PAVEMENT_SWEEP_PACE) * racingPace : 1
   // Brake for the tightest upcoming bend, not just one moving pursuit point.
   const cornerTarget = safeEntrySpeedAhead(
-    path, context.nearest.index, reversed, tuning.cornerSafety,
-    car, tuning.pace * vehicle.aiPace, vehicle.car, true, fastCorners,
-    true, difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined,
-    playerPhysics,
+    path,
+    context.nearest.index,
+    reversed,
+    tuning.cornerSafety,
+    { car, pace: tuning.pace * vehicle.aiPace, carId: vehicle.car, useSharpBendSafety: true, fastCorners, useAutomaticCornerPlanning: true, iceApexPaceScale: difficulty === 'hard' ? hardProfile.hardIceApexPaceScale : undefined, playerPhysics },
   ) * cornerPace
   let curveSpeed = cornerTarget
   // A tight pavement hairpin may need more entry caution than an ordinary
@@ -234,7 +235,18 @@ function planCurveThrottle({ arcadePavement, basePace, racingPace, vehicle, cont
   return plannedThrottle
 }
 
-function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: SpeedPlanContext, emergency: boolean, following: boolean, curveBraking: boolean, plannedBrakePressure: number, plannedThrottle: number, cornerCatchUpBonus: number) {
+interface LongitudinalDemand {
+  readonly emergency: boolean
+  readonly following: boolean
+  readonly curveBraking: boolean
+  readonly plannedBrakePressure: number
+  readonly plannedThrottle: number
+  readonly cornerCatchUpBonus: number
+}
+
+function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: SpeedPlanContext, {
+  emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus,
+}: LongitudinalDemand) {
   const recovering = !context.onRoad
   const speedAssist = catchUp && !recovering && !emergency && !following && plannedThrottle === 1 &&
     vehicle.grounded && Math.abs(context.grade) < 0.025 &&
@@ -283,7 +295,7 @@ export function planAiSpeed(plan: SpeedPlanContext, captureDiagnostics = false):
   const curveSpeed = applyCornerBonuses(plan, base.curveSpeed) * (1 + cornerCatchUpBonus)
   const { curveBraking, plannedBrakePressure } = planCurveBraking(plan, car, curveSpeed)
   const plannedThrottle = planCurveThrottle(plan, car, curveSpeed, base.fastCorners, curveBraking)
-  const { input, speedAssist, recovering } = planLongitudinalInput(plan, emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus)
+  const { input, speedAssist, recovering } = planLongitudinalInput(plan, { emergency, following, curveBraking, plannedBrakePressure, plannedThrottle, cornerCatchUpBonus })
   if (!captureDiagnostics) return { input, speedAssist }
   const controlMode = emergency ? 'traffic-emergency'
     : curveBraking ? 'corner-braking'

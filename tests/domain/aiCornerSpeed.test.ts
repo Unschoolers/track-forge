@@ -81,9 +81,9 @@ describe('AI approach speed planning', () => {
     const straight = path.points.findIndex((point) => point.distance > 80)
     const approach = path.points.findIndex((point) => point.distance > 355)
     const ice = { ...path, points: path.points.map((point) => ({ ...point, surface: 'ice' as const })) }
-    expect(safeEntrySpeedAhead(path, straight, false, 0.74, CAR_SPECS.red, 1)).toBeGreaterThan(243)
-    expect(safeEntrySpeedAhead(ice, approach, false, 1, CAR_SPECS.blue, 1))
-      .toBeLessThan(safeEntrySpeedAhead(path, approach, false, 1, CAR_SPECS.blue, 1))
+    expect(safeEntrySpeedAhead(path, straight, false, 0.74, { car: CAR_SPECS.red, pace: 1 })).toBeGreaterThan(243)
+    expect(safeEntrySpeedAhead(ice, approach, false, 1, { car: CAR_SPECS.blue, pace: 1 }))
+      .toBeLessThan(safeEntrySpeedAhead(path, approach, false, 1, { car: CAR_SPECS.blue, pace: 1 }))
   })
   it('rewards Green agility only where the actual surface provides traction', () => {
     const approach = path.points.findIndex(point => point.distance > 355)
@@ -100,43 +100,73 @@ describe('AI approach speed planning', () => {
       ...path,
       points: path.points.map(point => ({ ...point, surface: 'ice' as const })),
     }
-    const fullGrip = safeEntrySpeedAhead(path, approach, false, 0.51,
-      CAR_SPECS.green, 1, 'green', true)
-    const slowTurning = safeEntrySpeedAhead(path, approach, false, 0.51,
-      lessAgileGreen, 1, 'green', true)
+    const fullGrip = safeEntrySpeedAhead(
+      path,
+      approach,
+      false,
+      0.51,
+      { car: CAR_SPECS.green, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
+    const slowTurning = safeEntrySpeedAhead(
+      path,
+      approach,
+      false,
+      0.51,
+      { car: lessAgileGreen, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
     expect(fullGrip).toBeGreaterThan(slowTurning)
 
-    const dirtNimble = safeEntrySpeedAhead(dirt, approach, false, 0.51,
-      CAR_SPECS.green, 1, 'green', true)
-    const dirtSlow = safeEntrySpeedAhead(dirt, approach, false, 0.51,
-      lessAgileGreen, 1, 'green', true)
+    const dirtNimble = safeEntrySpeedAhead(
+      dirt,
+      approach,
+      false,
+      0.51,
+      { car: CAR_SPECS.green, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
+    const dirtSlow = safeEntrySpeedAhead(
+      dirt,
+      approach,
+      false,
+      0.51,
+      { car: lessAgileGreen, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
     expect(dirtNimble).toBeGreaterThan(dirtSlow)
 
-    const iceNimble = safeEntrySpeedAhead(ice, approach, false, 0.51,
-      CAR_SPECS.green, 1, 'green', true)
-    const iceSlow = safeEntrySpeedAhead(ice, approach, false, 0.51,
-      lessAgileGreen, 1, 'green', true)
+    const iceNimble = safeEntrySpeedAhead(
+      ice,
+      approach,
+      false,
+      0.51,
+      { car: CAR_SPECS.green, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
+    const iceSlow = safeEntrySpeedAhead(
+      ice,
+      approach,
+      false,
+      0.51,
+      { car: lessAgileGreen, pace: 1, carId: 'green', useSharpBendSafety: true },
+    )
     // No extra corner aggression in ice's genuinely low traction.
     expect(iceNimble).toBeCloseTo(iceSlow, 4)
   })
 
   it('budgets for the heavy Yellow chassis yaw response instead of treating grip as instant steering', () => {
     const approach = path.points.findIndex(point => point.distance > 355)
-    const stock = safeEntrySpeedAhead(path, approach, false, 0.74, CAR_SPECS.yellow, 1, 'yellow')
+    const stock = safeEntrySpeedAhead(path, approach, false, 0.74, { car: CAR_SPECS.yellow, pace: 1, carId: 'yellow' })
     const nimbleVersion = {
       ...CAR_SPECS.yellow,
       steer: CAR_SPECS.green.steer,
       yawInertia: CAR_SPECS.green.yawInertia,
     }
-    const agile = safeEntrySpeedAhead(path, approach, false, 0.74, nimbleVersion, 1, 'yellow')
+    const agile = safeEntrySpeedAhead(path, approach, false, 0.74, { car: nimbleVersion, pace: 1, carId: 'yellow' })
     // The matched tire/brake package still needs at least 2% more corner reserve.
     expect(stock).toBeLessThan(agile * 0.98)
   })
 
   it('applies the sharp-bend safety floor only when requested', () => {
     const approach = path.points.findIndex((point) => point.distance > 355)
-    const normal = safeEntrySpeedAhead(path, approach, false, 0.1, CAR_SPECS.blue, 1, 'blue')
-    const hard = safeEntrySpeedAhead(path, approach, false, 0.1, CAR_SPECS.blue, 1, 'blue', true)
+    const normal = safeEntrySpeedAhead(path, approach, false, 0.1, { car: CAR_SPECS.blue, pace: 1, carId: 'blue' })
+    const hard = safeEntrySpeedAhead(path, approach, false, 0.1, { car: CAR_SPECS.blue, pace: 1, carId: 'blue', useSharpBendSafety: true })
     expect(hard).toBeLessThan(normal)
   })
   it('starts braking earlier for an icy hairpin beyond the dry-road preview', () => {
@@ -149,10 +179,20 @@ describe('AI approach speed planning', () => {
     const pavement = buildRoadPath(controls.map(point => ({ ...point, surface: 'street' as const })),
       EMPTY_TERRAIN, undefined, 'point-to-point')
     const approach = icy.points.findIndex(point => point.distance >= 120)
-    const iceSpeed = safeEntrySpeedAhead(icy, approach, false, 0.75,
-      CAR_SPECS.red, 1, 'red')
-    const streetSpeed = safeEntrySpeedAhead(pavement, approach, false, 0.75,
-      CAR_SPECS.red, 1, 'red')
+    const iceSpeed = safeEntrySpeedAhead(
+      icy,
+      approach,
+      false,
+      0.75,
+      { car: CAR_SPECS.red, pace: 1, carId: 'red' },
+    )
+    const streetSpeed = safeEntrySpeedAhead(
+      pavement,
+      approach,
+      false,
+      0.75,
+      { car: CAR_SPECS.red, pace: 1, carId: 'red' },
+    )
     expect(iceSpeed).toBeLessThan(streetSpeed * 0.9)
     expect(iceSpeed).toBeGreaterThan(70)
   })
@@ -161,7 +201,7 @@ describe('AI approach speed planning', () => {
     const approach = path.points.findIndex(point => point.distance > 355)
     const ice = { ...path, points: path.points.map(point => ({ ...point, surface: 'ice' as const })) }
     const plan = (road: typeof path, automatic: boolean, scale: number) =>
-      safeEntrySpeedAhead(road, approach, false, 0.74, CAR_SPECS.red, 1, 'red', true, false, automatic, scale)
+      safeEntrySpeedAhead(road, approach, false, 0.74, { car: CAR_SPECS.red, pace: 1, carId: 'red', useSharpBendSafety: true, fastCorners: false, useAutomaticCornerPlanning: automatic, iceApexPaceScale: scale })
     expect(plan(ice, true, 0.72)).toBeLessThan(plan(ice, true, 1))
     expect(plan(path, true, 0.72)).toBe(plan(path, true, 1))
     expect(plan(ice, false, 0.72)).toBe(plan(ice, false, 1))

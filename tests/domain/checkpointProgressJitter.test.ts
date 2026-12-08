@@ -34,7 +34,7 @@ describe('arcade checkpoint authority with route-index jitter', () => {
     // A nearest-path jump around a bend can read several samples ahead.
     const before = { ...player, ...at(-18), pathIndex: lower + 2, nextSector: 1 as const }
     const after = { ...before, ...at(-4), pathIndex: lower + 4 }
-    const result = advanceArcadeTimingGate(race, before, after, 3, true, () => true)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 3, onRoad: true, wasOnRoad: () => true })
     expect(result.vehicle.nextSector).toBe(1)
     expect(result.missedCheckpoint).toBeUndefined()
   })
@@ -42,7 +42,7 @@ describe('arcade checkpoint authority with route-index jitter', () => {
   it('still warns when the car actually bypasses a checkpoint outside its stripe', () => {
     const before = { ...player, ...at(-22, 100), pathIndex: lower + 2, nextSector: 1 as const }
     const after = { ...before, ...at(30, 100), pathIndex: lower + 4 }
-    const result = advanceArcadeTimingGate(race, before, after, 3, false, () => false)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 3, onRoad: false, wasOnRoad: () => false })
     expect(result.vehicle.nextSector).toBe(1)
     expect(result.missedCheckpoint).toMatchObject({ gate: 1, remainingSeconds: 2 })
   })
@@ -51,7 +51,7 @@ describe('arcade checkpoint authority with route-index jitter', () => {
     const attempt = (offset: number) => {
       const before = { ...player, ...at(-14, offset), pathIndex: lower, nextSector: 1 as const }
       const after = { ...before, ...at(14, offset), pathIndex: lower + 1 }
-      return advanceArcadeTimingGate(race, before, after, 3, false, () => false)
+      return advanceArcadeTimingGate(race, before, after, { elapsed: 3, onRoad: false, wasOnRoad: () => false })
     }
 
     const forgiven = attempt(ROAD_GEOMETRY.onRoadRadius + ROAD_GEOMETRY.checkpointGrace - 1)
@@ -66,7 +66,7 @@ describe('arcade checkpoint authority with route-index jitter', () => {
   it('continues awarding an actual centerline crossing even when the path index advances', () => {
     const before = { ...player, ...at(-12), pathIndex: lower, nextSector: 1 as const }
     const after = { ...before, ...at(12), pathIndex: lower + 2 }
-    const result = advanceArcadeTimingGate(race, before, after, 3, true, () => true)
+    const result = advanceArcadeTimingGate(race, before, after, { elapsed: 3, onRoad: true, wasOnRoad: () => true })
     expect(result.vehicle.nextSector).toBe(2)
     expect(result.missedCheckpoint).toBeUndefined()
   })

@@ -72,16 +72,16 @@ describe('manual recovery hold and elevated-road auto respawn', () => {
 
   it('starts a bridge fall only after losing raised support and cancels after rejoining it', () => {
     const prior = { ...requireFixture(start().vehicles[0]), structureRunId: 'bridge', grounded: true, z: 24 }
-    const ordinaryExit = trackBridgeFall(prior, { ...prior, z: 0 }, true, null, 0, 1 / 60)
+    const ordinaryExit = trackBridgeFall(prior, { ...prior, z: 0 }, { onRoad: true, structureRunId: null, surfaceHeight: 0 }, 1 / 60)
     expect(ordinaryExit.bridgeFallSeconds).toBeUndefined()
 
-    const airborne = trackBridgeFall(prior, { ...prior, grounded: false, z: 23 }, false, null, 0, 1 / 60)
+    const airborne = trackBridgeFall(prior, { ...prior, grounded: false, z: 23 }, { onRoad: false, structureRunId: null, surfaceHeight: 0 }, 1 / 60)
     expect(airborne.bridgeFallSeconds).toBeCloseTo(1 / 60)
-    const lowerArm = trackBridgeFall(prior, { ...prior, grounded: false, z: 23 }, true, null, 0, 1 / 60)
+    const lowerArm = trackBridgeFall(prior, { ...prior, grounded: false, z: 23 }, { onRoad: true, structureRunId: null, surfaceHeight: 0 }, 1 / 60)
     expect(lowerArm.bridgeFallSeconds).toBeCloseTo(1 / 60)
-    const landed = trackBridgeFall(airborne, { ...airborne, grounded: true, z: 0 }, false, null, 0, 1 / 60)
+    const landed = trackBridgeFall(airborne, { ...airborne, grounded: true, z: 0 }, { onRoad: false, structureRunId: null, surfaceHeight: 0 }, 1 / 60)
     expect(landed.bridgeFallSeconds).toBeCloseTo(2 / 60)
-    const rejoined = trackBridgeFall(landed, { ...landed, grounded: true, z: 24 }, true, 'bridge', 24, 1 / 60)
+    const rejoined = trackBridgeFall(landed, { ...landed, grounded: true, z: 24 }, { onRoad: true, structureRunId: 'bridge', surfaceHeight: 24 }, 1 / 60)
     expect(rejoined.bridgeFallSeconds).toBeUndefined()
   })
 

@@ -37,11 +37,7 @@ function supportedJumpTakeoff(environment: VehicleVerticalEnvironment, dt: numbe
   return takeoff
 }
 
-export function stepVehicleVerticalDynamics(
-  state: VehicleVerticalState,
-  environment: VehicleVerticalEnvironment,
-  deltaSeconds: number,
-): VehicleVerticalResult {
+function verticalStepFrame(state: VehicleVerticalState, environment: VehicleVerticalEnvironment, deltaSeconds: number) {
   const dt = clamp(
     finiteOr(deltaSeconds),
     0,
@@ -64,56 +60,63 @@ export function stepVehicleVerticalDynamics(
     1,
   )
 
-  if (!state.grounded) {
-    const nextVerticalVelocity =
-      verticalVelocity - VERTICAL_DYNAMICS.gravity * dt
-    const nextZ =
-      z +
-      verticalVelocity * dt -
-      0.5 * VERTICAL_DYNAMICS.gravity * dt * dt
-    // A car may still be ascending when a rising ramp intercepts its flight.
-    // Resolve that swept contact instead of letting it pass through the deck.
-    const risingRoadContact =
-      environment.previousOverRoad &&
-      environment.overRoad &&
-      surfaceHeight > previousSurfaceHeight + SUPPORT_HEIGHT_EPSILON &&
-      z >= previousSurfaceHeight - SUPPORT_HEIGHT_EPSILON
-    if ((nextVerticalVelocity <= 0 || risingRoadContact) && nextZ <= surfaceHeight) {
-      const grade = clamp(
-        finiteOr(environment.grade),
-        -VERTICAL_DYNAMICS.maximumGrade,
-        VERTICAL_DYNAMICS.maximumGrade,
-      )
-      const speed = Math.max(0, finiteOr(environment.longitudinalSpeed))
-      const impact = clamp(
-        (speed * Math.sin(grade) - nextVerticalVelocity) *
-          VERTICAL_DYNAMICS.landingVelocityScale,
-        0,
-        1,
-      )
-      return {
-        z: surfaceHeight,
-        verticalVelocity: 0,
-        grounded: true,
-        suspensionCompression: impact,
-        landingIntensity: impact,
-        contactLoad: clamp(
-          1 + impact * VERTICAL_DYNAMICS.landingContactScale,
-          VERTICAL_DYNAMICS.minimumContactLoad,
-          VERTICAL_DYNAMICS.maximumContactLoad,
-        ),
-      }
-    }
+  return { dt, previousSurfaceHeight, surfaceHeight, z, verticalVelocity, landingIntensity }
+}
+type VerticalStepFrame = ReturnType<typeof verticalStepFrame>
+
+function advanceAirborneVehicle(environment: VehicleVerticalEnvironment, frame: VerticalStepFrame): VehicleVerticalResult {
+  const { dt, previousSurfaceHeight, surfaceHeight, z, verticalVelocity, landingIntensity } = frame
+  const nextVerticalVelocity =
+    verticalVelocity - VERTICAL_DYNAMICS.gravity * dt
+  const nextZ =
+    z +
+    verticalVelocity * dt -
+    0.5 * VERTICAL_DYNAMICS.gravity * dt * dt
+  // A car may still be ascending when a rising ramp intercepts its flight.
+  // Resolve that swept contact instead of letting it pass through the deck.
+  const risingRoadContact =
+    environment.previousOverRoad &&
+    environment.overRoad &&
+    surfaceHeight > previousSurfaceHeight + SUPPORT_HEIGHT_EPSILON &&
+    z >= previousSurfaceHeight - SUPPORT_HEIGHT_EPSILON
+  if ((nextVerticalVelocity <= 0 || risingRoadContact) && nextZ <= surfaceHeight) {
+    const grade = clamp(
+      finiteOr(environment.grade),
+      -VERTICAL_DYNAMICS.maximumGrade,
+      VERTICAL_DYNAMICS.maximumGrade,
+    )
+    const speed = Math.max(0, finiteOr(environment.longitudinalSpeed))
+    const impact = clamp(
+      (speed * Math.sin(grade) - nextVerticalVelocity) *
+        VERTICAL_DYNAMICS.landingVelocityScale,
+      0,
+      1,
+    )
     return {
-      z: Math.max(surfaceHeight, nextZ),
-      verticalVelocity: nextVerticalVelocity,
-      grounded: false,
-      suspensionCompression: 0,
-      landingIntensity,
-      contactLoad: 0,
+      z: surfaceHeight,
+      verticalVelocity: 0,
+      grounded: true,
+      suspensionCompression: impact,
+      landingIntensity: impact,
+      contactLoad: clamp(
+        1 + impact * VERTICAL_DYNAMICS.landingContactScale,
+        VERTICAL_DYNAMICS.minimumContactLoad,
+        VERTICAL_DYNAMICS.maximumContactLoad,
+      ),
     }
   }
+  return {
+    z: Math.max(surfaceHeight, nextZ),
+    verticalVelocity: nextVerticalVelocity,
+    grounded: false,
+    suspensionCompression: 0,
+    landingIntensity,
+    contactLoad: 0,
+  }
+}
 
+function advanceSupportedVehicle(state: VehicleVerticalState, environment: VehicleVerticalEnvironment, frame: VerticalStepFrame): VehicleVerticalResult {
+  const { dt, previousSurfaceHeight, surfaceHeight, z, verticalVelocity, landingIntensity } = frame
   const takeoff = supportedJumpTakeoff(environment, dt, surfaceHeight, z)
   if (takeoff) {
     const grade = clamp(takeoff.grade, 0, VERTICAL_DYNAMICS.maximumGrade)
@@ -179,6 +182,11 @@ export function stepVehicleVerticalDynamics(
       VERTICAL_DYNAMICS.maximumContactLoad,
     ),
   }
+}
+
+export function stepVehicleVerticalDynamics(state: VehicleVerticalState, environment: VehicleVerticalEnvironment, deltaSeconds: number): VehicleVerticalResult {
+  const frame = verticalStepFrame(state, environment, deltaSeconds)
+  return state.grounded ? advanceSupportedVehicle(state, environment, frame) : advanceAirborneVehicle(environment, frame)
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {

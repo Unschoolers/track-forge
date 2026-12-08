@@ -42,7 +42,7 @@ export function reachedRecoveryCheckpoint(
     // At angled checkpoints the car may be just off the sampled road at one
     // endpoint even though it actually crossed the painted gate on the asphalt.
     const radius = onRoad ? ROAD_GEOMETRY.onRoadRadius : ROAD_GEOMETRY.checkpointHalfWidth
-    if (crossesRoadGate(race.path, previous, vehicle, index, radius, race.reversed)) {
+    if (crossesRoadGate(race.path, previous, vehicle, index, { roadRadius: radius, reversed: race.reversed })) {
       checkpoint = index
       furthest = distance
     }

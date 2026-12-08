@@ -17,7 +17,7 @@ const validatedTrack = { id: 'local-1', name: 'Harbor', creator: { name: 'Claime
 function fixture(): { marketplace: TrackMarketplace; rows: Map<string, PublicTrackRow>; store: TrackMarketplaceStore } {
   const rows = new Map<string, PublicTrackRow>()
   const store: TrackMarketplaceStore = {
-    async publish(userId, localTrackId, source, author, authorVerified, now, preview, discovery) {
+    async publish(userId, localTrackId, source, { author, authorVerified, now, preview, discovery }) {
       const trackId = publicTrackId(userId, localTrackId)
       const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision: digest(source),
         shortCode: 'HBR42', discoveryVersion: 1, name: discovery?.name ?? 'Harbor', author, authorVerified, publishedAt: now,

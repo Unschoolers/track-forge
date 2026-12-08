@@ -150,9 +150,10 @@ export function correctionBrakePressure(car: CarPhysicsSpec, surface: SurfaceId 
 }
 
 function plannedEntryBrakeTraction(
-  path: RoadPath, nearestIndex: number, reversed: boolean, bend: number,
-  surface: SurfaceId, carId: CarId, useAutomaticCornerPlanning: boolean,
-  playerPhysics?: PlayerPhysicsOverride,
+  path: RoadPath, nearestIndex: number, reversed: boolean,
+  { bend, surface, carId, useAutomaticCornerPlanning, playerPhysics }: {
+    bend: number; surface: SurfaceId; carId: CarId; useAutomaticCornerPlanning: boolean; playerPhysics?: PlayerPhysicsOverride | undefined
+  },
 ): number {
   // Peak pavement service-brake force is not a cornering capability.
   // Red needs time to release the brake and rotate before a tight apex.
@@ -172,8 +173,9 @@ function plannedEntryBrakeTraction(
 }
 
 function entryPaceFactors(
-  steeringResponse: number, grip: number, turningPace: number, bend: number,
-  iceApexReserve: number, surface: SurfaceId, useAutomaticCornerPlanning: boolean,
+  { steeringResponse, grip, turningPace, bend, iceApexReserve, surface, useAutomaticCornerPlanning }: {
+    steeringResponse: number; grip: number; turningPace: number; bend: number; iceApexReserve: number; surface: SurfaceId; useAutomaticCornerPlanning: boolean
+  },
 ) {
   const agileGripBonus = useAutomaticCornerPlanning
     ? Math.min(0.12, Math.max(0, steeringResponse - 1) * 0.3) *
@@ -185,8 +187,10 @@ function entryPaceFactors(
   return { corneringPace, icePace }
 }
 
-function targetApexSpeed(bend: number, grip: number, surfaceMax: number, straightSpeed: number,
-  steeringResponse: number, cornerSafety: number, useSharpBendSafety: boolean, fastCorners: boolean): number {
+function targetApexSpeed({ bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners }: {
+  bend: number; grip: number; surfaceMax: number; straightSpeed: number; steeringResponse: number;
+  cornerSafety: number; useSharpBendSafety: boolean; fastCorners: boolean
+}): number {
   const cornerBaseline = fastCorners ? 270 : 225
   const sharpBendSafety = clamp(SHARP_BEND_SAFETY_BASE + bend * SHARP_BEND_SAFETY_GAIN, 0, SHARP_BEND_SAFETY_MAX)
   const effectiveSafety = useSharpBendSafety ? Math.max(cornerSafety, sharpBendSafety) : cornerSafety
@@ -209,6 +213,10 @@ function outsideOpenPath(path: RoadPath, index: number): boolean {
   return !path.closed && (index < 0 || index >= path.points.length)
 }
 
+function automaticTurningPace(steeringResponse: number, enabled: boolean): number {
+  return enabled ? clamp(steeringResponse, 0.84, 1) : 1
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -219,14 +227,17 @@ export function safeEntrySpeedAhead(
   nearestIndex: number,
   reversed: boolean,
   cornerSafety: number,
-  car: Pick<CarPhysicsSpec, 'max' | 'grip' | 'brake' | 'steer' | 'yawInertia'> = CAR_SPECS.blue,
-  pace = 1,
-  carId: CarId = 'blue',
-  useSharpBendSafety = false,
-  fastCorners = false,
-  useAutomaticCornerPlanning = true,
-  iceApexPaceScale = 1,
-  playerPhysics?: PlayerPhysicsOverride,
+  { car = CAR_SPECS.blue, pace = 1, carId = 'blue', useSharpBendSafety = false, fastCorners = false,
+    useAutomaticCornerPlanning = true, iceApexPaceScale = 1, playerPhysics }: {
+    car?: Pick<CarPhysicsSpec, 'max' | 'grip' | 'brake' | 'steer' | 'yawInertia'> | undefined
+    pace?: number | undefined
+    carId?: CarId | undefined
+    useSharpBendSafety?: boolean | undefined
+    fastCorners?: boolean | undefined
+    useAutomaticCornerPlanning?: boolean | undefined
+    iceApexPaceScale?: number | undefined
+    playerPhysics?: PlayerPhysicsOverride | undefined
+  } = {},
 ): number {
   const count = path.points.length
   if (path.totalLength <= 0) return 225
@@ -244,7 +255,7 @@ export function safeEntrySpeedAhead(
   // can rotate through an apex more quickly, but only when the CURRENT
   // surface has enough real tire grip to support it. This deliberately gives
   // no bonus on ice and does not change car physics or surface speed limits.
-  const turningPace = useAutomaticCornerPlanning ? clamp(steeringResponse, 0.84, 1) : 1
+  const turningPace = automaticTurningPace(steeringResponse, useAutomaticCornerPlanning)
   const iceApexReserve = 1 - clamp(iceApexPaceScale, 0, 1)
   const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId]
   let allowed = straightSpeed
@@ -260,12 +271,12 @@ export function safeEntrySpeedAhead(
     if (step > 100 && surface.grip * terrain.grip >= 0.82) continue
     const grip = car.grip * surface.grip * terrain.grip * (terrain.highSpeedGrip ?? 1)
     const surfaceMax = straightSpeed * surface.max * terrain.max
-    const apexSpeed = targetApexSpeed(bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners)
+    const apexSpeed = targetApexSpeed({ bend, grip, surfaceMax, straightSpeed, steeringResponse, cornerSafety, useSharpBendSafety, fastCorners })
     const distance = forwardArcDistance(path, at.distance, point.distance, direction)
-    const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, bend, point.surface, carId, useAutomaticCornerPlanning, playerPhysics)
+    const plannedBrakeTraction = plannedEntryBrakeTraction(path, nearestIndex, reversed, { bend, surface: point.surface, carId, useAutomaticCornerPlanning, playerPhysics })
     const brakeDeceleration = Math.min(95 * car.brake * surface.brake * terrain.brake, grip * BRAKE_TRACTION) *
       VEHICLE_DYNAMICS_TUNING.forces.brakingTractionScale * plannedBrakeTraction
-    const { corneringPace, icePace } = entryPaceFactors(steeringResponse, grip, turningPace, bend, iceApexReserve, point.surface, useAutomaticCornerPlanning)
+    const { corneringPace, icePace } = entryPaceFactors({ steeringResponse, grip, turningPace, bend, iceApexReserve, surface: point.surface, useAutomaticCornerPlanning })
     const entrySpeed = Math.sqrt((apexSpeed * corneringPace * icePace) ** 2 + 2 * brakeDeceleration * distance)
     allowed = Math.min(allowed, entrySpeed)
   }

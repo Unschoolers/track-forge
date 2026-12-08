@@ -49,7 +49,7 @@ export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics
   let distanceAt8s = 0
   let speedAt8s = 0
   for (let frame = 1; frame <= 1200; frame += 1) {
-    vehicle = stepVehicle(vehicle, throttle, road, DT, undefined, undefined, undefined, physics)
+    vehicle = stepVehicle(vehicle, throttle, road, DT, { playerPhysics: physics })
     if (frame === 90) distanceAt1_5s = vehicle.x
     if (frame === 480) {
       distanceAt8s = vehicle.x
@@ -62,7 +62,7 @@ export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics
   const brake: DriverInput = { steering: 0, throttle: 0, braking: true }
   let frames = 0
   while (frames < 720 && vehicle.speed > 0.5) {
-    vehicle = stepVehicle(vehicle, brake, road, DT, undefined, undefined, undefined, physics)
+    vehicle = stepVehicle(vehicle, brake, road, DT, { playerPhysics: physics })
     frames += 1
   }
   const braking = { distance: vehicle.x, seconds: frames * DT, stopped: vehicle.speed <= 0.5 }
@@ -71,7 +71,7 @@ export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics
   const steer: DriverInput = { steering: 0.65, throttle: 0, braking: false }
   let slipAngleSum = 0
   for (let frame = 0; frame < 50; frame += 1) {
-    vehicle = stepVehicle(vehicle, steer, road, DT, undefined, undefined, undefined, physics)
+    vehicle = stepVehicle(vehicle, steer, road, DT, { playerPhysics: physics })
     if (frame >= 10) slipAngleSum += Math.asin(Math.min(1, vehicle.slip / Math.max(1, vehicle.speed)))
   }
   const cornering = {

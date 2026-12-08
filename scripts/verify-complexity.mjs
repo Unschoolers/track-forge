@@ -45,15 +45,27 @@ const checker = new ESLint({
       rules: {
         complexity: ['error', { max: limit, variant: 'classic' }],
         'max-lines': ['error', fileLineLimit],
+        'max-lines-per-function': ['warn', { max: 80, skipBlankLines: true, skipComments: true }],
+        'max-depth': ['warn', 3],
+        'max-params': ['warn', 5],
+        'max-nested-callbacks': ['warn', 3],
+        'no-restricted-syntax': ['error', { selector: 'TSAnyKeyword', message: 'Use a precise type or unknown with narrowing instead of any.' }],
       },
     },
     {
       files: [
         '**/{test,tests,__tests__,__fixtures__}/**',
         '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
-        'src/vendor/liquidglass/**',
+        'src/vendor/**',
       ],
-      rules: { 'max-lines': 'off' },
+      rules: {
+        'max-lines': 'off',
+        'max-lines-per-function': 'off',
+        'max-depth': 'off',
+        'max-params': 'off',
+        'max-nested-callbacks': 'off',
+        'no-restricted-syntax': 'off',
+      },
     },
     {
       files: ['src/vendor/liquidglass/**'],
@@ -75,11 +87,39 @@ const files = [...new Set(requested.length === 1 && requested[0] === '--api'
   ? sourceFiles(apiPaths)
   : requested.length ? requested : sourceFiles())]
 if (!files.length) throw new Error('No JavaScript or TypeScript source files found.')
+function isAdvisory(message) {
+  return message.severity === 1 && !message.fatal
+}
+
+// Verify the actual ESLint configuration and the same classification used
+// by the scan. A warning must not accidentally become a blocking finding.
+const [probe] = await checker.lintText(
+  'function example(a: any, b: number, c: number, d: number, e: number, f: number) {}',
+  { filePath: 'src/quality-probe.ts' },
+)
+if (!probe?.messages.some(message => message.ruleId === 'max-params' && isAdvisory(message)) ||
+    !probe.messages.some(message => message.ruleId === 'no-restricted-syntax' && !isAdvisory(message)) ||
+    probe.messages.some(message => message.fatal)) {
+  throw new Error('Quality severity self-check failed.')
+}
+
 const results = await checker.lintFiles(files)
+if (results.length !== files.length) throw new Error('Quality scan is incomplete.')
+let warnings = 0
+let errors = 0
 for (const result of results) {
   for (const message of result.messages) {
-    console.error(`${relative(root, result.filePath)}:${message.line ?? 1}:${message.column ?? 1} ${message.message}`)
-    process.exitCode = 1
+    const location = `${relative(root, result.filePath)}:${message.line ?? 1}:${message.column ?? 1}`
+    const rule = message.ruleId ? ` [${message.ruleId}]` : ''
+    if (isAdvisory(message)) {
+      console.warn(`${location} WARNING: ${message.message}${rule}`)
+      warnings++
+    } else {
+      console.error(`${location} ERROR: ${message.message}${rule}`)
+      errors++
+    }
   }
 }
-if (!process.exitCode) console.log(`Complexity at most ${limit} in authored code and ${vendorLimit} in upstream Liquid Glass (${results.length} JavaScript and TypeScript files); authored non-test files have at most ${fileLineLimit} lines.`)
+console.log(`Quality scan: ${errors} errors, ${warnings} advisory warnings across ${results.length} JavaScript and TypeScript files.`)
+if (errors) process.exitCode = 1
+else console.log(`Complexity at most ${limit} in authored code and ${vendorLimit} in upstream Liquid Glass; authored non-test files have at most ${fileLineLimit} lines.`)

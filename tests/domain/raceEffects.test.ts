@@ -35,7 +35,7 @@ describe('race effects', () => {
       vehicles(),
       [],
       0.033,
-      { next: () => 0 },
+      { random: { next: () => 0 } },
     )
 
     expect(new Set(next.particles.map(({ kind }) => kind))).toEqual(
@@ -48,7 +48,7 @@ describe('race effects', () => {
     const player = vehicles()[0]
     if (!player) throw new Error('Missing player fixture')
     for (const [currentSurface, kind] of [['street', 'tire-smoke'], ['ice', 'ice']] as const) {
-      const next = advanceRaceEffects(createRaceEffectsState(), [{ ...player, currentSurface }], [], 1 / 60, { next: () => 0 })
+      const next = advanceRaceEffects(createRaceEffectsState(), [{ ...player, currentSurface }], [], 1 / 60, { random: { next: () => 0 } })
       expect(next.particles.map(item => item.kind)).toEqual([kind])
     }
   })
@@ -58,7 +58,7 @@ describe('race effects', () => {
     if (!player) throw new Error('Missing player fixture')
     const sample = (speed: number) => {
       let draws = 0
-      const result = advanceRaceEffects(createRaceEffectsState(), [{ ...player, x: 0, y: 0, angle: 0, vx: speed, vy: 0, speed, braking: false, slip: 0, currentSurface: 'street' }], [], 1 / 60, { next: () => { draws++; return 0 } })
+      const result = advanceRaceEffects(createRaceEffectsState(), [{ ...player, x: 0, y: 0, angle: 0, vx: speed, vy: 0, speed, braking: false, slip: 0, currentSurface: 'street' }], [], 1 / 60, { random: { next: () => { draws++; return 0 } } })
       expect(draws).toBe(3)
       return result.particles.find(p => p.kind === 'speed-line')
     }
@@ -69,7 +69,7 @@ describe('race effects', () => {
   })
 
   it('splashes at water contact, not the recovered vehicle position', () => {
-    const next = advanceRaceEffects(createRaceEffectsState(), [], [{ type: 'vehicle-recovered', reason: 'water', x: 12, y: 34 }], 1 / 60, { next: () => 1 })
+    const next = advanceRaceEffects(createRaceEffectsState(), [], [{ type: 'vehicle-recovered', reason: 'water', x: 12, y: 34 }], 1 / 60, { random: { next: () => 1 } })
     expect(next.particles).toHaveLength(9)
     const drops = next.particles.filter(p => p.kind === 'water')
     expect(drops).toHaveLength(8)
@@ -81,25 +81,25 @@ describe('race effects', () => {
     const player = vehicles()[0]
     if (!player) throw new Error('Missing player fixture')
     const car = { ...player, x: 0, y: 0, angle: 0, vx: 100, vy: 0, currentSurface: 'street' as const }
-    const first = advanceRaceEffects(createRaceEffectsState(), [car], [], 1 / 60, { next: () => 0 })
+    const first = advanceRaceEffects(createRaceEffectsState(), [car], [], 1 / 60, { random: { next: () => 0 } })
     expect(first.skids.map(mark => mark.end)).toEqual([{ x: -10, y: -7 }, { x: -10, y: 7 }])
-    const second = advanceRaceEffects(first, [{ ...car, x: 2, angle: 0.1 }], [], 1 / 60, { next: () => 0 })
+    const second = advanceRaceEffects(first, [{ ...car, x: 2, angle: 0.1 }], [], 1 / 60, { random: { next: () => 0 } })
     const pair = second.skids.slice(-2)
     expect(pair.map(mark => mark.start)).toEqual(first.skids.map(mark => mark.end))
     const [left, right] = pair
     if (!left || !right) throw new Error('Missing rear tire pair')
     expect(Math.hypot(left.end.x - right.end.x, left.end.y - right.end.y)).toBeCloseTo(14)
-    const recovered = advanceRaceEffects(second, [{ ...car, x: 1000 }], [{ type: 'vehicle-recovered', vehicleId: car.id }], 1 / 60, { next: () => 0 })
+    const recovered = advanceRaceEffects(second, [{ ...car, x: 1000 }], [{ type: 'vehicle-recovered', vehicleId: car.id }], 1 / 60, { random: { next: () => 0 } })
     expect(recovered.skids).toHaveLength(second.skids.length)
   })
 
   it('keeps effects on their birth layer when a car changes elevation', () => {
     const player = vehicles()[0]
     if (!player) throw new Error('Missing player fixture')
-    const first = advanceRaceEffects(createRaceEffectsState(), [player], [], 1 / 60, { next: () => 0 }, 0, () => true)
+    const first = advanceRaceEffects(createRaceEffectsState(), [player], [], 1 / 60, { random: { next: () => 0 }, tick: 0, isRaised: () => true })
     expect(first.particles.every(p => p.raised)).toBe(true)
     expect(first.skids.every(mark => mark.raised)).toBe(true)
-    const second = advanceRaceEffects(first, [{ ...player, x: player.x + 1 }], [], 1 / 60, { next: () => 0 }, 1, () => false)
+    const second = advanceRaceEffects(first, [{ ...player, x: player.x + 1 }], [], 1 / 60, { random: { next: () => 0 }, tick: 1, isRaised: () => false })
     expect(second.particles.map(p => Boolean(p.raised))).toEqual([true, false])
     expect(second.skids.map(mark => Boolean(mark.raised))).toEqual([true, true, false, false])
   })
@@ -112,7 +112,7 @@ describe('race effects', () => {
         vehicles(),
         [],
         0.001,
-        { next: () => 0 },
+        { random: { next: () => 0 } },
       )
     }
     expect(effects.particles.length).toBeLessThanOrEqual(180)
@@ -123,7 +123,7 @@ describe('race effects', () => {
       [],
       [],
       5,
-      { next: () => 1 },
+      { random: { next: () => 1 } },
     )
     expect(expired.particles).toHaveLength(0)
     expect(expired.skids).toHaveLength(0)
@@ -137,9 +137,9 @@ it('emits a bounded cosmetic exhaust and spark pair only on active boost ticks w
     speed: 140, angle: 0, x: 0, y: 0, vy: 0,
     driftBoost: { charge: 0, phase: 'active' as const, remainingTicks: 30 } }
   const random = { next: () => { throw new Error('Unexpected random draw') } }
-  const sample = (tick: number) => advanceRaceEffects(createRaceEffectsState(), [car], [], 1 / 60, random, tick, () => true)
+  const sample = (tick: number) => advanceRaceEffects(createRaceEffectsState(), [car], [], 1 / 60, { random, tick, isRaised: () => true })
   expect(sample(6).particles.map(p => p.kind)).toEqual(['exhaust', 'spark'])
   expect(sample(6).particles.every(p => p.x < 0 && p.vx < 0 && p.raised)).toBe(true)
   expect(sample(7).particles).toEqual([])
-  expect(advanceRaceEffects(createRaceEffectsState(), [{ ...car, driftBoost: { ...car.driftBoost, phase: 'ready' } }], [], 1 / 60, random, 6).particles).toEqual([])
+  expect(advanceRaceEffects(createRaceEffectsState(), [{ ...car, driftBoost: { ...car.driftBoost, phase: 'ready' } }], [], 1 / 60, { random, tick: 6 }).particles).toEqual([])
 })

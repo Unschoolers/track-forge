@@ -51,7 +51,7 @@ it('authorizes before issuing and commits only the worker result; a retry reads 
   const { service, authorize, verify, commit, createSession, setTime } = fixture()
   const issued = await service.issue('111', trackId, revision, 'blue')
   expect(issued).not.toHaveProperty('userId')
-  expect(createSession).toHaveBeenCalledWith('111', trackId, revision, 'blue', 1, started)
+  expect(createSession).toHaveBeenCalledWith('111', trackId, revision, { car: 'blue', laps: 1 }, started)
   setTime(started + 3000)
   const receipt = await service.submit('111', session.sessionId, raw)
   const result = verified({ session, userId: '111', content, raw, receivedAt: started + 3000 })

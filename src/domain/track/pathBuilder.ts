@@ -106,8 +106,7 @@ function boundedTangent(
   before: Vector2,
   point: Vector2,
   after: Vector2,
-  segmentStart: Vector2,
-  segmentEnd: Vector2,
+  [segmentStart, segmentEnd]: readonly [Vector2, Vector2],
   tension: number,
 ): Vector2 {
   const chord = {
@@ -173,10 +172,10 @@ function cubicBezier(
 function roadCurve(p0: TrackPoint, p1: TrackPoint, p2: TrackPoint, p3: TrackPoint): (t: number) => Vector2 {
   const startTangent = p1.curve === 'corner'
     ? { x: 0, y: 0 }
-    : boundedTangent(p0, p1, p2, p1, p2, p1.tension ?? 0.5)
+    : boundedTangent(p0, p1, p2, [p1, p2], p1.tension ?? 0.5)
   const endTangent = p2.curve === 'corner'
     ? { x: 0, y: 0 }
-    : boundedTangent(p1, p2, p3, p1, p2, p2.tension ?? 0.5)
+    : boundedTangent(p1, p2, p3, [p1, p2], p2.tension ?? 0.5)
   const startControl = { x: p1.x + startTangent.x / 3, y: p1.y + startTangent.y / 3 }
   const endControl = { x: p2.x - endTangent.x / 3, y: p2.y - endTangent.y / 3 }
   return t => cubicBezier(p1, startControl, endControl, p2, t)
@@ -248,28 +247,7 @@ function appendOpenRoadEnd(
   return totalLength
 }
 
-export function buildRoadPath(
-  points: readonly TrackPoint[],
-  terrain: TerrainMap,
-  maximumCrossingPairChecks = Infinity,
-  routeKind: RouteKind = 'circuit',
-): RoadPath {
-  if (points.length < 2) {
-    const centerPath: readonly RoadPathPoint[] = []
-    const terrainSurface = compileTerrainSurface(terrain, centerPath)
-    const roadSurface = buildRoadSurfaceProfile(
-      { points: centerPath, totalLength: 0, closed: false },
-      terrainSurface,
-    )
-    return {
-      points: centerPath,
-      totalLength: 0,
-      closed: false,
-      terrainSurface,
-      roadSurface,
-      crossings: [],
-    }
-  }
+function sampleRoadCenterline(points: readonly TrackPoint[], routeKind: RouteKind): Pick<RoadPath, 'points' | 'totalLength' | 'closed'> {
   const samples: RoadPathPoint[] = []
   let totalLength = 0
   const closed = closesRoad(routeKind, points.length, points[0], points.at(-1))
@@ -331,11 +309,36 @@ export function buildRoadPath(
   } else {
     totalLength = appendOpenRoadEnd(samples, controls, totalLength, segmentCount)
   }
-  const centerPath = {
+  return {
     points: resampleByDistance(samples, totalLength, closed),
     totalLength,
     closed,
   }
+}
+
+export function buildRoadPath(
+  points: readonly TrackPoint[],
+  terrain: TerrainMap,
+  maximumCrossingPairChecks = Infinity,
+  routeKind: RouteKind = 'circuit',
+): RoadPath {
+  if (points.length < 2) {
+    const centerPath: readonly RoadPathPoint[] = []
+    const terrainSurface = compileTerrainSurface(terrain, centerPath)
+    const roadSurface = buildRoadSurfaceProfile(
+      { points: centerPath, totalLength: 0, closed: false },
+      terrainSurface,
+    )
+    return {
+      points: centerPath,
+      totalLength: 0,
+      closed: false,
+      terrainSurface,
+      roadSurface,
+      crossings: [],
+    }
+  }
+  const centerPath = sampleRoadCenterline(points, routeKind)
   const terrainSurface = compileTerrainSurface(
     terrain,
     centerPath.points,

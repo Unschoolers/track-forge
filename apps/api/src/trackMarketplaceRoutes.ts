@@ -28,7 +28,7 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       const userId = await gameUser(request, config.googleClientId)
       const safety = cosmosPublicContentSafety(config)
       const marketplace = new TrackMarketplace(cosmosTrackMarketplace(config), undefined, safety)
-      return await dispatchMarketplaceAction(action, request, origin, config, userId, safety, marketplace)
+      return await dispatchMarketplaceAction(action, request, { origin, config, userId, safety, marketplace })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
@@ -49,8 +49,16 @@ type MarketplaceSafety = ReturnType<typeof cosmosPublicContentSafety>
 type MarketplaceService = TrackMarketplace
 type MarketplaceAction = 'list' | 'download' | 'publish' | 'unpublish' | 'vote' | 'report' | 'block' | 'blocked'
 
-async function dispatchMarketplaceAction(action: MarketplaceAction, request: HttpRequest, origin: string | undefined,
-  config: ApiConfig, userId: string, safety: MarketplaceSafety, marketplace: MarketplaceService) {
+interface MarketplaceRequestContext {
+  readonly origin: string | undefined
+  readonly config: ApiConfig
+  readonly userId: string
+  readonly safety: MarketplaceSafety
+  readonly marketplace: MarketplaceService
+}
+
+async function dispatchMarketplaceAction(action: MarketplaceAction, request: HttpRequest,
+  { origin, config, userId, safety, marketplace }: MarketplaceRequestContext) {
   if (action === 'report') return submitTrackReport(request, origin, marketplace, userId)
   if (action === 'block') return blockTrackCreator(request, origin, marketplace, userId)
   if (action === 'blocked') return manageBlockedCreator(request, origin, safety, userId)
@@ -104,7 +112,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const filters = decodeMarketplaceFilters(request.query)
   const creatorOf = request.query.get('creatorOf')
   const page = creatorOf !== null
-    ? await marketplace.listByCreator(userId, creatorOf, cursor, sort, search, filters)
+    ? await marketplace.listByCreator(userId, creatorOf, { cursor, sort, search, filters })
     : await marketplace.list(userId, cursor, sort, search, filters)
   return response(200, page, origin)
 }
@@ -202,7 +210,7 @@ export async function reviewCommunityReport(config: ApiConfig, body: Record<stri
     if (!report) throw new HttpError(404, 'Report not found.')
     return inspectCommunityReport(config, report)
   }
-  return completeCommunityReview(config, safety, body.reporter, body.reportId, report, action)
+  return completeCommunityReview(config, safety, { reporter: body.reporter, reportId: body.reportId }, report, action)
 }
 
 type ReviewAction = 'dismissed' | 'track-hidden' | 'cup-entry-hidden' | 'creator-suspended'
@@ -231,7 +239,7 @@ function validateReviewDecision(report: Report, action: ReviewAction): void {
 }
 
 async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typeof cosmosPublicContentSafety>,
-  reporter: string, reportId: string, initial: Report | undefined, action: ReviewAction) {
+  { reporter, reportId }: { reporter: string; reportId: string }, initial: Report | undefined, action: ReviewAction) {
   let report = initial
   if (!report) throw new HttpError(404, 'Report not found.')
   validateReviewDecision(report, action)

@@ -63,9 +63,21 @@ export interface PublicTrackRow {
   readonly _etag?: string
 }
 export type PublicTrackMetadata = Omit<PublicTrackRow, 'payload' | '_etag'>
+interface PublicTrackPublication {
+  author: string
+  authorVerified: boolean
+  now: number
+  preview?: TrackCatalogPreview | undefined
+  discovery?: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'> | undefined
+}
+interface CreatorCatalogOptions {
+  cursor?: string | undefined
+  sort?: PublicTrackSort
+  search?: string
+  filters?: PublicTrackFilters
+}
 export interface TrackMarketplaceStore {
-  publish(userId: string, localTrackId: string, content: string, author: string, authorVerified: boolean, now: number, preview?: TrackCatalogPreview,
-    discovery?: Pick<PublicTrackRow, 'name' | 'ghostTime' | 'tags'>): Promise<PublicTrackRow>
+  publish(userId: string, localTrackId: string, content: string, publication: PublicTrackPublication): Promise<PublicTrackRow>
   unpublish(userId: string, trackId: string): Promise<void>
   list(cursor?: string, sort?: PublicTrackSort, search?: string, filters?: PublicTrackFilters): Promise<{ rows: readonly PublicTrackMetadata[]; cursor?: string }>
   read(trackId: string): Promise<PublicTrackRow | null>
@@ -173,8 +185,10 @@ export class TrackMarketplace {
   async publish(userId: string, localTrackId: string, content: string, now: number, accountName?: string | null): Promise<PublicTrackListing> {
     if (await this.safety?.suspended(creatorSafetyKey(userId))) throw new HttpError(403, 'Your access to public publishing is suspended.')
     const prepared = await preparePublication(this.validate, content, localTrackId, accountName)
-    const row = await this.store.publish(userId, localTrackId, content, prepared.author,
-      prepared.authorVerified, now, prepared.validation.preview, prepared.discovery)
+    const row = await this.store.publish(userId, localTrackId, content, {
+      author: prepared.author, authorVerified: prepared.authorVerified, now,
+      preview: prepared.validation.preview, discovery: prepared.discovery,
+    })
     if (row.revision !== digest(content)) throw new Error('Published track revision mismatch.')
     return listing(row, userId)
   }
@@ -197,7 +211,7 @@ export class TrackMarketplace {
         !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
     return row.userId
   }
-  async listByCreator(userId: string, anchor: string, cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
+  async listByCreator(userId: string, anchor: string, { cursor, sort = 'new', search = '', filters = {} }: CreatorCatalogOptions = {}): Promise<PublicTrackPage> {
     const creatorOwner = await this.resolveCreator(userId, anchor)
     const page = await this.list(userId, cursor, sort, search, { ...filters, creatorOwner })
     return { ...page, creatorOf: anchor }
@@ -277,6 +291,32 @@ function publicTrackWriteEtag(existing: PublicTrackRow, userId: string, localTra
   return existing._etag
 }
 
+function publicTrackPublisher(container: Container, read: TrackMarketplaceStore['read']): TrackMarketplaceStore['publish'] {
+  return async (userId, localTrackId, content, { author, authorVerified, now, preview, discovery }) => {
+    const trackId = publicTrackId(userId, localTrackId)
+    const revision = digest(content)
+    const existing = await read(trackId)
+    if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
+    const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
+    const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
+      shortCode, ...publicationDiscovery(discovery, existing, preview), author, authorVerified, publishedAt: now,
+      score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
+      voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), payload: encodeContent(content, MAX_TRACK_BYTES) }
+    ensureDocumentFits(row)
+    try {
+      if (existing) {
+        const etag = publicTrackWriteEtag(existing, userId, localTrackId)
+        await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
+      } else await withCosmosRetry(() => container.items.create(row))
+    } catch (error) {
+      if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
+      const committed = await read(trackId)
+      return verifiedPublicationRetry(committed, userId, revision)
+    }
+    return row
+  }
+}
+
 export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore {
   const container: Container = cosmosContainer(config, 'tracks')
   async function read(trackId: string): Promise<PublicTrackRow | null> {
@@ -286,29 +326,7 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     } catch (error) { if (isNotFoundError(error)) return null; throw error }
   }
   return {
-    async publish(userId, localTrackId, content, author, authorVerified, now, preview, discovery) {
-      const trackId = publicTrackId(userId, localTrackId)
-      const revision = digest(content)
-      const existing = await read(trackId)
-      if (existing?.moderated) throw new HttpError(403, 'This publication was removed by moderation.')
-      const shortCode = await reservePublicTrackCode(container, trackId, userId, existing?.shortCode)
-      const row: PublicTrackRow = { id: 'published', trackId, userId, localTrackId, kind: 'public-track', revision,
-        shortCode, ...publicationDiscovery(discovery, existing, preview), author, authorVerified, publishedAt: now,
-        score: existing?.score ?? 0, policyVersion: COMMUNITY_POLICY_VERSION,
-        voteEpoch: existing ? existing.voteEpoch ?? trackId : randomUUID(), payload: encodeContent(content, MAX_TRACK_BYTES) }
-      ensureDocumentFits(row)
-      try {
-        if (existing) {
-          const etag = publicTrackWriteEtag(existing, userId, localTrackId)
-          await withCosmosRetry(() => container.item('published', trackId).replace(row, { accessCondition: { type: 'IfMatch', condition: etag } }))
-        } else await withCosmosRetry(() => container.items.create(row))
-      } catch (error) {
-        if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error
-        const committed = await read(trackId)
-        return verifiedPublicationRetry(committed, userId, revision)
-      }
-      return row
-    },
+    publish: publicTrackPublisher(container, read),
     async readMetadata(trackId) {
       const result = await withCosmosRetry(() => container.items.query<PublicTrackMetadata>({
         query: catalogProjection + ' AND c.id = @id',
@@ -437,16 +455,7 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
   for (let attempt = 0; attempt < 256; attempt++) {
     const code = publishedCode ?? candidateForAttempt(trackId, attempt)
     if (!isShortCode(code)) throw new Error('Invalid generated public track code.')
-    let index = await readPublicCodeIndex(container, code)
-    if (!index) {
-      const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
-        kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
-      try { await withCosmosRetry(() => container.items.create(candidate)); index = candidate }
-      catch (error) {
-        if (!isConflictError(error)) throw error
-        index = await readPublicCodeIndex(container, code)
-      }
-    }
+    const index = await readOrCreatePublicCodeIndex(container, code, trackId, userId)
     if (ownsPublicCode(index, code, trackId, userId)) {
       await savePublicCodeClaim(container, trackId, userId, code)
       return code
@@ -454,6 +463,20 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
     if (publishedCode) throw new Error('Stored public track code is owned by another track.')
   }
   throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
+}
+
+async function readOrCreatePublicCodeIndex(container: Container, code: string, trackId: string, userId: string): Promise<PublicCodeIndex | null> {
+  const index = await readPublicCodeIndex(container, code)
+  if (index) return index
+  const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
+    kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
+  try {
+    await withCosmosRetry(() => container.items.create(candidate))
+    return candidate
+  } catch (error) {
+    if (!isConflictError(error)) throw error
+    return readPublicCodeIndex(container, code)
+  }
 }
 
 function legacyPublicationEtag(row: PublicTrackRow): string {
@@ -574,7 +597,7 @@ async function changePublicTrackVote(container: Container, userId: string, track
     const previous = vote && vote.epoch === epoch && row ? vote.value : 0
     if (previous === value && (!vote || previous !== 0)) return row ?? null
     const next = row && previous !== value ? { ...row, score: publicTrackVoteScore(row.score ?? 0, previous, value), voteEpoch: epoch } : undefined
-    const outcome = await commitTrackVote(container, userId, trackId, vote, value, epoch, row, next)
+    const outcome = await commitTrackVote(container, userId, trackId, { vote, value, epoch, row, next })
     if (outcome !== undefined) return outcome
   }
   throw new HttpError(409, 'Track votes changed. Please retry.')
@@ -592,9 +615,15 @@ function validateVoteTarget(row: PublicTrackRow | undefined, userId: string, rev
   if (row.revision !== revision) throw new HttpError(409, 'Track was updated. Refresh the market.')
 }
 
-async function commitTrackVote(container: Container, userId: string, trackId: string, vote: PublicVoteRow | null,
-  value: PublicTrackVote, epoch: string, row: PublicTrackRow | undefined,
-  next: PublicTrackRow | undefined): Promise<PublicTrackRow | null | undefined> {
+interface VoteCommit {
+  vote: PublicVoteRow | null
+  value: PublicTrackVote
+  epoch: string
+  row: PublicTrackRow | undefined
+  next: PublicTrackRow | undefined
+}
+async function commitTrackVote(container: Container, userId: string, trackId: string,
+  { vote, value, epoch, row, next }: VoteCommit): Promise<PublicTrackRow | null | undefined> {
   const voteDocument = { id: publicTrackVoteId(userId), trackId, userId, kind: 'public-track-vote', epoch, value }
   const operation = voteOperation(vote, voteDocument, value)
   if (!operation) return row ?? null
@@ -657,7 +686,7 @@ export async function listPublicTrackRows(container: Container, cursor: string |
   let phase = initial.phase
   let token = initial.token
   for (; phase < (sort === 'top' ? topPhases.length : 1); phase++) {
-    const page = await fetchCatalogPage(container, sort, normalizedSearch, phase, token, filters)
+    const page = await fetchCatalogPage(container, sort, normalizedSearch, { phase, token, filters })
     if (sort === 'new') return { rows: page.rows, ...(page.token ? { cursor: makeCatalogCursor(sort, normalizedSearch, filters, 0, page.token) } : {}) }
     if (page.token) return { rows: page.rows, cursor: makeCatalogCursor(sort, normalizedSearch, filters, phase, page.token) }
     if (page.rows.length) return { rows: page.rows, ...(phase + 1 < topPhases.length ? { cursor: makeCatalogCursor(sort, normalizedSearch, filters, phase + 1) } : {}) }
@@ -707,8 +736,8 @@ const durationPredicates = {
   long: ' AND c.ghostTime > 180',
 } as const
 
-async function fetchCatalogPage(container: Container, sort: PublicTrackSort, search: string, phase: number,
-  token?: string, filters: PublicTrackFilters = {}): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
+async function fetchCatalogPage(container: Container, sort: PublicTrackSort, search: string,
+  { phase, token, filters = {} }: { phase: number; token?: string | undefined; filters?: PublicTrackFilters }): Promise<{ rows: PublicTrackMetadata[]; token?: string }> {
   const suffix = sort === 'top' ? topPhases[phase] : ' ORDER BY c.publishedAt DESC'
   const predicates = [
     ...(filters.creatorOwner ? [' AND c.userId = @creatorOwner'] : []),
