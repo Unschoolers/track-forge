@@ -113,36 +113,8 @@ export function advanceDriftBoost(
 	if (!rules?.enabled)
 		return { snapshot: initialDriftBoostSnapshot(), activated: false }
 	const dt = clampedDt(deltaSeconds)
-	if (current.phase === 'active') {
-		const remainingTicks = Math.max(0, current.remainingTicks - 1)
-		if (boostInterrupted(sample) || !(remainingTicks > 0)) {
-			return {
-				snapshot: {
-					...current,
-					phase: 'returning',
-					remainingTicks: Math.ceil(rules.returnSeconds / FIXED_STEP_SECONDS),
-				},
-				activated: false,
-			}
-		}
-		return { snapshot: { ...current, remainingTicks }, activated: false }
-	}
-	if (current.phase === 'returning') {
-		if (current.remainingTicks <= 0) {
-			return {
-				snapshot: {
-					...current,
-					phase: current.charge >= 1 ? 'ready' : 'charging',
-					remainingTicks: 0,
-				},
-				activated: false,
-			}
-		}
-		return {
-			snapshot: { ...current, remainingTicks: current.remainingTicks - 1 },
-			activated: false,
-		}
-	}
+	if (current.phase === 'active') return advanceActiveBoost(current, rules, sample)
+	if (current.phase === 'returning') return advanceReturningBoost(current)
 
 	const canCharge = qualifies(sample, rules)
 	const previousDriftSeconds = current.continuousDriftSeconds ?? 0
@@ -182,6 +154,38 @@ export function advanceDriftBoost(
 	}
 	return {
 		snapshot: { charge, phase, remainingTicks: 0, continuousDriftSeconds },
+		activated: false,
+	}
+}
+
+function advanceActiveBoost(current: DriftBoostSnapshot, rules: DriftBoostRules, sample: DriftBoostSample): DriftBoostStep {
+	const remainingTicks = Math.max(0, current.remainingTicks - 1)
+	if (boostInterrupted(sample) || !(remainingTicks > 0)) {
+		return {
+			snapshot: {
+				...current,
+				phase: 'returning',
+				remainingTicks: Math.ceil(rules.returnSeconds / FIXED_STEP_SECONDS),
+			},
+			activated: false,
+		}
+	}
+	return { snapshot: { ...current, remainingTicks }, activated: false }
+}
+
+function advanceReturningBoost(current: DriftBoostSnapshot): DriftBoostStep {
+	if (current.remainingTicks <= 0) {
+		return {
+			snapshot: {
+				...current,
+				phase: current.charge >= 1 ? 'ready' : 'charging',
+				remainingTicks: 0,
+			},
+			activated: false,
+		}
+	}
+	return {
+		snapshot: { ...current, remainingTicks: current.remainingTicks - 1 },
 		activated: false,
 	}
 }
