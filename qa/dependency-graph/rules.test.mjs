@@ -51,7 +51,7 @@ test('rejects type-only cycles, reverse imports, adapters and Node built-ins', (
     'src/ui/render.ts': 'export const render = () => 1',
     'src/application/framework.ts': "import Phaser from 'phaser'; export const framework = Phaser",
   })
-  assert.equal(result.status, 1, result.output)
+  assert.equal(result.status, 5, result.output)
   for (const rule of [
     'no-circular-dependencies', 'domain-stays-independent',
     'application-stays-independent-of-adapters',
