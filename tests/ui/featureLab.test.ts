@@ -112,6 +112,11 @@ it('uses the actual production settlement for every registered special Cup place
     const podium = weeklyPlacementReward(week, 1, 100)
     expect(podium.podiumOutfitId).toBeDefined()
     expect(podium.skinId).toBe(event.extraReward?.skinId)
+    if (event.extraReward) {
+      const { topRank, skinId } = event.extraReward
+      expect(weeklyPlacementReward(week, topRank, 100).skinId).toBe(skinId)
+      expect(weeklyPlacementReward(week, topRank + 1, 100).skinId).toBeUndefined()
+    }
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
       const reward = weeklyPlacementReward(week, rank, 100)
       expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
