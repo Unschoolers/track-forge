@@ -166,9 +166,9 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         const stock = measured.filter(record => record.task.playerPerturbation.delta === 0)
         const builds = [
           ...['speed', 'acceleration', 'handling', 'braking', 'offroad'].map(attribute => ({
-            name: attribute, allocation: { speed: 5, acceleration: 5, handling: 5, braking: 5, offroad: 5, [attribute]: 10 },
+            name: attribute, allocation: Object.fromEntries(['speed', 'acceleration', 'handling', 'braking', 'offroad'].map((key, index, keys) => [key, key === attribute ? 10 : key === keys.find(key => key !== attribute) ? 3 : 4])),
           })),
-          { name: 'speed-loose', allocation: { speed: 10, acceleration: 8, handling: 1, braking: 1, offroad: 10 } },
+          { name: 'speed-loose', allocation: { speed: 10, acceleration: 3, handling: 1, braking: 1, offroad: 10 } },
         ]
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
           const variant = { ...task, candidateId: task.candidateId + '-garage-' + build.name,
