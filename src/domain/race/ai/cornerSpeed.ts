@@ -213,6 +213,10 @@ function outsideOpenPath(path: RoadPath, index: number): boolean {
   return !path.closed && (index < 0 || index >= path.points.length)
 }
 
+function automaticTurningPace(steeringResponse: number, enabled: boolean): number {
+  return enabled ? clamp(steeringResponse, 0.84, 1) : 1
+}
+
 /**
  * Predict a safe entry speed through the next bends. For every sampled apex,
  * allow only the speed that could still brake down to its corner speed.
@@ -251,7 +255,7 @@ export function safeEntrySpeedAhead(
   // can rotate through an apex more quickly, but only when the CURRENT
   // surface has enough real tire grip to support it. This deliberately gives
   // no bonus on ice and does not change car physics or surface speed limits.
-  const turningPace = useAutomaticCornerPlanning ? clamp(steeringResponse, 0.84, 1) : 1
+  const turningPace = automaticTurningPace(steeringResponse, useAutomaticCornerPlanning)
   const iceApexReserve = 1 - clamp(iceApexPaceScale, 0, 1)
   const terrainSpecs = playerPhysics?.terrain ?? VEHICLE_TERRAIN_SPECS[carId]
   let allowed = straightSpeed
