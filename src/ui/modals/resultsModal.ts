@@ -247,11 +247,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   const ghost = actions.raceBestGhost
     ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
   const secondary = element('div', 'results-secondary')
-  if (nextAction === 'share' && share) primary.append(share, retry)
-  else if (nextAction === 'ghost' && ghost) primary.append(ghost, retry)
-  else primary.append(retry)
-  if (share && nextAction !== 'share') primary.append(share)
-  if (ghost && nextAction !== 'ghost') (share ? secondary : primary).append(ghost)
+  arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
   primary.append(button('CHANGE TRACK', 'change-track', actions.changeTrack ?? actions.home, 'button'))
   secondary.append(
     button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'),
@@ -263,6 +259,18 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   }
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
+}
+
+function arrangeRaceActions(
+  { primary, secondary }: { primary: HTMLElement; secondary: HTMLElement },
+  nextAction: NextRaceAction,
+  { share, ghost, retry }: { share: HTMLElement | undefined; ghost: HTMLElement | undefined; retry: HTMLElement },
+): void {
+  if (nextAction === 'share' && share) primary.append(share, retry)
+  else if (nextAction === 'ghost' && ghost) primary.append(ghost, retry)
+  else primary.append(retry)
+  if (share && nextAction !== 'share') primary.append(share)
+  if (ghost && nextAction !== 'ghost') (share ? secondary : primary).append(ghost)
 }
 
 function isWinningGhostResult(result: RaceResult): boolean {
