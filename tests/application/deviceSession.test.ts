@@ -147,6 +147,24 @@ it('keeps a rejected refresh from replaying a denied mutation, and preserves Ret
 })
 
 
+it.each([
+  { status: null, expected: 503 },
+  { status: 500, expected: 503 },
+  { status: 403, expected: 403 },
+  { status: 410, expected: 410 },
+])('maps unavailable renewal statuses ($status) to HTTP $expected without replaying a denied mutation', async ({ status, expected }) => {
+  const { create, transport, calls } = fixture()
+  const client = create()
+  await client.exchange('google', '123')
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  if (status === null) transport.mockRejectedValueOnce(new TypeError('offline'))
+  else transport.mockResolvedValueOnce(new Response(null, { status }))
+  const request = { method: 'POST', headers: { Authorization: 'Bearer ' + access } }
+  expect((await client.fetch(base + '/trackforge/claim', request)).status).toBe(expected)
+  expect(calls('/claim')).toHaveLength(1)
+  expect(calls('/refresh')).toHaveLength(1)
+})
+
 it('retains redacted native and refresh failures after recovery', async () => {
   const { create, transport, storage } = fixture()
   await create().exchange('google-secret', '123')
