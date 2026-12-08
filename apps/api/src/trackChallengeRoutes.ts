@@ -7,6 +7,15 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
 import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, replyTrackChallenge, sendTrackChallenge } from './trackChallengeStore.js'
 
+function decodeReply(body: Awaited<ReturnType<typeof readBody>>, id: string) {
+  const keys = Object.keys(body).length
+  if ((keys !== 3 && keys !== 4) || typeof body.content !== 'string' || !body.content ||
+      body.policyVersion !== COMMUNITY_POLICY_VERSION ||
+      (keys === 4 && !isRaceReaction(body.reaction)))
+    throw new HttpError(400, 'Invalid challenge reply.')
+  return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined }
+}
+
 /** Validate the complete command before any write; each accepted action has one payload shape. */
 function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: string | undefined) {
   const keys = Object.keys(body).length
@@ -16,13 +25,7 @@ function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: 
       throw new HttpError(400, 'Invalid track challenge or community policy.')
     return { type: 'send' as const, recipient: body.recipient, content: body.content }
   }
-  if (body.action === 'reply') {
-    if ((keys !== 3 && keys !== 4) || typeof body.content !== 'string' || !body.content ||
-        body.policyVersion !== COMMUNITY_POLICY_VERSION ||
-        (keys === 4 && !isRaceReaction(body.reaction)))
-      throw new HttpError(400, 'Invalid challenge reply.')
-    return { type: 'reply' as const, id, content: body.content, reaction: isRaceReaction(body.reaction) ? body.reaction : undefined }
-  }
+  if (body.action === 'reply') return decodeReply(body, id)
   if (body.action === 'block' && keys === 1) return { type: 'block' as const, id }
   if (body.action === 'report' && keys === 2) {
     const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === body.reason)?.[0]
