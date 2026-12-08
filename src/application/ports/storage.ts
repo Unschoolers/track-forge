@@ -1,17 +1,10 @@
 import type { AvatarPlacements } from '@/application/avatarPlacement'
 import type { RaceLapCount } from '@/domain/race/raceLaps'
 import type { PaintColor } from '@/domain/progression/carPaint'
-import type { PlayerTuning } from '@/domain/race/playerTuning'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
-import type {
-  CarId,
-  DifficultyId,
-  Track,
-  TrackId,
-  RouteKind,
-} from '@/domain/model'
+import type { CarId, DifficultyId, Track, TrackId } from '@/domain/model'
 import type { CupProgress } from '@/application/race/circuitCup'
-import type { RaceSetup } from '@/application/race/raceSession'
+import type { RaceSetup } from '@/application/race/raceSessionTypes'
 import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 
 export interface KeyValueStore {
@@ -38,29 +31,7 @@ export interface TrackStore {
   failureReason?(): string | null
 }
 
-export interface ScoreCategory {
-  readonly course: string
-  readonly laps: number
-  readonly mode: 'normal' | 'ghost' | 'time-trial'
-  readonly routeKind?: RouteKind
-}
-
-export interface ScoreEntry {
-  /** Frozen non-stock player build; absent for stock or historical records. */
-  readonly playerTuning?: PlayerTuning
-  /** Absent for historical scores whose race settings cannot be recovered. */
-  readonly category?: ScoreCategory
-  readonly time: number
-  readonly car: CarId
-  readonly difficulty: DifficultyId
-  readonly recordedAt: number
-}
-
-export interface ScoreStore {
-  forTrack(trackId: TrackId): readonly ScoreEntry[]
-  record(trackId: TrackId, score: ScoreEntry): boolean
-  removeTrack(trackId: TrackId): boolean
-}
+export type { ScoreCategory, ScoreEntry, ScoreStore } from './scoreStorage'
 
 export type PedalMode = 'auto' | 'manual'
 
