@@ -7,8 +7,6 @@ import { contact, releaseTouches, touch } from './touch.mjs'
 test.use({ deviceScaleFactor: 1 })
 
 test('bounds editing work on a course with Sandy Beach-sized terrain and scenery', async ({ page, context }) => {
-  // Large-course editing can exceed 15 seconds in CI.
-  test.setTimeout(30_000)
   const points = Array.from({ length: 21 }, (_, index) => {
     const angle = (index % 20) * Math.PI / 10
     return {

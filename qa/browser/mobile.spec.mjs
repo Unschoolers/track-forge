@@ -39,8 +39,6 @@ async function enterRace(page, { fastCountdown = false } = {}) {
 }
 
 test('two-finger editing pinch pans and zooms without leaving road edits', async ({ page, context }) => {
-  // Native pinch and editor startup approach the default budget in CI.
-  test.setTimeout(30_000)
   await launch(page)
   await enterEditor(page)
   const tools = page.locator('.editor-toolbox-drawer')
@@ -96,8 +94,6 @@ test('two-finger editing pinch pans and zooms without leaving road edits', async
 // One real CDP multitouch path checks browser hit-testing and pointer capture.
 // Side/order/regrab permutations are exercised by raceCanvasSteering.test.ts.
 test('arcade advances with minimap hit testing and simultaneous steering/braking', async ({ page, context }, testInfo) => {
-  // Full race advancement and native concurrent touch exceed the default budget.
-  test.setTimeout(45_000)
   await test.step("Race advancement and minimap", async () => {
     const browserErrors = []
     page.on('pageerror', error => browserErrors.push(error.message))

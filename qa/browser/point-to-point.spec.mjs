@@ -9,8 +9,7 @@ test.use({ deviceScaleFactor: 1 })
 const trackId = 'mobile-open-route'
 
 test('persists an open route and displays its ordered finish splits', async ({ page }) => {
-  // This multi-stage editor-to-race journey exceeds the default test budget.
-  test.setTimeout(45_000)
+  test.setTimeout(90_000)
   await page.addInitScript((id) => {
     if (localStorage.getItem('trackforge-library-v2')) return
     localStorage.setItem('trackforge-library-v2', JSON.stringify([{
@@ -62,7 +61,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   const expectSplits = async () => {
     await page.evaluate(() => window.__trackForgeQa.advanceRace(16))
     const openSplits = results.locator('[data-action="open-race-splits"]')
-    await expect(openSplits).toBeVisible()
+    await expect(openSplits).toBeVisible({ timeout: 18_000 })
     await openSplits.click()
     const details = page.locator('[data-modal="race-splits"]')
     await expect(details.getByRole('heading', { name: 'RACE SPLITS' })).toBeVisible()

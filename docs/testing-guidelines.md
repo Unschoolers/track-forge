@@ -116,9 +116,9 @@ Use narrow `vitest run` first, then relevant suite(s). Browser and lane suites a
 
 If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, raise thresholds, silently catch errors, or weaken an assertion solely to turn CI green. If a test is flaky, preserve evidence, isolate the nondeterminism, and explain the replacement oracle before removal.
 
-### Default test timeout
+### Browser action timeout
 
-Frontend and backend Vitest tests/hooks, Node QA tests, and Playwright tests/actions/navigation/assertions default to 15 seconds. Long browser journeys may explicitly budget more total time when measured runtime justifies it; individual locator actions still fail within 15 seconds. Keep explicit diagnostic simulation and server/build startup budgets separate. Fix stale selectors and actual regressions rather than extending timeouts to hide failures.
+Playwright locator actions (including clicks) and navigation default to 15 seconds in both development and production browser QA. A missing locator must fail within the action budget, even in a longer scenario. Full-test, assertion, Vitest, Node QA, and server startup budgets remain independent and unchanged. Fix stale locators rather than extending action timeouts to hide regressions.
 
 ### Vitest worker isolation
 

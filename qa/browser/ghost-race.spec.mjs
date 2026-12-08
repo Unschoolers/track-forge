@@ -14,8 +14,6 @@ async function setupRace(page) {
 }
 
 test('shares a saved creator ghost and opens the imported challenge with its lap count', async ({ page }) => {
-  // Real ghost download and import exceed 15 seconds on some CI runs.
-  test.setTimeout(30_000)
   await seedOwnedTrack(page)
   await page.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: () => false }))
   await page.goto('/?qa')

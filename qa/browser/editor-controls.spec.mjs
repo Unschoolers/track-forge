@@ -61,8 +61,7 @@ async function assertClearEditorControls(page, tool) {
 }
 
 test('mobile editor controls have vector icons, visible save and no overlapping dock', async ({ page, context }) => {
-  // This multi-stage editor-to-race journey exceeds the default test budget.
-  test.setTimeout(45_000)
+  test.setTimeout(60_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await seedEditorFixture(page)

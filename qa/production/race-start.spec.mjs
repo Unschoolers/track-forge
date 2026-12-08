@@ -6,8 +6,6 @@ const gameBundle = /\/assets\/main-[^/]+\.js$/
 const startButton = (page) => page.getByRole('button', { name: /^tap to start$/i })
 
 test('shows the title during startup and starts a mobile race in the production bundle', async ({ page }) => {
-  // The verified production startup and race journey took 16.4s in CI.
-  test.setTimeout(30_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   let releaseBundle
