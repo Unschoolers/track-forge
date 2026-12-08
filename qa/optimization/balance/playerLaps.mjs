@@ -15,6 +15,26 @@ export function playerLapTasks(calibration, holdouts, seed) {
     }))))
 }
 
+function effectForVariant(comparisons, group, car, attribute, delta) {
+  const rows = comparisons.filter(row => row.group === group && row.car === car &&
+    row.perturbation.attribute === attribute && row.perturbation.delta === delta)
+  if (!rows.length) return []
+  const valid = rows.filter(row => row.eligible)
+  // Equal scenario weight; never infer benefit from a selected subset.
+  return [{ group, car, attribute, delta, trials: rows.length, eligible: valid.length,
+    meanGainPercent: valid.length === rows.length ? valid.reduce((sum, row) => sum + row.gainPercent, 0) / rows.length : null }]
+}
+
+function effectsForCar(comparisons, group, car) {
+  return ATTRIBUTES.flatMap(attribute => [-0.1, 0.1].flatMap(delta =>
+    effectForVariant(comparisons, group, car, attribute, delta)))
+}
+
+function playerLapEffects(comparisons) {
+  return ['calibration', 'holdout'].flatMap(group => DEFAULT_CARS.flatMap(car =>
+    effectsForCar(comparisons, group, car)))
+}
+
 export function summarizePlayerLaps(runs) {
   const key = row => [row.group, row.scenarioId, row.car, row.seed].join('/')
   const baselines = new Map()
@@ -40,16 +60,7 @@ export function summarizePlayerLaps(runs) {
   })
   if (comparisons.length !== baselines.size * (VARIANTS.length - 1))
     throw new Error('Incomplete player lap matrix')
-  const effects = ['calibration', 'holdout'].flatMap(group => DEFAULT_CARS.flatMap(car =>
-    ATTRIBUTES.flatMap(attribute => [-0.1, 0.1].flatMap(delta => {
-      const rows = comparisons.filter(row => row.group === group && row.car === car &&
-        row.perturbation.attribute === attribute && row.perturbation.delta === delta)
-      if (!rows.length) return []
-      const valid = rows.filter(row => row.eligible)
-      return [{ group, car, attribute, delta, trials: rows.length, eligible: valid.length,
-        // Equal scenario weight; never infer benefit from a selected subset.
-        meanGainPercent: valid.length === rows.length ? valid.reduce((sum, row) => sum + row.gainPercent, 0) / rows.length : null }]
-    }))))
+  const effects = playerLapEffects(comparisons)
   return { schemaVersion: 3, brakingAxis: 'brakingTractionScale', pilot: 'hard-planner-player-pedals', baselines: [...baselines.values()],
     comparisons, effects, coverage: { runs: runs.length, finished: runs.filter(finished).length,
       eligibleComparisons: comparisons.filter(row => row.eligible).length, comparisons: comparisons.length } }

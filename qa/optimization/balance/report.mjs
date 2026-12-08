@@ -10,6 +10,19 @@ function invalidBalanceRun(run) {
           (run.status === 'finished' ? !Number.isFinite(run.seconds) || run.seconds <= 0 : run.seconds !== null && (!Number.isFinite(run.seconds) || run.seconds < 0))
 }
 
+function validateMatchedRun(identity, grouped, valid, issues) {
+  const id = key(identity.scenarioId, identity.car, identity.seed)
+  const records = grouped.get(id) ?? []
+  if (!records.length) { issues.push({ type: 'missing', ...identity }); return }
+  if (records.length > 1) { issues.push({ type: 'duplicate', ...identity, indices: records.map(r => r.index) }); return }
+  const { run, index } = records[0]
+  if (invalidBalanceRun(run)) {
+    issues.push({ type: 'invalid-run', ...identity, index }); return
+  }
+  if (run.status !== 'finished') { issues.push({ type: 'failed', ...identity, index, status: run.status }); return }
+  valid.set(id, run)
+}
+
 function collectBalanceRuns(scenarios, runs, seeds) {
   const scenarioIds = new Set(scenarios.map(s => s.id))
   const seedSet = new Set(seeds)
@@ -34,17 +47,7 @@ function collectBalanceRuns(scenarios, runs, seeds) {
       mismatched.add(scenario.id)
     }
     for (const car of CARS) for (const seed of seeds) {
-      const id = key(scenario.id, car, seed)
-      const records = grouped.get(id) ?? []
-      const identity = { scenarioId: scenario.id, car, seed }
-      if (!records.length) { issues.push({ type: 'missing', ...identity }); continue }
-      if (records.length > 1) { issues.push({ type: 'duplicate', ...identity, indices: records.map(r => r.index) }); continue }
-      const { run, index } = records[0]
-      if (invalidBalanceRun(run)) {
-        issues.push({ type: 'invalid-run', ...identity, index }); continue
-      }
-      if (run.status !== 'finished') { issues.push({ type: 'failed', ...identity, index, status: run.status }); continue }
-      valid.set(id, run)
+      validateMatchedRun({ scenarioId: scenario.id, car, seed }, grouped, valid, issues)
     }
   }
   return { valid, mismatched, issues }
