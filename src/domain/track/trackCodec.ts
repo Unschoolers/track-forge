@@ -178,25 +178,32 @@ interface DecodedTrackContent {
   readonly creatorChallenge: Track['creatorChallenge']
 }
 
+function importedProvenance(item: Record<string, unknown>, hasGhost: boolean): Pick<Track, 'signedSource' | 'signedChallengeSource' | 'inboxChallengeOrigin'> {
+  if (item.origin !== 'imported') return {}
+  const inboxChallengeOrigin = decodeInboxChallengeOrigin(item, hasGhost)
+  return {
+    ...(typeof item.signedSource === 'string' && item.signedSource.length <= MAX_TRACK_EXPORT_CHARS
+      ? { signedSource: item.signedSource } : {}),
+    ...(typeof item.signedChallengeSource === 'string' && item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS
+      ? { signedChallengeSource: item.signedChallengeSource } : {}),
+    ...(inboxChallengeOrigin ? { inboxChallengeOrigin } : {}),
+  }
+}
+
 function buildTrack(
   item: Record<string, unknown>,
   id: string,
   now: number,
   { name, points, trees, tags, shortCode, creator, creatorChallenge }: DecodedTrackContent,
 ): Track {
-  const inboxChallengeOrigin = decodeInboxChallengeOrigin(item, creatorChallenge !== undefined)
   return {
     id: asTrackId(id),
-    ...(inboxChallengeOrigin ? { inboxChallengeOrigin } : {}),
     name,
     ...(tags ? { tags } : {}),
     ...(shortCode ? { shortCode } : {}),
     ...(creator ? { creator } : {}),
     ...(item.origin === 'imported' || item.origin === 'seeded' || item.origin === 'local' ? { origin: item.origin } : {}),
-    ...(item.origin === 'imported' && typeof item.signedSource === 'string' &&
-      item.signedSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedSource: item.signedSource } : {}),
-    ...(item.origin === 'imported' && typeof item.signedChallengeSource === 'string' &&
-      item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS ? { signedChallengeSource: item.signedChallengeSource } : {}),
+    ...importedProvenance(item, creatorChallenge !== undefined),
     version: 8,
     points,
     routeKind: normalizeRouteKind(item.routeKind),
