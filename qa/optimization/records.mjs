@@ -89,29 +89,12 @@ export function projectTrial(run, meta, { telemetry = false } = {}) {
     }
   })
   const events = run.issues.map(issue => {
-    const trace = issue.code === 'recovery'
-      ? run.samples.filter(sample => sample.vehicleId === issue.vehicleId && sample.time < issue.time)
-      : []
-    const before = trace.at(-1)
-    const previous = trace.at(-2)
-    const elapsed = before && previous ? before.time - previous.time : 0
-    const crossedRecovery = before && previous && run.issues.some(other =>
-      other.code === 'recovery' && other.vehicleId === issue.vehicleId &&
-      other.time > previous.time && other.time <= before.time)
     return {
       ...base,
       vehicle_id: issue.vehicleId, event_time: issue.time, code: issue.code,
       severity: issue.severity, path_index: issue.pathIndex,
       section_id: issue.sectionId, detail: issue.detail,
-      ...(issue.code === 'recovery' ? {
-        recovery_reason: issue.detail.match(/^Automatic (.+) recovery$/)?.[1] ?? 'unknown',
-        before_time: before?.time ?? null, before_speed: before?.speed ?? null,
-        before_acceleration: elapsed > 0 && !crossedRecovery ? (before.speed - previous.speed) / elapsed : null,
-        before_angle: before?.angle ?? null, before_yaw_rate: before?.yawRate ?? null,
-        before_steering: before?.steering ?? null, before_braking: before?.braking ?? null,
-        before_road_distance: before?.roadDistance ?? null,
-        before_offroad_seconds: before?.offRoadSeconds ?? null,
-      } : {}),
+      ...recoveryContext(run, issue),
     }
   })
   const decisionKey = (vehicleId, time) => `${vehicleId}\u0000${time}`
@@ -150,6 +133,30 @@ export function projectTrial(run, meta, { telemetry = false } = {}) {
     }
   }) : []
   return { rows, events, samples }
+}
+
+function recoveryAcceleration(issues, vehicleId, previous, before) {
+  if (!before || !previous) return null
+  const elapsed = before.time - previous.time
+  if (elapsed <= 0 || issues.some(other => other.code === 'recovery' && other.vehicleId === vehicleId &&
+      other.time > previous.time && other.time <= before.time)) return null
+  return (before.speed - previous.speed) / elapsed
+}
+
+function recoveryContext(run, issue) {
+  if (issue.code !== 'recovery') return {}
+    const trace = run.samples.filter(sample => sample.vehicleId === issue.vehicleId && sample.time < issue.time)
+    const before = trace.at(-1)
+    const previous = trace.at(-2)
+    return {
+        recovery_reason: issue.detail.match(/^Automatic (.+) recovery$/)?.[1] ?? 'unknown',
+        before_time: before?.time ?? null, before_speed: before?.speed ?? null,
+        before_acceleration: recoveryAcceleration(run.issues, issue.vehicleId, previous, before),
+        before_angle: before?.angle ?? null, before_yaw_rate: before?.yawRate ?? null,
+        before_steering: before?.steering ?? null, before_braking: before?.braking ?? null,
+        before_road_distance: before?.roadDistance ?? null,
+        before_offroad_seconds: before?.offRoadSeconds ?? null,
+    }
 }
 
 export function jsonLines(rows) {

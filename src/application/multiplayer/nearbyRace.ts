@@ -162,6 +162,21 @@ export class NearbyRace {
     this.unsubscribe = transport.subscribe(event => this.connection.onEvent(event))
   }
 
+  private configurableLapCount(): number | null {
+    if (this.phase !== 'hosting' || this.role !== 'host' || this.purpose !== 'race' || !this.course) return null
+    if (this.cupTotal > 0) return this.cupLaps
+    return this.course.track.routeKind === 'point-to-point' ? null : this.course.laps
+  }
+
+  private cupSnapshot() {
+    if (this.cupTotal <= 0) return null
+    return {
+      index: this.cupIndex, total: this.cupTotal, finished: this.scoredCupIndex === this.cupIndex,
+      standings: this.cupStandings(),
+      nextTrack: this.cupTracks[this.cupIndex + 1]?.name ?? null,
+    }
+  }
+
   snapshot() {
     return {
       phase: this.phase, purpose: this.purpose, role: this.role,
@@ -175,48 +190,25 @@ export class NearbyRace {
       readyPending: this.phase === 'lobby' && this.role === 'guest' && this.lobby.readyPending(this.slot),
       lobbyPlayers: this.phase === 'lobby' ? this.lobbyPlayers() : [],
       laps: this.course?.laps ?? null,
-      configurableLaps: this.phase === 'hosting' && this.role === 'host' && this.purpose === 'race' && this.course
-        ? this.cupTotal > 0 ? this.cupLaps : this.course.track.routeKind === 'point-to-point' ? null : this.course.laps
-        : null,
+      configurableLaps: this.configurableLapCount(),
       canStart: this.purpose === 'race' && this.phase === 'hosting' &&
         this.guests.size > 0 && this.pendingPairs.size === 0,
       canRematch: this.canRematch(),
-      cup: this.cupTotal > 0 ? {
-        index: this.cupIndex, total: this.cupTotal, finished: this.scoredCupIndex === this.cupIndex,
-        standings: this.cupStandings(),
-        nextTrack: this.cupTracks[this.cupIndex + 1]?.name ?? null,
-      } : null,
+      cup: this.cupSnapshot(),
     }
   }
 
-  private performanceCapture: (() => unknown) | undefined
-
-  setPerformanceCapture(capture: () => unknown): void { this.performanceCapture = capture }
+  setPerformanceCapture(capture: () => unknown): void { this.diagnostic.setPerformanceCapture(capture) }
 
   private diagnosticCounters() {
-    return {
-      poseCounts: this.poseSync.counts,
-      progressSendFailures: this.progressSync.failedSends,
-      targetPoseHz: this.poseSync.targetPoseHz,
-    }
+    return this.diagnostic.counters(this.poseSync, this.progressSync,
+      { ...this.raceClock.diagnostics(), ranking: this.ranking.diagnostics() })
   }
 
-  private diagnosticSynchronization() {
-    return { ...this.raceClock.diagnostics(), ranking: this.ranking.diagnostics() }
-  }
-
-  private archiveRace(): void {
-    if (this.phase !== 'racing') return
-    this.diagnostic.archiveRound(() => ({
-      ...this.diagnosticCounters(),
-      synchronization: this.diagnosticSynchronization(),
-      performance: this.performanceCapture?.() ?? null,
-    }))
-  }
+  private archiveRace(): void { this.diagnostic.archiveWithPerformance(() => this.diagnosticCounters()) }
 
   diagnostics(): Promise<Record<string, unknown>> {
-    return this.diagnostic.reportWithNative({ ...this.diagnosticCounters(), synchronization: this.diagnosticSynchronization() },
-      this.transport, nearbyErrorKind)
+    return this.diagnostic.reportWithNative(this.diagnosticCounters(), this.transport, nearbyErrorKind)
   }
 
   subscribe(listener: () => void) { return this.changes.subscribe(listener) }

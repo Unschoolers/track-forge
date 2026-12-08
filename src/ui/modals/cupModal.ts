@@ -105,8 +105,13 @@ function cupIcon(icon: keyof typeof cupIconPaths): SVGSVGElement {
 
 
 
+function cupMenuView(state: AppSnapshot): CupMenuView | undefined {
+  if (state.overlay.type !== 'cup') return undefined
+  return state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined)
+}
+
 export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geometry?: TrackGeometryService, rewardContext?: { account: CloudAccount | null; rememberedOwner?: string | undefined; integrity?: RewardIntegrity | null | undefined; reconnectRequired?: boolean | undefined }): HTMLElement {
-  const view = state.overlay.type === 'cup' ? state.overlay.view ?? (state.overlay.returnTo === 'nearby' ? 'nearby' : undefined) : undefined
+  const view = cupMenuView(state)
   const now = Date.now()
   const weekId = weeklyCupId(now)
   const weekly = isWeeklyCupId(weekId) ? weeklyCup(weekId) : undefined
@@ -148,22 +153,7 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
     const awarded = Boolean(rewardContext?.account?.progress?.racerCards?.some(card => card.week === weekId - 7))
     appendSettlementNotice(frame.body, now, actions.racerCards, awarded)
   }
-  function appendCupDestinations(): HTMLElement {
-    if (checkpoint) {
-      const progress = createUiSurface('section', 'cup-progress-card')
-      const count = cupRoundCount(checkpoint)
-      const completed = checkpoint.rounds.length
-      progress.append(element('span', 'cup-eyebrow', 'In progress'),
-        element('h3', 'cup-progress-title', cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
-        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
-      const meter = element('div', 'cup-progress-meter')
-      meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
-      for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
-      progress.append(meter, button('Resume Cup', 'resume-cup', actions.resume, 'button button-primary'))
-      frame.body.append(progress)
-    }
-    const completed = state.cupProgress?.lastCompleted
-    const pending = pendingCupPublications(state.cupProgress).length
+  function appendFeaturedCup(): void {
     if (weekly && actions.startWeekly) {
       const featured = button('', 'cup-select-weekly', () => actions.navigate('weekly'), 'cup-featured')
       featured.dataset.featuredCar = weekly.car
@@ -180,6 +170,24 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
       featured.append(copy, art, enter)
       frame.body.append(featured)
     }
+  }
+  function appendCupDestinations(): HTMLElement {
+    if (checkpoint) {
+      const progress = createUiSurface('section', 'cup-progress-card')
+      const count = cupRoundCount(checkpoint)
+      const completed = checkpoint.rounds.length
+      progress.append(element('span', 'cup-eyebrow', 'In progress'),
+        element('h3', 'cup-progress-title', cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)),
+        element('p', 'cup-format-note', 'Race ' + Math.min(checkpoint.index + 1, count) + ' of ' + count + ' · ' + (checkpoint.solo ? 'Solo time trial' : capitalize(checkpoint.difficulty))))
+      const meter = element('div', 'cup-progress-meter')
+      meter.setAttribute('aria-label', completed + ' of ' + count + ' races completed')
+      for (let index = 0; index < count; index++) meter.append(element('span', index < completed ? 'complete' : ''))
+      progress.append(meter, button('Resume Cup', 'resume-cup', actions.resume, 'button button-primary'))
+      frame.body.append(progress)
+    }
+    const completed = state.cupProgress?.lastCompleted
+    const pending = pendingCupPublications(state.cupProgress).length
+    appendFeaturedCup()
     appendRecentSettlement()
     if (pending) frame.body.append(destination('completed', pending + ' pending publication' + (pending === 1 ? '' : 's')))
     frame.body.append(element('h3', 'cup-lineup-heading', 'Championship modes'))

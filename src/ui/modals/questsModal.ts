@@ -27,6 +27,15 @@ function rewardControl(progress: QuestProgress, period: QuestPeriod, reward: Que
   return control
 }
 
+function preferredQuestPeriod(daily: number, weekly: number): QuestPeriod {
+  return daily === 0 && weekly > 0 ? 'weekly' : 'daily'
+}
+
+const QUEST_PERIOD_VIEW = {
+  daily: { label: 'Daily', title: 'Daily quests', days: 1 },
+  weekly: { label: 'Weekly', title: 'Weekly quests', days: 7 },
+} as const
+
 export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, claim: (request: QuestClaim) => void,
   selected?: QuestPeriod, select?: (period: QuestPeriod) => void,
   claimAll?: (requests: readonly QuestClaim[], period: QuestPeriod) => void): HTMLElement {
@@ -41,7 +50,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     return frame.overlay
   }
   const available = (period: QuestPeriod) => claimableRewards(ledger[period], period)
-  let active = selected ?? (available('daily').length === 0 && available('weekly').length > 0 ? 'weekly' : 'daily')
+  let active = selected ?? preferredQuestPeriod(available('daily').length, available('weekly').length)
   const readyCans = (['daily', 'weekly'] as const).reduce((sum, period) =>
     sum + available(period).reduce((total, reward) => total + rewardCans(period, reward), 0), 0)
   const toolbar = element('div', 'quest-toolbar')
@@ -89,7 +98,7 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
       if (select) select(period)
       else setPeriod(period)
     }, 'quest-tab')
-    const label = period === 'daily' ? 'Daily' : 'Weekly'
+    const label = QUEST_PERIOD_VIEW[period].label
     tab.append(element('span', undefined, label))
     const ready = available(period).length
     if (ready) tab.append(element('span', 'quest-tab-ready', String(ready)))
@@ -114,9 +123,9 @@ export function createQuestsModal(snapshot: QuestSnapshot, close: () => void, cl
     const progress = ledger[period]
     const complete = completedQuests(progress, period)
     const heading = element('div', 'quest-period-heading')
-    heading.append(element('h3', 'quest-period-title', period === 'daily' ? 'Daily quests' : 'Weekly quests'),
+    heading.append(element('h3', 'quest-period-title', QUEST_PERIOD_VIEW[period].title),
       element('span', 'quest-period-count', `${complete}/5`))
-    const resetAt = new Date((progress.id + (period === 'daily' ? 1 : 7)) * 86_400_000)
+    const resetAt = new Date((progress.id + QUEST_PERIOD_VIEW[period].days) * 86_400_000)
     const reset = element('p', 'quest-reset', `Resets ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(resetAt)}`)
     reset.title = resetAt.toISOString()
     const overall = element('progress', 'quest-overall-progress')

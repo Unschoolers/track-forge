@@ -20,6 +20,21 @@ function focusable(dialog: Element): HTMLElement[] {
   })
 }
 
+function changedQuestPeriod(previous: AppOverlay, next: AppOverlay, active: Element | null): boolean {
+  return next.type === 'quests' && previous.type === 'quests' &&
+    next.period !== previous.period && active instanceof HTMLElement &&
+    Boolean(active.dataset.action?.startsWith('quest-period-'))
+}
+
+function changedCupView(previous: AppOverlay, next: AppOverlay): boolean {
+  return next.type === 'cup' && previous.type === 'cup' && next.view !== previous.view
+}
+
+function cupReturnAction(previous: AppOverlay, next: AppOverlay): string | undefined {
+  if (previous.type !== 'cup' || next.type !== 'cup' || next.view || previous.view === next.view) return undefined
+  return 'cup-select-' + previous.view
+}
+
 export class DialogController {
   private previousOverlay: AppOverlay = { type: 'none' }
   private restoreAction: string | undefined
@@ -38,16 +53,13 @@ export class DialogController {
     }
     if (next.type === this.previousOverlay.type) {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
-      const switchedQuestPeriod = next.type === 'quests' && this.previousOverlay.type === 'quests' &&
-        next.period !== this.previousOverlay.period && active instanceof HTMLElement && active.dataset.action?.startsWith('quest-period-')
-      const switchedCupView = next.type === 'cup' && this.previousOverlay.type === 'cup' && next.view !== this.previousOverlay.view
+      const switchedQuestPeriod = changedQuestPeriod(this.previousOverlay, next, active)
+      const switchedCupView = changedCupView(this.previousOverlay, next)
       this.dialogScroll = switchedQuestPeriod || switchedCupView ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
       }
-      if (switchedCupView && next.type === 'cup' && !next.view && this.previousOverlay.type === 'cup') {
-        this.dialogAction = 'cup-select-' + this.previousOverlay.view
-      }
+      this.dialogAction = cupReturnAction(this.previousOverlay, next) ?? this.dialogAction
     } else if (next.type === 'race-setup' && this.previousOverlay.type === 'options' &&
       this.previousOverlay.returnTo === 'race-setup') {
       this.dialogAction = 'setup-options'

@@ -109,6 +109,58 @@ export class NearbyRoomConnection {
     }, this.ports.generation())
   }
 
+  private onPairing(id: string): void {
+    // Race rooms can host seven guests; track sharing retains the
+    // original three-recipient limit instead of changing its contract.
+    const guestLimit = this.purpose === 'share' ? 3 : MAX_PLAYERS - 1
+    const incomingGuest = this.phase === 'hosting' &&
+      !this.pendingPairs.has(id) && !this.guests.has(id) &&
+      this.guests.size + this.pendingPairs.size < guestLimit
+    const invitedHost = this.phase === 'connecting' && id === this.hostId
+    if (incomingGuest || invitedHost) {
+      this.pendingPairs.add(id)
+      this.ports.record('pairing_auto_accept')
+      this.ports.perform('respond', async () => {
+        // On LAN, a guest can disappear between the incoming pairing
+        // event and the queued host acceptance command. This is a
+        // per-peer failure, not a reason to close the host's entire room.
+        if (this.role === 'host' && !this.pendingPairs.has(id)) {
+          this.ports.record('pairing_peer_left', { stage: 'before_accept' })
+          return 'skipped'
+        }
+        try {
+          await this.ports.transport.respond(id, true)
+        } catch (error: unknown) {
+          if (this.role === 'host' && !this.pendingPairs.has(id)) {
+            this.ports.record('pairing_peer_left', { stage: 'during_accept', error: this.ports.errorKind(error) })
+            return 'failed'
+          }
+          throw error
+        }
+      }, this.ports.generation())
+      this.ports.changed()
+    } else {
+      void this.ports.transport.respond(id, false).catch((error: unknown) => {
+        this.ports.record('pairing_reject_failed', { error: this.ports.errorKind(error) })
+      })
+    }
+  }
+
+  private onConnected(id: string): void {
+    if (!this.pendingPairs.delete(id)) return
+    if (id === this.hostId) {
+      this.ports.clearTimeout()
+      this.ports.setPhase('waiting')
+      if (this.purpose === 'share') this.ports.sendControl([id], { type: 'share-ready' })
+    } else if (this.phase === 'hosting') {
+      const slot = Array.from({ length: MAX_PLAYERS - 1 }, (_, index) => index + 1)
+        .find(candidate => ![...this.guests.values()].includes(candidate))
+      if (slot !== undefined) this.guests.set(id, slot)
+      this.ports.sendShareToReadyPeer(id)
+      this.ports.changed()
+    }
+  }
+
   onEvent(event: NearbyEvent): void {
     if (this.phase === 'idle') return
     if (event.type !== 'packet') this.ports.record('event', { event: event.type })
@@ -124,57 +176,8 @@ export class NearbyRoomConnection {
       case 'lost':
         if (this.rooms.delete(event.id)) this.ports.changed()
         break
-      case 'pairing': {
-        // Race rooms can host seven guests; track sharing retains the
-        // original three-recipient limit instead of changing its contract.
-        const guestLimit = this.purpose === 'share' ? 3 : MAX_PLAYERS - 1
-        const incomingGuest = this.phase === 'hosting' &&
-          !this.pendingPairs.has(event.id) && !this.guests.has(event.id) &&
-          this.guests.size + this.pendingPairs.size < guestLimit
-        const invitedHost = this.phase === 'connecting' && event.id === this.hostId
-        if (incomingGuest || invitedHost) {
-          this.pendingPairs.add(event.id)
-          this.ports.record('pairing_auto_accept')
-          this.ports.perform('respond', async () => {
-            // On LAN, a guest can disappear between the incoming pairing
-            // event and the queued host acceptance command. This is a
-            // per-peer failure, not a reason to close the host's entire room.
-            if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-              this.ports.record('pairing_peer_left', { stage: 'before_accept' })
-              return 'skipped'
-            }
-            try {
-              await this.ports.transport.respond(event.id, true)
-            } catch (error: unknown) {
-              if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-                this.ports.record('pairing_peer_left', { stage: 'during_accept', error: this.ports.errorKind(error) })
-                return 'failed'
-              }
-              throw error
-            }
-          }, this.ports.generation())
-          this.ports.changed()
-        } else {
-          void this.ports.transport.respond(event.id, false).catch((error: unknown) => {
-            this.ports.record('pairing_reject_failed', { error: this.ports.errorKind(error) })
-          })
-        }
-        break
-      }
-      case 'connected':
-        if (!this.pendingPairs.delete(event.id)) break
-        if (event.id === this.hostId) {
-          this.ports.clearTimeout()
-          this.ports.setPhase('waiting')
-          if (this.purpose === 'share') this.ports.sendControl([event.id], { type: 'share-ready' })
-        } else if (this.phase === 'hosting') {
-          const slot = Array.from({ length: MAX_PLAYERS - 1 }, (_, index) => index + 1)
-            .find(candidate => ![...this.guests.values()].includes(candidate))
-          if (slot !== undefined) this.guests.set(event.id, slot)
-          this.ports.sendShareToReadyPeer(event.id)
-          this.ports.changed()
-        }
-        break
+      case 'pairing': this.onPairing(event.id); break
+      case 'connected': this.onConnected(event.id); break
       case 'disconnected':
         if (event.reason) this.ports.record('native_disconnect', { reason: event.reason })
         this.ports.disconnected(event.id)

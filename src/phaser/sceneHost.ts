@@ -49,56 +49,7 @@ export class PhaserSceneHost implements SceneHost {
     if (mode === 'race') this.racePreparation.cancel()
     const modeChanged = this.mode !== mode
     this.mode = mode
-    if (!this.game) {
-      this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
-      const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
-      this.game = new Phaser.Game({
-        type: Phaser.AUTO,
-        parent: this.parent,
-        width: initial.width,
-        height: initial.height,
-        backgroundColor: '#2d7344',
-        scene: [
-          new BootScene(),
-          new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
-          new RaceScene(
-            this.controller,
-            this.raceSession,
-            this.raceControls,
-            this.geometry,
-            this.racePerformance,
-            this.frameDiagnostics,
-            () => this.renderPixelRatio,
-          ),
-        ],
-        input: { activePointers: 3 },
-        scale: {
-          // CSS owns display size; resize the backing buffer explicitly.
-          mode: Phaser.Scale.NONE,
-        },
-      })
-      if (typeof ResizeObserver !== 'undefined') {
-        this.resizeObserver = new ResizeObserver(this.resizeCanvas)
-        this.resizeObserver.observe(this.parent)
-      }
-      window.addEventListener('resize', this.resizeCanvas)
-      const frameDiagnostics = this.frameDiagnostics
-      if (frameDiagnostics) {
-        this.game.events.on(Phaser.Core.Events.PRE_RENDER, () => frameDiagnostics.beginRender())
-        this.game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
-          const state = this.raceSession.snapshot().state
-          frameDiagnostics.afterRender(time, state?.tick ?? 0, state?.phase === 'running' && !state.paused)
-        })
-      }
-      const racePerformance = this.racePerformance
-      if (racePerformance) {
-        this.game.events.on(Phaser.Core.Events.PRE_RENDER, () => racePerformance.beginRender())
-        this.game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
-          racePerformance.afterRender(time, this.raceSession.snapshot())
-        })
-      }
-      return
-    }
+    if (!this.game) { this.createGame(mode); return }
     const trackId = mode === 'race' ? this.controller.snapshot().currentTrack?.id : undefined
     const race = mode === 'race' ? this.raceSession.snapshot() : undefined
     const lighting = race?.setup?.lighting
@@ -116,6 +67,60 @@ export class PhaserSceneHost implements SceneHost {
     else if (sceneChanged) {
       this.game.scene.stop('RaceScene')
       this.game.scene.start('RaceScene')
+    }
+  }
+
+  private createGame(mode: AppMode): void {
+    this.renderPixelRatio = pixelRatioForMode(mode, this.controller.snapshot().preferences?.graphicsQuality, window.devicePixelRatio)
+    const initial = backingSize(this.parent.clientWidth || 1024, this.parent.clientHeight || 768, this.renderPixelRatio)
+    this.game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: this.parent,
+      width: initial.width,
+      height: initial.height,
+      backgroundColor: '#2d7344',
+      scene: [
+        new BootScene(),
+        new EditorScene(this.controller, this.geometry, () => this.renderPixelRatio),
+        new RaceScene(
+          this.controller,
+          this.raceSession,
+          this.raceControls,
+          this.geometry,
+          this.racePerformance,
+          this.frameDiagnostics,
+          () => this.renderPixelRatio,
+        ),
+      ],
+      input: { activePointers: 3 },
+      scale: {
+        // CSS owns display size; resize the backing buffer explicitly.
+        mode: Phaser.Scale.NONE,
+      },
+    })
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.resizeCanvas)
+      this.resizeObserver.observe(this.parent)
+    }
+    window.addEventListener('resize', this.resizeCanvas)
+    this.observeRendering(this.game)
+  }
+
+  private observeRendering(game: Phaser.Game): void {
+    const frameDiagnostics = this.frameDiagnostics
+    if (frameDiagnostics) {
+      game.events.on(Phaser.Core.Events.PRE_RENDER, () => frameDiagnostics.beginRender())
+      game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
+        const state = this.raceSession.snapshot().state
+        frameDiagnostics.afterRender(time, state?.tick ?? 0, state?.phase === 'running' && !state.paused)
+      })
+    }
+    const racePerformance = this.racePerformance
+    if (racePerformance) {
+      game.events.on(Phaser.Core.Events.PRE_RENDER, () => racePerformance.beginRender())
+      game.events.on(Phaser.Core.Events.POST_RENDER, (_renderer: unknown, time: number) => {
+        racePerformance.afterRender(time, this.raceSession.snapshot())
+      })
     }
   }
 

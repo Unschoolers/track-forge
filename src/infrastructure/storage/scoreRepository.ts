@@ -11,6 +11,20 @@ import {
 } from '@/domain/model'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function decodeScoreCategory(raw: unknown): ScoreEntry['category'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const category = raw as Record<string, unknown>
+  if (typeof category.course !== 'string' || !category.course.length ||
+      typeof category.laps !== 'number' || !Number.isInteger(category.laps) || category.laps <= 0 ||
+      (category.mode !== 'normal' && category.mode !== 'ghost' && category.mode !== 'time-trial')) return undefined
+  return { course: category.course, laps: category.laps, mode: category.mode,
+    ...(category.routeKind === 'point-to-point' ? { routeKind: 'point-to-point' as const } : {}) }
+}
+
 function decodeScore(value: unknown): ScoreEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const item = value as Record<string, unknown>
@@ -19,22 +33,15 @@ function decodeScore(value: unknown): ScoreEntry | undefined {
     try { playerTuning = createPlayerTuning(item.playerTuning) }
     catch { return undefined } // Invalid persisted build metadata is not a stock record.
   }
-  const rawCategory = item.category
-  const category = rawCategory && typeof rawCategory === 'object' ? rawCategory as Record<string, unknown> : undefined
-  const validCategory = category && typeof category.course === 'string' && category.course.length > 0 &&
-    typeof category.laps === 'number' && Number.isInteger(category.laps) && category.laps > 0 &&
-    (category.mode === 'normal' || category.mode === 'ghost' || category.mode === 'time-trial')
-  return typeof item.time === 'number' &&
-    Number.isFinite(item.time) && item.time > 0 &&
+  const category = decodeScoreCategory(item.category)
+  return isFiniteNumber(item.time) && item.time > 0 &&
     isCarId(item.car) &&
     isDifficultyId(item.difficulty) &&
-    ((typeof item.recordedAt === 'number' &&
-      Number.isFinite(item.recordedAt)) ||
-      (typeof item.date === 'number' && Number.isFinite(item.date)))
+    (isFiniteNumber(item.recordedAt) || isFiniteNumber(item.date))
     ? {
         time: item.time,
         ...(playerTuning ? { playerTuning } : {}),
-        ...(validCategory ? { category: { course: category.course as string, laps: category.laps as number, mode: category.mode as 'normal' | 'ghost' | 'time-trial', ...(category.routeKind === 'point-to-point' ? { routeKind: 'point-to-point' as const } : {}) } } : {}),
+        ...(category ? { category } : {}),
         car: item.car,
         difficulty: item.difficulty,
         recordedAt:

@@ -559,6 +559,25 @@ export class EditorInputController {
     return cells
   }
 
+  private addTerrainStrokeCell(stroke: TerrainStroke, cell: TerrainCellCoordinate): 'unchanged' | 'added' | 'rejected' {
+    const key = terrainCellKey(cell)
+    if (stroke.cellsByKey.has(key)) return 'unchanged'
+    const baseCell = stroke.baseCellsByKey.get(key)
+    if (terrainCellMatchesBrush(baseCell, stroke.kind)) return 'unchanged'
+    if (stroke.kind !== 'ground' && baseCell === undefined && stroke.candidateCellCount >= TERRAIN_LIMITS.maximumCells) {
+      this.rejectTerrainStroke(TERRAIN_CAPACITY_REJECTION)
+      return 'rejected'
+    }
+    stroke.cellsByKey.set(key, cell)
+    const bucketKey = terrainPreviewBucketKey(cell.column, cell.row)
+    const bucket = stroke.changedCellsByBucket.get(bucketKey)
+    if (bucket) bucket.push(cell)
+    else stroke.changedCellsByBucket.set(bucketKey, [cell])
+    if (stroke.kind === 'ground') stroke.candidateCellCount -= 1
+    else if (baseCell === undefined) stroke.candidateCellCount += 1
+    return 'added'
+  }
+
   private paintTerrainAt(world: Vector2): void {
     if (!this.terrainStroke) {
       const brush = this.dependencies.terrainBrush?.() ?? {
@@ -604,26 +623,9 @@ export class EditorInputController {
         return
       }
       for (const cell of brush.cells) {
-        const key = terrainCellKey(cell)
-        if (stroke.cellsByKey.has(key)) continue
-        const baseCell = stroke.baseCellsByKey.get(key)
-        const effective = !terrainCellMatchesBrush(baseCell, stroke.kind)
-        if (!effective) continue
-        if (
-          stroke.kind !== 'ground' &&
-          baseCell === undefined &&
-          stroke.candidateCellCount >= TERRAIN_LIMITS.maximumCells
-        ) {
-          this.rejectTerrainStroke(TERRAIN_CAPACITY_REJECTION)
-          return
-        }
-        stroke.cellsByKey.set(key, cell)
-        const bucketKey = terrainPreviewBucketKey(cell.column, cell.row)
-        const bucket = stroke.changedCellsByBucket.get(bucketKey)
-        if (bucket) bucket.push(cell)
-        else stroke.changedCellsByBucket.set(bucketKey, [cell])
-        if (stroke.kind === 'ground') stroke.candidateCellCount -= 1
-        else if (baseCell === undefined) stroke.candidateCellCount += 1
+        const result = this.addTerrainStrokeCell(stroke, cell)
+        if (result === 'rejected') return
+        if (result === 'unchanged') continue
         dirtyCells.push(cell)
         changed = true
       }

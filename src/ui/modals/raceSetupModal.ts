@@ -32,6 +32,13 @@ type Actions = {
 type Update = (state: AppSnapshot, availability: GhostAvailability | number | null, flyover?: HTMLElement, setups?: readonly GhostSetup[]) => void
 const updates = new WeakMap<HTMLElement, Update>()
 
+function resolvedRaceMode(preferred: AppSnapshot['preferences']['raceMode'], openRoute: boolean, ghostAvailable: boolean): NonNullable<AppSnapshot['preferences']['raceMode']> {
+  if (preferred === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE) return 'normal'
+  if (preferred === 'ghost' && !ghostAvailable) return openRoute ? 'time-trial' : 'normal'
+  if (preferred === 'time-trial' && !openRoute) return 'normal'
+  return preferred ?? 'normal'
+}
+
 function cycleControl(action: string, activate: () => void): HTMLButtonElement {
   const control = button('', action, activate, 'setup-choice setup-cycle')
   const value = element('span', 'setup-cycle-value')
@@ -193,11 +200,7 @@ export function createRaceSetupModal(
     const ghostAvailable = ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0
     const creatorChallenge = state.currentTrack?.creatorChallenge
     const openRoute = state.currentTrack?.routeKind === 'point-to-point'
-    const preferredMode = state.preferences.raceMode === 'boost-practice' && !BOOST_PRACTICE_AVAILABLE
-      ? 'normal' : state.preferences.raceMode
-    const raceMode = preferredMode === 'ghost' && !ghostAvailable
-      ? openRoute ? 'time-trial' : 'normal'
-      : preferredMode === 'time-trial' && !openRoute ? 'normal' : preferredMode ?? 'normal'
+    const raceMode = resolvedRaceMode(state.preferences.raceMode, openRoute, ghostAvailable)
     const modes = openRoute
       ? [['normal', 'Race AI'], ['time-trial', 'Time Trial'], ['ghost', 'Ghost Race'],
         ...(BOOST_PRACTICE_AVAILABLE ? [['boost-practice', 'Boost Practice']] as const : [])] as const

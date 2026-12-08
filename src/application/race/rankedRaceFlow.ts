@@ -89,13 +89,18 @@ export class RankedRaceFlow {
     return { originalContent: active.originalContent, ticket: active.ticket, receipt: this.status.receipt }
   }
 
-  private async beginCapture(track: Track, source: string, car: CarId, isCurrent: () => boolean, owned: boolean,
-    prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
-    if (this.operation || this.active) throw new Error('Another ranked race is active.')
+  private capturePorts(owned: boolean) {
     const issue = owned ? this.cloud.issueOwnedGhostRace : this.cloud.issueRankedRace
     const submit = owned ? this.cloud.submitOwnedGhostRace : this.cloud.submitRankedRace
     const start = this.session.startProofCapture
     if (!issue || !start || !this.session.proofCaptureResult || !submit) throw new Error('Race verification is unavailable on this device.')
+    return { issue, start }
+  }
+
+  private async beginCapture(track: Track, source: string, car: CarId, isCurrent: () => boolean, owned: boolean,
+    prepare: (owner: string, current: () => boolean) => Promise<RankedPublication>): Promise<void> {
+    if (this.operation || this.active) throw new Error('Another ranked race is active.')
+    const { issue, start } = this.capturePorts(owned)
     const owner = this.cloud.snapshot()?.userId
     const epoch = this.cloud.accountEpoch?.()
     if (!owner || epoch === undefined || !isCurrent()) throw new Error('Select a circuit while connected.')
@@ -116,7 +121,7 @@ export class RankedRaceFlow {
       const previousRun = this.session.snapshot().runId
       start.call(this.session, track, ticket.session.setup)
       const race = this.session.snapshot()
-      const runId = requireStartedCapture(race, previousRun, track, car, this.session.proofCaptureResult()?.status)
+      const runId = requireStartedCapture(race, previousRun, track, car, this.session.proofCaptureResult?.()?.status)
       this.active = { ticket, runId, track, ...(owned ? { originalContent: source } : {}) }
       this.publish({ kind: 'running' })
     } catch (error) {

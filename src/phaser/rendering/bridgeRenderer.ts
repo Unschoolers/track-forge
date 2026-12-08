@@ -223,7 +223,9 @@ export function* prepareBridgePresentation(
     const nextIndex = (index + 1) % path.points.length
     const jump = current.center.structure === 'jump'
     const jumpLip = jump && next.center.structure !== 'jump'
-    const nextRoad = jumpLip ? path.roadSurface.atSegmentEnd(index) : path.roadSurface.at(nextIndex)
+    const nextRoadAt = (position?: Vector2) => jumpLip
+      ? path.roadSurface.atSegmentEnd(index, position) : path.roadSurface.at(nextIndex, position)
+    const nextRoad = nextRoadAt()
     const currentHeight = currentRoad.structureHeight
     const nextHeight = nextRoad.structureHeight
     const visibleHeight = Math.max(currentHeight, nextHeight)
@@ -235,8 +237,8 @@ export function* prepareBridgePresentation(
 
     const currentLeftRoad = path.roadSurface.at(index, current.edgeLeft)
     const currentRightRoad = path.roadSurface.at(index, current.edgeRight)
-    const nextLeftRoad = jumpLip ? path.roadSurface.atSegmentEnd(index, next.edgeLeft) : path.roadSurface.at(nextIndex, next.edgeLeft)
-    const nextRightRoad = jumpLip ? path.roadSurface.atSegmentEnd(index, next.edgeRight) : path.roadSurface.at(nextIndex, next.edgeRight)
+    const nextLeftRoad = nextRoadAt(next.edgeLeft)
+    const nextRightRoad = nextRoadAt(next.edgeRight)
     const softCurrentLeft = projectShadow(
       current.edgeLeft,
       currentLeftRoad,
@@ -334,14 +336,14 @@ export function* prepareBridgePresentation(
       leftNormal.x * WORLD_LIGHTING.sunShadowDirection.x +
         leftNormal.y * WORLD_LIGHTING.sunShadowDirection.y >
       0
-    const currentFace = shadowOnLeft
-      ? current.edgeLeft
-      : current.edgeRight
-    const nextFace = shadowOnLeft ? next.edgeLeft : next.edgeRight
-    const currentFaceRoad = shadowOnLeft ? currentLeftRoad : currentRightRoad
-    const nextFaceRoad = shadowOnLeft ? nextLeftRoad : nextRightRoad
-    const currentFaceGround = shadowOnLeft ? currentLeftShadow : currentRightShadow
-    const nextFaceGround = shadowOnLeft ? nextLeftShadow : nextRightShadow
+    // All side-face attributes must come from the same sun-facing side.
+    const selectShadowSide = <T>(left: T, right: T): T => shadowOnLeft ? left : right
+    const currentFace = selectShadowSide(current.edgeLeft, current.edgeRight)
+    const nextFace = selectShadowSide(next.edgeLeft, next.edgeRight)
+    const currentFaceRoad = selectShadowSide(currentLeftRoad, currentRightRoad)
+    const nextFaceRoad = selectShadowSide(nextLeftRoad, nextRightRoad)
+    const currentFaceGround = selectShadowSide(currentLeftShadow, currentRightShadow)
+    const nextFaceGround = selectShadowSide(nextLeftShadow, nextRightShadow)
     sideFaces.push({
       kind: 'side-face',
       rampApproach,
@@ -498,6 +500,14 @@ export function* prepareBridgePresentation(
     ...markings,
     ...walls,
   ]
+  return publishBridgePresentation(geometry, shadowMode, presentation, deckCells)
+}
+
+function publishBridgePresentation(
+  geometry: TrackGeometry, shadowMode: TrackShadowMode,
+  presentation: readonly BridgePrimitive[], deckCells: ReadonlyMap<string, BridgePolygonPrimitive[]>,
+): readonly BridgePrimitive[] {
+  const cache = presentationCaches[shadowMode]
   const completed = cache.get(geometry)
   if (completed) return completed
   cache.set(geometry, presentation)

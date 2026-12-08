@@ -19,6 +19,16 @@ interface SyncGhostStore {
 
 const consentKey = 'trackforge-personal-sync-owner-v1'
 type PendingWrites = Partial<Record<PersonalSyncKind, Record<string, string>>>
+function decodeManifest(raw: string | null | undefined): Manifest {
+  const manifest: Manifest = JSON.parse(raw ?? '{"seen":[],"tracks":{}}')
+  if (!manifest || !Array.isArray(manifest.seen) || !manifest.seen.every(id => typeof id === 'string') ||
+      !manifest.tracks || typeof manifest.tracks !== 'object' ||
+      (manifest.pendingWrites !== undefined && (!manifest.pendingWrites || typeof manifest.pendingWrites !== 'object' || Array.isArray(manifest.pendingWrites)))) {
+    throw new Error('Invalid sync checkpoint; local data kept.')
+  }
+  return manifest
+}
+
 interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string>; pendingWrites?: PendingWrites }
 function readHashes(value: unknown): Map<string, string> {
   if (value === undefined) return new Map()
@@ -75,16 +85,21 @@ export class PersonalSync {
     return pending
   }
 
+  private localSyncEntries(kind: PersonalSyncKind): [string, unknown][] {
+    const allTracks = this.tracks.list()
+    switch (kind) {
+      case 'track': return allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
+      case 'score': return [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
+        .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
+      case 'ghost': return Object.entries(this.ghosts.cloudRuns())
+    }
+  }
+
   private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
     const key = 'trackforge-personal-sync-manifest-v1:' + owner
-    const manifest: Manifest = JSON.parse(this.storage.get(key) ?? '{"seen":[],"tracks":{}}')
-    if (!manifest || !Array.isArray(manifest.seen) || !manifest.seen.every(id => typeof id === 'string') ||
-        !manifest.tracks || typeof manifest.tracks !== 'object' ||
-        (manifest.pendingWrites !== undefined && (!manifest.pendingWrites || typeof manifest.pendingWrites !== 'object' || Array.isArray(manifest.pendingWrites)))) {
-      throw new Error('Invalid sync checkpoint; local data kept.')
-    }
+    const manifest = decodeManifest(this.storage.get(key))
     const seen = new Set(manifest.seen)
     const baseline = readHashes(manifest.tracks)
     const pending: Record<PersonalSyncKind, Map<string, string>> = {
@@ -201,13 +216,7 @@ export class PersonalSync {
       }
     }
     const uploadLocal = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
-      const allTracks = this.tracks.list()
-      const entries: [string, unknown][] = kind === 'track'
-        ? allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
-        : kind === 'score'
-          ? [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
-            .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
-          : Object.entries(this.ghosts.cloudRuns())
+      const entries = this.localSyncEntries(kind)
       let pushed = 0
       for (const [itemKey, initialValue] of entries) {
         emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)

@@ -216,9 +216,7 @@ export class CloudProgressClient implements CloudProgressPort {
         if (error instanceof SessionUnavailable) this.lastAccountFailure = { route: 'session', status: error.status }
         // A temporary API failure is not a Google credential failure. Keep only the
         // same-account credential in memory; never expose a partially loaded account.
-        const keepCredential = expected !== undefined && this.remembered?.read() === expected &&
-          (error instanceof TemporaryAccountFailure && !signal?.aborted ||
-            Boolean(signal?.aborted && this.token?.startsWith('tf1a.')))
+        const keepCredential = this.canReuseFailedCredential(expected, error, signal)
         this.account = undefined
         this.lastInventoryReadAt = null
         if (!keepCredential) {
@@ -229,6 +227,12 @@ export class CloudProgressClient implements CloudProgressPort {
       }
       throw error
     }
+  }
+
+  private canReuseFailedCredential(expected: string | undefined, error: unknown, signal?: AbortSignal): boolean {
+    if (expected === undefined || this.remembered?.read() !== expected) return false
+    if (signal?.aborted) return Boolean(this.token?.startsWith('tf1a.'))
+    return error instanceof TemporaryAccountFailure
   }
 
   async signOut(): Promise<void> {
@@ -418,9 +422,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async listPublicTracks(cursor?: string, sort: PublicTrackSort = 'new', search = '', filters: PublicTrackFilters = {}): Promise<PublicTrackPage> {
     if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 8192)) throw new Error('Invalid public track cursor.')
     if (search.length > 128) throw new Error('Search is too long.')
-    const params = new URLSearchParams({ ...(cursor ? { cursor } : {}), ...(sort === 'top' ? { sort } : {}), ...(search.trim() ? { q: search.trim() } : {}),
-      ...(filters.environment ? { environment: filters.environment } : {}), ...(filters.duration ? { duration: filters.duration } : {}),
-    })
+    const params = publicTrackSearchParams(cursor, sort, search, filters)
     if (filters.creatorOf !== undefined) {
       if (!isDigest(filters.creatorOf)) throw new Error('Invalid creator circuit.')
       params.set('creatorOf', filters.creatorOf)
@@ -813,19 +815,18 @@ export class CloudProgressClient implements CloudProgressPort {
       // Ranked session conflicts belong to the proof protocol, not inventory.
       // Preserve typed HTTP and decoding failures so callers can distinguish
       // a retryable claim conflict from a malformed server response.
-      if (path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || path === 'profile/name/ensure' || path === 'profile/name') throw error
+      if (preserveProtocolError(path)) throw error
       if (error.category === 'conflict') {
         this.lastInventoryReadAt = null
         throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
       }
       if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
-        const detail = error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+        const detail = accountFailureDetail(error)
         throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
       }
       // Preserve the validated domain error for callers; diagnostics contain only
       // the safe error category, not the exception message or response body.
-      if ((error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) &&
-          error.cause instanceof Error) throw error.cause
+      if (exposesDomainError(path, error)) throw error.cause
       throw error
     }
   }
@@ -835,10 +836,15 @@ export class CloudProgressClient implements CloudProgressPort {
     if (!this.account?.progress) throw new Error('Initialize your cloud inventory first.')
     return this.account.progress.revision
   }
+  private allowsAction(action: string): boolean {
+    if (action === 'session') return true
+    if (this.mode === true) return false
+    return this.mode !== 'discover' || action === 'inventory' || Boolean(this.account && !this.account.authOnly)
+  }
+
   private async request(action: string, body?: unknown, signal?: AbortSignal): Promise<CloudAccount> {
     signal?.throwIfAborted()
-    if ((this.mode === true && action !== 'session') ||
-        (this.mode === 'discover' && action !== 'session' && action !== 'inventory' && (!this.account || this.account.authOnly))) throw new Error('Cloud inventory is disabled in the authentication preview.')
+    if (!this.allowsAction(action)) throw new Error('Cloud inventory is disabled in the authentication preview.')
     const token = this.token
     const generation = this.generation
     const sequence = ++this.sequence
@@ -883,3 +889,24 @@ function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Prom
     })
   })
 }
+
+function preserveProtocolError(path: string): boolean {
+  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || ['profile/name/ensure', 'profile/name'].includes(path)
+}
+
+function accountFailureDetail(error: CloudHttpError): string {
+  return error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+}
+
+function exposesDomainError(path: string, error: CloudHttpError): boolean {
+  return (error.category === 'invalid-payload' || (path === 'initialize' && error.category === 'denied')) && error.cause instanceof Error
+}
+
+function publicTrackSearchParams(cursor: string | undefined, sort: PublicTrackSort, search: string, filters: PublicTrackFilters): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries({ cursor, sort: sort === 'top' ? sort : undefined, q: search.trim(), environment: filters.environment, duration: filters.duration })) {
+    if (value) params.set(key, value)
+  }
+  return params
+}
+

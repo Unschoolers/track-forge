@@ -71,10 +71,10 @@ export function createOptionsModal(
   },
   navigation: OptionsNavigation = {},
 ): HTMLElement {
+  const inRace = state.overlay.type === 'options' && state.overlay.returnTo === 'race'
   const frame = createModalFrame(
     'Options',
-    state.overlay.type === 'options' && state.overlay.returnTo === 'race'
-      ? 'Comfort and feedback settings.'
+    inRace ? 'Comfort and feedback settings.'
       : 'Race, comfort, and feedback settings.',
     actions.close,
     'options-modal',
@@ -125,7 +125,7 @@ export function createOptionsModal(
   appendProfile()
   let cloudPanelMounted = false
   const raceStart = frame.body.children.length
-  if (state.overlay.type !== 'options' || state.overlay.returnTo !== 'race') {
+  if (!inRace) {
     const raceSettings = element('section', 'options-race-settings')
     const difficulty = createUiSurface('section', 'setup-section')
     difficulty.append(element('h3', 'setup-label', 'AI DIFFICULTY'))
@@ -280,7 +280,7 @@ export function createOptionsModal(
     choices.append(choice)
   }
   steering.append(choices)
-  if ((state.preferences.steeringLayout ?? 'drag') === 'drag') frame.body.append(steering)
+  if (state.preferences.steeringLayout !== 'buttons') frame.body.append(steering)
   capture('controls', controlsStart)
   function appendUpdateOptions(): void {
   const updatesStart = frame.body.children.length

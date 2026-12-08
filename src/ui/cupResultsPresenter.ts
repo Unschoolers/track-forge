@@ -4,7 +4,7 @@ import { formatRaceTime } from '@/ui/format'
 import type { AppSnapshot } from '@/application/appState'
 import { createCupModal, nextCupPresentationBoundary } from '@/ui/modals/cupModal'
 import { attachWeeklyCupHeroRank, createCupLeaderboardPanel } from '@/ui/components/cupLeaderboardPanel'
-import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications } from '@/application/race/circuitCup'
+import { completedCupSubmission, cupRoundCount, cupPublicationKey, cupPublicationOwner, cupPublicationOpen, pendingCupPublications, type CircuitCup } from '@/application/race/circuitCup'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { garageRematchAvailable } from '@/application/race/raceSetup'
@@ -22,6 +22,28 @@ interface CupResultsPorts {
   openTrackShare(track: Track, challenge: CreatorGhostChallenge): void
   downloadNearbyDiagnostics(nearby: NearbyRace, includeRacePerformance: boolean): Promise<boolean>
   exportRaceDiagnostics(): Promise<void>
+}
+
+function updateCupFinishButton(finish: HTMLButtonElement | null, publishing: AppSnapshot['cupPublishing'], archived: boolean, wrongAccount: boolean, expired: boolean): void {
+  if (finish) {
+    finish.disabled = Boolean(publishing || (archived && (wrongAccount || expired)))
+    if (publishing) finish.textContent = 'Publishing…'
+  }
+}
+
+function cupFinishStatus(state: AppSnapshot, archived: boolean, expired: boolean, wrongAccount: boolean, hasFinish: boolean): string {
+  if (state.cupPublishing) return 'Saving your result online…'
+  if (archived && state.cupProgress?.lastCompletedPublished) return 'Published · Your best was saved online.'
+  if (expired) return 'Weekly Cup closed · Result remains saved locally.'
+  if (wrongAccount) return 'Connect the original account to publish your result.'
+  if (!archived) return 'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
+  return state.notice ?? (hasFinish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.')
+}
+
+function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmission>>, expired: boolean, wrongAccount: boolean): string {
+  const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
+  const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
+  return name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : wrongAccount ? ' · Original account required' : '')
 }
 
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
@@ -63,19 +85,11 @@ export class CupResultsPresenter {
     const wrongAccount = Boolean(owner && this.runtime.cloudProgress?.snapshot()?.userId !== owner)
     const expired = Boolean(cup && run && !cupPublicationOpen(cup))
     const finish = modal.querySelector<HTMLButtonElement>('[data-action="next-cup-race"]')
-    if (finish) {
-      finish.disabled = Boolean(state.cupPublishing || (archived && (wrongAccount || expired)))
-      if (state.cupPublishing) finish.textContent = 'Publishing…'
-    }
+    updateCupFinishButton(finish, state.cupPublishing, archived, wrongAccount, expired)
     if (run) {
       const status = element('p', 'cup-final-note')
       status.setAttribute('role', 'status')
-      status.textContent = state.cupPublishing ? 'Saving your result online…' :
-        archived && state.cupProgress?.lastCompletedPublished ? 'Published · Your best was saved online.' :
-        expired ? 'Weekly Cup closed · Result remains saved locally.' :
-        wrongAccount ? 'Connect the original account to publish your result.' :
-        archived ? state.notice ?? (finish ? 'Saved locally · Retry to enter the online leaderboard.' : 'Saved locally.') :
-        'Finish Cup saves your result. Choose whether to publish your name, score, time and any race replay.'
+      status.textContent = cupFinishStatus(state, archived, expired, wrongAccount, Boolean(finish))
       if (archived && !finish) modal.querySelector('.modal-body')?.append(status)
       else modal.querySelector('.modal-footer')?.prepend(status)
     }
@@ -92,29 +106,34 @@ export class CupResultsPresenter {
     const owner = cloud?.snapshot()?.userId
     const rememberedOwner = owner ?? cloud?.rememberedUserId?.()
     for (const [index, cup] of pending.entries()) {
-      const run = completedCupSubmission(cup)
-      if (!run) continue
-      const row = element('div', 'cup-track-row')
-      const name = run.board === 'weekly-v2' ? 'Weekly World Cup' : run.board === 'weekly-v1' ? 'Legacy AI Weekly Cup' : run.board === 'classic-v1' ? 'Classic Cup' : 'Curated Cup'
-      const time = run.rounds.reduce((sum, round) => sum + round.timeMs, 0)
-      const expired = !cupPublicationOpen(cup)
-      const bound = cupPublicationOwner(cup)
-      const label = element('span', 'cup-track-name', name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : bound && bound !== owner ? ' · Original account required' : ''))
-      const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
-      retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || (bound && bound !== owner))
-      const discard = button('Discard', 'cup-pending-discard-' + index, () => {
-        if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
-      }, 'button')
-      discard.disabled = Boolean(state.cupPublishing || (!expired && bound && bound !== rememberedOwner))
-      const actions = element('div', 'cup-track-actions')
-      // The latest result already has its own primary retry in the footer.
-      if (!state.cupProgress?.lastCompleted || cupPublicationKey(cup) !== cupPublicationKey(state.cupProgress.lastCompleted)) actions.append(retry)
-      actions.append(discard)
-      row.append(label, actions)
-      list.append(row)
+      const row = this.pendingCupRow(cup, index, state, owner, rememberedOwner)
+      if (row) list.append(row)
     }
     body?.append(list)
   }
+  private pendingCupRow(cup: CircuitCup, index: number, state: AppSnapshot, owner: string | undefined, rememberedOwner: string | null | undefined): HTMLElement | undefined {
+    const cloud = this.runtime.cloudProgress
+    const run = completedCupSubmission(cup)
+    if (!run) return undefined
+    const row = element('div', 'cup-track-row')
+    const expired = !cupPublicationOpen(cup)
+    const bound = cupPublicationOwner(cup)
+    const wrongAccount = Boolean(bound && bound !== owner)
+    const label = element('span', 'cup-track-name', pendingCupLabel(run, expired, wrongAccount))
+    const retry = button('Retry', 'cup-pending-retry-' + index, () => this.publishCompletedCup(index), 'button')
+    retry.disabled = Boolean(state.cupPublishing || expired || !owner || cloud?.requiresReconnect?.() || wrongAccount)
+    const discard = button('Discard', 'cup-pending-discard-' + index, () => {
+      if (window.confirm('Remove this pending online result? Your local championship and earned rewards are unaffected.')) this.controller.dispatch({ type: 'cup-discard-publication', index })
+    }, 'button')
+    discard.disabled = Boolean(state.cupPublishing || (!expired && bound && bound !== rememberedOwner))
+    const actions = element('div', 'cup-track-actions')
+    // The latest result already has its own primary retry in the footer.
+    if (!state.cupProgress?.lastCompleted || cupPublicationKey(cup) !== cupPublicationKey(state.cupProgress.lastCompleted)) actions.append(retry)
+    actions.append(discard)
+    row.append(label, actions)
+    return row
+  }
+
   renderCupOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'cup' }>, close: () => void): HTMLElement | undefined {
     if (overlay.view === 'completed' && state.cupProgress?.lastCompleted) {
       const latest = state.cupProgress.lastCompleted

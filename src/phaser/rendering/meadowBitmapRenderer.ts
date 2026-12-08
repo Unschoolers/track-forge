@@ -256,6 +256,13 @@ export class BitmapTileRenderer {
     private readonly coherentWindow = false,
   ) {}
 
+  private tileSelectionSignature(grid: string, view: GroundViewport, bounds?: WorldBounds): string {
+    const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
+    const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
+    const zoomBand = this.coherentWindow ? terrainZoomBand(view) : ''
+    return `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${zoomBand}:${heading}:${center}`
+  }
+
   render(view: GroundViewport, bounds?: WorldBounds): void {
     if (this.destroyed || this.suspended) return
     const window = bounds ?? groundViewportBounds(view)
@@ -263,10 +270,7 @@ export class BitmapTileRenderer {
       .map(edge => Math.floor(edge / GROUND_TILE_SIZE)).join(':')
     // Tile membership depends on grid bounds and the bitmap zoom cutoff.
     // Directional priorities only need refreshing at meaningful camera changes.
-    const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
-    const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
-    const zoomBand = this.coherentWindow ? terrainZoomBand(view) : ''
-    const selection = `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${zoomBand}:${heading}:${center}`
+    const selection = this.tileSelectionSignature(grid, view, bounds)
     if (selection === this.selectionSignature) return
     this.selectionSignature = selection
     const currentTiles = this.tiles.visible(view, window)
@@ -299,14 +303,7 @@ export class BitmapTileRenderer {
     for (const tile of currentTiles) this.current.add(tileKey(tile))
     for (const tile of candidates) this.wanted.add(tileKey(tile))
 
-    this.visibleResident = 0
-    for (const [key, item] of this.images) {
-      const visible = this.current.has(key)
-      if (visible) this.visibleResident++
-      if (!this.coherentWindow && item.image.visible !== visible) item.image.setVisible(visible)
-      if (this.wanted.has(key)) this.touch(key, item)
-    }
-    if (this.coherentWindow) this.syncWindowVisibility()
+    this.updateResidentVisibility()
 
     const requests: UploadRequest[] = []
     const addRequest = (tile: GroundTile, priority: number) => {
@@ -333,6 +330,17 @@ export class BitmapTileRenderer {
       if (!this.current.has(tileKey(tile))) addRequest(tile, 1)
     }
     this.scheduler.replace(this, requests)
+  }
+
+  private updateResidentVisibility(): void {
+    this.visibleResident = 0
+    for (const [key, item] of this.images) {
+      const visible = this.current.has(key)
+      if (visible) this.visibleResident++
+      if (!this.coherentWindow && item.image.visible !== visible) item.image.setVisible(visible)
+      if (this.wanted.has(key)) this.touch(key, item)
+    }
+    if (this.coherentWindow) this.syncWindowVisibility()
   }
 
   setSuspended(suspended: boolean): void {
@@ -519,31 +527,37 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
     scheduler.destroy()
   }
   scene.events.once('shutdown', destroy)
+  // The optional regional cache belongs to the hill source, not the update loop.
+  const buildHillTiles = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId) =>
+    regionalCache
+      ? createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
+      : createEditorHillBitmapTiles(geometry, night, environment, hillLimit)
   const renderers = (): readonly BitmapTileRenderer[] => [
     ...(water ? [water] : []), ...(hill ? [hill] : []), ...roadLayers.values(),
   ]
+  const resetTerrainSources = (terrain: TerrainMap, night: boolean, environment: TrackEnvironmentId): void => {
+    const changed = previousTerrain !== terrain || previousNight !== night || previousEnvironment !== environment
+    if (changed) {
+      water?.destroy()
+      water = undefined
+      hill?.destroy()
+      hill = undefined
+      previousHillInfluence = undefined
+      previousTerrain = terrain
+      previousNight = night
+      previousEnvironment = environment
+      hasWater = terrain.cells.some(cell => cell.kind === 'water')
+      hasHill = terrain.cells.some(cell => cell.kind === 'hill')
+      // Keep the original combined terrain cap even when the map contains
+      // both materials. Each source and GPU cache enforces its allocation.
+      waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+      hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
+    }
+  }
   return {
     update(geometry, terrain, hillInfluence, gestureActive, night, environment) {
       if (destroyed) return
-      const changed = previousTerrain !== terrain || previousNight !== night || previousEnvironment !== environment
-      if (changed) {
-        water?.destroy()
-        water = undefined
-        previousTerrain = terrain
-        previousNight = night
-        previousEnvironment = environment
-        hasWater = terrain.cells.some(cell => cell.kind === 'water')
-        hasHill = terrain.cells.some(cell => cell.kind === 'hill')
-        // Keep the original combined terrain cap even when the map contains
-        // both materials. Each source and GPU cache enforces its allocation.
-        waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-        hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-      }
-      if (changed) {
-        hill?.destroy()
-        hill = undefined
-        previousHillInfluence = undefined
-      }
+      resetTerrainSources(terrain, night, environment)
       // Preserve the committed hill bitmap during an unrelated live gesture.
       // If slope influence changes, hide that pass until commit so stale hill
       // shading cannot cover the updated vector geometry.
@@ -558,9 +572,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
         if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.2, 1, waterLimit, true)
       }
       if (hasHill && (!hill || previousHillInfluence !== hillInfluence)) {
-        const tiles = regionalCache
-          ? createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
-          : createEditorHillBitmapTiles(geometry, night, environment, hillLimit)
+        const tiles = buildHillTiles(geometry, night, environment)
         if (tiles) {
           if (hill) hill.replaceTiles(tiles)
           else hill = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.21, 4, hillLimit, true)

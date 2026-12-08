@@ -37,14 +37,12 @@ function diagnosticAccountFields(account: CloudAccount | undefined, client: Clou
 }
 
 function diagnosticSyncFields(info: CloudSyncInfo | undefined) {
-  return {
-    automaticSync: info?.enabled ?? false, pendingActivities: info?.pendingActivities ?? null,
-    pendingRewards: info?.pendingRewards ?? null, rewardIntegrity: info?.rewardIntegrity ?? null,
-    startupFollowupPending: info?.startupFollowupPending ?? false,
-    lastPause: info?.lastPause ?? null, phase: info?.phase ?? null,
-    errorPhase: info?.errorPhase ?? null, phaseDurationsMs: info?.phaseDurationsMs ?? {},
-    lastAttempt: info?.lastAttempt ?? null, lastSuccess: info?.lastSuccess ?? null,
-  }
+  const sync = info ?? {}
+  const { enabled = false, pendingActivities = null, pendingRewards = null, rewardIntegrity = null,
+    startupFollowupPending = false, lastPause = null, phase = null, errorPhase = null,
+    phaseDurationsMs = {}, lastAttempt = null, lastSuccess = null } = sync as Partial<CloudSyncInfo>
+  return { automaticSync: enabled, pendingActivities, pendingRewards, rewardIntegrity,
+    startupFollowupPending, lastPause, phase, errorPhase, phaseDurationsMs, lastAttempt, lastSuccess }
 }
 
 function diagnosticFailureFields(client: CloudProgressPort, info: CloudSyncInfo | undefined,
@@ -78,18 +76,30 @@ function accountStatus(account: CloudAccount | undefined, client: CloudProgressP
   const connection = client.connectionDiagnostics?.()
   const reconnect = client.requiresReconnect?.() ?? false
   const failed = Boolean(error || info?.lastError)
-  const setup = Boolean(account?.trackBackupsAllowed && account.progress && syncAvailable && !info?.enabled)
-  const scheduled = Boolean(info?.startupFollowupPending && info.pendingActivities === 0 &&
-    !info.pendingRewards && !info.rewardIntegrity?.pending && info.lastSuccess != null)
+  const setup = needsSyncSetup(account, syncAvailable, info)
+  const scheduled = isSyncScheduled(info)
   if (busy || info?.busy) return connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…'
   if (!account) return disconnectedStatus(connection, failed, reconnect)
   return connectedStatus(account, info, failed, setup, scheduled)
 }
 
+function needsSyncSetup(account: CloudAccount | undefined, syncAvailable: boolean, info: CloudSyncInfo | undefined): boolean {
+  return Boolean(account?.trackBackupsAllowed && account.progress && syncAvailable && !info?.enabled)
+}
+
+function isSyncScheduled(info: CloudSyncInfo | undefined): boolean {
+  return Boolean(info?.startupFollowupPending && info.pendingActivities === 0 &&
+    !info.pendingRewards && !info.rewardIntegrity?.pending && info.lastSuccess != null)
+}
+
+function accountServerUnavailable(connection: ReturnType<NonNullable<CloudProgressPort['connectionDiagnostics']>> | undefined): boolean {
+  const status = connection?.lastAccountFailure?.status
+  return status === null || status === 404 || status === 429 || (status ?? 0) >= 500
+}
+
 function disconnectedStatus(connection: ReturnType<NonNullable<CloudProgressPort['connectionDiagnostics']>> | undefined,
   failed: boolean, reconnect: boolean): string {
-  const status = connection?.lastAccountFailure?.status
-  if (status === null || status === 404 || status === 429 || (status ?? 0) >= 500) return 'Cloud server temporarily unavailable'
+  if (accountServerUnavailable(connection)) return 'Cloud server temporarily unavailable'
   if (connection?.restorePending) return 'Connection scheduled'
   if (reconnect) return 'Reconnect required'
   return failed ? 'Disconnected · Connection failed' : 'Disconnected'
@@ -303,11 +313,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const failed = Boolean(error || info?.lastError)
     const reconnect = client.requiresReconnect?.() ?? false
     const connection = client.connectionDiagnostics?.()
-    const serverUnavailable = !connected && (connection?.lastAccountFailure?.status === null ||
-      connection?.lastAccountFailure?.status === 404 || connection?.lastAccountFailure?.status === 429 ||
-      (connection?.lastAccountFailure?.status ?? 0) >= 500)
+    const serverUnavailable = !connected && accountServerUnavailable(connection)
     const restorePending = !connected && connection?.restorePending === true
-    const setup = Boolean(account?.trackBackupsAllowed && account.progress && syncDevice && !info?.enabled)
+    const setup = needsSyncSetup(account, Boolean(syncDevice), info)
     const menu = element('div', 'cloud-account-actions')
     appendAccountActions(menu, connected, failed, reconnect, serverUnavailable, restorePending, setup)
     root.append(menu)
@@ -325,9 +333,7 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const failed = Boolean(error || info?.lastError)
     const reconnect = client.requiresReconnect?.() ?? false
     const connection = client.connectionDiagnostics?.()
-    const serverUnavailable = !connected && (connection?.lastAccountFailure?.status === null ||
-      connection?.lastAccountFailure?.status === 404 || connection?.lastAccountFailure?.status === 429 ||
-      (connection?.lastAccountFailure?.status ?? 0) >= 500)
+    const serverUnavailable = !connected && accountServerUnavailable(connection)
     const status = accountStatus(account, client, info, error, busy, Boolean(syncDevice))
     root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnect, serverUnavailable))
     appendDeletionMessage()

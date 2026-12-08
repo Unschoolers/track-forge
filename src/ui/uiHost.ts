@@ -50,6 +50,7 @@ import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
+import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost } from './uiHostNavigation'
 
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -464,20 +465,14 @@ export class DomUiHost implements UiHost {
 
   private captureTrackLibraryView(state: AppSnapshot): void {
     const returningThroughSetup = this.returningThroughRaceSetup(state)
-    const returningThroughShare = ((state.overlay.type === 'track-share' || state.overlay.type === 'track-publication') && state.overlay.returnTo.type === 'track-library') ||
-      (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
-      (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'track-publication' || this.previousOverlayType === 'nearby'))
-    const returningThroughDiscover = (state.overlay.type === 'track-market' && state.overlay.returnTo === 'race-library') ||
-      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-market')
-    const returningThroughDelete = state.overlay.type === 'track-delete' ||
-      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
+    const returningToLibrary = returningThroughSetup || returnsToTrackLibrary(state.overlay, this.previousOverlayType)
     const currentLibrary = this.previousOverlayType === 'track-library' &&
-      (state.overlay.type === 'track-library' || returningThroughSetup || returningThroughShare || returningThroughDelete || returningThroughDiscover)
+      (state.overlay.type === 'track-library' || returningToLibrary)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
       : null
     if (currentLibrary) {
       this.trackLibraryViewState = captureTrackLibraryViewState(currentLibrary)
-    } else if (!returningThroughSetup && !returningThroughShare && !returningThroughDelete && !returningThroughDiscover) this.trackLibraryViewState = undefined
+    } else if (!returningToLibrary) this.trackLibraryViewState = undefined
   }
 
   private captureNearbyLobbyView(state: AppSnapshot, lobbyTrack: Track | undefined): void {
@@ -537,6 +532,7 @@ export class DomUiHost implements UiHost {
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
+    if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
@@ -546,22 +542,28 @@ export class DomUiHost implements UiHost {
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
-      case 'track-delete': return this.renderTrackDeleteOverlay(state.overlay, close)
-      case 'track-share': return this.renderTrackShareOverlay(state.overlay, close)
-      case 'track-market': return this.renderTrackMarketOverlay(state, close)
-      case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
       case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
       case 'results': return this.cupResults.renderResultsOverlay(state)
-      case 'track-library': return this.renderTrackLibraryOverlay(state, close)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
-      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
       case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
       case 'options': return this.renderOptionsOverlay(state, state.overlay, close)
       case 'pause': return this.renderPauseOverlay()
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
+    }
+  }
+
+  private renderTrackOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'track-delete': return this.renderTrackDeleteOverlay(state.overlay, close)
+      case 'track-share': return this.renderTrackShareOverlay(state.overlay, close)
+      case 'track-market': return this.renderTrackMarketOverlay(state, close)
+      case 'track-publication': return this.renderTrackPublicationOverlay(state.overlay, close)
+      case 'track-library': return this.renderTrackLibraryOverlay(state, close)
+      case 'track-name': return this.renderTrackNameOverlay(state, state.overlay, close)
+      default: throw new Error('Unexpected track overlay: ' + state.overlay.type)
     }
   }
 
@@ -835,10 +837,7 @@ export class DomUiHost implements UiHost {
       difficulty: preferences.difficulty,
       laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
     } as const
-    const availability = currentTrack
-      ? this.runtime.raceSession.ghostAvailability?.(currentTrack, ghostSetup) ??
-        (() => { const time = this.runtime.raceSession.ghostTime?.(currentTrack, ghostSetup); return time == null ? { kind: 'none' as const } : { kind: 'exact' as const, time } })()
-      : { kind: 'none' as const }
+    const availability = resolveSetupGhost(this.runtime.raceSession, currentTrack, ghostSetup)
     const ghostTime = availability.kind === 'exact' ? availability.time : null
     const geometry = currentTrack && this.runtime.geometry.get(currentTrack)
     const flyover = currentTrack && geometry && geometry.path.points.length > 1
@@ -852,11 +851,14 @@ export class DomUiHost implements UiHost {
           state.quests?.vintageSkin === 'equipped',
         )
       : undefined
-    if (currentTrack && geometry && flyover && !this.racePreparation) {
-      const snow = state.raceWeather === 'snowstorm'
-      const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
-      if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
+    const prepareFlyoverRace = () => {
+      if (currentTrack && geometry && flyover && !this.racePreparation) {
+        const snow = state.raceWeather === 'snowstorm'
+        const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
+        if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
+      }
     }
+    prepareFlyoverRace()
     return createRaceSetupModal(state, {
       close,
       lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),

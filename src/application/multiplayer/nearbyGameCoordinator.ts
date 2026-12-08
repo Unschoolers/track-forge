@@ -41,6 +41,28 @@ export class NearbyGameCoordinator {
 
   get activeRace(): boolean { return this.beforeNearbyTrack !== undefined }
 
+  private get showingRaceResults(): boolean {
+    return this.state.mode === 'race' && this.state.overlay.type === 'results'
+  }
+
+  private get inNearbyRace(): boolean {
+    return this.state.mode === 'race' && this.activeRace
+  }
+
+  private get nearbyOverlay() {
+    const overlay = this.state.overlay
+    return overlay.type === 'nearby' ? overlay : undefined
+  }
+
+  private scan(purpose?: 'share'): void {
+    if (!this.nearbyOverlay) return
+    this.dependencies.nearby?.scan(this.state.preferences.car, purpose)
+  }
+
+  private leaveFailedRace(error: string): void {
+    this.dependencies.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: error })
+  }
+
   connect(): void {
     const dependencies = this.dependencies
     dependencies.nearby?.setIdentity(this.state.preferences.playerIdentity)
@@ -50,7 +72,7 @@ export class NearbyGameCoordinator {
     dependencies.nearby?.setDisplayName(this.state.preferences.displayName)
     this.unsubscribeNearbyStart = dependencies.nearby?.onStart(({ track, car, laps, lighting, gridSlot, startsAt }) => {
       if (this.state.overlay.type !== 'nearby' &&
-          !(this.state.mode === 'race' && this.state.overlay.type === 'results')) return
+          !(this.showingRaceResults)) return
       this.nearbyQuestWinRecorded = false
       if (this.beforeNearbyTrack === undefined) this.beforeNearbyTrack = this.state.currentTrack
       dependencies.raceSession.start(track, {
@@ -67,30 +89,34 @@ export class NearbyGameCoordinator {
       if (status?.phase === 'racing' && this.recordNearbyQuestWin() && this.state.overlay.type === 'results') {
         this.dependencies.update({ ...this.state, notice: null })
       }
-      if (this.state.overlay.type === 'nearby' && !this.state.overlay.shareReturnTo && this.state.mode === 'race' &&
-          status?.phase === 'idle' && status.error) {
-        this.dependencies.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
+      if (this.nearbyOverlay) {
+        this.refreshNearbyOverlay(status)
         return
       }
-      if (this.state.overlay.type === 'nearby') {
-        // A failed/disconnected initial lobby must not keep a stale confirmation.
-        this.dependencies.update(status?.phase === 'idle' && this.state.overlay.confirmLeave
-          ? { ...this.state, overlay: { type: 'nearby' } }
-          : { ...this.state })
-        return
-      }
-      if (status?.phase === 'lobby' && this.state.mode === 'race' && this.beforeNearbyTrack !== undefined && this.state.overlay.type === 'results') {
+      if (status?.phase === 'lobby' && this.activeRace && this.showingRaceResults) {
         this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         return
       }
-      if (status?.phase !== 'idle' || !status.error || this.state.mode !== 'race' ||
-          this.beforeNearbyTrack === undefined) return
+      if (status?.phase !== 'idle' || !status.error || !this.inNearbyRace) return
       if (this.state.overlay.type === 'results') {
         this.dependencies.update({ ...this.state, notice: status.error })
       } else {
-        this.dependencies.update({ ...this.state, mode: 'home', paused: false, overlay: { type: 'none' }, notice: status.error })
+        this.leaveFailedRace(status.error)
       }
     })
+  }
+
+  private refreshNearbyOverlay(status: ReturnType<NearbyRace['snapshot']> | undefined): void {
+    const overlay = this.nearbyOverlay
+    if (!overlay) return
+    if (!overlay.shareReturnTo && this.state.mode === 'race' && status?.phase === 'idle' && status.error) {
+      this.leaveFailedRace(status.error)
+      return
+    }
+    // A failed/disconnected initial lobby must not keep a stale confirmation.
+    this.dependencies.update(status?.phase === 'idle' && overlay.confirmLeave
+      ? { ...this.state, overlay: { type: 'nearby' } }
+      : { ...this.state })
   }
 
   destroy(): void {
@@ -105,36 +131,28 @@ export class NearbyGameCoordinator {
       case 'open-nearby':
         if (this.dependencies.nearby || this.dependencies.hasCloud) this.dependencies.update({ ...this.state, overlay: { type: 'nearby' }, notice: null })
         break
-      case 'scan-nearby':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car)
-        }
-        break
-      case 'scan-nearby-track':
-        if (this.state.overlay.type === 'nearby') {
-          this.dependencies.nearby?.scan(this.state.preferences.car, 'share')
-        }
-        break
+      case 'scan-nearby': this.scan(); break
+      case 'scan-nearby-track': this.scan('share'); break
       case 'nearby-scene-ready':
-        if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
+        if (this.inNearbyRace) {
           this.dependencies.nearby?.sceneReady()
         }
         break
       case 'nearby-race-again':
-        if (this.state.mode === 'race' && this.state.overlay.type === 'results') {
+        if (this.showingRaceResults) {
           this.dependencies.nearby?.start()
         }
         break
       case 'nearby-select-next-track':
-        if (this.state.mode === 'race' && this.state.overlay.type === 'results' &&
+        if (this.showingRaceResults &&
             this.dependencies.nearby?.snapshot().canRematch) {
           this.dependencies.update({ ...this.state, overlay: { type: 'track-library', purpose: 'nearby' }, ...this.dependencies.librarySnapshot() })
         }
         break
       case 'leave-nearby':
-        if (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined) {
+        if (this.inNearbyRace) {
           this.dependencies.dispatch({ type: 'go-home' })
-        } else if (this.state.overlay.type === 'nearby' && this.state.overlay.confirmLeave) {
+        } else if (this.nearbyOverlay?.confirmLeave) {
           this.dependencies.update({ ...this.state, overlay: { type: 'none' }, notice: null })
         }
         break
@@ -230,7 +248,7 @@ export class NearbyGameCoordinator {
     const connectedRace = status?.purpose === 'race' &&
       (status.phase === 'hosting' || status.phase === 'waiting' || status.phase === 'preparing' ||
         status.phase === 'lobby' || status.phase === 'staging')
-    if (connectedRace || (this.state.mode === 'race' && this.beforeNearbyTrack !== undefined)) {
+    if (connectedRace || (this.inNearbyRace)) {
       this.dependencies.update({ ...this.state, overlay: { type: 'nearby', confirmLeave: true } })
       return true
     }

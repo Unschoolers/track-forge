@@ -37,6 +37,19 @@ function encode(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
 }
 
+function parsePacket(event: LanNativeEvent): NearbyEvent {
+  if (typeof event.data !== 'string' || event.data.length > 24_000) {
+    return { type: 'error', message: 'Malformed LAN packet' }
+  }
+  try {
+    const bytes = Uint8Array.from(atob(event.data), char => char.charCodeAt(0))
+    if (!bytes.length || bytes.length > 16_003) throw new Error('LAN packet exceeds limit')
+    return { type: 'packet', id: event.id, bytes }
+  } catch {
+    return { type: 'error', message: 'Malformed LAN packet' }
+  }
+}
+
 function parseEvent(value: unknown): NearbyEvent {
   if (typeof value !== 'object' || value === null ||
       !('id' in value) || typeof value.id !== 'string' ||
@@ -45,16 +58,7 @@ function parseEvent(value: unknown): NearbyEvent {
   }
   const event = value as LanNativeEvent
   if (event.type === 'packet') {
-    if (typeof event.data !== 'string' || event.data.length > 24_000) {
-      return { type: 'error', message: 'Malformed LAN packet' }
-    }
-    try {
-      const bytes = Uint8Array.from(atob(event.data), char => char.charCodeAt(0))
-      if (!bytes.length || bytes.length > 16_003) throw new Error('LAN packet exceeds limit')
-      return { type: 'packet', id: event.id, bytes }
-    } catch {
-      return { type: 'error', message: 'Malformed LAN packet' }
-    }
+    return parsePacket(event)
   }
   if (event.type === 'found' && typeof event.name === 'string') {
     return { type: 'found', id: event.id, name: event.name }

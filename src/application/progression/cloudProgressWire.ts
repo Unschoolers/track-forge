@@ -230,37 +230,41 @@ export interface CloudProgressPort {
   signOut(): Promise<void>
 }
 
+function enabledAccountFlags<K extends keyof CloudAccount>(value: Record<string, unknown>, keys: readonly K[]): Partial<Record<K, true>> {
+  const flags: Partial<Record<K, true>> = {}
+  for (const key of keys) if (value[key] === true) flags[key] = true
+  return flags
+}
+
 export function buildCloudAccount(action: string, discover: boolean, { value, userId, progress, transaction }: Awaited<ReturnType<typeof decodeAccountResponse>>): CloudAccount {
-  return { userId, progress,
-    ...(action !== 'session' && 'featureLab' in value && value.featureLab === true ? { featureLab: true } : {}),
-    ...(transaction ? { transaction } : {}),
-    ...('inboxAllowed' in value && value.inboxAllowed === true ? { inboxAllowed: true } : {}),
-    ...('trackChallengesAllowed' in value && value.trackChallengesAllowed === true ? { trackChallengesAllowed: true } : {}),
-    ...('friendsAllowed' in value && value.friendsAllowed === true ? { friendsAllowed: true } : {}),
-    ...('accountDeletionAllowed' in value && value.accountDeletionAllowed === true ? { accountDeletionAllowed: true } : {}),
-    ...('trackBackupsAllowed' in value && value.trackBackupsAllowed === true && action !== 'session' ? { trackBackupsAllowed: true } : {}),
-    ...(action !== 'session' && 'rankedRacingAllowed' in value && value.rankedRacingAllowed === true ? { rankedRacingAllowed: true } : {}),
-    ...('personalRecordsAllowed' in value && value.personalRecordsAllowed === true && action !== 'session' ? { personalRecordsAllowed: true } : {}),
-    ...(action !== 'session' && !progress && 'legacyImportAllowed' in value && value.legacyImportAllowed === true ? { legacyImportAllowed: true } : {}), ...(action === 'session' ? { authOnly: true,
-    ...(discover && 'inventoryEnabled' in value && value.inventoryEnabled === true ? { inventoryEnabled: true } : {}) } : {}) }
+  const common = enabledAccountFlags(value, ['inboxAllowed', 'trackChallengesAllowed', 'friendsAllowed', 'accountDeletionAllowed'])
+  const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['featureLab', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
+  const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
+  const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
+  return { userId, progress, ...common, ...inventory, ...legacy, ...session, ...(transaction ? { transaction } : {}) }
 }
 
 export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
   const value: unknown = await response.json()
-  if (typeof value !== 'object' || value === null || !('userId' in value) ||
-      typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
+  if (!object(value) || typeof value.userId !== 'string' || !value.userId || !('progress' in value)) {
     throw new Error('Invalid cloud account response.')
   }
   const expectedUserId = readExpectedUserId()
   if (expectedUserId && expectedUserId !== value.userId) throw new Error('Cloud account changed.')
-  if (action === 'session' && (!('authOnly' in value) || value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
-  if (action !== 'session' && 'authOnly' in value && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
+  if (action === 'session' && (value.authOnly !== true || value.progress !== null)) throw new Error('Invalid authentication preview response.')
+  if (action !== 'session' && value.authOnly === true) throw new Error('Invalid cloud inventory response.')
   const progress = decodeProgress(value.progress)
   if (progress === undefined) throw new Error('Invalid cloud inventory response.')
-  const rawTransaction = 'transaction' in value ? value.transaction : undefined
-  const transaction = rawTransaction === undefined ? undefined : decodePaintTransaction(rawTransaction)
-  if (rawTransaction !== undefined && (!transaction || !progress || (action === 'claim' ? transaction.type !== 'quest-reward' : action !== 'paint' || transaction.type !== 'paint-purchase'))) throw new Error('Invalid cloud paint transaction.')
+  const transaction = decodeAccountTransaction(value.transaction, action, progress)
   return { value, userId: value.userId, progress, transaction }
+}
+
+function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
+  if (raw === undefined) return undefined
+  const transaction = decodePaintTransaction(raw)
+  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : undefined
+  if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
+  return transaction
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -364,19 +368,29 @@ function validPeriod(value: unknown, period: QuestPeriod): boolean {
     value.builtTracks.every(track => typeof track === 'string')
 }
 
+function validOwnedOutfits(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_COLLECTIBLE_OUTFITS &&
+    value.every(isCollectibleOutfit) && new Set(value).size === value.length
+}
+
+function validProgressRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
+}
+
+function validQuestLedger(ledger: Record<string, unknown>): boolean {
+  const inventory = decodePaintInventory(ledger.inventory)
+  return ledger.version === 3 && Boolean(inventory && ledger.balance === paintTotal(inventory)) &&
+    validPeriod(ledger.daily, 'daily') && validPeriod(ledger.weekly, 'weekly') &&
+    (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
+}
+
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
 function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
-  if (!object(value) || !object(value.ledger) || !Array.isArray(value.ownedOutfits) ||
-      value.ownedOutfits.length > MAX_COLLECTIBLE_OUTFITS || !value.ownedOutfits.every(isCollectibleOutfit) ||
-      new Set(value.ownedOutfits).size !== value.ownedOutfits.length ||
-      typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 1 ||
-      typeof value.legacyImported !== 'boolean') return undefined
+  if (!object(value) || !object(value.ledger) || !validOwnedOutfits(value.ownedOutfits) ||
+      !validProgressRevision(value.revision) || typeof value.legacyImported !== 'boolean') return undefined
   const ledger = value.ledger
-  const inventory = decodePaintInventory(ledger.inventory)
-  if (ledger.version !== 3 || !inventory || ledger.balance !== paintTotal(inventory) ||
-      !validPeriod(ledger.daily, 'daily') || !validPeriod(ledger.weekly, 'weekly')) return undefined
-  if (ledger.paintGarage !== undefined && !decodePaintGarage(ledger.paintGarage)) return undefined
+  if (!validQuestLedger(ledger)) return undefined
   const equipped = object(value.equippedOutfits) ? value.equippedOutfits as OutfitSelection : undefined
   const cards = value.racerCards === undefined ? [] : decodeRacerCardAwards(value.racerCards)
   if (value.vintageSkin !== undefined && !isVintageSkinState(value.vintageSkin)) return undefined

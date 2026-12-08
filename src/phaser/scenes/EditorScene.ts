@@ -559,16 +559,22 @@ export class EditorScene extends Phaser.Scene {
     renderTrees(this.treePreviewGraphics, [{ ...tree, ...position, ...(rotation === undefined ? {} : { rotation }) }], snapshot.currentTrack?.lighting === 'night', this.trackGeometry().path.terrainSurface, snapshot.editor.environmentId, undefined, false, this.treePreviewCanopyGraphics)
   }
 
+  private resolvePropPreview(snapshot: AppSnapshot, preview: ReturnType<EditorInputController['sceneryPreview']>) {
+    const rotation = snapshot.sceneryRotationPreview
+    if (rotation?.target.type === 'prop') {
+      const prop = snapshot.editor.scenery[rotation.target.index]
+      if (prop) return { index: rotation.target.index, position: prop, rotation: rotation.rotation }
+    }
+    return preview?.type === 'prop' ? preview : undefined
+  }
+
   private renderSceneryPresentation(renderTreesLayer = false): void {
     const snapshot = this.currentSnapshot
     if (!snapshot) return
     const camera = this.cameras.main
     const preview = this.editorInput?.sceneryPreview() ?? null
     const rotation = snapshot.sceneryRotationPreview
-    const prop = rotation?.target.type === 'prop' ? snapshot.editor.scenery[rotation.target.index] : undefined
-    const propPreview = prop && rotation
-      ? { index: rotation.target.index, position: prop, rotation: rotation.rotation }
-      : preview?.type === 'prop' ? preview : undefined
+    const propPreview = this.resolvePropPreview(snapshot, preview)
     this.environmentSceneryRenderer?.render({ centerX: this.editorCamera.x, centerY: this.editorCamera.y, width: camera.width / this.pixelRatio(), height: camera.height / this.pixelRatio(), zoom: this.editorCamera.zoom, rotation: 0 }, snapshot.editor.environmentId, snapshot.editor.scenery, snapshot.currentTrack?.lighting === 'night', propPreview)
     if (!renderTreesLayer || !this.sceneryGraphics) return
     this.sceneryRotationRenderPending = false
@@ -579,12 +585,13 @@ export class EditorScene extends Phaser.Scene {
     const staticTrees = activePreview ? trees.filter((_, index) => index !== activePreview.index) : trees
     this.renderTreeLayers(staticTrees)
     this.renderedTreePreviewIndex = activePreview?.index
-    if (!activePreview) this.clearTreePreviewLayers()
-    else {
-      this.treePreviewGraphics?.clear()
-      this.treePreviewCanopyGraphics?.clear()
+    if (!activePreview) {
+      this.clearTreePreviewLayers()
+      return
     }
-    if (activePreview) this.renderTreeDragPreview(activePreview.index, activePreview.position)
+    this.treePreviewGraphics?.clear()
+    this.treePreviewCanopyGraphics?.clear()
+    this.renderTreeDragPreview(activePreview.index, activePreview.position)
   }
 
   /** Zooming only rebuilds terrain when crossing a detail threshold.

@@ -234,17 +234,27 @@ export class CloudAccountSync {
       if (conflict) this.dependencies.setNotice(result)
       return { result, fullSync: true }
     } catch (error) {
-      if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
-      if (history) {
-        history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
-        history.errorPhase = history.phase ?? 'library'
-      }
-      if (explicit || signal?.aborted) throw error
-      if (signal && this.dependencies.isActiveSignal(signal)) this.dependencies.deferLibraryRetry(error, owner)
-      const notice = history?.lastError ?? 'Device synchronization failed.'
-      this.dependencies.setNotice(notice)
-      return { result: notice, fullSync: true }
+      return this.handleLibraryFailure(error, explicit, signal, owner, history)
     }
+  }
+
+  private handleLibraryFailure(
+    error: unknown,
+    explicit: boolean,
+    signal: AbortSignal | undefined,
+    owner: string | undefined,
+    history: CloudAccountSyncHistory | undefined,
+  ): { result: string; fullSync: boolean } {
+    if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
+    if (history) {
+      history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
+      history.errorPhase = history.phase ?? 'library'
+    }
+    if (explicit || signal?.aborted) throw error
+    if (signal && this.dependencies.isActiveSignal(signal)) this.dependencies.deferLibraryRetry(error, owner)
+    const notice = history?.lastError ?? 'Device synchronization failed.'
+    this.dependencies.setNotice(notice)
+    return { result: notice, fullSync: true }
   }
 
   private recordSyncFailure(error: unknown, signal: AbortSignal | undefined, history: CloudAccountSyncHistory | undefined): void {

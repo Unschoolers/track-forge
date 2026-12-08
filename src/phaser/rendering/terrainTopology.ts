@@ -103,6 +103,23 @@ interface ScanEdge {
   readonly middle: number
 }
 
+function scanRowEdges(rings: readonly (readonly Vector2[])[], top: number, bottom: number, sampleY: number): ScanEdge[] {
+  const intersections: ScanEdge[] = []
+  for (const ring of rings) {
+    for (let edgeIndex = 0; edgeIndex < ring.length; edgeIndex += 1) {
+      const start = ring[edgeIndex]
+      const end = ring[(edgeIndex + 1) % ring.length]
+      if (!start || !end || start.y === end.y ||
+          (start.y > sampleY) === (end.y > sampleY)) continue
+      const xAt = (y: number): number =>
+        start.x + ((y - start.y) * (end.x - start.x)) / (end.y - start.y)
+      intersections.push({ top: xAt(top), bottom: xAt(bottom), middle: xAt(sampleY) })
+    }
+  }
+  intersections.sort((left, right) => left.middle - right.middle)
+  return intersections
+}
+
 /** Both Phaser's triangle batches and the bitmap tile painter must cover
  * precisely the same polygon, including diagonal edges and island holes.
  * The midpoint determines the edge ordering, not the shape of the fill. */
@@ -124,19 +141,7 @@ function tessellateTerrainComponent(
       const top = levelTop + (Number.isFinite(tileSize) ? row * tileSize : 0)
       const bottom = Math.min(levelBottom, top + tileSize)
       const sampleY = (top + bottom) / 2
-      const intersections: ScanEdge[] = []
-      for (const ring of rings) {
-        for (let edgeIndex = 0; edgeIndex < ring.length; edgeIndex += 1) {
-          const start = ring[edgeIndex]
-          const end = ring[(edgeIndex + 1) % ring.length]
-          if (!start || !end || start.y === end.y ||
-              (start.y > sampleY) === (end.y > sampleY)) continue
-          const xAt = (y: number): number =>
-            start.x + ((y - start.y) * (end.x - start.x)) / (end.y - start.y)
-          intersections.push({ top: xAt(top), bottom: xAt(bottom), middle: xAt(sampleY) })
-        }
-      }
-      intersections.sort((left, right) => left.middle - right.middle)
+      const intersections = scanRowEdges(rings, top, bottom, sampleY)
       for (let index = 0; index < intersections.length - 1; index += 2) {
         const left = intersections[index]
         const right = intersections[index + 1]

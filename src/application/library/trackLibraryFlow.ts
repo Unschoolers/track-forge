@@ -145,8 +145,7 @@ export class TrackLibraryFlow {
         break
       case 'delete-track': {
         const returnTo = this.state.overlay
-        if (returnTo.type !== 'track-library' ||
-            (returnTo.purpose !== 'edit' && returnTo.purpose !== 'race')) break
+        if (returnTo.type !== 'track-library' || !['edit', 'race'].includes(returnTo.purpose)) break
         const track = this.library.list().find(candidate => candidate.id === command.id)
         if (!track || isSeededTrack(track)) break
         this.dependencies.update({ ...this.state, overlay: { type: 'track-delete', track, returnTo }, notice: null })

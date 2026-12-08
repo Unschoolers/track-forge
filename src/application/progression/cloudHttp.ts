@@ -124,7 +124,7 @@ export class CloudHttpTransport {
   async send<T>(path: string, init: RequestInit, decode: (response: Response) => Promise<T>,
     signals: readonly (AbortSignal | undefined)[] = [], readError?: (response: Response) => Promise<Error | undefined>): Promise<T> {
     const method = (init.method ?? 'GET').toUpperCase()
-    const maxAttempts = method === 'GET' || method === 'HEAD' ? this.maxAttempts : 1
+    const maxAttempts = ['GET', 'HEAD'].includes(method) ? this.maxAttempts : 1
     const route = safeRoute(path)
     const started = this.now()
     const epoch = this.epoch

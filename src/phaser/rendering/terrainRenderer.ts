@@ -83,6 +83,39 @@ export function renderTerrain(
   renderTerrainPrimitives(graphics, buildTerrainPresentation(surface, detail, regionalCache), night, palette)
 }
 
+function renderHillSlope(
+  graphics: Phaser.GameObjects.Graphics,
+  primitive: Extract<import('@/phaser/rendering/terrainMesh').TerrainPrimitive, { kind: 'hill-slope' }>,
+  night: boolean,
+  palette: EnvironmentPalette,
+): void {
+  // Adjacent facets do not overlap. Bucket their subtle light gradients
+  // so the renderer emits at most nine fill-state changes per chunk
+  // instead of one state change for every hill triangle.
+  const base = hillColorAtHeight(palette.hillSlope, primitive.height)
+  const shadeBuckets: TerrainTriangle[][] = Array.from(
+    { length: 9 },
+    () => [],
+  )
+  for (const facet of primitive.facets) {
+    const bucket = Math.max(
+      0,
+      Math.min(8, Math.round((facet.shade + 1) * 4)),
+    )
+    shadeBuckets[bucket]?.push(facet.triangle)
+  }
+  for (let bucket = 0; bucket < shadeBuckets.length; bucket += 1) {
+    const triangles = shadeBuckets[bucket]
+    if (!triangles || triangles.length === 0) continue
+    const { color, alpha } = slopeLightOverlay(bucket / 4 - 1, night)
+    const channel = (shift: number): number => Math.round(
+      ((base >> shift) & 255) * (1 - alpha) + ((color >> shift) & 255) * alpha,
+    )
+    graphics.fillStyle((channel(16) << 16) | (channel(8) << 8) | channel(0), 0.82)
+    for (const triangle of triangles) fillTriangle(graphics, triangle)
+  }
+}
+
 export function renderTerrainPrimitives(
   graphics: Phaser.GameObjects.Graphics,
   primitives: readonly import('@/phaser/rendering/terrainMesh').TerrainPrimitive[],
@@ -119,31 +152,7 @@ export function renderTerrainPrimitives(
         }
         break
       case 'hill-slope': {
-        // Adjacent facets do not overlap. Bucket their subtle light gradients
-        // so the renderer emits at most nine fill-state changes per chunk
-        // instead of one state change for every hill triangle.
-        const base = hillColorAtHeight(palette.hillSlope, primitive.height)
-        const shadeBuckets: TerrainTriangle[][] = Array.from(
-          { length: 9 },
-          () => [],
-        )
-        for (const facet of primitive.facets) {
-          const bucket = Math.max(
-            0,
-            Math.min(8, Math.round((facet.shade + 1) * 4)),
-          )
-          shadeBuckets[bucket]?.push(facet.triangle)
-        }
-        for (let bucket = 0; bucket < shadeBuckets.length; bucket += 1) {
-          const triangles = shadeBuckets[bucket]
-          if (!triangles || triangles.length === 0) continue
-          const { color, alpha } = slopeLightOverlay(bucket / 4 - 1, night)
-          const channel = (shift: number): number => Math.round(
-            ((base >> shift) & 255) * (1 - alpha) + ((color >> shift) & 255) * alpha,
-          )
-          graphics.fillStyle((channel(16) << 16) | (channel(8) << 8) | channel(0), 0.82)
-          for (const triangle of triangles) fillTriangle(graphics, triangle)
-        }
+        renderHillSlope(graphics, primitive, night, palette)
         break
       }
       case 'hill-plateau':
