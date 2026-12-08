@@ -61,14 +61,7 @@ function transition(a: State, b: State, action: Mutation, expected: string | und
   const right = b.edges.find(edge => edge.peer === a.owner)
   if ((left || right) && !paired(left, right)) throw new Error('Inconsistent friendship.')
   if (action === 'request') {
-    if (left) return false
-    if (a.sent >= DAILY_LIMIT || a.edges.length >= MAX_FRIENDS || b.edges.length >= MAX_FRIENDS)
-      throw new HttpError(429, 'Friend request limit reached.')
-    const id = randomUUID()
-    a.sent++
-    a.edges.push({ id, peer: b.owner, state: 'outgoing', createdAt: now })
-    b.edges.push({ id, peer: a.owner, state: 'incoming', createdAt: now })
-    return true
+    return requestTransition(a, b, left, now)
   }
   if (!left || !right) return false
   if (left.id !== expected) throw new HttpError(409, 'Friendship changed. Refresh.')
@@ -81,6 +74,16 @@ function transition(a: State, b: State, action: Mutation, expected: string | und
     a.edges = a.edges.filter(edge => edge.id !== expected)
     b.edges = b.edges.filter(edge => edge.id !== expected)
   }
+  return true
+}
+function requestTransition(a: State, b: State, left: Edge | undefined, now: number): boolean {
+  if (left) return false
+  if (a.sent >= DAILY_LIMIT || a.edges.length >= MAX_FRIENDS || b.edges.length >= MAX_FRIENDS)
+    throw new HttpError(429, 'Friend request limit reached.')
+  const id = randomUUID()
+  a.sent++
+  a.edges.push({ id, peer: b.owner, state: 'outgoing', createdAt: now })
+  b.edges.push({ id, peer: a.owner, state: 'incoming', createdAt: now })
   return true
 }
 type FriendshipCommand = { action: Mutation; expected?: string; authorize?: (() => Promise<void>) | undefined }

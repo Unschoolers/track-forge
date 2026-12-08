@@ -64,19 +64,23 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     return issues
   }
   if (tx.type === 'quest-reward') {
-    const source = questSource(tx)
-    if (!source || periodIds(tx.earnedAt ?? tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return issues }
-    const { total, negative } = rewardDelta(tx)
-    if (total !== rewardCans(source.period, source.reward) || negative) issues.push('quest-amount')
-    if (source.period === 'weekly') {
-      const palette: readonly string[] = CAR_PALETTE[featuredPaintCar(source.id)]
-      if (PAINT_IDS.some(color => (tx.delta[color] ?? 0) !== 0 && !palette.includes(color))) issues.push('weekly-color')
-    }
+    appendQuestIssues(tx, issues)
   } else {
     const issue = purchaseIssue(tx)
     if (issue) issues.push(issue)
   }
   return issues
+}
+
+function appendQuestIssues(tx: PaintTransaction, issues: PaintEconomyIssue[]): void {
+  const source = questSource(tx)
+  if (!source || periodIds(tx.earnedAt ?? tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return }
+  const { total, negative } = rewardDelta(tx)
+  if (total !== rewardCans(source.period, source.reward) || negative) issues.push('quest-amount')
+  if (source.period === 'weekly') {
+    const palette: readonly string[] = CAR_PALETTE[featuredPaintCar(source.id)]
+    if (PAINT_IDS.some(color => (tx.delta[color] ?? 0) !== 0 && !palette.includes(color))) issues.push('weekly-color')
+  }
 }
 
 function addExpectedDrops(expected400: Record<typeof PAINT_IDS[number], number>, tx: PaintTransaction, source: NonNullable<ReturnType<typeof questSource>>): void {
@@ -94,6 +98,10 @@ function assertSafeTotals(...inventories: PaintInventory[]): void {
     throw new Error('Paint analytics count overflow.')
 }
 
+function accumulatePaintDelta(target: Record<typeof PAINT_IDS[number], number>, tx: PaintTransaction, direction: 1 | -1): void {
+  for (const color of PAINT_IDS) target[color] += Math.max(0, direction * (tx.delta[color] ?? 0))
+}
+
 /** Additive metrics exclude imported/opening balances from earnings and drop rates. */
 export function summarizePaintEconomy(transactions: readonly PaintTransaction[]): PaintEconomyTotals {
   const earned = { ...createPaintInventory() }
@@ -104,15 +112,19 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
   for (const tx of transactions) {
     const defects = paintEconomyIssues(tx)
     for (const defect of defects) issues[defect] = (issues[defect] ?? 0) + 1
-    if (tx.type === 'opening-balance') { openings++; if (tx.legacyImported) legacyOpenings++; continue }
+    if (tx.type === 'opening-balance') {
+      openings++
+      legacyOpenings += Number(Boolean(tx.legacyImported))
+      continue
+    }
     if (tx.type === 'paint-purchase') {
       unlocks++
-      for (const color of PAINT_IDS) spent[color] += Math.max(0, -(tx.delta[color] ?? 0))
+      accumulatePaintDelta(spent, tx, -1)
       continue
     }
     if (tx.type === 'inbox-gift') continue // Gifts are audited in the wallet, not included in quest drop statistics.
     claims++
-    for (const color of PAINT_IDS) earned[color] += Math.max(0, tx.delta[color] ?? 0)
+    accumulatePaintDelta(earned, tx, 1)
     const source = questSource(tx)
     if (!source) continue
     if (source.period === 'weekly') weeklyClaims++; else dailyClaims++
@@ -145,6 +157,15 @@ function reconstructPaintInventory(inventory: PaintInventory, remaining: Record<
   return Object.fromEntries(PAINT_IDS.map((color, index) => [color, Number(values[index])])) as PaintInventory
 }
 
+function reverseWalletDelta(remaining: Record<typeof PAINT_IDS[number], bigint>, tx: PaintTransaction): number {
+  let negative = 0
+  for (const color of PAINT_IDS) {
+    remaining[color] -= BigInt(tx.delta[color] ?? 0)
+    if (remaining[color] < 0n) negative++
+  }
+  return negative
+}
+
 /** Transactions are supplied newest first, bounded by the captured projection sequence.
  * Reverse replay detects sequence gaps, historical overdrafts and projection drift. */
 export function auditPaintWallet(inventory: PaintInventory, sequence: number, transactions: readonly PaintTransaction[]): PaintWalletAudit {
@@ -157,10 +178,7 @@ export function auditPaintWallet(inventory: PaintInventory, sequence: number, tr
     next = tx.sequence - 1
     if (tx.type === 'opening-balance' && tx.sequence === 1) openingAt = tx.timestamp
     if (tx.type === 'paint-purchase') purchaseTimes.push(tx.timestamp)
-    for (const color of PAINT_IDS) {
-      remaining[color] -= BigInt(tx.delta[color] ?? 0)
-      if (remaining[color] < 0n) negativeHistoricalBalances++
-    }
+    negativeHistoricalBalances += reverseWalletDelta(remaining, tx)
   }
   const complete = next === 0 && openingAt !== undefined
   const mismatchedColors = complete ? PAINT_IDS.filter(color => remaining[color] !== 0n) : []

@@ -261,6 +261,24 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       weeklyLabel.textContent = 'Week of ' + new Date(info.startsAt).toISOString().slice(0, 10) + ' UTC' + (week === weeklyCupId(Date.now()) ? ' · Active' : ' · Ended')
     }
   }
+  function rowFor(entry: CupBoardEntry, rank: number) {
+    const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
+    const identity = element('span', 'cup-track-name')
+    const name = rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '')
+    identity.title = name
+    identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ' · ' + entry.car))
+    const metrics = element('span', 'cup-lineup-count')
+    metrics.append(element('span', 'cup-racer-score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score'),
+      element('span', 'cup-racer-time', ' · ' + formatRaceTime(entry.timeMs / 1000)))
+    row.append(createRacerPortrait(entry.name, entry.avatar), identity, metrics)
+    if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
+      // Dense standings: use a painted control, with one glass surface for the opened actions.
+      const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
+      options.setAttribute('aria-label', 'Report or block ' + entry.name)
+      row.append(options)
+    }
+    return row
+  }
   function render(result: CupLeaderboard) {
     current = result
     clearStandings()
@@ -268,28 +286,16 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
       status.textContent = 'Leaderboard scoring update pending. Your stored results are preserved.'
       return
     }
-    const rowFor = (entry: CupBoardEntry, rank: number) => {
-      const row = element('li', 'cup-track-row' + (entry.mine ? ' cup-rank-own' : ''))
-      const identity = element('span', 'cup-track-name')
-      const name = rank.toLocaleString('en-US') + '. ' + entry.name + (entry.mine ? ' (You)' : '')
-      identity.title = name
-      identity.append(element('span', 'cup-racer-name', name), element('small', 'cup-racer-car', ' · ' + entry.car))
-      const metrics = element('span', 'cup-lineup-count')
-      metrics.append(element('span', 'cup-racer-score', cupPerformanceScore(entry.timeMs).toLocaleString('en-US') + ' score'),
-        element('span', 'cup-racer-time', ' · ' + formatRaceTime(entry.timeMs / 1000)))
-      row.append(createRacerPortrait(entry.name, entry.avatar), identity, metrics)
-      if (!entry.mine && entry.moderation && cloud?.moderateCupEntry) {
-        // Dense standings: use a painted control, with one glass surface for the opened actions.
-        const options = button('⋯', 'cup-moderate-entry', () => showEntrySafety(entry, options), 'track-mini-button')
-        options.setAttribute('aria-label', 'Report or block ' + entry.name)
-        row.append(options)
-      }
-      return row
-    }
     const ranked = rankedEntries(result)
     for (const [i, { entry, rank }] of ranked.entries()) {
       ;(i < 3 ? rows : remaining).append(rowFor(entry, rank))
     }
+    renderPersonalRank(result, ranked)
+    topHeading.hidden = rows.hidden = !result.entries.length
+    more.hidden = remaining.childElementCount === 0
+    status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
+  }
+  function renderPersonalRank(result: CupLeaderboard, ranked: ReturnType<typeof rankedEntries>) {
     const ownRank = personalRank(result, ranked)
     personal.hidden = false
     personal.append(element('span', 'cup-eyebrow', 'Your worldwide rank'),
@@ -306,9 +312,6 @@ export function createCupLeaderboardPanel(cloud: CloudProgressPort | undefined, 
         nearby.append(...neighbors.map(entry => rowFor(entry, entry.rank)))
       }
     } else personal.append(element('p', 'cup-format-note', 'Finish and publish a Cup to earn your rank.'))
-    topHeading.hidden = rows.hidden = !result.entries.length
-    more.hidden = remaining.childElementCount === 0
-    status.textContent = result.entries.length ? '' : 'No published results yet. Be the first!'
   }
   async function request() {
     if (disposed || active || !connected || !cloud || !cloud.cupLeaderboard || (isWeeklyCupBoard(board) && !isWeeklyCupId(week))) return

@@ -200,3 +200,26 @@ it('keeps the Feature Lab calendar and skin rewards linked to authoritative prod
     expect(() => compileWeeklyEvents([{ ...event, car: wrongCar }])).toThrow('Invalid extra podium reward')
   }
 })
+
+
+it('previews non-podium Cup finishers without granting podium rewards', () => {
+  const panel = createFeatureLabPanel([])
+  const control = (action: string) => {
+    const button = panel.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
+    if (!button) throw new Error('Missing Cup preview control: ' + action)
+    return button
+  }
+  control('lab-category-events').click()
+  for (const event of WEEKLY_EVENTS) {
+    const section = panel.querySelector('[data-seasonal-feature="weekly-cup:' + event.id + '"]')
+    if (!section) throw new Error('Missing Cup preview: ' + event.id)
+    for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
+      control('lab-cup-' + event.id + '-' + rank).click()
+      expect(section.querySelector('[role="status"]')?.textContent).toBe(rarity + ' card')
+      control('racer-reveal-flip').click()
+      expect(panel.querySelector('.racer-reveal-card')?.getAttribute('data-rarity')).toBe(rarity)
+      expect(control('racer-reveal-equip').hidden).toBe(true)
+      control('racer-reveal-flip').click()
+    }
+  }
+})

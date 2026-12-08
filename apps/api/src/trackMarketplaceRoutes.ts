@@ -31,18 +31,22 @@ export function marketplaceHandler(action: 'list' | 'download' | 'publish' | 'un
       return await dispatchMarketplaceAction(action, request, { origin, config, userId, safety, marketplace })
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
-      const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
-      // Do not log request bodies, credentials, search text or document IDs.
-      context.error('Public track marketplace request failed', {
-        action, sort: action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined,
-        name: error instanceof Error ? error.name : 'Unknown error',
-        status: typeof detail.statusCode === 'number' ? detail.statusCode : typeof detail.code === 'number' ? detail.code : undefined,
-        substatus: typeof detail.substatus === 'number' ? detail.substatus : undefined,
-        activityId: typeof detail.activityId === 'string' && /^[a-f0-9-]{36}$/i.test(detail.activityId) ? detail.activityId : undefined,
-      })
+      logMarketplaceFailure(context, action, request, error)
       return response(503, { error: 'Public track marketplace unavailable.' }, origin)
     }
   }
+}
+
+function logMarketplaceFailure(context: InvocationContext, action: MarketplaceAction, request: HttpRequest, error: unknown): void {
+  const detail = typeof error === 'object' && error !== null ? error as Record<string, unknown> : {}
+  // Do not log request bodies, credentials, search text or document IDs.
+  context.error('Public track marketplace request failed', {
+    action, sort: action === 'list' && request.query.get('sort') === 'top' ? 'top' : undefined,
+    name: error instanceof Error ? error.name : 'Unknown error',
+    status: typeof detail.statusCode === 'number' ? detail.statusCode : typeof detail.code === 'number' ? detail.code : undefined,
+    substatus: typeof detail.substatus === 'number' ? detail.substatus : undefined,
+    activityId: typeof detail.activityId === 'string' && /^[a-f0-9-]{36}$/i.test(detail.activityId) ? detail.activityId : undefined,
+  })
 }
 
 type MarketplaceSafety = ReturnType<typeof cosmosPublicContentSafety>
@@ -253,14 +257,7 @@ async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typ
   if (report.review === action) return response(204)
   if (report.requestedReview !== action) throw new HttpError(409, 'A different review is already in progress.')
   try {
-    if (action === 'track-hidden') {
-      const marketplace = cosmosTrackMarketplace(config)
-      if (!marketplace.hide) throw new Error('Marketplace moderation is unavailable.')
-      await marketplace.hide(report.trackId, report.revision)
-    }
-    if (action === 'cup-entry-hidden' && report.cupBoardId)
-      await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
-    if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
+    await applyReviewDecision(config, safety, report, action)
   } catch (error) {
     // A stale revision never gets modified; release this claim so the
     // operator can dismiss it or review the creator instead.
@@ -271,4 +268,15 @@ async function completeCommunityReview(config: ApiConfig, safety: ReturnType<typ
   }
   await safety.reviewState(report, { review: action })
   return response(204)
+}
+
+async function applyReviewDecision(config: ApiConfig, safety: MarketplaceSafety, report: Report, action: ReviewAction): Promise<void> {
+  if (action === 'track-hidden') {
+    const marketplace = cosmosTrackMarketplace(config)
+    if (!marketplace.hide) throw new Error('Marketplace moderation is unavailable.')
+    await marketplace.hide(report.trackId, report.revision)
+  }
+  if (action === 'cup-entry-hidden' && report.cupBoardId)
+    await hideCupContent(cosmosContainer(config, 'records'), report.cupBoardId, report.trackId, report.revision)
+  if (action === 'creator-suspended') await safety.suspend(report.creatorKey)
 }

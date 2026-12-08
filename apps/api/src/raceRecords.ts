@@ -138,10 +138,7 @@ export class RankedRecords {
     for (let attempt = 0; attempt < 5; attempt++) {
       await authorize()
       const previous = await this.records.read(record.leaderboardId, record.id)
-      if (previous) {
-        requireRecord(previous, record.leaderboardId, record.category.trackId, record.category.revision)
-        if (previous.userId !== race.userId) throw new Error('Ranked account mismatch.')
-      }
+      if (previous) this.requirePreviousRecord(previous, record, race.userId)
       if (previous && previous.sessionId === record.sessionId) {
         const replayed = await this.replayCommittedSession(previous, record, content, authorize)
         if (replayed) return replayed
@@ -156,6 +153,11 @@ export class RankedRecords {
       if (won) return { improved: true, best: publicRecord(record, race.userId) }
     }
     throw new HttpError(409, 'Ranked record changed; retry the same verified race.')
+  }
+
+  private requirePreviousRecord(previous: StoredRecord, record: RankedRecord, userId: string): void {
+    requireRecord(previous, record.leaderboardId, record.category.trackId, record.category.revision)
+    if (previous.userId !== userId) throw new Error('Ranked account mismatch.')
   }
 
   /** Replays repair missing content or upgrade an identical pre-certificate record.

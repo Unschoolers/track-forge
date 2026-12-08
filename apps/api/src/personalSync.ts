@@ -125,16 +125,21 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   let more = false
   do {
     const page = await iterator.fetchNext()
-    for (const row of page.resources) {
-      metadata(row, userId, kind)
-      const previous = latest.get(row.key)
-      if (!previous && latest.size === 25) { more = true; break }
-      if (newer(row, previous)) latest.set(row.key, row)
-    }
+    more = foldSyncPage(page.resources, latest, userId, kind)
   } while (!more && iterator.hasMoreResults())
   const items = [...latest.values()].map(row => metadata(row, userId, kind))
   const last = items.at(-1)
   return response(200, { items, ...(more && last ? { cursor: 'latest:' + last.key } : {}) }, origin)
+}
+
+function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind']): boolean {
+  for (const row of rows) {
+    metadata(row, userId, kind)
+    const previous = latest.get(row.key)
+    if (!previous && latest.size === 25) return true
+    if (newer(row, previous)) latest.set(row.key, row)
+  }
+  return false
 }
 
 function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | undefined,

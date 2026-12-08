@@ -107,21 +107,8 @@ export class BrowserGhostRepository implements GhostStore {
 
   private all(): { runs: Record<string, GhostRun>; migrationPending: boolean } {
     const source = this.storage.get(STORAGE_KEY)
-    const cache = this.cache
-    if (source === cache?.source) {
-      const legacySource = cache.legacyDependent ? this.storage.get(LEGACY_STORAGE_KEY) : undefined
-      if (!cache.migrationPending && (!cache.legacyDependent || legacySource === cache.legacySource)) {
-        return { runs: cache.runs, migrationPending: false }
-      }
-      if (cache.migrationPending && legacySource === cache.legacySource) {
-        const serialized = JSON.stringify({ version: 2, runs: cache.runs })
-        if (this.storage.set(STORAGE_KEY, serialized)) {
-          this.cache = { source: serialized, runs: cache.runs, migrationPending: false, legacyDependent: false }
-          return { runs: cache.runs, migrationPending: false }
-        }
-        return { runs: cache.runs, migrationPending: true }
-      }
-    }
+    const cached = this.cachedBank(source)
+    if (cached) return cached
 
     const current = this.readBankValue(source)
     if (current.version === 2 && current.runs && typeof current.runs === 'object' &&
@@ -149,6 +136,26 @@ export class BrowserGhostRepository implements GhostStore {
       legacyDependent: true,
     }
     return { runs, migrationPending }
+  }
+
+  private cachedBank(source: string | null): { runs: Record<string, GhostRun>; migrationPending: boolean } | undefined {
+    const cache = this.cache
+    if (cache && source === cache.source) {
+      const legacySource = cache.legacyDependent ? this.storage.get(LEGACY_STORAGE_KEY) : undefined
+      if (!cache.migrationPending && (!cache.legacyDependent || legacySource === cache.legacySource)) {
+        return { runs: cache.runs, migrationPending: false }
+      }
+      if (cache.migrationPending && legacySource === cache.legacySource) {
+        const serialized = JSON.stringify({ version: 2, runs: cache.runs })
+        if (this.storage.set(STORAGE_KEY, serialized)) {
+          this.cache = { source: serialized, runs: cache.runs, migrationPending: false, legacyDependent: false }
+          return { runs: cache.runs, migrationPending: false }
+        }
+        return { runs: cache.runs, migrationPending: true }
+      }
+    }
+
+    return undefined
   }
 
   private readBankValue(source: string | null): Record<string, unknown> {

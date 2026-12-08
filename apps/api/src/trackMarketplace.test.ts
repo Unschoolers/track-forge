@@ -328,6 +328,23 @@ it('backfills legacy listings by bounded resumable pages without skipping a page
   expect(calls.map(call => call.options)).toEqual([{ maxItemCount: 2 }, { maxItemCount: 2, continuationToken: 'after-two' }])
 })
 
+it('rejects corrupt legacy backfill content before validation or any write', async () => {
+  const row: PublicTrackRow = { id: 'published', trackId: digest('corrupt'), userId: 'owner-corrupt',
+    localTrackId: 'corrupt', kind: 'public-track', revision: digest('different content'),
+    name: 'Legacy', author: 'Creator', authorVerified: false, publishedAt: 1, _etag: '1',
+    payload: encodeContent(content, 6_000_000) }
+  const create = vi.fn()
+  const item = vi.fn()
+  const query = vi.fn(() => ({ hasMoreResults: () => true, fetchNext: async () => ({ resources: [row] }) }))
+  const container = { items: { query, create }, item } as unknown as Container
+  const validate = vi.fn<typeof validatePublication>()
+  await expect(backfillPublicTrackDiscovery(container, 1, true, undefined, validate))
+    .rejects.toThrow('Legacy public track content is corrupted.')
+  expect(validate).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+  expect(item).not.toHaveBeenCalled()
+})
+
 it('enforces creator blocks on listing, direct downloads and votes without affecting other viewers', async () => {
   const { marketplace, store, rows } = fixture()
   vi.mocked(validatePublication).mockResolvedValue({ valid: true, track: validatedTrack, name: 'Harbor', routeKind: 'circuit',

@@ -37,17 +37,19 @@ export class HapticsAdapter implements FeedbackPort {
     if (event.type !== 'landing' && event.type !== 'finish' &&
       this.activeKind === 'landing' && this.now() < this.activeUntil) return
 
-    if (event.type === 'landing') {
-      this.pulse(Math.round(50 + 50 * Math.max(0, Math.min(1, event.strength))), 'landing')
-    } else if (event.type === 'curb') this.pulse([12])
-    else if (event.type === 'boost-ignition') this.pulse([18])
-    else if (event.type === 'finish') this.pulse(event.place === 1 ? [35, 45, 45, 45, 95] : [30, 35, 30, 35, 80])
-    else if (event.type === 'position-change') {
-      this.pulse(event.direction === 'gain'
-        ? event.place === 1 ? [18, 25, 40, 30, 48] : [15, 25, 32]
-        : [42])
-    } else if (event.type === 'ui') {
-      this.pulse(event.emphasis === 'danger' ? [18, 25, 28] : [8])
+    switch (event.type) {
+      case 'landing':
+        this.pulse(Math.round(50 + 50 * Math.max(0, Math.min(1, event.strength))), 'landing')
+        break
+      case 'curb': this.pulse([12]); break
+      case 'boost-ignition': this.pulse([18]); break
+      case 'finish': this.pulse(event.place === 1 ? [35, 45, 45, 45, 95] : [30, 35, 30, 35, 80]); break
+      case 'position-change':
+        this.pulse(event.direction === 'gain'
+          ? event.place === 1 ? [18, 25, 40, 30, 48] : [15, 25, 32]
+          : [42])
+        break
+      case 'ui': this.pulse(event.emphasis === 'danger' ? [18, 25, 28] : [8]); break
     }
   }
 
