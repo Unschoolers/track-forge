@@ -24,23 +24,16 @@ import { randomGridPositions } from '@/domain/race/startGrid'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
 import { decodeControl, encodeControl, validLineupPositions, MAX_PLAYERS, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
 
-import type { Course, NearbyEvent, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
+import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
 import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, withLobbyDeliveryDeadline } from './nearbyLobbyDelivery'
+import { NearbyRoomConnection } from './nearbyRoomConnection'
 export type { NearbyEvent, NearbyStart, NearbyTransport } from './nearbyRaceContracts'
 export { LOBBY_DELIVERY_TIMEOUT_MS } from './nearbyLobbyDelivery'
 
 const LOBBY_ACK_TIMEOUT_MS = 30_000
 
 const INCOMPATIBLE_RACE_VERSION = 'Multiplayer version mismatch. Update Track Forge on every device.'
-/** No DNS, public addresses, loopback, multicast or metacharacters from untrusted input. */
-export function validLanIp(ip: string): boolean {
-  const fields = ip.split('.')
-  if (fields.length !== 4 || fields.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255)) return false
-  const [first, second] = fields.map(Number)
-  if (first === undefined || second === undefined) return false
-  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168) || (first === 169 && second === 254)
-}
+export { validLanIp } from './nearbyRoomConnection'
 
 export class NearbyRace {
   private readonly changes = new EventBus<void>()
@@ -63,8 +56,12 @@ export class NearbyRace {
   private readonly operations = new NearbyOperationQueue()
   private get generation(): number { return this.operations.generation }
   private error: string | null = null
-  private room: string | null = null
-  private hostId: string | null = null
+  private readonly connection: NearbyRoomConnection
+  private get room() { return this.connection.roomName }
+  private get hostId() { return this.connection.host }
+  private get rooms() { return this.connection.discoveredRooms }
+  private get pendingPairs() { return this.connection.pendingPeers }
+  private get guests() { return this.connection.connectedGuests }
   private course: Course | null = null
   private localCar: CarId = CAR_IDS[0]
   private localIdentity: PlayerIdentity = DEFAULT_PLAYER_IDENTITY
@@ -72,9 +69,6 @@ export class NearbyRace {
   private localSkin: (car: CarId) => VehicleSkinId | undefined = () => undefined
   private localNeonColor: () => PaintColor | undefined = () => undefined
   private localDisplayName: string | undefined
-  private readonly rooms = new Map<string, string>()
-  private readonly pendingPairs = new Set<string>()
-  private readonly guests = new Map<string, number>()
   private readonly lobby = new NearbyLobby()
   private readonly rosterDelivery = new NearbyRosterDelivery()
   private readonly armed = new Set<string>()
@@ -101,6 +95,18 @@ export class NearbyRace {
       throw new Error('Track signing is unavailable on this device.')
     },
   ) {
+    this.connection = new NearbyRoomConnection({
+      transport, phase: () => this.phase, purpose: () => this.purpose, role: () => this.role,
+      generation: () => this.generation, setPhase: phase => this.setPhase(phase),
+      setError: error => { this.error = error },
+      armTimeout: message => this.armTimeout(message), clearTimeout: () => this.clearTimeout(),
+      perform: (operation, action, active) => this.perform(operation, action, active),
+      record: (event, details) => this.record(event, details), errorKind: error => this.errorKind(error),
+      changed: () => this.changed(), sendControl: (ids, message) => this.sendControl(ids, message),
+      sendShareToReadyPeer: id => this.sendShareToReadyPeer(id),
+      disconnected: id => this.disconnected(id), receive: (id, bytes) => this.receive(id, bytes),
+      peerFailure: () => this.diagnostic.failure('peer_event', 'flow_error'), fail: message => this.fail(message),
+    })
     this.share = new NearbyTrackShare(serializeSharedTrack)
     this.diagnostic = new NearbyRaceDiagnostics(this.now, () => ({
       phase: this.phase, purpose: this.purpose, role: this.role, round: this.round,
@@ -144,7 +150,7 @@ export class NearbyRace {
       subscribe: listener => this.subscribe(listener),
       completeTransfer: () => { this.lobby.completeTransfer(); this.startHost() },
     })
-    this.unsubscribe = transport.subscribe((event) => this.onEvent(event))
+    this.unsubscribe = transport.subscribe(event => this.connection.onEvent(event))
   }
 
   snapshot() {
@@ -301,9 +307,7 @@ export class NearbyRace {
     this.role = 'host'
     this.course = course
     this.localCar = course.car
-    const random = crypto.getRandomValues(new Uint16Array(1))[0] ?? 0
-    const room = `${purpose === 'share' ? 'Track' : 'Room'} ${1000 + random % 9000}`
-    this.room = room
+    const room = this.connection.createRoom(purpose)
     const active = this.begin('opening')
     this.perform('host', () => this.transport.host(room), active, () => this.setPhase('hosting'))
   }
@@ -322,35 +326,10 @@ export class NearbyRace {
     this.perform('scan', () => this.transport.scan(), active)
   }
 
-  connect(id: string): void {
-    const room = this.rooms.get(id)
-    if (this.phase !== 'scanning' || !room) return
-    this.hostId = id
-    this.room = room
-    this.setPhase('connecting')
-    this.armTimeout('Could not connect to the nearby room.')
-    this.perform('connect', () => this.transport.connect(id), this.generation)
-  }
+  connect(id: string): void { this.connection.connect(id) }
 
   /** Direct local IPv4 fallback: UDP discovery can be filtered on phones and routers. */
-  connectByIp(rawIp: string): void {
-    if (this.phase !== 'scanning' || !this.transport.connectDirect) return
-    const ip = rawIp.trim()
-    if (!validLanIp(ip)) {
-      this.error = 'Enter a private LAN IPv4 address, e.g. 192.168.1.20.'
-      this.changed()
-      return
-    }
-    this.hostId = ip
-    this.room = `LAN ${ip}`
-    this.error = null
-    this.setPhase('connecting')
-    this.armTimeout('Could not connect to this LAN address. Check the host IP and firewall.')
-    this.perform('connect-direct', () => {
-      if (!this.transport.connectDirect) throw new Error('Direct LAN connection is unavailable.')
-      return this.transport.connectDirect(ip)
-    }, this.generation)
-  }
+  connectByIp(rawIp: string): void { this.connection.connectByIp(rawIp) }
 
   /** The host can select the next circuit without releasing any peer connection. */
   selectNextTrack(track: Track): boolean {
@@ -626,87 +605,6 @@ export class NearbyRace {
     this.countdownStarts.clear()
   }
 
-  private onEvent(event: NearbyEvent): void {
-    if (this.phase === 'idle') return
-    if (event.type !== 'packet') this.record('event', { event: event.type })
-    switch (event.type) {
-      case 'found':
-        if (this.phase === 'scanning' &&
-            new RegExp(`^${this.purpose === 'share' ? 'Track' : 'Room'} \\d{4}$`).test(event.name) &&
-            this.rooms.size < 32) {
-          this.rooms.set(event.id, event.name)
-          this.changed()
-        }
-        break
-      case 'lost':
-        if (this.rooms.delete(event.id)) this.changed()
-        break
-      case 'pairing': {
-        // Race rooms can host seven guests; track sharing retains the
-        // original three-recipient limit instead of changing its contract.
-        const guestLimit = this.purpose === 'share' ? 3 : MAX_PLAYERS - 1
-        const incomingGuest = this.phase === 'hosting' &&
-          !this.pendingPairs.has(event.id) && !this.guests.has(event.id) &&
-          this.guests.size + this.pendingPairs.size < guestLimit
-        const invitedHost = this.phase === 'connecting' && event.id === this.hostId
-        if (incomingGuest || invitedHost) {
-          this.pendingPairs.add(event.id)
-          this.record('pairing_auto_accept')
-          this.perform('respond', async () => {
-            // On LAN, a guest can disappear between the incoming pairing
-            // event and the queued host acceptance command. This is a
-            // per-peer failure, not a reason to close the host's entire room.
-            if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-              this.record('pairing_peer_left', { stage: 'before_accept' })
-              return 'skipped'
-            }
-            try {
-              await this.transport.respond(event.id, true)
-            } catch (error: unknown) {
-              if (this.role === 'host' && !this.pendingPairs.has(event.id)) {
-                this.record('pairing_peer_left', { stage: 'during_accept', error: this.errorKind(error) })
-                return 'failed'
-              }
-              throw error
-            }
-          }, this.generation)
-          this.changed()
-        } else {
-          void this.transport.respond(event.id, false).catch((error: unknown) => {
-            this.record('pairing_reject_failed', { error: this.errorKind(error) })
-          })
-        }
-        break
-      }
-      case 'connected':
-        if (!this.pendingPairs.delete(event.id)) break
-        if (event.id === this.hostId) {
-          this.clearTimeout()
-          this.setPhase('waiting')
-          if (this.purpose === 'share') this.sendControl([event.id], { type: 'share-ready' })
-        } else if (this.phase === 'hosting') {
-          const slot = Array.from({ length: MAX_PLAYERS - 1 }, (_, index) => index + 1)
-            .find(candidate => ![...this.guests.values()].includes(candidate))
-          if (slot !== undefined) this.guests.set(event.id, slot)
-          this.sendShareToReadyPeer(event.id)
-          this.changed()
-        }
-        break
-      case 'disconnected':
-        if (event.reason) this.record('native_disconnect', { reason: event.reason })
-        this.disconnected(event.id)
-        break
-      case 'packet': this.receive(event.id, event.bytes); break
-      case 'error':
-        if (event.id && event.id !== this.hostId) {
-          this.diagnostic.failure('peer_event', 'flow_error')
-          this.pendingPairs.delete(event.id)
-          this.error = event.message
-          this.changed()
-        } else this.fail(event.message)
-        break
-    }
-  }
 
   private receive(id: string, bytes: Uint8Array<ArrayBuffer>): void {
     const fromHost = this.hostId === id
@@ -1015,22 +913,21 @@ export class NearbyRace {
     if (this.resultDelivery.disconnect(id) && this.error === RESULT_DELIVERY_ERROR) {
       this.error = null
     }
-    this.pendingPairs.delete(id)
+    this.connection.removePending(id)
     this.share.disconnect(id)
     if (id === this.hostId) {
       if (this.phase !== 'racing') {
         this.fail('The host left the nearby room.')
         return
       }
-      this.hostId = null
+      this.connection.clearHost()
       for (const [slot, racer] of this.racers) {
         if (slot !== this.slot && racer.time === undefined) racer.left = true
       }
       this.changed()
       return
     }
-    const slot = this.guests.get(id)
-    this.guests.delete(id)
+    const slot = this.connection.removeGuest(id)
     if (slot !== undefined) {
       if (this.phase === 'preparing' || this.phase === 'staging') { this.fail('A player left while the race was loading.'); return }
       if (this.phase === 'lobby') {
@@ -1144,11 +1041,7 @@ export class NearbyRace {
     this.scoredCupIndex = -1
     this.lightingOverride = null
     this.purpose = 'race'
-    this.room = null
-    this.hostId = null
-    this.rooms.clear()
-    this.pendingPairs.clear()
-    this.guests.clear()
+    this.connection.reset()
     this.clearRoundState()
     this.slot = 0
     this.error = error
