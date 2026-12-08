@@ -86,7 +86,21 @@ function advanceMistake(
   return { ...ai, mistakeOffset: 0, mistakeRemaining: 0 }
 }
 
-function pavementPace(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, reversed: boolean, direction: number, arcadePavement: boolean) {
+interface PursuitFrame {
+  readonly vehicle: RaceVehicle
+  readonly path: RoadPath
+  readonly context: VehicleStepContext
+  readonly difficulty: DifficultyId
+  readonly reversed: boolean
+  readonly direction: number
+}
+
+interface PavementPace {
+  readonly sweep: number
+  readonly racingPace: number
+}
+
+function pavementPace({ vehicle, path, context, reversed, direction }: PursuitFrame, arcadePavement: boolean): PavementPace {
   let sweep = arcadePavement ? sweepingPavementAllowance(path, context.nearest.index, reversed) : 0
   let racingPace = arcadePavement ? racingPavementAllowance(path, context.nearest.index, reversed) : 0
   if (sweep > 0 || racingPace > 0) {
@@ -128,7 +142,13 @@ function pursuitEdgeRisk(vehicle: RaceVehicle, context: VehicleStepContext, diff
   return edgeRisk
 }
 
-function selectPursuitLane(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, direction: number, ai: AiDriverState, difficulty: DifficultyId, relaxedAiRivals: boolean, traffic: TrafficState, relevantTraffic: TrafficState) {
+function selectPursuitLane(
+  { vehicle, path, context, direction, difficulty }: PursuitFrame,
+  ai: AiDriverState,
+  relaxedAiRivals: boolean,
+  traffic: TrafficState,
+  relevantTraffic: TrafficState,
+) {
   let bend = 0
   for (const sample of BEND_LOOKAHEAD) {
     bend = Math.max(bend, Math.abs(turnAmountAt(path, context.nearest.index + direction * sample, 6)))
@@ -150,7 +170,22 @@ function selectPursuitLane(vehicle: RaceVehicle, path: RoadPath, context: Vehicl
   return { bend, occupied, pursuitLane }
 }
 
-function pursuitHeading(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, ai: AiDriverState, difficulty: DifficultyId, hardProfile: CarDrivingProfile, reversed: boolean, direction: number, occupied: boolean, slipAngle: number, roadOffset: number, lateralVelocity: number, targetIndex: number, rawTargetIndex: number, target: RoadPath['points'][number], pursuitLane: number, corner: ReturnType<typeof planCornerTactics>) {
+interface PursuitAim {
+  readonly occupied: boolean
+  readonly targetIndex: number
+  readonly rawTargetIndex: number
+  readonly target: RoadPath['points'][number]
+  readonly pursuitLane: number
+  readonly corner: ReturnType<typeof planCornerTactics>
+}
+
+function pursuitHeading(
+  { vehicle, path, context, difficulty, reversed, direction }: PursuitFrame,
+  ai: AiDriverState,
+  hardProfile: CarDrivingProfile,
+  { slipAngle, roadOffset, lateralVelocity }: ReturnType<typeof driverRoadMotion>,
+  { occupied, targetIndex, rawTargetIndex, target, pursuitLane, corner }: PursuitAim,
+) {
   // Legal shoulder cuts are a *target line*, not modified tire physics.
   // No shortcut during overtakes, uncontrolled slides or missed road contact.
   const cut = !occupied &&
@@ -182,7 +217,13 @@ function pursuitHeading(vehicle: RaceVehicle, path: RoadPath, context: VehicleSt
   return { desiredAngle, targetX, targetY }
 }
 
-function pursuitSteering(vehicle: RaceVehicle, ai: AiDriverState, desiredAngle: number, slipAngle: number, corner: ReturnType<typeof planCornerTactics>, tuning: { steerGain: number; reaction: number }, deltaSeconds: number) {
+function pursuitSteering(
+  vehicle: RaceVehicle,
+  ai: AiDriverState,
+  { desiredAngle, slipAngle, corner }: { desiredAngle: number; slipAngle: number; corner: ReturnType<typeof planCornerTactics> },
+  tuning: { steerGain: number; reaction: number },
+  deltaSeconds: number,
+) {
   // Drift-aware countersteering follows the velocity vector without deleting
   // slip: the tire model still determines whether the car keeps sliding.
   const sideslip = vehicle.speed > SIDESLIP_MIN_SPEED
@@ -198,7 +239,13 @@ function pursuitSteering(vehicle: RaceVehicle, ai: AiDriverState, desiredAngle: 
   return { unclampedSteering, desiredSteer, steer }
 }
 
-function planPursuitTarget(vehicle: RaceVehicle, path: RoadPath, context: VehicleStepContext, difficulty: DifficultyId, hardProfile: CarDrivingProfile, tuning: { lookAhead: number }, arcadePavement: boolean, sweep: number, racingPace: number, reversed: boolean, corner: ReturnType<typeof planCornerTactics>) {
+function planPursuitTarget(
+  { vehicle, path, context, difficulty, reversed }: PursuitFrame,
+  hardProfile: CarDrivingProfile,
+  tuning: { lookAhead: number },
+  { arcadePavement, sweep, racingPace }: PavementPace & { readonly arcadePavement: boolean },
+  corner: ReturnType<typeof planCornerTactics>,
+) {
   // A dynamic chassis needs a speed-scaled pursuit point on the road. When an
   // AI misses the surface, shorten the target so it returns instead of drawing
   // an enormous high-speed arc around a distant point.
@@ -292,16 +339,18 @@ export function stepAiVehicle(
   // Carry more speed on high-grip roads; loose surfaces need the usual braking margin.
   const arcadePavement = context.surface === 'street'
   const direction = reversed ? -1 : 1
-  const { slipAngle, roadOffset, lateralVelocity } = driverRoadMotion(vehicle, context)
+  const frame: PursuitFrame = { vehicle, path, context, difficulty, reversed, direction }
+  const motion = driverRoadMotion(vehicle, context)
+  const { slipAngle, roadOffset, lateralVelocity } = motion
   const corner = planCornerTactics(path, context.nearest.index, reversed,
     vehicle.speed, slipAngle, roadOffset, ROAD_GEOMETRY.onRoadRadius, lateralVelocity)
-  const { sweep, racingPace } = pavementPace(vehicle, path, context, reversed, direction, arcadePavement)
-  const { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex } = planPursuitTarget(vehicle, path, context, difficulty, hardProfile, tuning, arcadePavement, sweep, racingPace, reversed, corner)
+  const { sweep, racingPace } = pavementPace(frame, arcadePavement)
+  const { lookAheadSamples, basePace, edgeRisk, pursuitSamples, rawTargetIndex, targetIndex } = planPursuitTarget(frame, hardProfile, tuning, { arcadePavement, sweep, racingPace }, corner)
   const target = path.points[targetIndex]
   if (!target) return { ...vehicle, ai }
-  const { bend, occupied, pursuitLane } = selectPursuitLane(vehicle, path, context, direction, ai, difficulty, relaxedAiRivals, traffic, relevantTraffic)
-  const { desiredAngle, targetX, targetY } = pursuitHeading(vehicle, path, context, ai, difficulty, hardProfile, reversed, direction, occupied, slipAngle, roadOffset, lateralVelocity, targetIndex, rawTargetIndex, target, pursuitLane, corner)
-  const { unclampedSteering, desiredSteer, steer } = pursuitSteering(vehicle, ai, desiredAngle, slipAngle, corner, tuning, deltaSeconds)
+  const { bend, occupied, pursuitLane } = selectPursuitLane(frame, ai, relaxedAiRivals, traffic, relevantTraffic)
+  const { desiredAngle, targetX, targetY } = pursuitHeading(frame, ai, hardProfile, motion, { occupied, targetIndex, rawTargetIndex, target, pursuitLane, corner })
+  const { unclampedSteering, desiredSteer, steer } = pursuitSteering(vehicle, ai, { desiredAngle, slipAngle, corner }, tuning, deltaSeconds)
   ai = { ...ai, steer }
 
   const speedPlan = planAiSpeed({
