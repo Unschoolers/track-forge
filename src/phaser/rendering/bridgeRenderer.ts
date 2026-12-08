@@ -7,7 +7,6 @@ import { clamp } from '@/domain/geometry/math'
 import type { SurfaceId, Vector2 } from '@/domain/model'
 import type { RoadRibbonSample, TrackGeometry } from '@/domain/track/trackGeometry'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { RoadRibbonQuad } from '@/presentation/environments/roadRibbonQuads'
 import { bridgePaintCommands, type BridgePaintCommand } from '@/presentation/environments/bridgeMaterials'
 import type { RoadSurfaceSample } from '@/domain/track/roadSurface'
 import type { WorldBounds } from '@/presentation/environments/groundTexture'
@@ -18,40 +17,8 @@ import {
   WORLD_LIGHTING,
 } from '@/phaser/rendering/lighting'
 
-type BridgePolygonKind =
-  | 'shadow-soft'
-  | 'shadow-core'
-  | 'side-face'
-  | 'edge'
-  | 'surface'
-type BridgeLineKind = 'pillar' | 'marking' | 'wall'
-
-interface BridgePrimitiveBase {
-  readonly surface: SurfaceId
-  readonly projectedDistance: number
-  readonly deckHeight: number
-  readonly terrainHeight: number
-  readonly rampApproach?: boolean
-}
-
-export interface BridgePolygonPrimitive extends BridgePrimitiveBase {
-  readonly kind: BridgePolygonKind
-  readonly polygon: readonly [Vector2, Vector2, Vector2, Vector2]
-  readonly deckHeights: readonly [number, number]
-  readonly terrainHeights: readonly [number, number]
-  readonly roadQuad?: RoadRibbonQuad
-}
-
-export interface BridgeLinePrimitive extends BridgePrimitiveBase {
-  readonly kind: BridgeLineKind
-  readonly start: Vector2
-  readonly end: Vector2
-  readonly distanceSpan?: readonly [number, number]
-}
-
-export type BridgePrimitive =
-  | BridgePolygonPrimitive
-  | BridgeLinePrimitive
+import type { BridgePrimitive, BridgePolygonPrimitive } from '@/presentation/environments/bridgePrimitives'
+export type { BridgePrimitive, BridgePolygonPrimitive, BridgeLinePrimitive } from '@/presentation/environments/bridgePrimitives'
 
 export interface BridgeRenderPasses {
   readonly underlay: readonly BridgePrimitive[]

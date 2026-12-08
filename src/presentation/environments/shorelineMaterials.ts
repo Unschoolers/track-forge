@@ -1,10 +1,5 @@
-import type { EnvironmentPalette } from './types'
-
-export interface ShorelineBand {
-  readonly width: number
-  readonly color: number
-  readonly alpha: number
-}
+import type { EnvironmentPalette, ShorelineBand } from './types'
+export type { ShorelineBand } from './types'
 
 /** Wide damp sand, exposed bank, then a crisp water-contact highlight.
  * These are symmetric presentation bands; the centerline remains the
