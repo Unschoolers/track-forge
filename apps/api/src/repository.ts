@@ -216,13 +216,8 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     const document = nextDocument(current, next);
     const delta = paintDelta(current.ledger.inventory, document.ledger.inventory);
     if (Object.keys(delta).length) {
-      // Only explicit reward receipts and permanent paint unlocks may change balances.
-      const command = classifyInventoryChange(current, document, delta, economy);
-      const transaction = entry(current, document, now, command);
-      document.paintSequence = transaction.sequence;
-      const publicTransaction = decodePaintTransaction(transaction);
-      if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
-      if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction: publicTransaction };
+      const committed = await commitInventoryChange(config, current, document, delta, { economy, now });
+      if (committed) return committed;
       continue;
     }
     try {
@@ -235,6 +230,18 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     }
   }
   throw new HttpError(409, "Inventory changed; retry.");
+}
+
+async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],
+  { economy, now }: { economy: EconomyCommand | undefined; now: number }): Promise<{ progress: PlayerProgress; transaction: PaintTransaction } | undefined> {
+  // Only explicit reward receipts and permanent paint unlocks may change balances.
+  const command = classifyInventoryChange(current, document, delta, economy);
+  const transaction = entry(current, document, now, command);
+  document.paintSequence = transaction.sequence;
+  const publicTransaction = decodePaintTransaction(transaction);
+  if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
+  if (await commitReceipt(config, current, transaction, document)) return { progress: document, transaction: publicTransaction };
+  return undefined;
 }
 
 function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProgress {
@@ -423,6 +430,9 @@ async function deliverReward(config: ApiConfig, row: RewardEntitlement, now: num
     if (!result.transaction) throw new Error('Reward delivery missing paint receipt.');
     grantedAt = result.transaction.timestamp;
   }
+  await settleRewardProjection(config, row, now, grantedAt);
+}
+async function settleRewardProjection(config: ApiConfig, row: RewardEntitlement, now: number, grantedAt: number): Promise<void> {
   // The authoritative receipt and inventory were committed atomically.
   // A separate, retryable status projection cannot duplicate delivery.
   for (let attempt = 0; attempt < 5; attempt++) {
