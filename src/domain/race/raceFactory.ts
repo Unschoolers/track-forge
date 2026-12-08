@@ -139,28 +139,10 @@ function orderedTimingGates(checkpoints: readonly number[], start: number, count
     .sort((a, b) => routeProgress(a) - routeProgress(b))
 }
 
-export function createRace(options: CreateRaceOptions): RaceState {
-  const otherCars = CAR_IDS.filter(car => car !== options.playerCar)
-  const aiCars: readonly CarId[] = options.difficulty === 'hard' ? [options.playerCar, ...otherCars] : otherCars
-
-  const open = options.routeKind === 'point-to-point'
-  if (!open && options.reversed && options.path.roadSurface.jumpLips.length) {
-    throw new Error('Jump ramps can only be raced in the authored direction.')
-  }
-  const startDistance =
-    options.path.totalLength *
-    (open ? 0 : Math.max(0, Math.min(0.999_999, options.startRatio ?? 0)))
-  const startPathIndex = options.path.points.findIndex(
-    (point) => point.distance >= startDistance,
-  )
-  const resolvedStartIndex = Math.max(0, startPathIndex)
-  const recoveryCheckpoints = resolveRecoveryCheckpoints(options.path, options.recoveryCheckpoints)
-  const sampleCount = options.path.points.length
-  const reversed = !open && (options.reversed ?? false)
-  const timingGates = orderedTimingGates(recoveryCheckpoints, resolvedStartIndex, sampleCount, open, reversed)
+function createStartGrid(options: CreateRaceOptions, aiCars: readonly CarId[], open: boolean, resolvedStartIndex: number): RaceVehicle[] {
   const openPlacement = open ? sampleOpenStart(options.path) : undefined
   const slots = validNearbyGridPositions(options.gridPositions) ? options.gridPositions : [0, 1, 2, 3]
-  const vehicles: RaceVehicle[] = ROAD_GEOMETRY.startGrid.map((_, index) => {
+  return ROAD_GEOMETRY.startGrid.map<RaceVehicle>((_, index) => {
     const gridSlot = slots[index] ?? index
     const grid = ROAD_GEOMETRY.startGrid[gridSlot] ?? EXTRA_NEARBY_GRID[gridSlot - ROAD_GEOMETRY.startGrid.length]
     if (!grid) throw new RangeError('Invalid player grid pad.')
@@ -218,6 +200,28 @@ export function createRace(options: CreateRaceOptions): RaceState {
       finishedAt: null,
     }
   })
+}
+
+export function createRace(options: CreateRaceOptions): RaceState {
+  const otherCars = CAR_IDS.filter(car => car !== options.playerCar)
+  const aiCars: readonly CarId[] = options.difficulty === 'hard' ? [options.playerCar, ...otherCars] : otherCars
+
+  const open = options.routeKind === 'point-to-point'
+  if (!open && options.reversed && options.path.roadSurface.jumpLips.length) {
+    throw new Error('Jump ramps can only be raced in the authored direction.')
+  }
+  const startDistance =
+    options.path.totalLength *
+    (open ? 0 : Math.max(0, Math.min(0.999_999, options.startRatio ?? 0)))
+  const startPathIndex = options.path.points.findIndex(
+    (point) => point.distance >= startDistance,
+  )
+  const resolvedStartIndex = Math.max(0, startPathIndex)
+  const recoveryCheckpoints = resolveRecoveryCheckpoints(options.path, options.recoveryCheckpoints)
+  const sampleCount = options.path.points.length
+  const reversed = !open && (options.reversed ?? false)
+  const timingGates = orderedTimingGates(recoveryCheckpoints, resolvedStartIndex, sampleCount, open, reversed)
+  const vehicles = createStartGrid(options, aiCars, open, resolvedStartIndex)
 
   const lead = vehicles[0]
   const cameraOrigin = lead ? { x: lead.x, y: lead.y, roadAngle: lead.angle } : { x: 0, y: 0, roadAngle: 0 }

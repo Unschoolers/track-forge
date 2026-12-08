@@ -111,8 +111,7 @@ export function stepVehicle(
       brakePressure: motion.brakePressure },
     buildDynamicsParameters(vehicle, input, context, prepared),
     { grade: context.grade, roadTangent: context.tangent, contactLoad: vehicle.contactLoad },
-    motion.dt,
-    VEHICLE_DYNAMICS_TUNING,
+    { deltaSeconds: motion.dt, tuning: VEHICLE_DYNAMICS_TUNING },
   )
   return applyVehicleDynamics(vehicle, input, context, prepared, dynamics)
 }

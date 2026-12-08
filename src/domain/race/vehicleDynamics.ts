@@ -87,21 +87,10 @@ function resolveBrakeCornerResponse(parameters: VehicleDynamicsParameters, press
     pressure * Math.abs(steering)
 }
 
-/**
- * Integrates a dynamic bicycle model in body-local coordinates.
- *
- * Tire forces are shared with braking through a friction-circle budget.
- * Braking load transfer therefore reduces rear cornering authority naturally
- * instead of deleting lateral velocity with an artificial damping term.
- */
-export function stepVehicleDynamics(
-  state: VehicleDynamicsState,
-  control: VehicleDynamicsControl,
-  parameters: VehicleDynamicsParameters,
-  environment: VehicleDynamicsEnvironment,
-  deltaSeconds: number,
-  tuning: VehicleDynamicsTuning = VEHICLE_DYNAMICS_TUNING,
-): VehicleDynamicsResult {
+function createDynamicsFrame(
+  state: VehicleDynamicsState, control: VehicleDynamicsControl, parameters: VehicleDynamicsParameters,
+  environment: VehicleDynamicsEnvironment, { deltaSeconds, tuning }: { deltaSeconds: number; tuning: VehicleDynamicsTuning },
+) {
   const dt = clamp(
     finiteOr(deltaSeconds),
     0,
@@ -136,6 +125,12 @@ export function stepVehicleDynamics(
     longitudinalGripAcceleration *
     Math.max(0, tuning.forces.lateralGripScale)
 
+  return { dt, angle, headingX, headingY, longitudinal, lateral, yawRate, maxSpeed, speedRatio, throttle, steeringInput, contactLoad, longitudinalGripAcceleration, lateralGripAcceleration }
+}
+type DynamicsFrame = ReturnType<typeof createDynamicsFrame>
+
+function longitudinalForces(frame: DynamicsFrame, control: VehicleDynamicsControl, parameters: VehicleDynamicsParameters, environment: VehicleDynamicsEnvironment, tuning: VehicleDynamicsTuning) {
+  const { headingX, headingY, longitudinal, speedRatio, throttle, contactLoad, longitudinalGripAcceleration } = frame
   // Engine force is expressed against a common reference mass so a physically
   // heavier car carries more inertia instead of receiving free acceleration.
   const driveAcceleration =
@@ -193,6 +188,13 @@ export function stepVehicleDynamics(
     aerodynamicAcceleration +
     gravityAcceleration
 
+  return { pressure, brakeTractionScale, brakeAcceleration, longitudinalAcceleration }
+}
+type LongitudinalForces = ReturnType<typeof longitudinalForces>
+
+function axleCapacities(frame: DynamicsFrame, forces: LongitudinalForces, parameters: VehicleDynamicsParameters, tuning: VehicleDynamicsTuning) {
+  const { steeringInput, longitudinal, longitudinalGripAcceleration, lateralGripAcceleration } = frame
+  const { brakeTractionScale, brakeAcceleration, longitudinalAcceleration } = forces
   const weightTransfer =
     (-longitudinalAcceleration * parameters.centerOfMassHeight) /
     (Math.max(1, parameters.wheelbase) *
@@ -229,6 +231,14 @@ export function stepVehicleDynamics(
     lateralGripAcceleration * rearLoad * lateralBudget *
     clamp(parameters.driftAssist?.rearGripScale ?? 1, 0, 1)
 
+  return { frontLoad, rearLoad, frontCapacity, rearCapacity }
+}
+type AxleCapacities = ReturnType<typeof axleCapacities>
+
+function lateralForces(frame: DynamicsFrame, forces: LongitudinalForces, axles: AxleCapacities, parameters: VehicleDynamicsParameters, tuning: VehicleDynamicsTuning) {
+  const { steeringInput, speedRatio, longitudinal, lateral, yawRate, lateralGripAcceleration, contactLoad } = frame
+  const { pressure } = forces
+  const { frontLoad, rearLoad, frontCapacity, rearCapacity } = axles
   const steerAngle = steeringInput * steeringLimitAtSpeed(
     parameters.maxSteerAngle,
     speedRatio,
@@ -292,6 +302,14 @@ export function stepVehicleDynamics(
   const yawAcceleration =
     tireYawAcceleration - yawRate * recoveryDamping
 
+  return { lateralAcceleration, yawAcceleration, tireResponse }
+}
+type LateralForces = ReturnType<typeof lateralForces>
+
+function integrateDynamics(frame: DynamicsFrame, forces: LongitudinalForces, lateralForces: LateralForces, parameters: VehicleDynamicsParameters, tuning: VehicleDynamicsTuning): VehicleDynamicsResult {
+  const { yawRate, dt, longitudinal, lateral, maxSpeed, steeringInput, contactLoad, angle } = frame
+  const { longitudinalAcceleration, pressure } = forces
+  const { yawAcceleration, lateralAcceleration, tireResponse } = lateralForces
   const maximumYawRate = Math.max(0, tuning.integration.maximumYawRate)
   const naturalYawRate = yawRate + yawAcceleration * dt
   const assistYaw = parameters.driftAssist?.yawRate ?? 0
@@ -357,4 +375,23 @@ export function stepVehicleDynamics(
     lateralSpeed: nextLateral,
     longitudinalSpeed: nextLongitudinal,
   }
+}
+
+/**
+ * Integrates a dynamic bicycle model in body-local coordinates.
+ * Tire forces share a friction-circle budget with longitudinal braking.
+ * Load transfer reduces rear cornering authority rather than deleting lateral velocity.
+ */
+export function stepVehicleDynamics(
+  state: VehicleDynamicsState,
+  control: VehicleDynamicsControl,
+  parameters: VehicleDynamicsParameters,
+  environment: VehicleDynamicsEnvironment,
+  { deltaSeconds, tuning = VEHICLE_DYNAMICS_TUNING }: { deltaSeconds: number; tuning?: VehicleDynamicsTuning | undefined },
+): VehicleDynamicsResult {
+  const frame = createDynamicsFrame(state, control, parameters, environment, { deltaSeconds, tuning })
+  const longitudinal = longitudinalForces(frame, control, parameters, environment, tuning)
+  const axles = axleCapacities(frame, longitudinal, parameters, tuning)
+  const lateral = lateralForces(frame, longitudinal, axles, parameters, tuning)
+  return integrateDynamics(frame, longitudinal, lateral, parameters, tuning)
 }
