@@ -1,3 +1,4 @@
+import { createGhostReplyControls, type GhostReplyAction } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
@@ -18,6 +19,7 @@ interface ResultsActions {
   readonly ranked?: RankedRunStatus | undefined
   readonly submitRanked?: (() => void) | undefined
   readonly raceBestGhost?: (() => void) | undefined
+  readonly replyChallengeResult?: GhostReplyAction | undefined
   readonly shareChallengeResult?: (() => void) | undefined
   readonly challengeFriend?: (() => void) | undefined
   readonly exportRace?: (() => void) | undefined
@@ -233,13 +235,15 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
-  const shareChallengeResult = completed && result.playerTime !== null && result.ghostTime !== undefined &&
-    beatsGhost(result.playerTime, result.ghostTime) ? actions.shareChallengeResult : undefined
-  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
+  const won = completed && result.playerTime !== null && result.ghostTime !== undefined && beatsGhost(result.playerTime, result.ghostTime)
+  const reply = won && actions.replyChallengeResult ? createGhostReplyControls(actions.replyChallengeResult) : undefined
+  const shareChallengeResult = won ? actions.shareChallengeResult : undefined
+  if (reply) frame.body.append(reply.reactions, reply.status, reply.rules)
+  const nextAction = nextRaceAction(result, Boolean(reply || shareChallengeResult), Boolean(actions.raceBestGhost))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
   const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
-  const share = shareChallengeResult
-    ? button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, emphasis('share')) : undefined
+  const share = reply?.send ?? (shareChallengeResult
+    ? button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, emphasis('share')) : undefined)
   const ghost = actions.raceBestGhost
     ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
   const secondary = element('div', 'results-secondary')
@@ -254,7 +258,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     actions.garage ? button('GARAGE', 'results-garage', actions.garage, 'button')
       : button('HOME', 'results-home', actions.home, 'button'),
   )
-  if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !shareChallengeResult) {
+  if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !shareChallengeResult && !reply) {
     frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
   }
   // All navigation stays fixed even when the results body needs to scroll.
