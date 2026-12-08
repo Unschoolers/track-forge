@@ -140,8 +140,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   status.setAttribute('role', 'status')
   const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, 'primary')
   const raceAgain = createMenuAction('Race again', 'garage-race-again', () => {
-    if (CAR_IDS.some(changed)) { setTab('performance'); save.focus(); return }
-    actions.raceAgain?.()
+    if (!CAR_IDS.some(changed)) actions.raceAgain?.()
   })
   const confirmation = createUiSurface('section', 'garage-leave-confirmation')
   confirmation.hidden = true
@@ -490,7 +489,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     paintPanel.hidden = activeTab !== 'paint'
     reset.hidden = save.hidden = activeTab !== 'performance'
     save.disabled = edits === 0
-    raceAgain.hidden = !rematch
+    raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history'
     raceAgain.disabled = edits > 0
     status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
       paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
@@ -509,7 +508,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       newAvatar ? 'garage-reveal-seasonal-' + newAvatar.outfitId : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
-    error.hidden = !nextNotice
+    error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
     const active = outfitPanel.querySelector<HTMLElement>('[data-avatar-outfit]')
     const activeId = active?.dataset.avatarOutfit
     if (activeTab === 'outfits' && activeId && snapshot?.ownedOutfits?.includes(activeId)) {
