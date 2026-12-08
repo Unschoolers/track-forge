@@ -256,7 +256,7 @@ export class DeviceSessionClient {
     } catch (error) {
       if (error instanceof SessionRejected) return new Response(null, { status: 401 })
       if (error instanceof SessionUnavailable) return new Response(null, {
-        status: [429, 403, 410].includes(error.status) ? error.status : 503,
+        status: [429, 403, 410].find(status => status === error.status) ?? 503,
         ...(error.retryAfter ? { headers: { 'Retry-After': error.retryAfter } } : {}),
       })
       throw error
