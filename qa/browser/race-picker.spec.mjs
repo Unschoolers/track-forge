@@ -252,6 +252,8 @@ test('track library keeps its layout, cards and scroll across filters', async ({
 })
 
 test('the race flyover follows the selected track, car, lighting and motion preference', async ({ page }, testInfo) => {
+  // Measured flyover and motion-preference journey can exceed 15 seconds.
+  test.setTimeout(30_000)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const picker = await openPicker(page)
   await picker.getByRole('button', { name: 'Race Harbor Grid', exact: true }).click()

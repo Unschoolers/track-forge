@@ -73,6 +73,8 @@ async function observeMusic(page) {
 }
 
 test('onboarding persists identity and bundled music survives race, pause and foreground', async ({ page }) => {
+  // Real audio startup, pause and foreground journey can exceed 15 seconds.
+  test.setTimeout(30_000)
   const music = await observeMusic(page)
   await seedOwnedTrack(page)
   await page.goto('/')

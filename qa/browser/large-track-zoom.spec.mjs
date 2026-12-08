@@ -243,6 +243,8 @@ async function roadPixels(page, screenshot, includeEditorHandles = false) {
 }
 
 test('Papou-sized terrain and road remain visible at fit and after zooming out', async ({ page }, testInfo) => {
+  // Large-track GPU rendering and zoom exceed the default test budget.
+  test.setTimeout(45_000)
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.addInitScript(points => {

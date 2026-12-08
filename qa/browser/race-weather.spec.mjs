@@ -8,6 +8,8 @@ import { selectRaceLighting } from './race-lighting.mjs'
 test.use({ deviceScaleFactor: 1 })
 
 test('High storm renders in a real night race and retains weather on replay', async ({ page }, testInfo) => {
+  // Real storm rendering and replay can exceed 15 seconds.
+  test.setTimeout(30_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {

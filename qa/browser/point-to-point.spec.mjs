@@ -9,7 +9,8 @@ test.use({ deviceScaleFactor: 1 })
 const trackId = 'mobile-open-route'
 
 test('persists an open route and displays its ordered finish splits', async ({ page }) => {
-  test.setTimeout(90_000)
+  // This multi-stage editor-to-race journey exceeds the default test budget.
+  test.setTimeout(45_000)
   await page.addInitScript((id) => {
     if (localStorage.getItem('trackforge-library-v2')) return
     localStorage.setItem('trackforge-library-v2', JSON.stringify([{
@@ -31,7 +32,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   await page.getByRole('button', { name: 'Edit Open Stage', exact: true }).click()
   await page.getByRole('button', { name: 'Editor menu' }).click()
   await page.getByRole('combobox', { name: 'Route type' }).selectOption('point-to-point')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.locator('.editor-menu-modal').getByRole('button', { name: 'Back', exact: true }).click()
   await page.locator('summary.editor-toolbox-summary').click()
   await page.getByRole('button', { name: 'Place checkpoint' }).click()
   const camera = await page.evaluate(() => window.__trackForgeQa.snapshot().camera)

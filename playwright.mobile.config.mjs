@@ -10,8 +10,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  timeout: 45_000,
-  expect: { timeout: 10_000 },
+  timeout: 15_000,
+  expect: { timeout: 15_000 },
   reporter: [
     ['list'],
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
@@ -19,6 +19,8 @@ export default defineConfig({
   use: {
     ...devices['Pixel 7'],
     browserName: 'chromium',
+    actionTimeout: 15_000,
+    navigationTimeout: 15_000,
     launchOptions: { executablePath: process.env.TRACKFORGE_CHROMIUM_EXECUTABLE },
     baseURL: 'http://127.0.0.1:4174',
     trace: 'on-first-retry',

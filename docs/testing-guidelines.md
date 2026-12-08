@@ -116,6 +116,10 @@ Use narrow `vitest run` first, then relevant suite(s). Browser and lane suites a
 
 If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, raise thresholds, silently catch errors, or weaken an assertion solely to turn CI green. If a test is flaky, preserve evidence, isolate the nondeterminism, and explain the replacement oracle before removal.
 
+### Default test timeout
+
+Frontend and backend Vitest tests/hooks, Node QA tests, and Playwright tests/actions/navigation/assertions default to 15 seconds. Long browser journeys may explicitly budget more total time when measured runtime justifies it; individual locator actions still fail within 15 seconds. Keep explicit diagnostic simulation and server/build startup budgets separate. Fix stale selectors and actual regressions rather than extending timeouts to hide failures.
+
 ### Vitest worker isolation
 
 Keep the fast suite on Vitest's default process-isolated pool, with four workers in CI. The dedicated AI matrix remains separate. Do not globally disable isolation: UI, storage and adapter tests rely on independent mocks, DOM state and module state.
