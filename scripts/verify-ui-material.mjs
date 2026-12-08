@@ -58,6 +58,26 @@ function inspectCalls(path, source, additions) {
   return failures
 }
 
+function inspectOpticalStyles(file, additions) {
+  const failures = []
+  // Keep contiguous additions together for multiline CSS declarations.
+  const blocks = []
+  for (const item of additions) {
+    const block = blocks.at(-1)
+    if (block && block.at(-1).line + 1 === item.line) block.push(item)
+    else blocks.push([item])
+  }
+  for (const block of blocks) {
+    const source = block.map(item => item.text).join('\n')
+    const index = source.search(rawOptics)
+    if (index >= 0) {
+      const offset = source.slice(0, index).split('\n').length - 1
+      failures.push(file + ':' + block[offset].line + ': Use the shared LiquidGlass.dev adapter; do not author custom optical filters.')
+    }
+  }
+  return failures
+}
+
 // Inspect complete calls whose source ranges intersect added/changed lines,
 // not comments, strings, isolated diff fragments or untouched legacy calls.
 export function inspectUiDiff(diff, readSource = path => readFileSync(path, 'utf8')) {
@@ -85,21 +105,7 @@ export function inspectUiDiff(diff, readSource = path => readFileSync(path, 'utf
       failures.push(...inspectCalls(file, readSource(file), additions))
     }
     if (file.startsWith('src/styles/') && file.endsWith('.css') && !sharedOpticalStyles.has(file)) {
-      // Keep contiguous additions together for multiline CSS declarations.
-      const blocks = []
-      for (const item of additions) {
-        const block = blocks.at(-1)
-        if (block && block.at(-1).line + 1 === item.line) block.push(item)
-        else blocks.push([item])
-      }
-      for (const block of blocks) {
-        const source = block.map(item => item.text).join('\n')
-        const index = source.search(rawOptics)
-        if (index >= 0) {
-          const offset = source.slice(0, index).split('\n').length - 1
-          failures.push(file + ':' + block[offset].line + ': Use the shared LiquidGlass.dev adapter; do not author custom optical filters.')
-        }
-      }
+      failures.push(...inspectOpticalStyles(file, additions))
     }
   }
   return failures
