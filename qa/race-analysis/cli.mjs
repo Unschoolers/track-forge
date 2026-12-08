@@ -22,6 +22,99 @@ function flagValue(name) {
   return index < 0 ? undefined : args[index + 1]
 }
 
+async function simulateRace() {
+  const file = args[0]
+  if (!file || file.startsWith('--')) {
+    usage()
+    return
+  }
+
+  // Simulation is a fresh run of the current engine, never a reenactment
+  // of the historical ruleset. Surface that distinction for old exports.
+  let inputError
+  try {
+    const input = readJson(file)
+    if (input?.format === 'trackforge-race-replay') {
+      const ruleset = replayRuleset(input)
+      if (ruleset === 'simulation') {
+        console.warn('WARNING: legacy Simulation replay; simulate uses the current Arcade ruleset, not the original physics.')
+      }
+    }
+  } catch (error) {
+    inputError = error instanceof Error ? error.message : String(error)
+  }
+  if (inputError) {
+    console.error(inputError)
+    process.exit(1)
+  }
+  const { spawnSync } = await import('node:child_process')
+  const { resolve } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const root = fileURLToPath(new URL('../../', import.meta.url))
+  const config = {
+    level: Number(flagValue('level') ?? 1),
+    cars: flagValue('car'),
+    mode: flagValue('mode'),
+    difficulty: flagValue('difficulty'),
+    seed: Number(flagValue('seed') ?? 1),
+    laps: flagValue('laps') ? Number(flagValue('laps')) : undefined,
+    seconds: Number(flagValue('seconds') ?? 110),
+    ...(flagValue('start') !== undefined ? { startRatio: Number(flagValue('start')) } : {}),
+    ...(flagValue('grid') ? { gridPositions: flagValue('grid').split(',').map(Number) } : {}),
+  }
+  const result = spawnSync(process.execPath, [
+    resolve(root, 'node_modules/vitest/vitest.mjs'), 'run',
+    'tests/qa/raceAnalysisSimulation.test.ts', '--reporter=verbose',
+  ], {
+    cwd: root, stdio: 'inherit',
+    env: {
+      ...process.env, TRACKFORGE_ANALYSIS_TRACK: resolve(file),
+      TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(config),
+    },
+  })
+  if (result.error) {
+    console.error(result.error)
+    process.exitCode = 1
+  } else {
+    process.exitCode = result.status ?? 1
+  }
+}
+
+function printReport(command, files) {
+  const data = command === 'track' ? summarizeTrack(readJson(files[0])) :
+    command === 'stats' ? summarizeRace(readJson(files[0]), { full: flags.has('--full'), level: Number(flagValue('level') ?? 1) }) :
+      compareRaces(readJson(files[0]), readJson(files[1]))
+  if (flags.has('--json') || command === 'track') {
+    console.log(JSON.stringify(data, null, 2))
+  } else if (command === 'stats') {
+    console.log(data.track.name + ' · ' + data.setup.difficulty + ' · ' +
+      data.ruleset + ' · ' + data.observationType + ' ' +
+      data.observationEnd + 's')
+    console.log('Geometry fingerprint: ' + data.track.fingerprint)
+    console.table(data.vehicles.map((v) => ({
+      car: v.car, id: v.id, avg: v.averageSpeed, max: v.maxSpeed,
+      braking: v.brakingSeconds, grass: v.grassSeconds,
+      curbs: v.events['curb-hit'] ?? 0, recoveries: v.recoveries.length,
+      ...(data.ruleset === 'simulation' ? { collisions: v.events.collision ?? 0, barriers: v.events['barrier-collision'] ?? 0 } : {}),
+      lap: v.completedLaps,
+      finish: v.finishTime === null ? 'not finished in export' : v.finishTime.toFixed(3) + 's',
+    })))
+    for (const v of data.vehicles) {
+      console.log('DIAGNOSTICS ' + JSON.stringify({ id: v.id, car: v.car, ...v.diagnostics }))
+    }
+    console.table(data.hotspots.slice(0, 12).map((h) => ({
+      car: h.car, id: h.id, from: h.pathIndexFrom, to: h.pathIndexTo,
+      recoveries: h.counts['vehicle-recovered'] ?? 0,
+      curbs: h.counts['curb-hit'] ?? 0,
+      times: h.times.slice(0, 8).join(', '),
+    })))
+    if (data.droppedEvents) console.warn('Replay dropped events: ' + data.droppedEvents)
+  } else {
+    if (data.warnings.length) console.warn('WARNING:', data.warnings.join('; '))
+    console.table(data.comparisons)
+  }
+}
+
 if (command === 'difficulty') {
   try {
     const { runDifficultyComparison } = await import('./difficulty-runner.mjs')
@@ -50,60 +143,7 @@ if (command === 'difficulty') {
     process.exitCode = 1
   }
 } else if (command === 'simulate') {
-  const file = args[0]
-  if (!file || file.startsWith('--')) {
-    usage()
-  } else {
-    // Simulation is a fresh run of the current engine, never a reenactment
-    // of the historical ruleset. Surface that distinction for old exports.
-    let inputError
-    try {
-      const input = readJson(file)
-      if (input?.format === 'trackforge-race-replay') {
-        const ruleset = replayRuleset(input)
-        if (ruleset === 'simulation') {
-          console.warn('WARNING: legacy Simulation replay; simulate uses the current Arcade ruleset, not the original physics.')
-        }
-      }
-    } catch (error) {
-      inputError = error instanceof Error ? error.message : String(error)
-    }
-    if (inputError) {
-      console.error(inputError)
-      process.exit(1)
-    }
-    const { spawnSync } = await import('node:child_process')
-    const { resolve } = await import('node:path')
-    const { fileURLToPath } = await import('node:url')
-    const root = fileURLToPath(new URL('../../', import.meta.url))
-    const config = {
-      level: Number(flagValue('level') ?? 1),
-      cars: flagValue('car'),
-      mode: flagValue('mode'),
-      difficulty: flagValue('difficulty'),
-      seed: Number(flagValue('seed') ?? 1),
-      laps: flagValue('laps') ? Number(flagValue('laps')) : undefined,
-      seconds: Number(flagValue('seconds') ?? 110),
-      ...(flagValue('start') !== undefined ? { startRatio: Number(flagValue('start')) } : {}),
-      ...(flagValue('grid') ? { gridPositions: flagValue('grid').split(',').map(Number) } : {}),
-    }
-    const result = spawnSync(process.execPath, [
-      resolve(root, 'node_modules/vitest/vitest.mjs'), 'run',
-      'tests/qa/raceAnalysisSimulation.test.ts', '--reporter=verbose',
-    ], {
-      cwd: root, stdio: 'inherit',
-      env: {
-        ...process.env, TRACKFORGE_ANALYSIS_TRACK: resolve(file),
-        TRACKFORGE_ANALYSIS_OPTIONS: JSON.stringify(config),
-      },
-    })
-    if (result.error) {
-      console.error(result.error)
-      process.exitCode = 1
-    } else {
-      process.exitCode = result.status ?? 1
-    }
-  }
+  await simulateRace()
 } else {
   const files = args.filter((value, index) => !value.startsWith('--') && args[index - 1] !== '--level')
   if (!['track', 'stats', 'compare'].includes(command) ||
@@ -111,38 +151,7 @@ if (command === 'difficulty') {
     usage()
   } else {
     try {
-      const data = command === 'track' ? summarizeTrack(readJson(files[0])) :
-        command === 'stats' ? summarizeRace(readJson(files[0]), { full: flags.has('--full'), level: Number(flagValue('level') ?? 1) }) :
-          compareRaces(readJson(files[0]), readJson(files[1]))
-      if (flags.has('--json') || command === 'track') {
-        console.log(JSON.stringify(data, null, 2))
-      } else if (command === 'stats') {
-        console.log(data.track.name + ' · ' + data.setup.difficulty + ' · ' +
-          data.ruleset + ' · ' + data.observationType + ' ' +
-          data.observationEnd + 's')
-        console.log('Geometry fingerprint: ' + data.track.fingerprint)
-        console.table(data.vehicles.map((v) => ({
-          car: v.car, id: v.id, avg: v.averageSpeed, max: v.maxSpeed,
-          braking: v.brakingSeconds, grass: v.grassSeconds,
-          curbs: v.events['curb-hit'] ?? 0, recoveries: v.recoveries.length,
-          ...(data.ruleset === 'simulation' ? { collisions: v.events.collision ?? 0, barriers: v.events['barrier-collision'] ?? 0 } : {}),
-          lap: v.completedLaps,
-          finish: v.finishTime === null ? 'not finished in export' : v.finishTime.toFixed(3) + 's',
-        })))
-        for (const v of data.vehicles) {
-          console.log('DIAGNOSTICS ' + JSON.stringify({ id: v.id, car: v.car, ...v.diagnostics }))
-        }
-        console.table(data.hotspots.slice(0, 12).map((h) => ({
-          car: h.car, id: h.id, from: h.pathIndexFrom, to: h.pathIndexTo,
-          recoveries: h.counts['vehicle-recovered'] ?? 0,
-          curbs: h.counts['curb-hit'] ?? 0,
-          times: h.times.slice(0, 8).join(', '),
-        })))
-        if (data.droppedEvents) console.warn('Replay dropped events: ' + data.droppedEvents)
-      } else {
-        if (data.warnings.length) console.warn('WARNING:', data.warnings.join('; '))
-        console.table(data.comparisons)
-      }
+      printReport(command, files)
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error))
       process.exitCode = 1
