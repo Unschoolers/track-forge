@@ -22,7 +22,6 @@ import type {
   CupStore,
   LastRace,
   LastRaceStore,
-  Persistence,
   Preferences,
   PreferencesStore,
   ScoreEntry,
@@ -41,11 +40,10 @@ import {
   TrackLibraryService,
   type TrackMutationResult,
 } from '@/application/library/trackLibraryService'
-import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { TrackLibraryTransactions, type MarketplaceRaceCandidate } from '@/application/library/trackLibraryTransactions'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
-import { isTrackShortCode } from '@/domain/track/trackDiscovery'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
 import type {
   AppCommand,
@@ -90,13 +88,9 @@ export class AppController {
   private readonly cloud: CloudGameCoordinator
   private readonly cupFlow: CupFlow
   private readonly rankedFlow: RankedRaceFlow | undefined
-  private rankedCandidate: { readonly publication: RankedPublication; readonly localId: TrackId; readonly owner: string; readonly epoch: number } | undefined
+  private rankedCandidate: MarketplaceRaceCandidate | undefined
   private pendingCreatorId: string | undefined
-  private persistencePending = false
-  private persistenceSettled: Promise<void> = Promise.resolve()
-  private releasePersistence: (() => void) | undefined
-  private incomingTrackImports: Promise<void> = Promise.resolve()
-  private readonly importAvailabilityWaiters = new Set<() => void>()
+  private readonly transactions: TrackLibraryTransactions
   private destroyed = false
   private editorSessionInstance: EditorSession | undefined
   private editorExitFlowInstance: EditorExitFlow | undefined
@@ -124,6 +118,22 @@ export class AppController {
             `track-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
           )),
       now: this.now,
+    })
+    this.transactions = new TrackLibraryTransactions({
+      library: this.library,
+      trackStore: dependencies.trackStore,
+      preferencesStore: dependencies.preferencesStore,
+      geometry: dependencies.geometry,
+      cloudProgress: dependencies.cloudProgress,
+      snapshot: () => this.state,
+      update: state => this.update(state),
+      subscribe: listener => this.subscribe(listener),
+      isDestroyed: () => this.destroyed,
+      librarySnapshot: () => this.librarySnapshot(),
+      setRankedCandidate: candidate => { this.rankedCandidate = candidate },
+      selectTrackForRace: id => this.selectTrackForRace(id),
+      selectSoloRaceTrack: (track, preferences) => this.selectSoloRaceTrack(track, preferences),
+      applyTrackMutation: result => this.applyTrackMutation(result, true),
     })
     this.cloud = new CloudGameCoordinator({
       cloudProgress: dependencies.cloudProgress,
@@ -268,7 +278,7 @@ export class AppController {
       librarySnapshot: () => this.librarySnapshot(),
       creator: () => this.creator(),
       applyTrackMutation: (result) => this.applyTrackMutation(result, true),
-      persist: (result, complete) => this.completePersistence(result, complete),
+      persist: (result, complete) => this.transactions.completePersistence(result, complete),
     })
     return this.editorExitFlowInstance
   }
@@ -352,207 +362,30 @@ export class AppController {
     return this.events.subscribe((event) => listener(event.snapshot))
   }
 
-  /** Import a native file and resolve only after its library write and UI update finish. */
   importIncomingTrack(content: string): Promise<void> {
-    const operation = this.incomingTrackImports.then(async () => {
-      if (this.destroyed) return
-      return this.importTrack(content, () => this.shouldPreserveNativeImportUi())
-    })
-    this.incomingTrackImports = operation.catch((error: unknown) => {
-      console.error('Incoming track import failed unexpectedly.', error)
-    })
-    return operation
+    return this.transactions.importIncomingTrack(content)
   }
 
-  /** Marketplace imports are account-bound and resolve only after the shared import commits. */
-  async importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void> {
-    if (shortCode !== undefined && !isTrackShortCode(shortCode)) throw new Error('Marketplace returned an invalid track code.')
-    const cloud = this.dependencies.cloudProgress
-    const sameAccount = (): boolean => {
-      const account = cloud?.snapshot()
-      return Boolean(account?.userId === owner && account.trackBackupsAllowed && cloud?.accountEpoch?.() === epoch)
-    }
-    const origin = this.state.overlay
-    const race = intent === 'race'
-    const active = () => !this.destroyed && sameAccount() && isCurrent() &&
-      (!race || (this.state.mode === 'home' && origin.type === 'track-market' && this.state.overlay === origin))
-    const result = await this.importSharedTrack(content, active, undefined, shortCode, race)
-    if (!result.ok) throw new Error(result.message)
-    if (!active()) return
-    if (race) {
-      this.rankedCandidate = publication && epoch !== undefined && cloud?.snapshot()?.rankedRacingAllowed
-        ? { publication, localId: result.track.id, owner, epoch } : undefined
-      this.selectTrackForRace(result.track.id)
-    } else this.update({ ...this.state, ...this.librarySnapshot() })
+  importMarketplaceTrack(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean, shortCode?: string, intent?: 'race', publication?: RankedPublication): Promise<void> {
+    return this.transactions.importMarketplaceTrack(content, owner, epoch, isCurrent, shortCode, intent, publication)
   }
 
-  /** Only open the exact signed ghost from the current authenticated inbox. */
-  async importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
-    const cloud = this.dependencies.cloudProgress
-    const origin = this.state.overlay
-    const active = () => !this.destroyed && isCurrent() && this.state.mode === 'home' &&
-      origin.type === 'inbox' && this.state.overlay === origin &&
-      cloud?.snapshot()?.userId === owner && cloud.snapshot()?.trackChallengesAllowed === true && cloud.accountEpoch?.() === epoch
-    if (!active()) throw new Error('Inbox account or screen changed.')
-    const result = await this.importSharedTrack(content, active, undefined, undefined, true, true)
-    if (!result.ok) throw new Error(result.message)
-    if (!active()) return
-    const challenge = result.track.creatorChallenge
-    if (!challenge) throw new Error('Saved challenge ghost unavailable.')
-    const preferences: Preferences = { ...this.state.preferences, raceMode: 'ghost', raceLaps: challenge.laps }
-    if (!this.dependencies.preferencesStore.save(preferences)) throw new Error('Race preferences could not be saved.')
-    this.rankedCandidate = undefined
-    this.selectSoloRaceTrack(result.track, preferences)
+  importInboxChallenge(content: string, owner: string, epoch: number | undefined, isCurrent: () => boolean): Promise<void> {
+    return this.transactions.importInboxChallenge(content, owner, epoch, isCurrent)
   }
 
-  async persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
-    if (!isTrackShortCode(shortCode)) return
-    await this.waitForImportAvailability()
-    if (this.destroyed) throw new Error('Track code save was canceled.')
-    if (this.persistencePending || this.state.cupPublishing) return this.persistPublishedShortCode(id, shortCode)
-    const track = this.library.select(id)
-    if (!track || isSeededTrack(track) || isSharedTrack(track)) return
-    if (track.shortCode === shortCode) return
-    const finishPersistence = this.beginPersistence()
-    try {
-      if (!await this.dependencies.trackStore.save({ ...track, shortCode })) {
-        throw new Error('Published track code could not be saved on this device.')
-      }
-      if (this.state.overlay.type !== 'track-publication') {
-        const tracks = this.library.list()
-        this.update({ ...this.state, tracks, ...(this.state.currentTrack?.id === id ? { currentTrack: { ...this.state.currentTrack, shortCode } } : {}) })
-      }
-    } finally {
-      finishPersistence()
-    }
+  persistPublishedShortCode(id: TrackId, shortCode: string): Promise<void> {
+    return this.transactions.persistPublishedShortCode(id, shortCode)
   }
 
-  async reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
-    await this.waitForImportAvailability()
-    if (this.destroyed) return
-    this.update({ ...this.state, notice: this.incomingTrackErrorMessage(reason) })
-  }
-
-  private async waitForImportAvailability(): Promise<void> {
-    while (!this.destroyed) {
-      if (this.persistencePending) {
-        await this.persistenceSettled
-        continue
-      }
-      if (!this.state.cupPublishing) return
-      await this.waitForCupPublication()
-    }
-  }
-
-  private waitForCupPublication(): Promise<void> {
-    return new Promise(resolve => {
-      let unsubscribe: Unsubscribe = () => undefined
-      const finish = (): void => {
-        unsubscribe()
-        this.importAvailabilityWaiters.delete(finish)
-        resolve()
-      }
-      this.importAvailabilityWaiters.add(finish)
-      unsubscribe = this.subscribe(snapshot => {
-        if (!snapshot.cupPublishing) finish()
-      })
-      if (this.destroyed || !this.state.cupPublishing) finish()
-    })
-  }
-
-  private async importSharedTrack(content: string, isCurrent: () => boolean = () => !this.destroyed,
-    onStart?: () => void, trustedShortCode?: string, race = false, requireGhost = false): Promise<TrackMutationResult> {
-    await this.waitForImportAvailability()
-    if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
-    // Multiple waiters can wake together; only the first may claim the released gate.
-    if (this.persistencePending || this.state.cupPublishing) return this.importSharedTrack(content, isCurrent, onStart, trustedShortCode, race, requireGhost)
-    if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
-    // Acquire before parsing: parse/signature verification is asynchronous and must be covered by the same gate as writes.
-    const finishPersistence = this.beginPersistence()
-    try {
-      onStart?.()
-      const parsed = await parseSharedTrackImport(content)
-      if (!parsed.ok) return parsed
-      const track = {
-        ...parsed.track,
-        ...(parsed.signedSource ? { signedSource: parsed.signedSource } : {}),
-        ...(parsed.signedChallengeSource ? { signedChallengeSource: parsed.signedChallengeSource } : {}),
-      }
-      if (this.destroyed) return { ok: false, message: 'Track import was canceled.' }
-      if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
-      if (requireGhost && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
-      if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
-      return await this.library.importShared(track, trustedShortCode)
-    } finally {
-      finishPersistence()
-    }
-  }
-
-  private prepareMarketplaceRace(track: Track, shortCode?: string): Persistence<TrackMutationResult> {
-    if (!track.signedSource) return { ok: false, message: 'A community race requires a signed track.' }
-    const path = this.dependencies.geometry.get(track).path
-    const validation = validateTrack(track, path.totalLength, path)
-    if (!validation.ready) return { ok: false, message: validation.message }
-    const existing = this.library.findMarketplaceCopy(track, shortCode)
-    return existing ? { ok: true, track: existing } : this.library.importShared(track, shortCode)
-  }
-
-  private importTrack(content: string, keepUi: boolean | (() => boolean) = false): Promise<void> {
-    if (this.destroyed) return Promise.resolve()
-    let keepCurrentUi = typeof keepUi === 'boolean' ? keepUi : false
-    let overlay: AppSnapshot['overlay'] | undefined
-    return this.importSharedTrack(content, undefined, () => {
-      overlay = this.state.overlay
-      keepCurrentUi = typeof keepUi === 'function' ? keepUi() : keepUi
-      this.update({ ...this.state, notice: keepCurrentUi ? 'Opening track file…' : 'Saving track library…' })
-    }).then(result => {
-      if (this.destroyed) return
-      if (keepCurrentUi) {
-        this.update({
-          ...this.state,
-          ...(result.ok ? this.librarySnapshot() : {}),
-          notice: result.ok ? `Imported "${result.track.name}" to your library.` : result.message,
-        })
-      } else if (result.ok && result.track.creatorChallenge && overlay !== undefined && this.state.overlay === overlay &&
-          overlay.type === 'track-library' && overlay.purpose === 'race') {
-        this.selectTrackForRace(result.track.id)
-      } else {
-        this.applyTrackMutation(result, true)
-      }
-    }).catch((error: unknown) => {
-      console.error('Incoming track import transaction failed unexpectedly.', error)
-      if (!this.destroyed) this.update({ ...this.state, notice: 'Track import failed. Try opening the file again from Files.' })
-    })
-  }
-
-  private shouldPreserveNativeImportUi(): boolean {
-    return this.state.mode !== 'home' || this.state.overlay.type !== 'none'
-  }
-
-  private beginPersistence(): () => void {
-    this.persistencePending = true
-    this.persistenceSettled = new Promise(resolve => { this.releasePersistence = resolve })
-    return () => {
-      this.persistencePending = false
-      this.releasePersistence?.()
-      this.releasePersistence = undefined
-    }
-  }
-
-  private incomingTrackErrorMessage(reason: IncomingTrackImportError): string {
-    if (reason === 'too_many_files') {
-      return 'Too many track files were opened at once. Some were not queued; open them again from Files.'
-    }
-    if (reason === 'too_large') return 'This track file is too large to import. Choose a smaller export.'
-    if (reason === 'invalid_encoding') return 'This track file has invalid text encoding. Re-export it from Track Forge.'
-    if (reason === 'read_failed') return 'Could not read this track file. The next queued file will still be checked.'
-    return 'Could not open the track file. Try opening it again from Files.'
+  reportIncomingTrackError(reason: IncomingTrackImportError): Promise<void> {
+    return this.transactions.reportIncomingTrackError(reason)
   }
 
     dispatch(command: AppCommand): void {
     // Do not allow another edit, navigation or share response to race a commit.
-    const closeMarketDuringCommit = this.persistencePending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
-    if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
+    const closeMarketDuringCommit = this.transactions.pending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
+    if ((this.transactions.pending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.state.mode === 'editor' && this.editorExitFlow.intercept(command)) return
     if (this.dispatchRanked(command)) return
     if (this.dispatchGarage(command) || this.cloud.dispatchQuests(command) || this.dispatchCup(command) ||
@@ -747,7 +580,7 @@ case 'leave-nearby':
               const nearby = this.dependencies.nearby
               const track = nearby?.pendingSharedTrack()
               if (!track) break
-              this.completePersistence(this.library.importShared(track), saved => {
+              this.transactions.completePersistence(this.library.importShared(track), saved => {
                 const currentShare = nearby?.pendingSharedTrack() === track
                 if (!saved.ok) {
                   if (currentShare) nearby?.recordShareSaveFailure(this.dependencies.trackStore.failureReason?.() ?? 'storage_rejected')
@@ -809,7 +642,7 @@ case 'leave-nearby':
         break
 case 'open-editor':
         if (this.state.currentTrack && !isSharedTrack(this.state.currentTrack) && isSeededTrack(this.state.currentTrack)) {
-          this.completePersistence(this.library.forkSeededForEdit(this.state.currentTrack, this.creator()), copy => this.applyTrackMutation(copy, true))
+          this.transactions.completePersistence(this.library.forkSeededForEdit(this.state.currentTrack, this.creator()), copy => this.applyTrackMutation(copy, true))
           break
         }
         this.update({ ...this.state, cup: null, mode: 'editor', paused: false, overlay: { type: 'none' }, notice: null })
@@ -1076,7 +909,7 @@ case 'confirm-track-delete': {
     switch (command.type) {
       case 'set-track-tags':
         if (this.state.overlay.type === 'track-library' && this.state.overlay.purpose === 'edit') {
-          this.completePersistence(this.library.setTags(command.id, command.tags), result => {
+          this.transactions.completePersistence(this.library.setTags(command.id, command.tags), result => {
             if (!result.ok) {
               this.update({ ...this.state, notice: result.message })
               return
@@ -1089,14 +922,14 @@ case 'confirm-track-delete': {
         this.editorExitFlow.startDraft()
         break
       case 'create-track':
-        this.completePersistence(this.library.create(command.name, this.creator()), result => this.applyTrackMutation(result, true))
+        this.transactions.completePersistence(this.library.create(command.name, this.creator()), result => this.applyTrackMutation(result, true))
         break
 case 'rename-track':
         if (this.state.currentTrack) {
           const mutation = this.state.mode === 'editor'
             ? this.library.renameDraft(this.state.currentTrack, command.name)
             : this.library.rename(this.state.currentTrack.id, command.name)
-          this.completePersistence(mutation, result => {
+          this.transactions.completePersistence(mutation, result => {
             if (!result.ok) {
               this.update({ ...this.state, notice: result.message })
             } else {
@@ -1115,7 +948,7 @@ case 'rename-track':
         }
         break
 case 'import-track':
-        this.importTrack(command.content, command.preserveUi)
+        this.transactions.importTrack(command.content, command.preserveUi)
         break
 case 'select-track-for-edit':
         this.selectTrackForEdit(command.id)
@@ -1193,8 +1026,7 @@ case 'select-track-for-race':
   destroy(): void {
     this.destroyed = true
     this.rankedFlow?.cancel(false)
-    for (const wake of this.importAvailabilityWaiters) wake()
-    this.importAvailabilityWaiters.clear()
+    this.transactions.destroy()
     this.cupFlow.destroy()
     this.cloud.destroy()
     this.editorSessionInstance?.discardPendingSave()
@@ -1349,7 +1181,7 @@ case 'select-track-for-race':
     const source = this.library.select(id)
     if (!source) return
     if (!isSharedTrack(source) && isSeededTrack(source)) {
-      this.completePersistence(this.library.forkSeededForEdit(source, this.creator()), result => this.applyTrackMutation(result, true))
+      this.transactions.completePersistence(this.library.forkSeededForEdit(source, this.creator()), result => this.applyTrackMutation(result, true))
       return
     }
     const track = source
@@ -1503,7 +1335,7 @@ case 'select-track-for-race':
   private deleteTrack(id: TrackId): void {
     const deletingCurrent = this.state.currentTrack?.id === id
     const previousNotice = this.state.notice
-    this.completePersistence(this.library.delete(id), deleted => {
+    this.transactions.completePersistence(this.library.delete(id), deleted => {
       if (!deleted) {
         const conflict = this.dependencies.trackStore.failureReason?.() === 'track_conflict'
         this.update({ ...this.state, notice: conflict
@@ -1691,7 +1523,7 @@ case 'select-track-for-race':
     const account = cloud?.snapshot()
     const name = normalizeDisplayName(this.state.preferences.displayName)
     if (!cloud?.ensurePlayerName || !account || !name || this.nameRegistrationPending ||
-        this.cloud.busy || this.persistencePending || !this.cloud.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
+        this.cloud.busy || this.transactions.pending || !this.cloud.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
     const epoch = cloud.accountEpoch?.()
     const key = JSON.stringify([account.userId, epoch, name])
     if (this.nameRegistrationKey === key) return
@@ -1700,7 +1532,7 @@ case 'select-track-for-race':
     this.nameRegistrationFailed = false
     const current = () => !this.destroyed && cloud.snapshot()?.userId === account.userId &&
       cloud.accountEpoch?.() === epoch && this.state.preferences.displayName === name
-    const applicable = () => current() && this.cloud.canRunAutomaticSync() && !this.persistencePending && !this.cloud.busy
+    const applicable = () => current() && this.cloud.canRunAutomaticSync() && !this.transactions.pending && !this.cloud.busy
     void cloud.ensurePlayerName(name).then(accepted => {
       if (!applicable()) {
         this.nameRegistrationKey = undefined
@@ -1772,7 +1604,7 @@ case 'select-track-for-race':
     const id = this.state.preferences.creatorId ?? this.pendingCreatorId ??
       (this.dependencies.createCreatorId ?? (() => crypto.randomUUID()))()
     this.pendingCreatorId = id
-    this.completePersistence(this.library.recredit({ id, name }), result => {
+    this.transactions.completePersistence(this.library.recredit({ id, name }), result => {
       if (!current()) return
       if (!result.ok) {
         if (quiet) this.nameRegistrationFailed = true
@@ -1867,7 +1699,7 @@ case 'select-track-for-race':
       return
     }
     if (this.editorExitFlow.openFirstSave()) return
-    this.completePersistence(this.editorSession.save(track), saved => {
+    this.transactions.completePersistence(this.editorSession.save(track), saved => {
       this.update({
         ...this.state,
         ...(saved ? { ...this.librarySnapshot(), overlay: { type: 'none' } as const } : {}),
@@ -1875,23 +1707,6 @@ case 'select-track-for-race':
           ? 'This track changed in another window. Your draft is still open; choose Save As to keep it.'
           : 'Save unavailable.',
       })
-    })
-  }
-
-  private completePersistence<T>(result: Persistence<T>, complete: (value: T) => void): void {
-    if (!(result instanceof Promise)) {
-      complete(result)
-      return
-    }
-    const finishPersistence = this.beginPersistence()
-    this.update({ ...this.state, notice: 'Saving track library…' })
-    void result.then(value => {
-      finishPersistence()
-      if (!this.destroyed) complete(value)
-    }, (error: unknown) => {
-      finishPersistence()
-      console.error('Track library transaction failed unexpectedly.', error)
-      if (!this.destroyed) this.update({ ...this.state, notice: 'Track library operation failed. Try again.' })
     })
   }
 
