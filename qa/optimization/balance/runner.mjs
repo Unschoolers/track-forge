@@ -164,10 +164,13 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         console.log('TUNED_PLAYER_LAP_COVERAGE ' + JSON.stringify(summary.tunedPlayerLaps.coverage))
         if (!summary.playerPilot.holdoutPassed) console.warn('Player pilot validation rejected; do not fit point weights from this study')
         const stock = measured.filter(record => record.task.playerPerturbation.delta === 0)
+        const attributes = ['speed', 'acceleration', 'handling', 'braking', 'offroad']
         const builds = [
-          ...['speed', 'acceleration', 'handling', 'braking', 'offroad'].map(attribute => ({
-            name: attribute, allocation: Object.fromEntries(['speed', 'acceleration', 'handling', 'braking', 'offroad'].map((key, index, keys) => [key, key === attribute ? 10 : key === keys.find(key => key !== attribute) ? 3 : 4])),
-          })),
+          ...attributes.map(attribute => {
+            const donor = attributes.find(key => key !== attribute)
+            return { name: attribute, allocation: Object.fromEntries(attributes.map(key =>
+              [key, key === attribute ? 10 : key === donor ? 3 : 4])) }
+          }),
           { name: 'speed-loose', allocation: { speed: 10, acceleration: 3, handling: 1, braking: 1, offroad: 10 } },
         ]
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
