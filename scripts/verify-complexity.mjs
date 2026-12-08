@@ -43,6 +43,11 @@ const checker = new ESLint({
       rules: {
         complexity: ['error', { max: limit, variant: 'classic' }],
         'max-lines': ['error', fileLineLimit],
+        'max-lines-per-function': ['error', { max: 80, skipBlankLines: true, skipComments: true }],
+        'max-depth': ['error', 3],
+        'max-params': ['error', 5],
+        'max-nested-callbacks': ['error', 3],
+        'no-restricted-syntax': ['error', { selector: 'TSAnyKeyword', message: 'Use a precise type or unknown with narrowing instead of any.' }],
       },
     },
     {
