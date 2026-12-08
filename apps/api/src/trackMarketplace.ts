@@ -437,16 +437,7 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
   for (let attempt = 0; attempt < 256; attempt++) {
     const code = publishedCode ?? candidateForAttempt(trackId, attempt)
     if (!isShortCode(code)) throw new Error('Invalid generated public track code.')
-    let index = await readPublicCodeIndex(container, code)
-    if (!index) {
-      const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
-        kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
-      try { await withCosmosRetry(() => container.items.create(candidate)); index = candidate }
-      catch (error) {
-        if (!isConflictError(error)) throw error
-        index = await readPublicCodeIndex(container, code)
-      }
-    }
+    const index = await readOrCreatePublicCodeIndex(container, code, trackId, userId)
     if (ownsPublicCode(index, code, trackId, userId)) {
       await savePublicCodeClaim(container, trackId, userId, code)
       return code
@@ -454,6 +445,20 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
     if (publishedCode) throw new Error('Stored public track code is owned by another track.')
   }
   throw new HttpError(503, 'Could not reserve a public track code. Retry publishing.')
+}
+
+async function readOrCreatePublicCodeIndex(container: Container, code: string, trackId: string, userId: string): Promise<PublicCodeIndex | null> {
+  const index = await readPublicCodeIndex(container, code)
+  if (index) return index
+  const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
+    kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
+  try {
+    await withCosmosRetry(() => container.items.create(candidate))
+    return candidate
+  } catch (error) {
+    if (!isConflictError(error)) throw error
+    return readPublicCodeIndex(container, code)
+  }
 }
 
 function legacyPublicationEtag(row: PublicTrackRow): string {
