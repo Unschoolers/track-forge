@@ -11,6 +11,21 @@ const TANGENT_SPAN = 3
 const MIN_PERSISTENT_HEADINGS = 3
 const MAX_LOOKAHEAD_SAMPLES = 48
 
+function turnDirection(baselineX: number, baselineY: number, tangentX: number, tangentY: number): RaceTurnCue['direction'] | null {
+	if (Math.hypot(tangentX, tangentY) < 0.001) return null
+	const cross = baselineX * tangentY - baselineY * tangentX
+	const dot = baselineX * tangentX + baselineY * tangentY
+	const angle = Math.atan2(cross, dot)
+	// A near-reversal has no useful left/right side for a small HUD arrow.
+	if (Math.abs(angle) >= (Math.PI * 5) / 6) return null
+	if (angle >= TURN_THRESHOLD_RADIANS) return 'right'
+	return angle <= -TURN_THRESHOLD_RADIANS ? 'left' : null
+}
+
+function validPathIndex(index: number, count: number): boolean {
+	return Number.isInteger(index) && index >= 0 && index < count
+}
+
 /**
  * Finds the first sustained change in the sampled road heading ahead of the
  * player. The fixed scan budget keeps this suitable for per-frame HUD updates.
@@ -24,9 +39,7 @@ export function upcomingRaceTurnCue(
 	const count = path.points.length
 	if (
 		count < TANGENT_SPAN * 2 + MIN_PERSISTENT_HEADINGS ||
-		!Number.isInteger(playerPathIndex) ||
-		playerPathIndex < 0 ||
-		playerPathIndex >= count
+		!validPathIndex(playerPathIndex, count)
 	)
 		return null
 
@@ -79,26 +92,7 @@ export function upcomingRaceTurnCue(
 		if (!start || !end) break
 		const tangentX = end.x - start.x
 		const tangentY = end.y - start.y
-		if (Math.hypot(tangentX, tangentY) < 0.001) {
-			persistentDirection = null
-			persistentCount = 0
-			continue
-		}
-		const cross = baselineX * tangentY - baselineY * tangentX
-		const dot = baselineX * tangentX + baselineY * tangentY
-		const angle = Math.atan2(cross, dot)
-		// A near-reversal has no useful left/right side for a small HUD arrow.
-		if (Math.abs(angle) >= (Math.PI * 5) / 6) {
-			persistentDirection = null
-			persistentCount = 0
-			continue
-		}
-		const direction =
-			angle >= TURN_THRESHOLD_RADIANS
-				? 'right'
-				: angle <= -TURN_THRESHOLD_RADIANS
-					? 'left'
-					: null
+		const direction = turnDirection(baselineX, baselineY, tangentX, tangentY)
 		if (!direction) {
 			persistentDirection = null
 			persistentCount = 0
