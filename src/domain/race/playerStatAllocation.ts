@@ -8,6 +8,7 @@ export type PlayerStatAllocation = Readonly<Record<PlayerAttribute, number>>
 export const PLAYER_STAT_BUDGET = 30
 export const PLAYER_STAT_MIN = 1
 export const PLAYER_STAT_MAX = 10
+export const PLAYER_FACTORY_POINTS = 5
 
 /** Validate external values strictly: never silently normalize an overspent
  * or malformed allocation. Copy to prevent aliasing persisted/UI objects.
@@ -36,8 +37,8 @@ export function createPlayerStatAllocation(value: unknown): PlayerStatAllocation
     braking: valid('braking'),
     offroad: valid('offroad'),
   }
-  if (PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + allocation[attribute], 0) !== PLAYER_STAT_BUDGET) {
-    throw new RangeError(`Player allocation must total ${PLAYER_STAT_BUDGET} points`)
+  if (PLAYER_ATTRIBUTES.reduce((sum, attribute) => sum + allocation[attribute], 0) > PLAYER_STAT_BUDGET) {
+    throw new RangeError(`Player allocation must not exceed ${PLAYER_STAT_BUDGET} points`)
   }
   return Object.freeze(allocation)
 }
@@ -53,13 +54,16 @@ export function transferPlayerStatPoint(
   return createPlayerStatAllocation({ ...current, [from]: current[from] - 1, [to]: current[to] + 1 })
 }
 
-/** Draft identity allocations; not physical performance ratings. */
-export const DEFAULT_PLAYER_BUILDS = Object.freeze({
+/** Historical factory anchors for garage-v1/v2 race snapshots. */
+export const LEGACY_PLAYER_BUILDS = Object.freeze({
   blue: createPlayerStatAllocation({ speed: 6, acceleration: 6, handling: 6, braking: 6, offroad: 6 }),
   red: createPlayerStatAllocation({ speed: 9, acceleration: 8, handling: 4, braking: 7, offroad: 2 }),
   green: createPlayerStatAllocation({ speed: 5, acceleration: 5, handling: 9, braking: 5, offroad: 6 }),
   yellow: createPlayerStatAllocation({ speed: 4, acceleration: 5, handling: 6, braking: 6, offroad: 9 }),
 })
+const factory = createPlayerStatAllocation({ speed: PLAYER_FACTORY_POINTS, acceleration: PLAYER_FACTORY_POINTS,
+  handling: PLAYER_FACTORY_POINTS, braking: PLAYER_FACTORY_POINTS, offroad: PLAYER_FACTORY_POINTS })
+export const DEFAULT_PLAYER_BUILDS = Object.freeze({ blue: factory, red: factory, green: factory, yellow: factory })
 export type PlayerBuilds = Readonly<Record<CarId, PlayerStatAllocation>>
 
 export function createPlayerBuilds(value: unknown): PlayerBuilds {
@@ -74,4 +78,12 @@ export function createPlayerBuilds(value: unknown): PlayerBuilds {
     green: createPlayerStatAllocation(record.green),
     yellow: createPlayerStatAllocation(record.yellow),
   })
+}
+
+/** Untouched legacy cars reset to neutral; explicitly customized allocations retain their points. */
+export function migrateLegacyPlayerBuilds(value: unknown): PlayerBuilds {
+  const builds = createPlayerBuilds(value)
+  const migrate = (car: CarId) => PLAYER_ATTRIBUTES.every(key => builds[car][key] === LEGACY_PLAYER_BUILDS[car][key])
+    ? DEFAULT_PLAYER_BUILDS[car] : builds[car]
+  return Object.freeze({ blue: migrate('blue'), red: migrate('red'), green: migrate('green'), yellow: migrate('yellow') })
 }
