@@ -14,14 +14,14 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 ## TypeScript and module boundaries
 
-The **Code quality** CI workflow adds three production-source checks over `src`, `apps/api/src` and `apps/admin/src`: Dependency Cruiser rejects all detected circular dependencies (including type-only edges) and outward domain/application imports, SonarJS rejects cognitive complexity above 15, and jscpd rejects duplicated-line percentages at or above 3% (minimum 50 tokens and 5 lines per clone). Third-party vendor code, build outputs and test/spec sources are excluded from these production metrics; declarations are excluded from cognitive complexity and duplication. Keep the existing architecture regression tests. No inline suppression or duplication-ignore markers should be used to hide authored code.
+The **Code quality** CI workflow adds three production-source checks over `src` (including `src/ui/admin`), `apps/api/src`, `apps/api/validation` and `apps/admin`: Dependency Cruiser rejects all detected circular dependencies (including type-only edges) and outward domain/application imports, SonarJS rejects cognitive complexity above 15, and jscpd rejects duplicated-line percentages at or above 3% (minimum 50 tokens and 5 lines per clone). Third-party vendor code, build outputs and test/spec sources are excluded from these production metrics; declarations are excluded from cognitive complexity and duplication. Keep the existing architecture regression tests. No inline suppression or duplication-ignore markers should be used to hide authored code.
 
 Run the same checks from the repository root after `npm ci` and `npm install --prefix qa/code-quality --package-lock=false`:
 
 ```sh
-qa/code-quality/node_modules/.bin/depcruise --config qa/code-quality/dependencies.mjs --output-type err src apps/api/src apps/admin/src
+qa/code-quality/node_modules/.bin/depcruise --config qa/code-quality/dependencies.mjs --output-type err src apps/api/src apps/api/validation apps/admin
 node qa/code-quality/cognitive.mjs
-qa/code-quality/node_modules/.bin/jscpd --config qa/code-quality/duplication.json --output qa/results/code-quality/duplication src apps/api/src apps/admin/src
+qa/code-quality/node_modules/.bin/jscpd --config qa/code-quality/duplication.json --output qa/results/code-quality/duplication src apps/api/src apps/api/validation apps/admin
 node qa/code-quality/verify-duplication.mjs
 ```
 
