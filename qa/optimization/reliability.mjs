@@ -141,6 +141,15 @@ function lowerRegressions(before, after) {
   return issues
 }
 
+function betterRepairScore(score, best) {
+  const comparison = compareReliability(score, best)
+  return comparison < 0 || (comparison === 0 && score.seconds < best.seconds)
+}
+
+function rejectedHardRepair(baseline, hard, hardMetrics, regressions) {
+  return !noNewDebt(baseline, hard) || hardMetrics.dnf || hardMetrics.recoveries || hardMetrics.errors || regressions.length
+}
+
 async function repairCandidate(baseline, crossBaseline) {
   const profiles = {
     blue: { hardCornerTargetBonus: 0.12 },
@@ -158,8 +167,7 @@ async function repairCandidate(baseline, crossBaseline) {
   const hardRegressions = crossTrackRegressions(crossBaseline, cross)
   const hardMetrics = metrics(hard)
   console.log('RELIABILITY_HARD_REPAIR ' + JSON.stringify({ profiles, metrics: hardMetrics, regressions: hardRegressions }))
-  if (!noNewDebt(hardIndices.map(i => baseline[i]), hard) ||
-      hardMetrics.dnf || hardMetrics.recoveries || hardMetrics.errors || hardRegressions.length) {
+  if (rejectedHardRepair(hardIndices.map(i => baseline[i]), hard, hardMetrics, hardRegressions)) {
     return { profiles, history, combined: await simulate(matrix, profiles, 'hard-rejected'),
       regressions: [...hardRegressions, { reasons: ['Hard candidate did not reproduce prior validation'] }],
       crossTrackTrials: cross.length }
@@ -208,8 +216,7 @@ async function repairCandidate(baseline, crossBaseline) {
           const after = await simulate(guardTasks, candidate, 'repair-guard-' + difficulty + '-' + car)
           const regressions = lowerRegressions(guardOriginal, after)
           history.push({ difficulty, car, profile, score, regressions })
-          if (!regressions.length && (compareReliability(score, best.score) < 0 ||
-              (compareReliability(score, best.score) === 0 && score.seconds < best.score.seconds))) {
+          if (!regressions.length && betterRepairScore(score, best.score)) {
             best = { profile, records, score }
           }
         }
