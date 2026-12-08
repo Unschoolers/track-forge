@@ -27,6 +27,16 @@ export interface VehicleVerticalResult extends VehicleVerticalState {
 
 export const SUPPORT_HEIGHT_EPSILON = 0.01
 
+function supportedJumpTakeoff(environment: VehicleVerticalEnvironment, dt: number, surfaceHeight: number, z: number): VehicleVerticalEnvironment['jumpTakeoff'] {
+  const takeoff = environment.jumpTakeoff
+  if (!takeoff || dt <= 0 || !environment.previousOverRoad) return undefined
+  if (!Number.isFinite(takeoff.height) || !Number.isFinite(takeoff.grade) ||
+      !(takeoff.height > surfaceHeight + SUPPORT_HEIGHT_EPSILON) ||
+      !(takeoff.height >= z - SUPPORT_HEIGHT_EPSILON) ||
+      !(takeoff.grade > 0) || !(environment.longitudinalSpeed > 0)) return undefined
+  return takeoff
+}
+
 export function stepVehicleVerticalDynamics(
   state: VehicleVerticalState,
   environment: VehicleVerticalEnvironment,
@@ -104,12 +114,8 @@ export function stepVehicleVerticalDynamics(
     }
   }
 
-  const takeoff = environment.jumpTakeoff
-  if (takeoff && dt > 0 && environment.previousOverRoad &&
-      Number.isFinite(takeoff.height) && Number.isFinite(takeoff.grade) &&
-      takeoff.height > surfaceHeight + SUPPORT_HEIGHT_EPSILON &&
-      takeoff.height >= z - SUPPORT_HEIGHT_EPSILON &&
-      takeoff.grade > 0 && environment.longitudinalSpeed > 0) {
+  const takeoff = supportedJumpTakeoff(environment, dt, surfaceHeight, z)
+  if (takeoff) {
     const grade = clamp(takeoff.grade, 0, VERTICAL_DYNAMICS.maximumGrade)
     const speed = Math.max(0, finiteOr(environment.longitudinalSpeed))
     if (speed > 0) {
