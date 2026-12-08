@@ -72,7 +72,7 @@ jobs:
       - run: npm run qa:optimize:test
       - run: npm run test:fast -- --maxWorkers=4
       - run: npm run lint
-      - name: Enforce maximum cyclomatic complexity (30)
+      - name: Enforce maximum cyclomatic complexity (20)
         if: ${{ !cancelled() }}
         run: npm run verify:complexity
 
