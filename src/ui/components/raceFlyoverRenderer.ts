@@ -37,6 +37,25 @@ function drawGroundTexture(ctx: CanvasRenderingContext2D, viewport: GroundViewpo
   }
 }
 
+function buildTerrainRuns(track: Track) {
+  // Merge adjacent authored terrain cells into short rows to preserve large shapes
+  // without painting tens of thousands of individual tiles per animation frame.
+  const terrain = track.terrain.cells.map(cell => ({
+    ...cell,
+    // Legacy cells are level one; newer authored cells retain their nominal level.
+    level: cell.kind === 'hill'
+      ? (cell as typeof cell & { readonly level?: number }).level ?? 1
+      : 0,
+  })).sort((a, b) => a.kind.localeCompare(b.kind) || a.level - b.level || a.row - b.row || a.column - b.column)
+  const runs: { kind: 'hill' | 'water'; level: number; row: number; column: number; count: number }[] = []
+  for (const cell of terrain) {
+    const last = runs[runs.length - 1]
+    if (last && last.kind === cell.kind && last.level === cell.level && last.row === cell.row && last.column + last.count === cell.column) last.count++
+    else runs.push({ kind: cell.kind, level: cell.level, row: cell.row, column: cell.column, count: 1 })
+  }
+  return runs
+}
+
 /** Preview-only presentation: no race bitmap baking or cast shadows.
  * Prepared terrain, road and scenery do not depend on the selected car. */
 export function createRaceFlyoverRenderer(
@@ -120,21 +139,7 @@ export function createRaceFlyoverRenderer(
     return { ...current, angle }
   }
 
-  // Merge adjacent authored terrain cells into short rows to preserve large shapes
-  // without painting tens of thousands of individual tiles per animation frame.
-  const terrain = track.terrain.cells.map(cell => ({
-    ...cell,
-    // Legacy cells are level one; newer authored cells retain their nominal level.
-    level: cell.kind === 'hill'
-      ? (cell as typeof cell & { readonly level?: number }).level ?? 1
-      : 0,
-  })).sort((a, b) => a.kind.localeCompare(b.kind) || a.level - b.level || a.row - b.row || a.column - b.column)
-  const runs: { kind: 'hill' | 'water'; level: number; row: number; column: number; count: number }[] = []
-  for (const cell of terrain) {
-    const last = runs[runs.length - 1]
-    if (last && last.kind === cell.kind && last.level === cell.level && last.row === cell.row && last.column + last.count === cell.column) last.count++
-    else runs.push({ kind: cell.kind, level: cell.level, row: cell.row, column: cell.column, count: 1 })
-  }
+  const runs = buildTerrainRuns(track)
   const lampSpacing = Math.max(180, path.totalLength / 180)
   const lamps: Vector2[] = []
   if (night) {
@@ -176,6 +181,10 @@ export function createRaceFlyoverRenderer(
         ctx.fillRect(x, y, runWidth, cellSize)
       }
     }
+    drawWaterContours(ctx, player, radius)
+  }
+
+  function drawWaterContours(ctx: CanvasRenderingContext2D, player: Vector2, radius: number): void {
     if (waterRings.length) {
       // Use complete rings and even-odd fill to preserve land islands inside
       // water. Paint only rings intersecting the overscanned preview window.

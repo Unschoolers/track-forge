@@ -26,6 +26,22 @@ type PaceMatrix = Record<string, Record<string, {
   offRoadSeconds: number[]
 }>>
 
+function expectDifficultyOrdering(matrix: PaceMatrix, car: CarId): void {
+  for (const [index, seed] of seeds.entries()) {
+    const hard = matrix[car]?.hard?.times[index]
+    const normal = matrix[car]?.normal?.times[index]
+    const easy = matrix[car]?.easy?.times[index]
+    if (hard == null || normal == null || easy == null ||
+        ![hard, normal, easy].every(Number.isFinite)) {
+      throw new Error(`${car} seed ${seed}: all three difficulties must finish`)
+    }
+    expect(normal, `${car} normal vs hard seed ${seed}`)
+      .toBeGreaterThanOrEqual(hard * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
+    expect(easy, `${car} easy vs normal seed ${seed}`)
+      .toBeGreaterThanOrEqual(normal * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
+  }
+}
+
 function expectMatchedPace(matrix: PaceMatrix): void {
   // Gameplay evolves: allow up to 1% per-run timing variation against the
   // frozen baseline, while requiring every car to finish without recoveries.
@@ -47,19 +63,7 @@ function expectMatchedPace(matrix: PaceMatrix): void {
           .toBeLessThanOrEqual(old * 1.01)
       }
     }
-    for (const [index, seed] of seeds.entries()) {
-      const hard = matrix[car]?.hard?.times[index]
-      const normal = matrix[car]?.normal?.times[index]
-      const easy = matrix[car]?.easy?.times[index]
-      if (hard == null || normal == null || easy == null ||
-          ![hard, normal, easy].every(Number.isFinite)) {
-        throw new Error(`${car} seed ${seed}: all three difficulties must finish`)
-      }
-      expect(normal, `${car} normal vs hard seed ${seed}`)
-        .toBeGreaterThanOrEqual(hard * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
-      expect(easy, `${car} easy vs normal seed ${seed}`)
-        .toBeGreaterThanOrEqual(normal * (1 + MIN_ADJACENT_DIFFICULTY_GAP))
-    }
+    expectDifficultyOrdering(matrix, car)
   }
 }
 

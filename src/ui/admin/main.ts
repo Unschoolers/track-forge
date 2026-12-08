@@ -83,6 +83,18 @@ let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
 let busy = false
 let epoch = 0
+function renderModerationSummary(): void {
+  summary.replaceChildren()
+  if (queue) {
+    const stats = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
+    for (const stat of stats) {
+      const metric = element('div', 'admin-metric')
+      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
+      summary.append(metric)
+    }
+  }
+}
+
 function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
@@ -96,15 +108,10 @@ function render(): void {
   summary.hidden = !authenticated || tab !== 'moderation' || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
-  summary.replaceChildren()
-  if (queue) {
-    const stats = [{ label: 'Needs review', value: queue.needsReview }, { label: 'Pending cases', value: queue.total }]
-    for (const stat of stats) {
-      const metric = element('div', 'admin-metric')
-      metric.append(element('strong', '', String(stat.value)), element('span', 'admin-muted', stat.label))
-      summary.append(metric)
-    }
-  }
+  renderModerationSummary()
+  renderActiveTab()
+}
+function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
   if (tab === 'cups') {
@@ -121,6 +128,7 @@ function render(): void {
   }
   if (queue) list.append(createModerationPanel(queue, showMonitoring, { inspect: (item, index, target) => { void inspect(item, index, target) }, decide: (item, action) => { void decide(item, action) } }))
 }
+
 function resetDashboard(message: string): void {
   epoch++
   authenticated = false
@@ -170,6 +178,14 @@ async function invalidateSession(message: string): Promise<void> {
     googleSlot.hidden = true
   }
 }
+async function decodeAdminResponse(response: Response): Promise<unknown> {
+  if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
+  if (response.status === 204) return undefined
+  const result = await response.json() as { error?: string }
+  if (!response.ok) throw new Error(result.error ?? 'Request failed.')
+  return result
+}
+
 async function request(body?: Record<string, unknown>, route = 'review'): Promise<unknown> {
   if (!authenticated || authBusy || !endpoint || !sessionClient) throw new Error('Sign in first.')
   const session = epoch
@@ -182,11 +198,7 @@ async function request(body?: Record<string, unknown>, route = 'review'): Promis
       credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
     })
     if (session !== epoch) throw new Error('Account changed.')
-    if (response.status === 401 || response.status === 403) throw new AdminSessionError(response.status, 'Sign-in expired or administrator access denied.')
-    if (response.status === 204) return undefined
-    const result = await response.json() as { error?: string }
-    if (!response.ok) throw new Error(result.error ?? 'Request failed.')
-    return result
+    return await decodeAdminResponse(response)
   } catch (error) {
     if (session === epoch && error instanceof AdminSessionError && (error.status === 401 || error.status === 403)) {
       await invalidateSession(error.message)
@@ -245,39 +257,45 @@ async function loadQueue(): Promise<void> {
   } catch (error) { if (session === epoch || !authenticated) failure(error) }
   finally { if (session === epoch) { busy = false; refresh.disabled = false } }
 }
+type ModerationEvidence = { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
+
+async function renderEvidence(data: ModerationEvidence, session: number, target: HTMLElement): Promise<void> {
+  if (typeof data.content === 'string') {
+    const decoded = await parseSharedTrackImport(data.content)
+    if (session !== epoch || !target.isConnected) return
+    if (!decoded.ok) throw new Error(decoded.message)
+    const track = decoded.track
+    target.append(element('h3', '', track.name), createTrackPreview(new TrackGeometryService().get(track).path, track.points[0], track.environmentId),
+      element('p', 'admin-muted', track.creator?.name ?? 'Unknown author'))
+    const content = data.content
+    const download = button('Save track for in-game review', 'admin-download', () => {
+      const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
+      const link = element('a')
+      link.href = url
+      link.download = 'moderation-track.trackforge'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'tf-menu-action')
+    target.append(download)
+  } else {
+    target.append(element('h3', '', data.name ?? 'Cup entry'), element('p', '', ((data.timeMs ?? 0) / 1000).toFixed(3) + ' seconds'))
+    for (const ghost of data.ghosts ?? []) {
+      const points = ghost.replay?.frames ?? []
+      if (points.length) target.append(createTrackPreview({ points, closed: false }))
+    }
+  }
+}
+
 async function inspect(item: ModerationCase, index: number, target: HTMLElement): Promise<void> {
   if (busy) return
   busy = true
   const session = epoch
   target.textContent = 'Loading evidence…'
   try {
-    const data = await request({ action: 'inspect', caseId: item.id, lookup: item.lookup, evidenceIndex: index }) as { content?: string; name?: string; timeMs?: number; ghosts?: { replay?: { frames?: { x: number; y: number }[] } }[] }
+    const data = await request({ action: 'inspect', caseId: item.id, lookup: item.lookup, evidenceIndex: index }) as ModerationEvidence
     if (session !== epoch || !target.isConnected) return
     target.replaceChildren()
-    if (typeof data.content === 'string') {
-      const decoded = await parseSharedTrackImport(data.content)
-      if (session !== epoch || !target.isConnected) return
-      if (!decoded.ok) throw new Error(decoded.message)
-      const track = decoded.track
-      target.append(element('h3', '', track.name), createTrackPreview(new TrackGeometryService().get(track).path, track.points[0], track.environmentId),
-        element('p', 'admin-muted', track.creator?.name ?? 'Unknown author'))
-      const content = data.content
-      const download = button('Save track for in-game review', 'admin-download', () => {
-        const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
-        const link = element('a')
-        link.href = url
-        link.download = 'moderation-track.trackforge'
-        link.click()
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }, 'tf-menu-action')
-      target.append(download)
-    } else {
-      target.append(element('h3', '', data.name ?? 'Cup entry'), element('p', '', ((data.timeMs ?? 0) / 1000).toFixed(3) + ' seconds'))
-      for (const ghost of data.ghosts ?? []) {
-        const points = ghost.replay?.frames ?? []
-        if (points.length) target.append(createTrackPreview({ points, closed: false }))
-      }
-    }
+    await renderEvidence(data, session, target)
   } catch (error) { if (session === epoch && target.isConnected) target.textContent = error instanceof Error ? error.message : 'Evidence unavailable.' }
   finally {
     if (session === epoch) {

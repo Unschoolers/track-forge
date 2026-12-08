@@ -212,6 +212,13 @@ function metallicPaintFixture() {
       { angle: Math.PI / 2, strength: .8, night: false, dynamic })
 }
 
+function expectReflectionLayering(local: ReturnType<typeof fakeScene>['shaders'][number] | undefined, images: ReturnType<typeof fakeScene>['images']): void {
+  expect(local?.sprite.originX).toBe(images[0]?.originX)
+  expect(local?.sprite.width).toBe(images[0]?.displayWidth)
+  expect(local?.sprite.depth).toBeGreaterThan(images[0]?.depth ?? 0)
+  expect(local?.sprite.depth).toBeLessThan(images[1]?.depth ?? 0)
+}
+
 it('renders continuous world-aligned reflections for local and nearby cars', () => {
   const { scene, images, shaders } = fakeScene()
   const renderer = metallicPaintFixture()(scene)
@@ -225,10 +232,7 @@ it('renders continuous world-aligned reflections for local and nearby cars', () 
   expect(peer?.sprite.texture.key).toBe(local?.sprite.texture.key)
   expect((local?.uniforms().lightDirection as number[] | undefined ?? [])[1]).toBeCloseTo(1)
   expect((peer?.uniforms().lightDirection as number[] | undefined ?? [])[0]).toBeCloseTo(1)
-  expect(local?.sprite.originX).toBe(images[0]?.originX)
-  expect(local?.sprite.width).toBe(images[0]?.displayWidth)
-  expect(local?.sprite.depth).toBeGreaterThan(images[0]?.depth ?? 0)
-  expect(local?.sprite.depth).toBeLessThan(images[1]?.depth ?? 0)
+  expectReflectionLayering(local, images)
   renderer.beginFrame()
   renderer.drawPlayer('blue', 10, 0, .01, .8, 1.1, 5)
   renderer.endFrame()
