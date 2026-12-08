@@ -3,16 +3,13 @@ import { isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
+import { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import type { PersonalSync } from '@/application/progression/personalSync'
 import type { CloudRewardQueue } from '@/application/progression/cloudRewardQueue'
-import { decodeWeeklyRewardSubmission, type RewardIntegrity } from '@/domain/progression/rewards'
 import type { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
 import { CloudHttpError } from '@/application/progression/cloudHttp'
-import { syncRetryAt } from '@/application/progression/cloudSyncRetry'
 import type { CloudProgressPort, CloudSyncInfo, CloudSyncProgress } from '@/application/progression/cloudProgress'
-import type { QuestSnapshot } from '@/application/progression/questService'
-import { getCarPaint, PAINT_IDS, type PaintReward } from '@/domain/progression/carPaint'
-import { pendingQuestRewards, type QuestEvent, type QuestClaim, type QuestPeriod } from '@/domain/progression/quests'
+import { getCarPaint } from '@/domain/progression/carPaint'
 import { isNearbyQuestWin, questEventForRace } from '@/application/progression/questService'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { CupFlow } from '@/application/race/cupFlow'
@@ -20,7 +17,7 @@ import { courseIdentity, timeMedal, promotedTimeMedal } from '@/application/race
 import { collectTrackScores } from '@/application/race/trackScoreCollection'
 import { decideTrackSelection, raceSetupFromSelection, retainRaceSetupReturn, restoreRaceSetup, type TrackSelectionDecision } from '@/application/race/trackSelectionPolicy'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import { DEFAULT_CUP_TRACK_IDS, completedCupSubmission, recordCupResult, retryCupRace, type CircuitCup } from '@/application/race/circuitCup'
+import { DEFAULT_CUP_TRACK_IDS, recordCupResult, retryCupRace, type CircuitCup } from '@/application/race/circuitCup'
 import type {
   CupStore,
   LastRace,
@@ -84,19 +81,13 @@ export interface AppControllerDependencies {
   readonly createCreatorId?: () => string
 }
 
-/** A deliberate lifecycle pause, not a failed synchronization. */
-class AutomaticSyncPause extends Error {
-  constructor(readonly causeKind: 'background' | 'offline' | 'navigation' | 'account') {
-    super('Automatic synchronization paused: ' + causeKind)
-  }
-}
 
 export class AppController {
   private readonly events = new EventBus<AppEvent>()
-  private readonly cloudSyncEvents = new EventBus<void>()
   private readonly now: () => number
   private readonly library: TrackLibraryService
   private state: AppSnapshot
+  private readonly cloud: CloudGameCoordinator
   private readonly cupFlow: CupFlow
   private readonly rankedFlow: RankedRaceFlow | undefined
   private rankedCandidate: { readonly publication: RankedPublication; readonly localId: TrackId; readonly owner: string; readonly epoch: number } | undefined
@@ -116,23 +107,9 @@ export class AppController {
   private unsubscribeRace: (() => void) | undefined
   private lastQuestRunId: number | undefined
   private nearbyQuestWinRecorded = false
-  private cloudBusy = false
   private nameRegistrationKey: string | undefined
   private nameRegistrationPending = false
   private nameRegistrationFailed = false
-  private readonly presentedRacerCards = new Set<string>()
-  private startupFollowupPending = false
-  private followupOwner: string | undefined
-  private followupReuseFresh = true
-  private followupAttempts = 0
-  private followupRetryAt: number | null = null
-  private followupTimer: ReturnType<typeof setTimeout> | undefined
-  private automaticSync: AbortController | undefined
-  private cloudForeground = true
-  private cloudError: string | null = null
-  private personalSyncNotice: string | null = null
-  private rewardHistory: { owner: string; integrity: RewardIntegrity } | undefined
-  private syncHistory: { owner: string; lastAttempt: number; lastSuccess: number | null; lastError: string | null; lastResult: string | null; phase: string | null; errorPhase: string | null; phaseDurationsMs: Record<string, number>; lastPause: CloudSyncInfo['lastPause'] } | undefined
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
@@ -148,13 +125,25 @@ export class AppController {
           )),
       now: this.now,
     })
+    this.cloud = new CloudGameCoordinator({
+      cloudProgress: dependencies.cloudProgress,
+      cloudActivityQueue: dependencies.cloudActivityQueue,
+      cloudRewardQueue: dependencies.cloudRewardQueue,
+      personalSync: dependencies.personalSync,
+      isOnline: dependencies.isOnline,
+      now: this.now,
+      snapshot: () => this.state,
+      update: state => this.update(state),
+      isDestroyed: () => this.destroyed,
+      librarySnapshot: () => this.librarySnapshot(),
+    })
     const tracks = this.library.list()
     // New installations can race a built-in without persisting a legacy starter.
     const currentTrack = tracks[0] ?? OFFICIAL_COURSES[0]?.track ?? null
     this.state = {
       mode: 'home',
-      quests: this.gameplayQuests(),
-      featureLab: this.hasFeatureLab(),
+      quests: this.cloud.gameplayQuests(),
+      featureLab: this.cloud.hasFeatureLab(),
       raceAgainTrackName: this.resolveLastRace()?.track.name,
       cupProgress: dependencies.cupStore?.load() ?? { checkpoint: null, bestPlacement: null, lineup: DEFAULT_CUP_TRACK_IDS },
       paused: false,
@@ -191,8 +180,8 @@ export class AppController {
       tracks: () => this.library.list(),
       librarySnapshot: () => this.librarySnapshot(),
       goHome: () => this.dispatch({ type: 'go-home' }),
-      rewardOwner: () => this.cloudOwner(),
-      queueWeeklyReward: cup => this.queueWeeklyReward(cup),
+      rewardOwner: () => this.cloud.cloudOwner(),
+      queueWeeklyReward: cup => this.cloud.queueWeeklyReward(cup),
       cupStore: dependencies.cupStore,
       cloud: dependencies.cloudProgress,
       isOnline: () => dependencies.isOnline?.() ?? true,
@@ -262,7 +251,7 @@ export class AppController {
           return validateTrack(candidate, path.totalLength, path).ready
         }
         if (ready(track) && (!previous || !ready(previous))) {
-          this.recordQuestActivity({ kind: 'build', trackId: track.id })
+          this.cloud.recordQuestActivity({ kind: 'build', trackId: track.id })
         }
       } : undefined)
     return this.editorSessionInstance
@@ -299,7 +288,7 @@ export class AppController {
     const questEvent = questEventForRace(result)
     if (questEvent && (snapshot.runId === undefined || snapshot.runId !== this.lastQuestRunId)) {
       this.lastQuestRunId = snapshot.runId
-      this.recordQuestActivity(questEvent)
+      this.cloud.recordQuestActivity(questEvent)
     }
     if (result.mode === 'nearby') this.recordNearbyQuestWin()
     if (result.mode === 'nearby' || result.mode === 'boost-practice') {
@@ -566,7 +555,7 @@ export class AppController {
     if ((this.persistencePending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.state.mode === 'editor' && this.editorExitFlow.intercept(command)) return
     if (this.dispatchRanked(command)) return
-    if (this.dispatchGarage(command) || this.dispatchQuests(command) || this.dispatchCup(command) ||
+    if (this.dispatchGarage(command) || this.cloud.dispatchQuests(command) || this.dispatchCup(command) ||
         this.dispatchNearbyLobby(command) || this.dispatchNearbySharing(command) || this.dispatchNearbyTrackTransfer(command) ||
         this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
         this.dispatchEditorUi(command) || this.dispatchEditorFlow(command) ||
@@ -583,7 +572,7 @@ export class AppController {
         if ((command.returnTo === 'home' && this.state.mode === 'home' && this.state.overlay.type === 'none') ||
             (command.returnTo === 'race-setup' && this.state.overlay.type === 'race-setup')) {
           this.update({ ...this.state, overlay: { type: 'garage', returnTo: command.returnTo, ...retainRaceSetupReturn(this.state.overlay, command.returnTo) }, notice: null })
-          this.refreshCloudGameplay()
+          this.cloud.refreshCloudGameplay()
         }
         break
 case 'save-player-builds': {
@@ -609,14 +598,14 @@ case 'save-player-builds': {
         break
       }
 case 'select-car-paint':
-        if (this.state.overlay.type === 'garage' && this.economyAvailable()) {
-          this.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
+        if (this.state.overlay.type === 'garage' && this.cloud.economyAvailable()) {
+          this.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })
         }
         break
 case 'open-racer-cards':
         if (this.state.mode === 'home' && this.state.overlay.type === 'cup') {
           this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'cup', showCards: true }, notice: null })
-          this.runCloudMutation(async cloud => {
+          this.cloud.runCloudMutation(async cloud => {
             if (!cloud.snapshot()?.progress) return
             await cloud.reconcileRewards?.()
             await cloud.refresh(undefined, false)
@@ -624,11 +613,11 @@ case 'open-racer-cards':
         }
         break
 case 'racer-card-revealed':
-        this.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
+        this.cloud.runCloudMutation(async cloud => { await cloud.acknowledgeRacerCard?.(command.week) })
         return true
 case 'select-cloud-outfit':
-        if (this.state.overlay.type === 'garage' && this.economyAvailable()) {
-          this.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
+        if (this.state.overlay.type === 'garage' && this.cloud.economyAvailable()) {
+          this.cloud.runCloudMutation(async cloud => { await cloud.equipOutfit(command.car, command.outfitId, command.revealWeek) })
         }
         break
       default:
@@ -642,7 +631,7 @@ case 'select-cloud-outfit':
     const race = this.dependencies.raceSession.snapshot()
     if (!garageRematchAvailable(race) || !race.setup) return
     this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'results', car: race.setup.car }, notice: null })
-    this.refreshCloudGameplay()
+    this.cloud.refreshCloudGameplay()
   }
 
   private startGarageRematch(preferences: Preferences): void {
@@ -654,39 +643,6 @@ case 'select-cloud-outfit':
     this.dependencies.raceSession.start(race.track, retuneRaceSetup(race.setup, preferences))
     this.rememberRace()
     this.update({ ...this.state, preferences, paused: false, newTimeMedal: null, overlay: { type: 'none' }, notice: null })
-  }
-
-  private dispatchQuests(command: AppCommand): boolean {
-    switch (command.type) {
-      case 'select-quest-period':
-        if (this.state.overlay.type === 'quests') {
-          this.update({ ...this.state, overlay: { type: 'quests', period: command.period }, notice: null })
-        }
-        break
-case 'refresh-cloud-gameplay':
-        if (this.state.mode === 'home') this.refreshCloudGameplay()
-        break
-case 'claim-cloud-quests':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests(command.claims, command.period)
-        break
-case 'claim-quest':
-        if (this.state.overlay.type === 'quests' && this.economyAvailable()) this.claimCloudQuests([command.claim], command.claim.period)
-        break
-case 'open-account-welcome':
-        if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-          this.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
-        }
-        break
-case 'open-quests':
-        if (this.state.mode === 'home' && this.economyAvailable()) {
-          this.update({ ...this.state, overlay: { type: 'quests' }, notice: null })
-          this.refreshCloudGameplay()
-        }
-        break
-      default:
-        return false
-    }
-    return true
   }
 
 
@@ -837,8 +793,6 @@ case 'leave-nearby':
     return true
   }
 
-
-
     private dispatchRaceStart(command: AppCommand): boolean {
     switch (command.type) {
       case 'go-home':
@@ -873,7 +827,7 @@ case 'start-race':
         this.startRace()
         break
 case 'start-feature-lab-race':
-        if (this.state.overlay.type === 'race-setup' && this.hasFeatureLab() && !this.state.cup && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
+        if (this.state.overlay.type === 'race-setup' && this.cloud.hasFeatureLab() && !this.state.cup && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
         break
 case 'set-race-lighting':
         if (this.state.overlay.type === 'race-setup') this.update({ ...this.state, raceLighting: command.lighting })
@@ -969,8 +923,6 @@ case 'race-again': {
     }
     return true
   }
-
-
 
     private dispatchEditorUi(command: AppCommand): boolean {
     switch (command.type) {
@@ -1189,7 +1141,7 @@ case 'select-track-for-race':
           }
           this.update({ ...this.state, overlay: { type: 'garage', returnTo: 'home',
             ...(action.kind === 'view-racer-cards' ? { showCards: true as const, car: action.car } : {}) }, notice: null })
-          this.refreshCloudGameplay()
+          this.cloud.refreshCloudGameplay()
         }
         break
       case 'open-inbox':
@@ -1244,11 +1196,9 @@ case 'select-track-for-race':
     for (const wake of this.importAvailabilityWaiters) wake()
     this.importAvailabilityWaiters.clear()
     this.cupFlow.destroy()
-    this.automaticSync?.abort(new Error('Synchronization stopped.'))
-    this.clearFollowup()
+    this.cloud.destroy()
     this.editorSessionInstance?.discardPendingSave()
     this.events.clear()
-    this.cloudSyncEvents.clear()
     this.unsubscribeRace?.()
     this.unsubscribeRace = undefined
     this.unsubscribeNearby?.()
@@ -1272,10 +1222,6 @@ case 'select-track-for-race':
     if (!track || courseIdentity(track) !== race.course || !validateTrack(track, this.dependencies.geometry.get(track).path.totalLength).ready) return null
     if (race.setup.mode === 'ghost' && this.dependencies.raceSession.ghostTime?.(track, race.setup) == null) return null
     return { race, track }
-  }
-
-  private hasFeatureLab(): boolean {
-    return this.economyAvailable() && this.dependencies.cloudProgress?.snapshot()?.featureLab === true
   }
 
   private dispatchRanked(command: AppCommand): boolean {
@@ -1720,7 +1666,7 @@ case 'select-track-for-race':
       return true
     }
     if (overlay.type !== 'options') return false
-    this.cloudError = null
+    this.cloud.clearError()
     const next = overlay.returnTo === 'race-setup' ? restoreRaceSetup(overlay) : overlay.returnTo === 'race' ? { type: 'pause' as const } : overlay.returnTo === 'editor' ? { type: 'editor-menu' as const } : { type: 'none' as const }
     this.update({ ...this.state, ...(this.state.mode === 'home' && this.dependencies.personalSync ? this.librarySnapshot() : {}), overlay: next, notice: null })
     return true
@@ -1745,7 +1691,7 @@ case 'select-track-for-race':
     const account = cloud?.snapshot()
     const name = normalizeDisplayName(this.state.preferences.displayName)
     if (!cloud?.ensurePlayerName || !account || !name || this.nameRegistrationPending ||
-        this.cloudBusy || this.persistencePending || !this.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
+        this.cloud.busy || this.persistencePending || !this.cloud.canRunAutomaticSync() || cloud.requiresReconnect?.()) return
     const epoch = cloud.accountEpoch?.()
     const key = JSON.stringify([account.userId, epoch, name])
     if (this.nameRegistrationKey === key) return
@@ -1754,7 +1700,7 @@ case 'select-track-for-race':
     this.nameRegistrationFailed = false
     const current = () => !this.destroyed && cloud.snapshot()?.userId === account.userId &&
       cloud.accountEpoch?.() === epoch && this.state.preferences.displayName === name
-    const applicable = () => current() && this.canRunAutomaticSync() && !this.persistencePending && !this.cloudBusy
+    const applicable = () => current() && this.cloud.canRunAutomaticSync() && !this.persistencePending && !this.cloud.busy
     void cloud.ensurePlayerName(name).then(accepted => {
       if (!applicable()) {
         this.nameRegistrationKey = undefined
@@ -1794,7 +1740,7 @@ case 'select-track-for-race':
       return
     }
     const cloud = this.dependencies.cloudProgress
-    if (cloud?.reservePlayerName && this.cloudOwner()) {
+    if (cloud?.reservePlayerName && this.cloud.cloudOwner()) {
       const overlay = this.state.overlay
       if (overlay.type !== 'player-name' || overlay.saving) return
       if (!cloud.snapshot()?.userId || cloud.requiresReconnect?.() || !(this.dependencies.isOnline?.() ?? true)) {
@@ -1868,584 +1814,48 @@ case 'select-track-for-race':
     this.update({ ...this.state, preferences })
   }
 
-  private economyAvailable(): boolean {
-    const cloud = this.dependencies.cloudProgress
-    return (this.dependencies.isOnline?.() ?? true) && Boolean(cloud?.snapshot()?.progress) && !cloud?.requiresReconnect?.()
-  }
-
-  /** Offline gameplay remains available; only the reward economy is disabled. */
   connectivityChanged(syncAllowed = true): void {
     if (this.destroyed) return
     if (syncAllowed && (this.dependencies.isOnline?.() ?? true)) this.retryPlayerNameRegistration()
     this.update({ ...this.state,
-      ...(!this.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
-    if (!(this.dependencies.isOnline?.() ?? true)) this.pauseAutomaticSync()
-    else if (syncAllowed) this.queueAutomaticSync(false)
-  }
-
-  private recordQuestActivity(event: QuestEvent): void {
-    if (!this.economyAvailable()) return
-    const cloud = this.dependencies.cloudProgress
-    const owner = cloud?.snapshot()?.userId
-    if (owner && this.dependencies.cloudActivityQueue && cloud?.recordActivity) {
-      try { this.dependencies.cloudActivityQueue.enqueue(owner, this.now(), event) }
-      catch (error) { this.cloudError = error instanceof Error ? error.message : 'Could not save cloud activity.' }
-    }
-  }
-
-  private usesCloudProgress(): boolean {
-    const cloud = this.dependencies.cloudProgress
-    return (this.dependencies.isOnline?.() ?? true) && Boolean(cloud?.snapshot()?.progress || cloud?.canRestore?.())
-  }
-
-  private gameplayQuests(): QuestSnapshot | undefined {
-    if (!this.economyAvailable()) return undefined
-    const progress = this.dependencies.cloudProgress?.snapshot()?.progress
-    if (!progress) return undefined
-    return { source: 'cloud', ledger: progress.ledger, readOnly: this.cloudBusy || Boolean(this.cloudError),
-      ownedOutfits: progress.ownedOutfits, equippedOutfits: progress.equippedOutfits,
-      ...(progress.vintageSkin === undefined ? {} : { vintageSkin: progress.vintageSkin }),
-      ...(progress.racerCards ? { racerCards: progress.racerCards } : {}),
-      ...(progress.avatarRewards ? { avatarRewards: progress.avatarRewards } : {}),
-      error: this.cloudError ?? (this.cloudBusy ? 'Synchronizing cloud inventory…' : null) }
+      ...(!this.cloud.economyAvailable() && this.state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}) })
+    if (!(this.dependencies.isOnline?.() ?? true)) this.cloud.pauseAutomaticSync()
+    else if (syncAllowed) this.cloud.queueAutomaticSync(false)
   }
 
   subscribeCloudSync(listener: () => void): Unsubscribe {
-    return this.cloudSyncEvents.subscribe(listener)
-  }
-
-  private setCloudBusy(busy: boolean): void {
-    this.cloudBusy = busy
-    this.cloudSyncEvents.publish()
-  }
-
-  private queueWeeklyReward(cup: CircuitCup): void {
-    if (!cup.rewardOwner || cup.completedAt === undefined || !this.dependencies.cloudRewardQueue) return
-    const submission = decodeWeeklyRewardSubmission({ run: completedCupSubmission(cup), completedAt: cup.completedAt })
-    if (submission) this.dependencies.cloudRewardQueue.enqueue(cup.rewardOwner, submission)
+    return this.cloud.subscribeCloudSync(listener)
   }
 
   cloudSyncInfo(): CloudSyncInfo {
-    const cloud = this.dependencies.cloudProgress
-    const owner = cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
-    const history = owner && this.syncHistory?.owner === owner ? this.syncHistory : undefined
-    const queues = this.pendingCloudQueueCounts(owner)
-    return this.createCloudSyncInfo(owner, history, queues)
+    return this.cloud.cloudSyncInfo()
   }
 
-  private createCloudSyncInfo(
-    owner: string | undefined,
-    history: NonNullable<AppController['syncHistory']> | undefined,
-    queues: ReturnType<AppController['pendingCloudQueueCounts']>,
-  ): CloudSyncInfo {
-    return {
-      enabled: this.dependencies.personalSync?.enabled() ?? false,
-      busy: this.cloudBusy,
-      lastAttempt: history?.lastAttempt ?? null,
-      lastSuccess: history?.lastSuccess ?? null,
-      lastError: queues.queueError ?? history?.lastError ?? (owner ? this.cloudError : null),
-      lastResult: history?.lastResult ?? null,
-      pendingActivities: queues.pendingActivities,
-      pendingRewards: queues.pendingRewards,
-      rewardIntegrity: this.rewardHistory?.owner === owner ? this.rewardHistory?.integrity ?? null : null,
-      startupFollowupPending: this.startupFollowupPending && this.followupOwner === owner,
-      nextRetryAt: this.followupOwner === owner ? this.followupRetryAt : null,
-      phase: history?.phase ?? null,
-      errorPhase: history?.errorPhase ?? null,
-      phaseDurationsMs: history?.phaseDurationsMs ?? {},
-      lastPause: history?.lastPause ?? null,
-    }
+  syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
+    return this.cloud.syncStartupCloud(signal, report)
   }
 
-  private pendingCloudQueueCounts(owner: string | undefined): {
-    readonly pendingActivities: number | null
-    readonly pendingRewards: number | null
-    readonly queueError: string | null
-  } {
-    if (!owner) return { pendingActivities: null, pendingRewards: null, queueError: null }
-    try {
-      return {
-        pendingActivities: this.dependencies.cloudActivityQueue?.pendingCount(owner) ?? null,
-        pendingRewards: this.dependencies.cloudRewardQueue?.pendingCount(owner) ?? null,
-        queueError: null,
-      }
-    } catch (error) {
-      return {
-        pendingActivities: null,
-        pendingRewards: null,
-        queueError: error instanceof Error ? error.message : 'Pending activity storage unavailable.',
-      }
-    }
-  }
-
-  private async synchronizeAccount(cloud: CloudProgressPort, explicit: boolean, signal?: AbortSignal, report?: CloudSyncProgress, accountOnly = false, reuseFresh = false): Promise<string> {
-    const owner = cloud.snapshot()?.userId ?? cloud.rememberedUserId?.() ?? undefined
-    const history = this.createSyncHistory(owner)
-    if (history) this.syncHistory = history
-    let phaseStarted = this.now()
-    const phase = (name: string | null) => {
-      if (!history || history.phase === name) return
-      const now = this.now()
-      if (history.phase) history.phaseDurationsMs[history.phase] = (history.phaseDurationsMs[history.phase] ?? 0) + Math.max(0, now - phaseStarted)
-      history.phase = name
-      phaseStarted = now
-    }
-    try {
-      const context = await this.connectCloudAccount(cloud, owner, explicit, accountOnly, reuseFresh, signal, report, history, phase)
-      if (accountOnly) {
-        report?.(1, 'Account connected')
-        return 'Cloud account initialized.'
-      }
-      const expired = await this.syncQuestActivities(cloud, signal, report, context.checkAccount, history, phase)
-      const recoveredRewards = await this.syncEarnedRewards(cloud, explicit, signal, context.account, context.checkAccount, history, phase, report)
-      const { result: libraryResult, fullSync } = await this.syncPersonalLibrary(explicit, signal, owner, context.account, context.checkAccount, history, phase, report)
-      let result = libraryResult
-      if (recoveredRewards) result += ' · ' + recoveredRewards + ' earned reward(s) recovered.'
-      if (expired) this.personalSyncNotice = 'Some pending activities expired at the daily reset.'
-      if (history && fullSync) {
-        history.lastResult = result
-        if (!history.lastError && context.account.progress) history.lastSuccess = this.now()
-      }
-      report?.(1, history?.lastError ? 'Cloud sync needs attention' : context.account.progress ? (fullSync ? 'Cloud synchronization complete' : 'Cloud inventory synchronized') : 'Account connected')
-      return result
-    } catch (error) {
-      this.recordSyncFailure(error, signal, history)
-      throw error
-    } finally {
-      phase(null)
-    }
-  }
-
-  private createSyncHistory(owner: string | undefined): NonNullable<AppController['syncHistory']> | undefined {
-    if (!owner) return undefined
-    const previous = this.syncHistory?.owner === owner ? this.syncHistory : undefined
-    return {
-      owner,
-      lastAttempt: this.now(),
-      lastSuccess: previous?.lastSuccess ?? null,
-      lastError: previous?.lastError ?? null,
-      lastResult: previous?.lastResult ?? null,
-      phase: null,
-      errorPhase: previous?.errorPhase ?? null,
-      phaseDurationsMs: {},
-      lastPause: previous?.lastPause ?? null,
-    }
-  }
-
-  private async connectCloudAccount(
-    cloud: CloudProgressPort,
-    owner: string | undefined,
-    explicit: boolean,
-    accountOnly: boolean,
-    reuseFresh: boolean,
-    signal: AbortSignal | undefined,
-    report: CloudSyncProgress | undefined,
-    history: NonNullable<AppController['syncHistory']> | undefined,
-    phase: (name: string | null) => void,
-  ): Promise<{ account: Awaited<ReturnType<CloudProgressPort['refresh']>>; checkAccount: () => void }> {
-    signal?.throwIfAborted()
-    phase('account')
-    report?.(0, 'Connecting Google account')
-    const cached = reuseFresh && cloud.needsRefresh?.() === false ? cloud.snapshot() : undefined
-    const allowCredentialRequest = explicit || accountOnly || (this.state.mode === 'home' && this.state.overlay.type === 'none')
-    const account = cached ?? await cloud.refresh(signal, allowCredentialRequest)
-    signal?.throwIfAborted()
-    if (owner && account.userId !== owner) throw new Error('Account changed.')
-    const epoch = cloud.accountEpoch?.()
-    const checkAccount = () => {
-      signal?.throwIfAborted()
-      if (cloud.snapshot()?.userId !== account.userId || cloud.accountEpoch?.() !== epoch) throw new Error('Account changed.')
-    }
-    checkAccount()
-    if (history?.errorPhase === 'account') {
-      history.lastError = null
-      history.errorPhase = null
-    }
-    return { account, checkAccount }
-  }
-
-  private async syncQuestActivities(
-    cloud: CloudProgressPort,
-    signal: AbortSignal | undefined,
-    report: CloudSyncProgress | undefined,
-    checkAccount: () => void,
-    history: NonNullable<AppController['syncHistory']> | undefined,
-    phase: (name: string | null) => void,
-  ): Promise<number | undefined> {
-    phase('quests')
-    report?.(.2, 'Synchronizing quests')
-    const expired = await this.dependencies.cloudActivityQueue?.flush(cloud, this.now(), signal, (done, total) => {
-      report?.(.2 + .15 * (total ? done / total : 1), 'Synchronizing quests · ' + done + '/' + total)
-    })
-    checkAccount()
-    if (history?.errorPhase === 'quests') {
-      history.lastError = null
-      history.errorPhase = null
-    }
-    return expired
-  }
-
-  private async syncEarnedRewards(
-    cloud: CloudProgressPort,
-    explicit: boolean,
-    signal: AbortSignal | undefined,
-    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
-    checkAccount: () => void,
-    history: NonNullable<AppController['syncHistory']> | undefined,
-    phase: (name: string | null) => void,
-    report: CloudSyncProgress | undefined,
-  ): Promise<number> {
-    if (!account.progress || !cloud.reconcileRewards || (!explicit && !this.canRunAutomaticSync())) return 0
-    phase('rewards')
-    report?.(.35, 'Recovering earned rewards')
-    for (const checkpoint of [this.state.cupProgress?.checkpoint, this.state.cupProgress?.lastCompleted, ...(this.state.cupProgress?.pendingPublications ?? [])]) {
-      if (checkpoint?.rewardOwner === account.userId) this.queueWeeklyReward(checkpoint)
-    }
-    await this.dependencies.cloudRewardQueue?.flush(cloud, signal)
-    checkAccount()
-    const integrity = await cloud.reconcileRewards(signal)
-    checkAccount()
-    this.rewardHistory = { owner: account.userId, integrity }
-    const recoveredRewards = integrity.recovered
-    if (recoveredRewards || (integrity.inventoryRevision ?? 0) > account.progress.revision) {
-      await cloud.refresh(signal, false)
-      checkAccount()
-    }
-    if (integrity.pendingMore || integrity.pending > 0) throw new Error('Earned rewards are still pending; synchronization will retry.', { cause: new CloudHttpError('server') })
-    if (history?.errorPhase === 'rewards') {
-      history.lastError = null
-      history.errorPhase = null
-    }
-    return recoveredRewards
-  }
-
-  private async syncPersonalLibrary(
-    explicit: boolean,
-    signal: AbortSignal | undefined,
-    owner: string | undefined,
-    account: Awaited<ReturnType<CloudProgressPort['refresh']>>,
-    checkAccount: () => void,
-    history: NonNullable<AppController['syncHistory']> | undefined,
-    phase: (name: string | null) => void,
-    report: CloudSyncProgress | undefined,
-  ): Promise<{ result: string; fullSync: boolean }> {
-    const sync = this.dependencies.personalSync
-    let result = 'Cloud inventory and activities synchronized.'
-    const fullSync = !account.trackBackupsAllowed || Boolean(sync && (explicit || (sync.enabled() && this.state.mode === 'home' && this.state.overlay.type === 'none')))
-    if (account.trackBackupsAllowed && sync && fullSync) {
-      try {
-        phase('library')
-        result = await sync.sync(explicit, false, signal, (fraction, label) => {
-          phase(label.includes('tracks') ? 'tracks' : label.includes('records') ? 'records' : label.includes('ghosts') ? 'ghosts' : 'library')
-          report?.(.35 + .65 * fraction, label)
-        })
-        checkAccount()
-        if (history) {
-          history.lastError = result.includes('conflict(s)') ? result : null
-          history.errorPhase = history.lastError ? 'library' : null
-        }
-        if (result.includes('conflict(s)')) this.personalSyncNotice = result
-      } catch (error) {
-        if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) throw error
-        if (history) {
-          history.lastError = error instanceof Error ? error.message : 'Device synchronization failed.'
-          history.errorPhase = history.phase ?? 'library'
-        }
-        if (explicit || signal?.aborted) throw error
-        if (signal && this.automaticSync?.signal === signal) this.deferAutomaticRetry(error, true, owner)
-        this.personalSyncNotice = history?.lastError ?? 'Device synchronization failed.'
-        return { result: this.personalSyncNotice, fullSync }
-      }
-    } else if (fullSync && history) {
-      history.lastError = null
-      history.errorPhase = null
-    }
-    return { result, fullSync }
-  }
-
-  private recordSyncFailure(error: unknown, signal: AbortSignal | undefined, history: NonNullable<AppController['syncHistory']> | undefined): void {
-    if (!history) return
-    if (signal?.aborted && signal.reason instanceof AutomaticSyncPause) {
-      history.lastPause = { at: this.now(), phase: history.phase, reason: signal.reason.causeKind }
-      return
-    }
-    history.lastError = error instanceof Error ? error.message : 'Cloud synchronization failed.'
-    history.errorPhase = history.phase
-  }
-
-  async syncStartupCloud(signal: AbortSignal, report: CloudSyncProgress): Promise<void> {
-    const cloud = this.dependencies.cloudProgress
-    if (!cloud?.canRestore?.() || this.state.mode !== 'home' || this.state.overlay.type !== 'none' || this.cloudBusy) return
-    this.setCloudBusy(true)
-    try {
-      await this.synchronizeAccount(cloud, false, signal, report, true)
-      this.cloudError = null
-    } catch (error) {
-      this.personalSyncNotice = error instanceof Error ? error.message : 'Startup cloud synchronization failed.'
-      const owner = this.cloudOwner()
-      const at = syncRetryAt(error, Date.now(), 0, false)
-      // The entry follow-up normally retries immediately. Only a longer
-      // server-imposed delay needs to survive the transition from the title.
-      if (owner && at !== null && at > Date.now() + 1000) {
-        this.followupOwner = owner
-        this.followupRetryAt = at
-      }
-      throw error
-    } finally {
-      this.setCloudBusy(false)
-      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type === 'none') {
-        this.update({ ...this.state, ...this.librarySnapshot() })
-      }
-      this.drainStartupFollowup()
-    }
-  }
-
-  /** Background/foreground changes never prompt or run library work off the home screen. */
   setCloudForeground(active: boolean): void {
-    this.cloudForeground = active
-    if (!active) this.pauseAutomaticSync()
-    else this.drainStartupFollowup()
+    this.cloud.setCloudForeground(active)
   }
 
-  private cloudOwner(): string | undefined {
-    const cloud = this.dependencies.cloudProgress
-    return cloud?.snapshot()?.userId ?? cloud?.rememberedUserId?.() ?? undefined
+  syncPersonalData(recoverMissing = false): Promise<string> {
+    return this.cloud.syncPersonalData(recoverMissing)
   }
 
-  private clearFollowup(): void {
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    this.startupFollowupPending = false
-    this.followupOwner = undefined
-    this.followupAttempts = 0
-    this.followupRetryAt = null
-    this.followupReuseFresh = true
-  }
-
-  private canRunAutomaticSync(): boolean {
-    return !this.destroyed && this.cloudForeground && (this.dependencies.isOnline?.() ?? true) &&
-      this.state.mode === 'home' && this.state.overlay.type === 'none'
-  }
-
-  private pauseAutomaticSync(): void {
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    const active = this.automaticSync
-    if (!active || active.signal.aborted) return
-    // Retain the request, not a captured payload or another account's credential.
-    if (!this.destroyed && this.followupOwner === this.cloudOwner()) this.startupFollowupPending = true
-    const reason = this.followupOwner !== this.cloudOwner() ? 'account' : !this.cloudForeground ? 'background'
-      : !(this.dependencies.isOnline?.() ?? true) ? 'offline' : 'navigation'
-    active.abort(new AutomaticSyncPause(reason))
-    this.cloudSyncEvents.publish()
-  }
-
-  private deferAutomaticRetry(error: unknown, library: boolean, owner: string | undefined): void {
-    if (this.destroyed || !owner || this.followupOwner !== owner || owner !== this.cloudOwner()) return
-    const at = syncRetryAt(error, Date.now(), this.followupAttempts, library)
-    if (at === null) return
-    this.followupAttempts++
-    this.followupRetryAt = at
-    this.followupReuseFresh = library
-    this.startupFollowupPending = true
-    this.cloudSyncEvents.publish()
-  }
-
-  /** Called after entry and on foreground/online changes; requests coalesce by owner. */
   requestStartupFollowup(): void {
     this.retryPlayerNameRegistration()
-    this.queueAutomaticSync(true)
+    this.cloud.queueAutomaticSync(true)
     this.registerLocalPlayerName()
-  }
-
-  private queueAutomaticSync(reuseFresh: boolean): void {
-    const cloud = this.dependencies.cloudProgress
-    const owner = this.cloudOwner()
-    if (this.destroyed || !owner || !cloud || (!cloud.snapshot() && !cloud.canRestore?.())) return
-    if (this.followupOwner !== owner) this.clearFollowup()
-    if (!this.startupFollowupPending && !this.automaticSync) {
-      this.followupAttempts = 0
-      if ((this.followupRetryAt ?? 0) <= Date.now()) this.followupRetryAt = null
-      this.followupReuseFresh = reuseFresh
-    } else this.followupReuseFresh &&= reuseFresh
-    this.followupOwner = owner
-    this.startupFollowupPending = true
-    this.cloudSyncEvents.publish()
-    this.drainStartupFollowup()
-  }
-
-  private drainStartupFollowup(): void {
-    if (!this.startupFollowupPending || this.destroyed) return
-    if (this.followupOwner !== this.cloudOwner()) {
-      this.clearFollowup()
-      this.cloudSyncEvents.publish()
-      return
-    }
-    if (this.cloudBusy || !this.canRunAutomaticSync()) return
-    const remaining = (this.followupRetryAt ?? 0) - Date.now()
-    if (remaining > 0) {
-      if (this.followupTimer === undefined) this.followupTimer = setTimeout(() => {
-        this.followupTimer = undefined
-        this.drainStartupFollowup()
-      }, Math.min(remaining, 2_147_483_647))
-      return
-    }
-    clearTimeout(this.followupTimer)
-    this.followupTimer = undefined
-    this.startupFollowupPending = false
-    this.followupRetryAt = null
-    const reuseFresh = this.followupReuseFresh
-    const owner = this.followupOwner
-    const active = new AbortController()
-    this.automaticSync = active
-    this.runCloudMutation(async cloud => {
-      try {
-        await this.synchronizeAccount(cloud, false, active.signal, undefined, false, reuseFresh)
-        if (this.followupOwner === owner && !this.startupFollowupPending) this.clearFollowup()
-      } catch (error) {
-        if (active.signal.aborted) return
-        this.deferAutomaticRetry(error, false, owner)
-        throw error
-      } finally {
-        if (this.automaticSync === active) this.automaticSync = undefined
-      }
-    }, true)
-  }
-
-  async syncPersonalData(recoverMissing = false): Promise<string> {
-    const cloud = this.dependencies.cloudProgress
-    if (!cloud || this.state.mode !== 'home') throw new Error('Return home before synchronizing device data.')
-    if (this.cloudBusy) throw new Error('Synchronization already in progress.')
-    if (this.followupOwner === this.cloudOwner() && (this.followupRetryAt ?? 0) > Date.now()) {
-      throw new Error('Cloud synchronization is waiting to retry. Try again shortly.')
-    }
-    this.setCloudBusy(true)
-    try {
-      if (recoverMissing) {
-        if (!this.dependencies.personalSync) throw new Error('Cloud recovery unavailable.')
-        return await this.dependencies.personalSync.sync(true, true)
-      }
-      const result = await this.synchronizeAccount(cloud, true)
-      this.cloudError = null
-      return result
-    } finally { this.setCloudBusy(false); this.drainStartupFollowup() }
-  }
-
-  private refreshCloudGameplay(reuseFresh = false): void {
-    if (!(this.dependencies.isOnline?.() ?? true) || !this.cloudForeground ||
-        (!this.dependencies.cloudProgress?.snapshot() && !this.dependencies.cloudProgress?.canRestore?.())) return
-    if (this.state.mode === 'home' && this.state.overlay.type === 'none') {
-      this.queueAutomaticSync(reuseFresh)
-      return
-    }
-    // Navigation may refresh inventory, but never bypass a server retry hint.
-    if (this.followupOwner === this.cloudOwner() && (this.followupRetryAt ?? 0) > Date.now()) return
-    this.runCloudMutation(async cloud => {
-      await this.synchronizeAccount(cloud, false, undefined, undefined, false, reuseFresh)
-    }, true)
-  }
-
-  private claimCloudQuests(claims: readonly QuestClaim[], period?: QuestPeriod): void {
-    this.runCloudMutation(cloud => this.processCloudQuestClaims(cloud, claims, period))
-  }
-
-  private async processCloudQuestClaims(cloud: CloudProgressPort, claims: readonly QuestClaim[], period?: QuestPeriod): Promise<void> {
-    const userId = cloud.snapshot()?.userId
-    const epoch = cloud.accountEpoch?.()
-    const rewards = new Map<PaintReward['color'], number>()
-    const sameAccount = () => Boolean(userId) && cloud.snapshot()?.userId === userId && cloud.accountEpoch?.() === epoch
-    try {
-      for (const claim of claims) {
-        if (!this.canContinueQuestClaims(sameAccount)) break
-        const shouldContinue = await this.claimOneQuestReward(cloud, claim, userId, sameAccount, rewards)
-        if (!shouldContinue) break
-      }
-    } finally {
-      this.publishQuestClaimReceipt(sameAccount, rewards, period)
-    }
-  }
-
-  private canContinueQuestClaims(sameAccount: () => boolean): boolean {
-    return !this.destroyed && this.economyAvailable() && this.state.overlay.type === 'quests' && sameAccount()
-  }
-
-  private async claimOneQuestReward(
-    cloud: CloudProgressPort,
-    claim: QuestClaim,
-    userId: string | undefined,
-    sameAccount: () => boolean,
-    rewards: Map<PaintReward['color'], number>,
-  ): Promise<boolean> {
-    const before = cloud.snapshot()?.progress
-    if (!before || before.ledger[claim.period].id !== claim.periodId || before.ledger[claim.period].claimed.includes(claim.reward)) return false
-    const result = await cloud.claim(claim)
-    if (!sameAccount() || result.userId !== userId) return false
-    const transaction = result.transaction
-    if (!transaction) {
-      if (result.progress?.ledger[claim.period].id === claim.periodId && result.progress.ledger[claim.period].claimed.includes(claim.reward)) {
-        throw new Error('Claim committed without a ledger receipt. Check your paint history.')
-      }
-      return false
-    }
-    if (transaction.type !== 'quest-reward' || transaction.sourceId !== 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward) {
-      throw new Error('Claim returned an unexpected ledger receipt.')
-    }
-    for (const color of PAINT_IDS) {
-      const count = transaction.delta[color] ?? 0
-      if (count > 0) rewards.set(color, (rewards.get(color) ?? 0) + count)
-    }
-    return true
-  }
-
-  private publishQuestClaimReceipt(
-    sameAccount: () => boolean,
-    rewards: Map<PaintReward['color'], number>,
-    period: QuestPeriod | undefined,
-  ): void {
-    if (this.destroyed || this.state.overlay.type !== 'quests' || !sameAccount()) return
-    const receipt = PAINT_IDS.flatMap(color => {
-      const count = rewards.get(color)
-      return count ? [{ color, count }] : []
-    })
-    if (period || receipt.length) this.update({ ...this.state,
-      ...(period ? { overlay: { type: 'quests' as const, period } } : {}),
-      ...(receipt.length ? { questRedemption: receipt } : {}) })
-  }
-
-  private runCloudMutation(operation: (cloud: CloudProgressPort) => Promise<void>, read = false): void {
-    const cloud = this.dependencies.cloudProgress
-    if (!cloud || !(this.dependencies.isOnline?.() ?? true) || this.cloudBusy || (!read && (!this.economyAvailable() || this.cloudError))) return
-    const owner = cloud.snapshot()?.userId
-    this.cloudError = null
-    this.personalSyncNotice = null
-    this.setCloudBusy(true)
-    this.update({ ...this.state, notice: null })
-    // Do not open Google UI from a gameplay write or retry an ambiguous mutation.
-    const perform = async () => {
-      if (!read && cloud.needsCredentialRenewal?.()) {
-        const account = await cloud.refresh(undefined, false)
-        if (this.destroyed || account.userId !== owner) throw new Error('Account changed.')
-      }
-      if (!this.destroyed) await operation(cloud)
-    }
-    void perform().catch((error: unknown) => {
-      const currentOwner = cloud.snapshot()?.userId
-      if (owner && currentOwner && owner !== currentOwner) return
-      this.cloudError = error instanceof Error ? error.message : 'Cloud inventory request failed.'
-    }).finally(() => {
-      this.setCloudBusy(false)
-      if (!this.destroyed && this.state.mode === 'home' && this.state.overlay.type !== 'options') this.update({ ...this.state, ...(this.dependencies.personalSync ? this.librarySnapshot() : {}), notice: this.cloudError ?? this.personalSyncNotice })
-      this.drainStartupFollowup()
-    })
   }
 
   private recordNearbyQuestWin(): boolean {
     const { nearby } = this.dependencies
-    if (!this.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
+    if (!this.cloud.economyAvailable() || !nearby || this.nearbyQuestWinRecorded || this.state.mode !== 'race' ||
         this.beforeNearbyTrack === undefined || nearby.snapshot().phase !== 'racing' ||
         !isNearbyQuestWin(nearby.standings())) return false
     this.nearbyQuestWinRecorded = true
-    this.recordQuestActivity({ kind: 'race', activities: ['win'] })
+    this.cloud.recordQuestActivity({ kind: 'race', activities: ['win'] })
     return true
   }
 
@@ -2518,7 +1928,7 @@ case 'select-track-for-race':
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
     const restoredTrack = this.restoreNearbyTrack(normalizedEditor, leavingRace)
-    const normalized = this.rankedPresentation(this.attachQuestPresentation(restoredTrack))
+    const normalized = this.rankedPresentation(this.cloud.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
   }
@@ -2530,56 +1940,15 @@ case 'select-track-for-race':
     return restored
   }
 
-  private attachQuestPresentation(state: AppSnapshot): AppSnapshot {
-    const quests = this.gameplayQuests()
-    const previousPending = this.state.quests ? pendingQuestRewards(this.state.quests.ledger) : 0
-    const newlyReady = quests ? pendingQuestRewards(quests.ledger) - previousPending : 0
-    const completed = Boolean(this.state.quests && quests && !quests.error && newlyReady > 0)
-    let normalized: AppSnapshot = {
-      ...state,
-      quests,
-      featureLab: this.hasFeatureLab(),
-      ...(!quests && state.overlay.type === 'quests' ? { overlay: { type: 'none' as const } } : {}),
-      ...(completed ? { questCompletion: { count: newlyReady } } : {}),
-    }
-    const owner = this.dependencies.cloudProgress?.snapshot()?.userId
-    normalized = this.reconcileRacerRewardOverlay(normalized, owner)
-    return this.presentPendingRacerReward(normalized, owner, quests)
-  }
-
-  private reconcileRacerRewardOverlay(state: AppSnapshot, owner: string | undefined): AppSnapshot {
-    if (state.overlay.type !== 'racer-reward' || owner === state.overlay.owner) return state
-    return { ...state, overlay: { type: 'none' } }
-  }
-
-  private presentPendingRacerReward(state: AppSnapshot, owner: string | undefined, quests: QuestSnapshot | undefined): AppSnapshot {
-    if (state.mode !== 'home' || state.overlay.type !== 'none' || !this.cloudForeground || !owner ||
-      !quests || quests.readOnly || quests.error) return state
-    const pending = quests.racerCards?.filter(card => !card.revealed &&
-      !this.presentedRacerCards.has(JSON.stringify([owner, card.week]))).sort((a, b) => a.week - b.week)[0]
-    if (!pending) return state
-    this.presentedRacerCards.add(JSON.stringify([owner, pending.week]))
-    return { ...state, overlay: { type: 'racer-reward', owner, week: pending.week } }
-  }
-
   private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, leavingLobby: boolean): void {
-    if (!this.canRunAutomaticSync()) this.pauseAutomaticSync()
+    this.cloud.pauseIfIneligible()
     if (leavingRace) this.dependencies.raceSession.stop()
     if (leavingLobby || leavingRace) this.dependencies.nearby?.close()
     this.events.publish({ type: 'state-changed', snapshot: state })
     if (state.mode === 'home' && state.overlay.type === 'none' && this.dependencies.cloudProgress?.ensurePlayerName) {
       queueMicrotask(() => this.registerLocalPlayerName())
     }
-    if (this.startupFollowupPending && state.mode === 'home' && state.overlay.type === 'none') {
-      queueMicrotask(() => this.drainStartupFollowup())
-    } else if (enteringHome && this.shouldRequestStartupFollowup()) {
-      queueMicrotask(() => { if (!this.destroyed) this.requestStartupFollowup() })
-    }
+    this.cloud.scheduleFollowupAfterTransition(state, enteringHome, () => this.requestStartupFollowup())
   }
 
-  private shouldRequestStartupFollowup(): boolean {
-    return this.usesCloudProgress() && Boolean(
-      this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync,
-    )
-  }
 }
