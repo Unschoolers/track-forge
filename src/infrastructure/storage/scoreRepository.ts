@@ -135,18 +135,7 @@ export class BrowserScoreRepository implements ScoreStore {
       ? {} : this.parseRecord(this.storage.get('trackforge-highscores-v1'))
     const merged = new Map<string, ScoreEntry[]>()
     for (const trackId of new Set([...Object.keys(oldest), ...Object.keys(previous), ...Object.keys(current)])) {
-      const unique = new Map<string, ScoreEntry>()
-      for (const [bank, legacy] of [[oldest, true], [previous, true], [current, false]] as const) {
-        const raw = bank[trackId]
-        if (!Array.isArray(raw)) continue
-        for (const item of raw) {
-          const score = legacy ? decodeLegacyScore(item) : decodeScore(item)
-          if (!score) continue
-          const identity = JSON.stringify([categoryKey(score), score.car, score.difficulty, score.time, score.recordedAt])
-          unique.set(identity, score)
-        }
-      }
-      const scores = bestScores([...unique.values()])
+      const scores = mergeLegacyTrackScores(trackId, [[oldest, true], [previous, true], [current, false]])
       if (scores.length) merged.set(trackId, scores)
     }
     const records = Object.fromEntries(merged)
@@ -170,4 +159,19 @@ export class BrowserScoreRepository implements ScoreStore {
       return {}
     }
   }
+}
+
+function mergeLegacyTrackScores(trackId: string, banks: readonly (readonly [Record<string, unknown>, boolean])[]): ScoreEntry[] {
+  const unique = new Map<string, ScoreEntry>()
+  for (const [bank, legacy] of banks) {
+    const raw = bank[trackId]
+    if (!Array.isArray(raw)) continue
+    for (const item of raw) {
+      const score = legacy ? decodeLegacyScore(item) : decodeScore(item)
+      if (!score) continue
+      const identity = JSON.stringify([categoryKey(score), score.car, score.difficulty, score.time, score.recordedAt])
+      unique.set(identity, score)
+    }
+  }
+  return bestScores([...unique.values()])
 }
