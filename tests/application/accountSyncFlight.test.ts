@@ -4,13 +4,15 @@ import { AccountSyncFlight } from '@/application/progression/accountSyncFlight'
 it('shares a typed in-flight result only with the same account and epoch', async () => {
   const flight = new AccountSyncFlight<string>('Synchronization already active')
   const scope = { owner: 'first', epoch: 1 }
-  const result = Promise.withResolvers<string>()
-  const operation = vi.fn(() => result.promise)
+  let release: ((value: string) => void) | undefined
+  const result = new Promise<string>(resolve => { release = resolve })
+  const operation = vi.fn(() => result)
   const first = flight.run(scope, operation)
   expect(flight.run(scope, operation)).toBe(first)
   await expect(flight.run({ owner: 'second', epoch: 1 }, operation)).rejects.toThrow('Synchronization already active')
   await expect(flight.run({ owner: 'first', epoch: 2 }, operation)).rejects.toThrow('Synchronization already active')
-  result.resolve('done')
+  if (!release) throw new Error('Test promise was not initialized')
+  release('done')
   await expect(first).resolves.toBe('done')
   expect(operation).toHaveBeenCalledOnce()
   await expect(flight.run({ owner: 'second', epoch: 2 }, async () => 'next')).resolves.toBe('next')
