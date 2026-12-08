@@ -1,4 +1,5 @@
-import { RankedRaceFlow, type RankedPublication, type RankedRunStatus } from '@/application/race/rankedRaceFlow'
+import type { RankedPublication } from '@/application/race/rankedRaceFlow'
+import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { isFeatureLabSkin } from '@/domain/progression/featureLab'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 import { decodeWeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
@@ -39,7 +40,7 @@ import {
   TrackLibraryService,
   type TrackMutationResult,
 } from '@/application/library/trackLibraryService'
-import { TrackLibraryTransactions, type MarketplaceRaceCandidate } from '@/application/library/trackLibraryTransactions'
+import { TrackLibraryTransactions } from '@/application/library/trackLibraryTransactions'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import { validateTrack } from '@/domain/track/trackValidation'
@@ -87,9 +88,8 @@ export class AppController {
   private readonly cloud: CloudGameCoordinator
   private readonly identity: PlayerIdentityCoordinator
   private readonly nearbyFlow: NearbyGameCoordinator
+  private readonly ranked: RankedGameCoordinator
   private readonly cupFlow: CupFlow
-  private readonly rankedFlow: RankedRaceFlow | undefined
-  private rankedCandidate: MarketplaceRaceCandidate | undefined
   private readonly transactions: TrackLibraryTransactions
   private destroyed = false
   private editorSessionInstance: EditorSession | undefined
@@ -99,7 +99,13 @@ export class AppController {
 
   constructor(private readonly dependencies: AppControllerDependencies) {
     this.now = dependencies.now ?? (() => Date.now())
-    this.rankedFlow = dependencies.cloudProgress ? new RankedRaceFlow(dependencies.cloudProgress, dependencies.raceSession, status => this.onRankedStatus(status)) : undefined
+    this.ranked = new RankedGameCoordinator({
+      cloudProgress: dependencies.cloudProgress,
+      raceSession: dependencies.raceSession,
+      snapshot: () => this.state,
+      update: state => this.update(state),
+      isDestroyed: () => this.destroyed,
+    })
     this.library = new TrackLibraryService({
       trackStore: dependencies.trackStore,
       scoreStore: dependencies.scoreStore,
@@ -122,7 +128,7 @@ export class AppController {
       subscribe: listener => this.subscribe(listener),
       isDestroyed: () => this.destroyed,
       librarySnapshot: () => this.librarySnapshot(),
-      setRankedCandidate: candidate => { this.rankedCandidate = candidate },
+      setRankedCandidate: candidate => this.ranked.setCandidate(candidate),
       selectTrackForRace: id => this.selectTrackForRace(id),
       selectSoloRaceTrack: (track, preferences) => this.selectSoloRaceTrack(track, preferences),
       applyTrackMutation: result => this.applyTrackMutation(result, true),
@@ -261,7 +267,7 @@ export class AppController {
   }
 
   private handleRaceSnapshot(snapshot: RaceSessionSnapshot): void {
-    this.rankedFlow?.observe(snapshot)
+    this.ranked.observe(snapshot)
     const result = snapshot.result
     if (!result || this.state.mode !== 'race' || this.state.overlay.type === 'nearby') return
     if (this.isRaceResultAlreadyPresented()) {
@@ -364,7 +370,7 @@ export class AppController {
     const closeMarketDuringCommit = this.transactions.pending && command.type === 'close-overlay' && this.state.overlay.type === 'track-market'
     if ((this.transactions.pending && !closeMarketDuringCommit) || this.destroyed || this.state.cupPublishing) return
     if (this.state.mode === 'editor' && this.editorExitFlow.intercept(command)) return
-    if (this.dispatchRanked(command)) return
+    if (this.ranked.dispatch(command)) return
     if (this.dispatchGarage(command) || this.cloud.dispatchQuests(command) || this.dispatchCup(command) ||
         this.nearbyFlow.dispatchLobby(command) || this.dispatchTrackSharing(command) || this.nearbyFlow.dispatchTrackTransfer(command) ||
         this.dispatchRaceStart(command) || this.dispatchRaceLifecycle(command) || this.dispatchRaceRestart(command) ||
@@ -480,7 +486,7 @@ case 'select-cloud-outfit':
     return true
   }
 
-    private dispatchNearbySharing(command: AppCommand): boolean {
+    private dispatchTrackSharing(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-track-market':
               if (this.state.mode === 'home' && (!this.dependencies.nearby || this.dependencies.nearby.snapshot().phase === 'idle')) {
@@ -914,7 +920,7 @@ case 'select-track-for-race':
 
   destroy(): void {
     this.destroyed = true
-    this.rankedFlow?.cancel(false)
+    this.ranked.cancel()
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cloud.destroy()
@@ -942,64 +948,8 @@ case 'select-track-for-race':
     return { race, track }
   }
 
-  private dispatchRanked(command: AppCommand): boolean {
-    if (command.type === 'start-ranked-race') { void this.startRankedRace(); return true }
-    if (command.type !== 'submit-ranked-race') return false
-    if (this.state.mode === 'race' && this.state.overlay.type === 'results') void this.rankedFlow?.submit()
-    return true
-  }
-
-  private rankedSetupAvailable(state: AppSnapshot): boolean {
-    const candidate = this.rankedCandidate
-    const cloud = this.dependencies.cloudProgress
-    const account = cloud?.snapshot()
-    return Boolean(candidate && this.rankedFlow && cloud?.issueRankedRace && cloud.submitRankedRace &&
-      this.dependencies.raceSession.startProofCapture && this.dependencies.raceSession.proofCaptureResult &&
-      state.mode === 'home' && state.overlay.type === 'race-setup' && !state.cup &&
-      state.currentTrack?.id === candidate.localId && account?.rankedRacingAllowed &&
-      account.userId === candidate.owner && cloud.accountEpoch?.() === candidate.epoch)
-  }
-
-  private async startRankedRace(): Promise<void> {
-    const candidate = this.rankedCandidate
-    const track = this.state.currentTrack
-    const flow = this.rankedFlow
-    if (!candidate || !track || !flow || !this.rankedSetupAvailable(this.state) || flow.snapshot().kind === 'issuing') return
-    const car = this.state.preferences.car
-    const current = () => !this.destroyed && this.rankedCandidate === candidate &&
-      this.state.currentTrack === track && this.state.preferences.car === car && this.rankedSetupAvailable(this.state)
-    try {
-      await flow.begin(track, candidate.publication, car, current)
-    } catch (error) {
-      if (current()) this.update({ ...this.state, notice: error instanceof Error ? error.message : 'Ranked race unavailable.' })
-    }
-  }
-
-  private onRankedStatus(status: RankedRunStatus): void {
-    if (this.destroyed) return
-    if (status.kind === 'running') {
-      this.update({ ...this.state, mode: 'race', paused: false, overlay: { type: 'none' }, newTimeMedal: null, notice: null })
-    } else this.update(this.state)
-  }
-
-  private rankedPresentation(state: AppSnapshot): AppSnapshot {
-    const flow = this.rankedFlow
-    if (!flow) return state
-    const overlay = state.overlay
-    const setupContext = state.mode === 'home' && (overlay.type === 'race-setup' ||
-      ((overlay.type === 'garage' || overlay.type === 'options') && overlay.returnTo === 'race-setup') ||
-      (overlay.type === 'player-name' && overlay.returnTo?.returnTo === 'race-setup'))
-    if (!setupContext || state.currentTrack?.id !== this.rankedCandidate?.localId) this.rankedCandidate = undefined
-    const available = this.rankedSetupAvailable(state)
-    const status = flow.snapshot()
-    if (!flow.currentRunAvailable() || (state.mode !== 'race' &&
-      (!available || (status.kind !== 'issuing' && status.kind !== 'failed' && status.kind !== 'idle')))) flow.cancel(false)
-    const rankedRun = flow.snapshot()
-    return { ...state, rankedSetupAvailable: available, rankedRun: rankedRun.kind === 'idle' ? undefined : rankedRun }
-  }
-
   private startRace(previewSkin?: VehicleSkinId): void {
-    this.rankedFlow?.cancel(false)
+    this.ranked.cancel()
     const track = this.state.currentTrack
     if (!track) {
       this.update({
@@ -1451,7 +1401,7 @@ case 'select-track-for-race':
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
-    const normalized = this.rankedPresentation(this.cloud.attachQuestPresentation(restoredTrack))
+    const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation(restoredTrack))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
   }
