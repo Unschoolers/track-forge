@@ -122,10 +122,6 @@ export function createCupModal(state: AppSnapshot, actions: CupMenuActions, geom
   function configureHeader(): void {
     const subtitle = frame.header.querySelector('.modal-subtitle')
     if (subtitle) subtitle.remove()
-    if (view) {
-      const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
-      if (back) { back.textContent = '‹'; back.setAttribute('aria-label', 'Back') }
-    }
   }
   configureHeader()
   const customLineup = state.cupProgress?.lineup ?? DEFAULT_CUP_TRACK_IDS

@@ -37,6 +37,8 @@ async function blueBodyPixels(page, image) {
 // selection are exercised in both directions by the focused ramp tests.
 for (const reversed of [true]) {
   test(`player stays grounded and visible when driving onto a ramp (reverse=${reversed})`, async ({ page }, testInfo) => {
+    // The measured ramp journey takes 33.2s; keep its existing total budget.
+    test.setTimeout(45_000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript((reverse) => {

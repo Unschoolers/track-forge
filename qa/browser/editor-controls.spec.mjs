@@ -123,7 +123,7 @@ test('mobile editor controls have vector icons, visible save and no overlapping 
       await expect(menu).toBeVisible()
     }
     await page.getByRole('combobox', { name: 'Environment' }).selectOption('cityscape')
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('.editor-menu-modal').getByRole('button', { name: 'Back', exact: true }).click()
     await editor.locator('summary.editor-toolbox-summary').click()
     await editor.getByRole('button', { name: 'Scenery', exact: true }).click()
     await expect(editor.locator('.editor-context-dock')).toHaveAttribute('data-layout', 'two-row')

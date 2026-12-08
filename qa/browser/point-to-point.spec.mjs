@@ -31,7 +31,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   await page.getByRole('button', { name: 'Edit Open Stage', exact: true }).click()
   await page.getByRole('button', { name: 'Editor menu' }).click()
   await page.getByRole('combobox', { name: 'Route type' }).selectOption('point-to-point')
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.locator('.editor-menu-modal').getByRole('button', { name: 'Back', exact: true }).click()
   await page.locator('summary.editor-toolbox-summary').click()
   await page.getByRole('button', { name: 'Place checkpoint' }).click()
   const camera = await page.evaluate(() => window.__trackForgeQa.snapshot().camera)

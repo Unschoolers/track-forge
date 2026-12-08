@@ -51,7 +51,7 @@ export function createNearbyLeaveConfirmation(
   role: ReturnType<NearbyRace['snapshot']>['role'],
   actions: { stay: () => void; leave: () => void },
 ): HTMLElement {
-  const frame = createModalFrame('Leave room?', 'Multiplayer', actions.stay, 'nearby-race-modal')
+  const frame = createModalFrame('Leave room?', 'Multiplayer', actions.stay, 'nearby-race-modal', 'dismiss')
   frame.body.append(element('p', 'modal-subtitle', role === 'host'
     ? 'Leaving will close the room for everyone.'
     : 'You will disconnect from the room and miss the next race.'))
@@ -477,7 +477,7 @@ function createDiagnosticsControl(save: () => Promise<boolean>): HTMLElement {
 }
 
 export function createNearbyRaceMenu(resume: () => void, leave: () => void, downloadDiagnostics?: () => Promise<boolean>): HTMLElement {
-  const frame = createModalFrame('Nearby Race', 'The race keeps running.', resume, 'nearby-race-modal')
+  const frame = createModalFrame('Nearby Race', 'The race keeps running.', resume, 'nearby-race-modal', 'dismiss')
   if (downloadDiagnostics) frame.body.append(createDiagnosticsControl(downloadDiagnostics))
   frame.footer.append(
     button('RESUME', 'resume-race', resume, 'button button-primary'),

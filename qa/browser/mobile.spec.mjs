@@ -94,6 +94,8 @@ test('two-finger editing pinch pans and zooms without leaving road edits', async
 // One real CDP multitouch path checks browser hit-testing and pointer capture.
 // Side/order/regrab permutations are exercised by raceCanvasSteering.test.ts.
 test('arcade advances with minimap hit testing and simultaneous steering/braking', async ({ page, context }, testInfo) => {
+  // The measured full journey takes 34.3s; keep its existing total budget.
+  test.setTimeout(45_000)
   await test.step("Race advancement and minimap", async () => {
     const browserErrors = []
     page.on('pageerror', error => browserErrors.push(error.message))
@@ -125,7 +127,7 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
       expect(passesTouches).toBe(true)
       await testInfo.attach(`minimap-${width}x${height}`, { body: await page.screenshot(), contentType: 'image/png' })
     }
-    await expect.poll(async () => (await telemetry(page)).race.elapsed).toBeGreaterThan(0.5)
+    await expect.poll(async () => (await telemetry(page)).race.elapsed, { timeout: 10_000 }).toBeGreaterThan(0.5)
     const state = await telemetry(page)
     expect(state.race.elapsed).toBeGreaterThan(0.5)
     expect(state.race.player.speed).toBeGreaterThan(0)

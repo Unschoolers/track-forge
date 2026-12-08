@@ -116,6 +116,10 @@ Use narrow `vitest run` first, then relevant suite(s). Browser and lane suites a
 
 If a check fails, reproduce, diagnose, and fix its **cause**. Never use `skip`, raise thresholds, silently catch errors, or weaken an assertion solely to turn CI green. If a test is flaky, preserve evidence, isolate the nondeterminism, and explain the replacement oracle before removal.
 
+### Browser action timeout
+
+Playwright locator actions (including clicks) and navigation default to 15 seconds in both development and production browser QA. A missing locator must fail within the action budget, even in a longer scenario. Use Playwright's native 30-second full-test and 5-second assertion defaults. Explicit longer scenario budgets are allowed for measured gameplay journeys that exceed the default; locator actions remain capped at 15 seconds. Vitest, Node QA, and server startup budgets remain independent and unchanged. Fix stale locators rather than extending action timeouts to hide regressions.
+
 ### Vitest worker isolation
 
 Keep the fast suite on Vitest's default process-isolated pool, with four workers in CI. The dedicated AI matrix remains separate. Do not globally disable isolation: UI, storage and adapter tests rely on independent mocks, DOM state and module state.

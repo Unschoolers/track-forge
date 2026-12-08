@@ -44,20 +44,28 @@ describe('garage modal', () => {
     expect(control('garage-save').disabled).toBe(false)
   })
 
-  it('offers Save & race again in the post-race Garage and retains allocation validation', () => {
+  it('saves independently from Race again in the post-race Garage', () => {
     const save = vi.fn()
-    const modal = createGarageModal(undefined, 'red', { close: vi.fn(), save }, null, undefined, false, undefined, true)
+    const close = vi.fn()
+    const raceAgain = vi.fn()
+    const modal = createGarageModal(undefined, 'red', { close, save, raceAgain }, null, undefined, false, undefined, true)
     const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
     expect(control('garage-performance-tab').getAttribute('aria-pressed')).toBe('true')
-    expect(control('garage-save').textContent).toBe('Save & race again')
+    expect(control('garage-save').textContent).toBe('Save')
+    expect(control('garage-race-again').disabled).toBe(false)
     control('garage-minus-braking').click()
     expect(control('garage-save').disabled).toBe(false)
     control('garage-plus-speed').click()
     control('garage-save').click()
     expect(save).toHaveBeenCalledWith({ ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 6, braking: 4 } }, 'red')
+    expect(close).not.toHaveBeenCalled()
+    expect(raceAgain).not.toHaveBeenCalled()
+    expect(control('garage-save').disabled).toBe(true)
+    control('garage-race-again').click()
+    expect(raceAgain).toHaveBeenCalledOnce()
   })
 
-  it('lets the player choose a neon color and saves it on Done', () => {
+  it('saves neon immediately without a Done button', () => {
     const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
     const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save: vi.fn(), paint: vi.fn(), neon }, null, { ledger, error: null })
@@ -69,9 +77,8 @@ describe('garage modal', () => {
     control('garage-paint-tab').click()
     control('garage-neon-violet').click()
     expect(control('garage-neon-violet').getAttribute('aria-pressed')).toBe('true')
-    expect(neon).not.toHaveBeenCalled()
-    control('garage-paint-done').click()
     expect(neon).toHaveBeenCalledWith('violet')
+    expect(modal.querySelector('[data-action="garage-paint-done"]')).toBeNull()
   })
 
   it('keeps the garage open when saving a neon color fails', () => {
@@ -81,7 +88,7 @@ describe('garage modal', () => {
     const click = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)?.click()
     click('garage-paint-tab')
     click('garage-neon-cyan')
-    click('garage-paint-done')
+    expect(modal.querySelector('[data-action="garage-neon-cyan"]')?.getAttribute('aria-pressed')).toBe('false')
     expect(close).not.toHaveBeenCalled()
   })
   it('keeps independent drafts, prevents overspending and saves with unspent points', () => {
@@ -415,4 +422,25 @@ it('shows synchronization as status, but keeps genuine inventory failures access
   expect(modal.querySelector<HTMLButtonElement>('[data-action="paint-blue-cyan"]')?.disabled).toBe(true)
   refreshGarageModal(modal, { ...snapshot, error: 'Cloud connection failed' }, null)
   expect(modal.querySelector('.garage-paint-choices [role="alert"]')?.textContent).toBe('Cloud connection failed')
+})
+
+it('uses a screen Back button and protects dirty tuning drafts from accidental navigation', () => {
+  const close = vi.fn()
+  const save = vi.fn(() => true)
+  const screen = createGarageModal(undefined, 'blue', { close, save })
+  const control = (action: string) => screen.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+  expect(screen.querySelector('[role="dialog"]')).toBeNull()
+  expect(screen.querySelector('.modal-header')?.firstElementChild).toBe(control('close-dialog'))
+  expect(control('close-dialog').getAttribute('aria-label')).toBe('Back')
+  control('garage-minus-braking').click()
+  control('close-dialog').click()
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.querySelector<HTMLElement>('.garage-leave-confirmation')?.hidden).toBe(false)
+  control('garage-keep-editing').click()
+  expect(control('garage-save').disabled).toBe(false)
+  control('garage-save').click()
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.querySelector('.garage-save-status')?.textContent).toBe('All changes saved')
+  control('close-dialog').click()
+  expect(close).toHaveBeenCalledOnce()
 })

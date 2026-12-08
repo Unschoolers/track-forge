@@ -52,7 +52,7 @@ export class DialogController {
       }
     }
     if (next.type === this.previousOverlay.type) {
-      const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
+      const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
       const switchedQuestPeriod = changedQuestPeriod(this.previousOverlay, next, active)
       const switchedCupView = changedCupView(this.previousOverlay, next)
       this.dialogScroll = switchedQuestPeriod || switchedCupView ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
@@ -73,7 +73,7 @@ export class DialogController {
   ): void {
     this.close = close
     document.removeEventListener('keydown', this.onKeyDown)
-    const dialog = root.querySelector<HTMLElement>('[role="dialog"]')
+    const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
     if (dialog) {
       document.addEventListener('keydown', this.onKeyDown)
       const controls = focusable(dialog)
@@ -102,17 +102,19 @@ export class DialogController {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
     if (!dialog) return
     if (event.key === 'Escape') {
       const label = dialog.getAttribute('aria-label')
       if (label !== 'Race paused') {
         event.preventDefault()
-        this.close?.()
+        const back = dialog.matches('[data-navigation-screen]') ? dialog.querySelector<HTMLButtonElement>('.modal-back') : undefined
+        if (back) back.click()
+        else this.close?.()
       }
       return
     }
-    if (event.key !== 'Tab') return
+    if (event.key !== 'Tab' || dialog.matches('[data-navigation-screen]')) return
     const controls = focusable(dialog)
     if (controls.length === 0) return
     const first = controls[0]

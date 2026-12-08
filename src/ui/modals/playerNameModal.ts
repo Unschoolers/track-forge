@@ -11,6 +11,7 @@ export function createPlayerNameModal(state: AppSnapshot, submit: (name: string)
     editing ? 'Your name appears on tracks and race standings.' : 'This is how other racers will see your track creations. You can change it later in Options.',
     editing ? close : undefined,
     'player-name-modal',
+    'dismiss',
   )
   const form = element('form', 'name-form')
   const label = element('label', 'name-label', 'PLAYER NAME')

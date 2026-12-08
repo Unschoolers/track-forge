@@ -20,6 +20,9 @@
   padding: 1.3rem 1.4rem 1rem;
   border-color: #34414e;
 }
+.modal-overlay .modal-header:has(> .modal-back) { justify-content: flex-start; }
+.modal-overlay .modal-header:has(> .modal-back) > div { min-width: 0; flex: 1; }
+.modal-overlay .modal-back { display: grid; place-items: center; padding: 0; line-height: 1; }
 .modal-overlay .modal-title {
   font: italic 800 clamp(1.65rem, 4vw, 2.35rem)/1 'Track Forge Title', system-ui, sans-serif;
   letter-spacing: -.045em;

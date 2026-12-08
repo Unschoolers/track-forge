@@ -78,12 +78,6 @@ export function createRaceSetupModal(
   let state = initial
   const frame = createModalFrame('Race setup', state.currentTrack?.name ?? 'Selected track', actions.close,
     'race-setup-modal race-preparation-modal')
-  const back = frame.header.querySelector<HTMLButtonElement>('.modal-close')
-  if (back) {
-    back.textContent = '←'
-    back.setAttribute('aria-label', 'Back')
-    frame.header.prepend(back)
-  }
   const options = button('⚙', 'setup-options', actions.options, 'button tf-menu-icon-action setup-options-link')
   options.setAttribute('aria-label', 'Options')
   frame.header.append(options)

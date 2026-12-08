@@ -47,6 +47,7 @@ export function createNameModal(
     'Track names are required and must be unique.',
     actions.close,
     'track-name-modal',
+    'dismiss',
   )
   const form = element('form', 'name-form')
   const label = element('label', 'name-label', 'TRACK NAME')

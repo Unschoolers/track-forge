@@ -154,6 +154,7 @@ export interface EditorUiState {
 export type AppCommand =
   | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
+  | { readonly type: 'garage-race-again' }
   | { readonly type: 'open-inbox' }
   | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }

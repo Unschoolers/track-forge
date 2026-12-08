@@ -50,7 +50,7 @@ test('shows the title during startup and starts a mobile race in the production 
   await expect(race).toBeVisible()
   await expect(race.locator('[data-race-countdown]')).toHaveText(/^[123]$/)
   const clock = race.locator('[data-race-time]')
-  await expect.poll(async () => Number((await clock.textContent() ?? '').replace(/[:.]/g, '')))
+  await expect.poll(async () => Number((await clock.textContent() ?? '').replace(/[:.]/g, '')), { timeout: 10_000 })
     .toBeGreaterThan(0)
   expect(errors).toEqual([])
 })
