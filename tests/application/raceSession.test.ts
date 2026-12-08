@@ -190,7 +190,7 @@ describe('RaceSession', () => {
     })
     const session = new RaceSession({ scoreStore: store, ghostStore, random: { next: () => 0.5 }, feedback: createFeedback(), step })
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
-      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 4 } })
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 8, acceleration: 2 } })
     const tunedSetup = { ...setup, difficulty: 'hard' as const, mode: 'normal' as const, playerTuning }
     session.start(track, tunedSetup)
     expect(session.snapshot().state?.vehicles).toHaveLength(4)
