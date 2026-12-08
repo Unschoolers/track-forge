@@ -513,41 +513,24 @@ export class WebAudioAdapter implements FeedbackPort {
 
   handle(event: FeedbackEvent): void {
     if (!this.enabled || !this.unlocked || !this.sink) return
-    if (event.type === 'countdown') {
-      playCountdown(this.sink, event.cue)
-    } else if (event.type === 'engine') {
-      this.sink.setEngine(
-        event.car,
-        event.speedRatio,
-        event.throttle,
-        event.cornering,
-      )
-    } else if (event.type === 'surface') {
-      this.sink.setSurface(event.surface, event.speedRatio)
-    } else if (event.type === 'tire-slip') {
-      this.sink.setSlip(event.strength, event.speedRatio, event.surface)
-    } else if (event.type === 'rival') {
-      this.sink.setRival?.(event.proximity, event.pan, event.speedRatio)
-    } else if (event.type === 'jump-takeoff') {
-      if (this.sink.playJumpTakeoff) this.sink.playJumpTakeoff(event.strength)
-      else this.sink.play(180, 0.09, 0.025 + 0.035 * event.strength, 'triangle')
-    } else if (event.type === 'landing') {
-      this.sink.playLanding(event.strength)
-    } else if (event.type === 'position-change') {
-      playPositionChange(this.sink, event)
-    } else if (event.type === 'finish') {
-      playFinish(this.sink, event)
-    } else if (event.type === 'ui') {
-      this.sink.play(
-        UI_TONE[event.emphasis ?? ''] ?? 420,
-        0.06,
-        0.025,
-        'sine',
-      )
-    } else if (event.type === 'curb') {
-      this.sink.play(120, 0.025, 0.015, 'square')
-    } else if (event.type === 'boost-ignition') {
-      playBoost(this.sink)
+    switch (event.type) {
+      case 'countdown': playCountdown(this.sink, event.cue); break
+      case 'engine':
+        this.sink.setEngine(event.car, event.speedRatio, event.throttle, event.cornering)
+        break
+      case 'surface': this.sink.setSurface(event.surface, event.speedRatio); break
+      case 'tire-slip': this.sink.setSlip(event.strength, event.speedRatio, event.surface); break
+      case 'rival': this.sink.setRival?.(event.proximity, event.pan, event.speedRatio); break
+      case 'jump-takeoff':
+        if (this.sink.playJumpTakeoff) this.sink.playJumpTakeoff(event.strength)
+        else this.sink.play(180, 0.09, 0.025 + 0.035 * event.strength, 'triangle')
+        break
+      case 'landing': this.sink.playLanding(event.strength); break
+      case 'position-change': playPositionChange(this.sink, event); break
+      case 'finish': playFinish(this.sink, event); break
+      case 'ui': this.sink.play(UI_TONE[event.emphasis ?? ''] ?? 420, 0.06, 0.025, 'sine'); break
+      case 'curb': this.sink.play(120, 0.025, 0.015, 'square'); break
+      case 'boost-ignition': playBoost(this.sink); break
     }
   }
 
