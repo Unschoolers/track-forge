@@ -139,17 +139,30 @@ export class PlayerIdentityCoordinator {
       this.dependencies.nearby?.setDisplayName(name)
       const tracks = this.dependencies.library.list()
       const storedTrack = tracks.find((track) => track.id === this.state.currentTrack?.id)
-      const currentTrack = storedTrack && this.state.currentTrack && this.state.mode === 'editor' && this.dependencies.isEditorDirty()
-        ? { ...this.state.currentTrack, ...(storedTrack.creator ? { creator: storedTrack.creator } : {}) }
-        : storedTrack ?? this.state.currentTrack
+      const currentTrack = this.reconcileCurrentTrack(storedTrack)
       this.dependencies.update({
         ...this.state,
         preferences,
         tracks,
         currentTrack,
         overlay: this.state.overlay.type === 'player-name' ? this.state.overlay.returnTo ?? { type: 'none' } : this.state.overlay,
-        notice: quiet ? null : result.count > 0 ? `Player name saved · ${result.count} track credit${result.count === 1 ? '' : 's'} updated.` : 'Player name saved.',
+        notice: quiet ? null : savedNameNotice(result.count),
       })
     })
   }
+
+  private reconcileCurrentTrack(storedTrack: AppSnapshot['tracks'][number] | undefined): AppSnapshot['currentTrack'] {
+    const { currentTrack, mode } = this.state
+    if (storedTrack && currentTrack && mode === 'editor' && this.dependencies.isEditorDirty()) {
+      return { ...currentTrack, ...(storedTrack.creator ? { creator: storedTrack.creator } : {}) }
+    }
+    return storedTrack ?? currentTrack
+  }
+
+}
+
+
+function savedNameNotice(count: number): string {
+  if (count <= 0) return 'Player name saved.'
+  return `Player name saved · ${count} track credit${count === 1 ? '' : 's'} updated.`
 }
