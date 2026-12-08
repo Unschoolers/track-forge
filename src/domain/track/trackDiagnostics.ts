@@ -133,22 +133,7 @@ function shallowCrossingDiagnostics(track: Track): TrackDiagnostic[] {
   return diagnostics
 }
 
-export function analyzeTrack(
-  track: Track,
-  geometry: TrackGeometry,
-): readonly TrackDiagnostic[] {
-  if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
-    const first = track.points[0]
-    if (!first || recoverableCircuitPointCount(track) === undefined) return []
-    return [{
-      id: 'road-after-closed-circuit',
-      severity: 'error',
-      message: 'Extra road extends far beyond the closed circuit.',
-      position: first,
-      repair: { type: 'remove-road-after-closed-circuit' },
-    }]
-  }
-  const diagnostics = shallowCrossingDiagnostics(track)
+function appendCrossingDiagnostics(geometry: TrackGeometry, diagnostics: TrackDiagnostic[]): void {
   for (const crossing of geometry.crossings) {
     const startDistance = Math.hypot(
       geometry.start.position.x - crossing.position.x,
@@ -194,6 +179,9 @@ export function analyzeTrack(
       }
     }
   }
+}
+
+function appendRoadWaterDiagnostics(track: Track, geometry: TrackGeometry, diagnostics: TrackDiagnostic[]): void {
   const surfaceWaterPositions = new Map<number, Vector2>()
   geometry.path.points.forEach((point, index) => {
     const surface = geometry.path.roadSurface.at(index)
@@ -231,6 +219,9 @@ export function analyzeTrack(
       repair: { type: 'raise-road-sections', sectionIds },
     })
   }
+}
+
+function appendSceneryDiagnostics(track: Track, geometry: TrackGeometry, diagnostics: TrackDiagnostic[]): void {
   track.trees.forEach((tree, index) => {
     if (geometry.path.terrainSurface.materialAt(tree) === 'water') {
       diagnostics.push({
@@ -252,6 +243,27 @@ export function analyzeTrack(
       })
     }
   })
+}
+
+export function analyzeTrack(
+  track: Track,
+  geometry: TrackGeometry,
+): readonly TrackDiagnostic[] {
+  if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
+    const first = track.points[0]
+    if (!first || recoverableCircuitPointCount(track) === undefined) return []
+    return [{
+      id: 'road-after-closed-circuit',
+      severity: 'error',
+      message: 'Extra road extends far beyond the closed circuit.',
+      position: first,
+      repair: { type: 'remove-road-after-closed-circuit' },
+    }]
+  }
+  const diagnostics = shallowCrossingDiagnostics(track)
+  appendCrossingDiagnostics(geometry, diagnostics)
+  appendRoadWaterDiagnostics(track, geometry, diagnostics)
+  appendSceneryDiagnostics(track, geometry, diagnostics)
   return [
     ...new Map(diagnostics.map((item) => [item.id, item])).values(),
   ].sort((left, right) =>
