@@ -431,3 +431,16 @@ it('shows read-only friend challenge settings and keeps garage and start availab
   expect(callbacks.start).toHaveBeenCalledOnce()
   expect(callbacks.preferences).not.toHaveBeenCalled()
 })
+
+it('renders older friend ghosts exactly like challenges with explicit default conditions', () => {
+  const ghost = { car: 'red' as const, laps: 3 as const, time: 61.25, frames: [] }
+  const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' }, creatorChallenge: ghost }
+  const explicit = { ...challenged, creatorChallenge: { ...ghost,
+    conditions: { difficulty: 'normal' as const, lighting: 'day' as const, weather: 'clear' as const } } }
+  const legacyModal = createRaceSetupModal({ ...state, currentTrack: challenged }, actions())
+  const explicitModal = createRaceSetupModal({ ...state, currentTrack: explicit }, actions())
+  expect(legacyModal.textContent).toBe(explicitModal.textContent)
+  expect(legacyModal.textContent).toContain('Clear')
+  expect(legacyModal.textContent).toContain('Day')
+  expect(legacyModal.textContent).not.toMatch(/older|legacy|unavailable/i)
+})
