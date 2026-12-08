@@ -67,15 +67,25 @@ export function buildSceneryRenderPlan(
     const shadow = shapes[0]
     const hasShadow = shadow?.kind === 'ellipse' && shadow.alpha !== undefined && shadow.alpha < 1
     if (!image) {
-      for (const [index, shape] of shapes.entries()) {
-        if (index === 0 && hasShadow && !includeContactShadows) continue
-        const target = isForeground?.(prop.kind) && !(index === 0 && hasShadow) ? foregroundPrimitives : primitives
-        target.push(translate(shape, prop))
-      }
+      appendVectorScenery({ prop, shapes, hasShadow }, { primitives, foregroundPrimitives }, isForeground, includeContactShadows)
       continue
     }
     if (hasShadow && includeContactShadows) primitives.push(translate(shadow, prop))
     sprites.push({ kind: prop.kind, image, x: prop.x, y: prop.y, size: art.radius * 2 * sceneryScale(prop), rotation: sceneryRotation(prop) })
   }
   return { primitives, foregroundPrimitives, sprites }
+}
+
+function appendVectorScenery(
+  { prop, shapes, hasShadow }: { prop: SceneryProp; shapes: readonly SceneryPrimitive[]; hasShadow: boolean },
+  { primitives, foregroundPrimitives }: { primitives: SceneryPrimitive[]; foregroundPrimitives: SceneryPrimitive[] },
+  isForeground: ((kind: SceneryPropKind) => boolean) | undefined,
+  includeContactShadows: boolean,
+): void {
+  for (const [index, shape] of shapes.entries()) {
+    const contactShadow = index === 0 && hasShadow
+    if (contactShadow && !includeContactShadows) continue
+    const target = isForeground?.(prop.kind) && !contactShadow ? foregroundPrimitives : primitives
+    target.push(translate(shape, prop))
+  }
 }
