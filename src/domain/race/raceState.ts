@@ -9,9 +9,9 @@ import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { AiDriverState } from '@/domain/race/ai/aiState'
 import type { CarDrivingProfile } from '@/domain/race/ai/aiCarDrivingProfiles'
 import type { CarPassingPolicy } from '@/domain/race/ai/aiCarPassingPolicies'
-import type { RaceEffectsState } from '@/domain/race/effects'
+import type { RaceEffectsState } from './raceEffectsTypes'
 import type { DriftBoostRules, DriftBoostSnapshot } from '@/domain/race/driftBoost'
-import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
+import type { PlayerPhysicsOverride } from './vehiclePhysicsConfig'
 
 export type CountdownCue = 3 | 2 | 1 | 'go'
 

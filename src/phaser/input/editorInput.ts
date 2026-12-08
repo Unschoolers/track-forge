@@ -11,7 +11,7 @@ import {
   type TerrainBrushRadius,
 } from '@/domain/config'
 import { clamp } from '@/domain/geometry/math'
-import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut } from '@/phaser/camera/editorCamera'
+import { EDITOR_ZOOM_LIMITS, minimumEditorZoomOut, type EditorCamera } from '@/phaser/camera/editorCamera'
 import type {
   RoadStructure,
   TerrainBrushKind,
@@ -64,11 +64,7 @@ function terrainCellMatchesBrush(
   return cell?.kind === kind
 }
 
-export interface EditorCamera {
-  x: number
-  y: number
-  zoom: number
-}
+export type { EditorCamera } from '@/phaser/camera/editorCamera'
 
 export interface PointerSample {
   readonly id: number

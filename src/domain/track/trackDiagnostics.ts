@@ -101,21 +101,8 @@ function contiguousSectionGroups(
   return groups
 }
 
-export function analyzeTrack(
-  track: Track,
-  geometry: TrackGeometry,
-): readonly TrackDiagnostic[] {
-  if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
-    const first = track.points[0]
-    if (!first || recoverableCircuitPointCount(track) === undefined) return []
-    return [{
-      id: 'road-after-closed-circuit',
-      severity: 'error',
-      message: 'Extra road extends far beyond the closed circuit.',
-      position: first,
-      repair: { type: 'remove-road-after-closed-circuit' },
-    }]
-  }
+/** Diagnose authored shallow crossings independently of compiled bridge geometry. */
+function shallowCrossingDiagnostics(track: Track): TrackDiagnostic[] {
   const diagnostics: TrackDiagnostic[] = []
   const controlCount = track.points.length - 1
   for (let first = 0; first < controlCount; first += 1) {
@@ -143,6 +130,25 @@ export function analyzeTrack(
       })
     }
   }
+  return diagnostics
+}
+
+export function analyzeTrack(
+  track: Track,
+  geometry: TrackGeometry,
+): readonly TrackDiagnostic[] {
+  if (roadControlLength(track) > MAX_ROAD_CONTROL_LENGTH) {
+    const first = track.points[0]
+    if (!first || recoverableCircuitPointCount(track) === undefined) return []
+    return [{
+      id: 'road-after-closed-circuit',
+      severity: 'error',
+      message: 'Extra road extends far beyond the closed circuit.',
+      position: first,
+      repair: { type: 'remove-road-after-closed-circuit' },
+    }]
+  }
+  const diagnostics = shallowCrossingDiagnostics(track)
   for (const crossing of geometry.crossings) {
     const startDistance = Math.hypot(
       geometry.start.position.x - crossing.position.x,

@@ -1,7 +1,7 @@
 import { addRandomCans, createPaintInventory, featuredPaintCar, paintTotal, type PaintInventory, type PaintGarage } from './carPaint.js'
 
-export const QUEST_KINDS = ['build', 'finish', 'win', 'multiplayer', 'ghost'] as const
-export type QuestKind = typeof QUEST_KINDS[number]
+import { QUEST_KINDS, type QuestKind } from './questKinds.js'
+export { QUEST_KINDS, type QuestKind } from './questKinds.js'
 export type QuestPeriod = 'daily' | 'weekly'
 export type QuestReward = QuestKind | 'bonus'
 export const QUEST_REWARDS = [...QUEST_KINDS, 'bonus'] as const

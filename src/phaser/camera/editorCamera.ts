@@ -1,7 +1,11 @@
 import { clamp } from '@/domain/geometry/math'
 import { MAX_ROAD_CONTROL_LENGTH } from '@/domain/track/roadLength'
 import type { Vector2 } from '@/domain/model'
-import type { EditorCamera } from '@/phaser/input/editorInput'
+export interface EditorCamera {
+  x: number
+  y: number
+  zoom: number
+}
 import type { EditorCameraAction } from '@/domain/editor/editorGeometry'
 
 /** Absolute safety bounds; fit may need to exceed the manual zoom-out range for imported tracks. */

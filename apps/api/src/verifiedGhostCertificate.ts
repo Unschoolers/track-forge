@@ -1,14 +1,9 @@
 import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto'
 import { HttpError } from './http.js'
 import { digest, isDigest } from './trackBackup.js'
-import type { RankedRecord } from './raceRecords.js'
+import type { RankedRecord, VerifiedGhostCertificate } from './rankedRecordTypes.js'
 
-export interface VerifiedGhostCertificate {
-  readonly version: 1
-  readonly keyId: string
-  readonly proofHash: string
-  readonly signature: string
-}
+export type { VerifiedGhostCertificate } from './rankedRecordTypes.js'
 
 function keyId(publicKey: KeyObject): string {
   return digest(publicKey.export({ type: 'spki', format: 'der' }).toString('base64'))

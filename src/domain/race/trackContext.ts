@@ -121,6 +121,17 @@ function calculateTurn(
   )
 }
 
+function nearbyCrossingArms(path: RoadPath, vehicle: Vector2, currentSegment: number): Set<number> {
+  const arms = new Set<number>()
+  for (const crossing of path.crossings) {
+    if (Math.hypot(vehicle.x - crossing.position.x, vehicle.y - crossing.position.y) >
+        crossing.bridgeHalfLength + ROAD_GEOMETRY.onRoadRadius) continue
+    if (currentSegment === crossing.firstSegment) arms.add(crossing.secondSegment)
+    else if (currentSegment === crossing.secondSegment) arms.add(crossing.firstSegment)
+  }
+  return arms
+}
+
 /**
  * Search a bounded route window so the nearest sample can move across a
  * hairpin even when distance to the previous straight has a local minimum.
@@ -151,20 +162,7 @@ function nearestContinuousPathPoint(
     return nearest
   }
 
-  const crossingArms = new Set<number>()
-  for (const crossing of path.crossings) {
-    if (
-      Math.hypot(
-        vehicle.x - crossing.position.x,
-        vehicle.y - crossing.position.y,
-      ) > crossing.bridgeHalfLength + ROAD_GEOMETRY.onRoadRadius
-    ) continue
-    if (current.segment === crossing.firstSegment) {
-      crossingArms.add(crossing.secondSegment)
-    } else if (current.segment === crossing.secondSegment) {
-      crossingArms.add(crossing.firstSegment)
-    }
-  }
+  const crossingArms = nearbyCrossingArms(path, vehicle, current.segment)
   if (!crossingArms.has(nearest.point.segment)) return nearest
 
   let closest: NearestPathPoint | undefined
@@ -288,6 +286,32 @@ function lowerCrossingRoad(
   return nearest
 }
 
+type RoadContactVehicle = Pick<RaceVehicle, 'x' | 'y' | 'pathIndex' | 'z'> & Partial<Pick<RaceVehicle, 'grounded' | 'player'>>
+
+function resolveRoadContact(path: RoadPath, vehicle: RoadContactVehicle, previousSupport: VehicleStepContext | undefined, playerSearchRadius: number) {
+  const local = nearestContinuousPathPoint(path, vehicle, playerSearchRadius)
+  if (!local) return undefined
+  let nearest = local
+  let roadSurface = path.roadSurface.at(local.index, vehicle)
+  if (vehicle.player !== false) {
+    if (path.closed && local.distance > ROAD_GEOMETRY.onRoadRadius) {
+      const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
+      if (reacquired && (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || local.distance > 72)) {
+        nearest = reacquired
+        roadSurface = path.roadSurface.at(nearest.index, vehicle)
+      }
+    }
+    if (roadAboveVehicle(roadSurface, vehicle, previousSupport)) {
+      const lower = lowerCrossingRoad(path, vehicle, nearest, roadSurface.terrainHeight)
+      if (lower) {
+        nearest = lower
+        roadSurface = path.roadSurface.at(lower.index, vehicle)
+      }
+    }
+  }
+  return { nearest, roadSurface }
+}
+
 export function getVehicleStepContext(
   path: RoadPath,
   vehicle: Pick<RaceVehicle, 'x' | 'y' | 'pathIndex' | 'z'> &
@@ -295,38 +319,8 @@ export function getVehicleStepContext(
   previousSupport?: VehicleStepContext,
   playerSearchRadius = 80,
 ): VehicleStepContext {
-  const local = nearestContinuousPathPoint(path, vehicle, playerSearchRadius)
-  let nearest = local
-  let roadSurface = local && path.roadSurface.at(local.index, vehicle)
-  if (local && roadSurface && local.distance > ROAD_GEOMETRY.onRoadRadius &&
-      vehicle.player !== false && path.closed) {
-    const reacquired = reacquireRoad(path, vehicle, roadSurface.terrainHeight)
-    if (
-      reacquired &&
-      (reacquired.distance <= ROAD_GEOMETRY.onRoadRadius || local.distance > 72)
-    ) {
-      nearest = reacquired
-      roadSurface = path.roadSurface.at(nearest.index, vehicle)
-    }
-  }
-  if (
-    // Rivals must recover on their own route after falling off a deck. Taking
-    // the lower arm here could advance their race progress without driving it.
-    vehicle.player !== false && nearest && roadSurface &&
-    roadAboveVehicle(roadSurface, vehicle, previousSupport)
-  ) {
-    const lower = lowerCrossingRoad(
-      path,
-      vehicle,
-      nearest,
-      roadSurface.terrainHeight,
-    )
-    if (lower) {
-      nearest = lower
-      roadSurface = path.roadSurface.at(lower.index, vehicle)
-    }
-  }
-  if (!nearest) {
+  const contact = resolveRoadContact(path, vehicle, previousSupport, playerSearchRadius)
+  if (!contact) {
     const terrainMaterial = path.terrainSurface.materialAt(vehicle)
     const fallback = {
       index: 0,
@@ -355,8 +349,8 @@ export function getVehicleStepContext(
       safeAboveWater: false,
     }
   }
+  const { nearest, roadSurface } = contact
   const { tangent, normal } = staticRoadFrame(path, nearest)
-  roadSurface ??= path.roadSurface.at(nearest.index, vehicle)
   // A vehicle below a raised deck is supported by terrain (or by a lower
   // crossing arm found above), never by the overhead road.
   const onRoad =
@@ -471,37 +465,32 @@ export interface TrackResetTarget {
   readonly maxPathIndex?: number
 }
 
+function resetTarget(path: RoadPath, vehicle: RaceVehicle, target: TrackResetTarget, fallback: NearestPathPoint): NearestPathPoint {
+  const maximum = path.closed ? undefined : target.maxPathIndex
+  let index: number | undefined
+  if (target.pathIndex !== undefined) {
+    index = normalizedTargetIndex(path, maximum === undefined ? target.pathIndex : Math.min(target.pathIndex, maximum))
+  }
+  if (index === undefined && maximum !== undefined) index = Math.max(0, Math.min(fallback.index, Math.floor(maximum)))
+  if (index === undefined) return fallback
+  const point = path.points[index]
+  if (point) return { index, point, distance: Math.hypot(point.x - vehicle.x, point.y - vehicle.y) }
+  // If the explicit target is absent, apply the original open-route cap.
+  if (maximum !== undefined) {
+    const capped = Math.max(0, Math.min(fallback.index, Math.floor(maximum)))
+    const sample = path.points[capped]
+    if (sample) return { index: capped, point: sample, distance: Math.hypot(sample.x - vehicle.x, sample.y - vehicle.y) }
+  }
+  return fallback
+}
+
 export function resetVehicleToTrack(
   vehicle: RaceVehicle,
   path: RoadPath,
   target: TrackResetTarget = {},
 ): RaceVehicle {
-  const requestedIndex =
-    target.pathIndex === undefined
-      ? undefined
-      : normalizedTargetIndex(path, !path.closed && target.maxPathIndex !== undefined
-        ? Math.min(target.pathIndex, target.maxPathIndex)
-        : target.pathIndex)
-  const requestedPoint =
-    requestedIndex === undefined ? undefined : path.points[requestedIndex]
   const context = getVehicleStepContext(path, vehicle)
-  const nearest =
-    requestedIndex !== undefined && requestedPoint
-      ? {
-          index: requestedIndex,
-          point: requestedPoint,
-          distance: Math.hypot(
-            requestedPoint.x - vehicle.x,
-            requestedPoint.y - vehicle.y,
-          ),
-        }
-      : !path.closed && target.maxPathIndex !== undefined
-        ? (() => {
-            const index = Math.max(0, Math.min(context.nearest.index, Math.floor(target.maxPathIndex)))
-            const point = path.points[index]
-            return point ? { index, point, distance: Math.hypot(point.x - vehicle.x, point.y - vehicle.y) } : context.nearest
-          })()
-        : context.nearest
+  const nearest = resetTarget(path, vehicle, target, context.nearest)
   // Resetting changes position to the selected road center, so sample support
   // there instead of retaining terrain height from a position under the deck.
   const roadSurface = path.points[nearest.index]
@@ -578,6 +567,19 @@ function previewCameraRoute(
   return preview
 }
 
+function cameraTravelDirection(courseAngle: number, motionAngle: number, moving: boolean, previous: RaceCameraHints | undefined, deltaSeconds: number) {
+  const alignment = Math.cos(angleDifference(courseAngle, motionAngle))
+  let followingOppositeTravel = previous?.followingOppositeTravel ?? false
+  let directionChangeSeconds = previous?.directionChangeSeconds ?? 0
+  const changeDirection = moving && (followingOppositeTravel ? alignment > -0.15 : alignment < -0.65)
+  directionChangeSeconds = changeDirection ? directionChangeSeconds + Math.max(0, deltaSeconds) : 0
+  if (directionChangeSeconds >= 0.25) {
+    followingOppositeTravel = !followingOppositeTravel
+    directionChangeSeconds = 0
+  }
+  return { followingOppositeTravel, directionChangeSeconds }
+}
+
 export function buildRaceCameraHints(
   path: RoadPath,
   player: RaceVehicle,
@@ -599,17 +601,8 @@ export function buildRaceCameraHints(
   const motionSpeed = Math.hypot(player.vx, player.vy)
   const moving = motionSpeed > 20
   const motionAngle = moving ? Math.atan2(player.vy, player.vx) : courseAngle
-  const alignment = Math.cos(angleDifference(courseAngle, motionAngle))
-  let followingOppositeTravel = previous?.followingOppositeTravel ?? false
-  let directionChangeSeconds = previous?.directionChangeSeconds ?? 0
-  // Require sustained motion, with separate entry/exit thresholds, so a brief
-  // skid or collision cannot flip the preview between opposite directions.
-  const changeDirection = moving && (followingOppositeTravel ? alignment > -0.15 : alignment < -0.65)
-  directionChangeSeconds = changeDirection ? directionChangeSeconds + Math.max(0, deltaSeconds) : 0
-  if (directionChangeSeconds >= 0.25) {
-    followingOppositeTravel = !followingOppositeTravel
-    directionChangeSeconds = 0
-  }
+  // Sustained motion, with separate entry and exit thresholds, prevents preview flips on skids.
+  const { followingOppositeTravel, directionChangeSeconds } = cameraTravelDirection(courseAngle, motionAngle, moving, previous, deltaSeconds)
   const direction = followingOppositeTravel ? -courseDirection : courseDirection
   let roadAngle = followingOppositeTravel ? courseAngle + Math.PI : courseAngle
   // If a tight bend or an off-road excursion puts the sampled road far away

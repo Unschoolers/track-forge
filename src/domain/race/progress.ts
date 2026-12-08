@@ -3,6 +3,16 @@ import type { RaceVehicle } from '@/domain/race/raceState'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 import { roadGateGeometry, roadGateSpan } from '@/domain/track/trackGeometry'
 
+function forwardSampleDistance(before: number, after: number, pathLength: number, closed: boolean): number {
+  return closed ? (after - before + pathLength) % pathLength : after - before
+}
+
+function crossedRivalFinish(closed: boolean, before: number, after: number, travel: number, length: number): boolean {
+  if (closed) return after < before && travel > 0
+  // AI alone can finish near the final sample. Players cross a physical stripe.
+  return (before >= length - 4 && after >= length - 3) || (before < length - 1 && after >= length - 1)
+}
+
 /** Indexed progress for rivals: all gates are authored and ordered by race direction. */
 export function updateProgress(
   vehicle: RaceVehicle,
@@ -22,7 +32,7 @@ export function updateProgress(
     : index
   const before = directed(vehicle.pathIndex)
   const after = directed(nextPathIndex)
-  const travel = closed ? (after - before + pathLength) % pathLength : after - before
+  const travel = forwardSampleDistance(before, after, pathLength, closed)
   if (travel < 0 || travel > pathLength / 2) {
     return { ...vehicle, pathIndex: nextPathIndex }
   }
@@ -35,26 +45,13 @@ export function updateProgress(
     const index = timingGates[nextSector - 1]
     if (index === undefined) break
     const required = directed(index)
-    const distance = closed
-      ? (required - before + pathLength) % pathLength
-      : required - before
+    const distance = forwardSampleDistance(before, required, pathLength, closed)
     if (travel <= 0 || distance < 0 || distance > travel) break
   }
 
   const finish = nextSector === timingGates.length + 1
-  const crossedStart = closed && after < before && travel > 0
-  // AI on a point-to-point stage cannot steer beyond its final physical
-  // road sample; it may brake one index short of the terminal endpoint.
-  // This tolerance is exclusively for AI progress (players require the
-  // physical gate plane in advanceArcadeTimingGate).
-  const aiAtStageFinish = !closed && finish &&
-    before >= pathLength - 4 && after >= pathLength - 3
-  // AI checkpoint ordering follows the authored road samples. Finish is
-  // stricter: being far outside the drivable road cannot create a phantom
-  // completed lap from a nearest-index jump.
-  if (finish && physicalFinishEligible &&
-      (crossedStart || aiAtStageFinish ||
-       (!closed && before < pathLength - 1 && after >= pathLength - 1))) {
+  // Finish is stricter than indexed checkpoint progress: off-road index jumps cannot complete a lap.
+  if (finish && physicalFinishEligible && crossedRivalFinish(closed, before, after, travel, pathLength)) {
     const lap = vehicle.lap + 1
     return { ...vehicle, pathIndex: nextPathIndex, nextSector: 1, lap,
       finishedAt: lap >= totalLaps ? elapsed : null }

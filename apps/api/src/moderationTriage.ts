@@ -1,12 +1,10 @@
-import type { Report } from './publicContentSafety.js'
+import type { Report, ModerationLookup } from './moderationContracts.js'
 import { digest } from './trackBackup.js'
 
 const DAY = 86_400_000
 const urgentReasons = new Set(['harassment', 'sexual', 'privacy'])
 export type ReviewPriority = 'urgent' | 'review' | 'monitor'
-export type ModerationLookup =
-  | { scope: 'creator'; creatorKey: string }
-  | { scope: 'content'; trackId: string; revision: string; cupBoardId?: string }
+export type { ModerationLookup } from './moderationContracts.js'
 
 export function moderationLookup(report: Report): ModerationLookup {
   if (report.kind === 'creator' && !report.cupLegacy) return { scope: 'creator', creatorKey: report.creatorKey }

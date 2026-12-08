@@ -242,9 +242,10 @@ function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: Spee
       ? catchUp
       : undefined
   const offRoadBrake = recovering && context.nearest.distance > 72 && vehicle.speed > 90
+  const braking = emergency || curveBraking
   const input = {
     throttle:
-      emergency || curveBraking
+      braking
         ? 0
         : recovering
           // Coasting preserves lateral tire force; braking while turning
@@ -253,7 +254,7 @@ function planLongitudinalInput({ context, catchUp, vehicle, bend, tuning }: Spee
         : following
           ? tuning.pace * 0.72
           : plannedThrottle,
-    braking: emergency || curveBraking || offRoadBrake,
+    braking: braking || offRoadBrake,
     brakePressure: emergency || offRoadBrake ? 1 : plannedBrakePressure,
   }
   return { input, speedAssist, recovering }

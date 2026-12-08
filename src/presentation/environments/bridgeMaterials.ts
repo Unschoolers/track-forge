@@ -1,6 +1,6 @@
 import type { Vector2 } from '@/domain/model'
 import type { TrackEnvironmentId } from '@/domain/track/trackEnvironment'
-import type { BridgePrimitive } from '@/phaser/rendering/bridgeRenderer'
+import type { BridgePrimitive } from './bridgePrimitives'
 import { roadColorsForEnvironment } from './roadMaterials'
 import { environmentRoadStrokes } from './environmentRoadStrokes'
 import { roadGradeLight } from './roadGradeTreatment'

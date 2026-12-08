@@ -101,6 +101,16 @@ export function weeklyCupBonusCans(rank: number, totalPlayers: number): number {
   return percentage <= 1 ? 20 : percentage <= 5 ? 10 : percentage <= 25 ? 5 : 0
 }
 function object(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
+function boundedInteger(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+}
+
+function decodeCupRound(value: unknown, solo: boolean): CupRoundScore | undefined {
+  if (!object(value) || typeof value.points !== 'number' || !CUP_POINTS.some(p => p === value.points) ||
+      !boundedInteger(value.timeMs, 1, MAX_ROUND_MS) || (solo && value.points !== 10)) return undefined
+  return { points: value.points, timeMs: value.timeMs }
+}
+
 export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   if (!object(value) || !isCupBoard(value.board) || !isCupDifficulty(value.difficulty) || !isCarId(value.car) ||
     !Array.isArray(value.rounds)) return undefined
@@ -112,10 +122,9 @@ export function decodeCupSubmission(value: unknown): CupSubmission | undefined {
   } else if (week !== undefined || value.rounds.length !== CUP_BOARDS[value.board].length) return undefined
   const rounds: CupRoundScore[] = []
   for (const round of value.rounds as unknown[]) {
-    if (!object(round) || typeof round.points !== 'number' || !CUP_POINTS.some(p => p === round.points) ||
-      typeof round.timeMs !== 'number' || !Number.isSafeInteger(round.timeMs) || round.timeMs < 1 || round.timeMs > MAX_ROUND_MS) return undefined
-    if (value.board === SOLO_WEEKLY_BOARD && round.points !== 10) return undefined
-    rounds.push({ points: round.points, timeMs: round.timeMs })
+    const decoded = decodeCupRound(round, value.board === SOLO_WEEKLY_BOARD)
+    if (!decoded) return undefined
+    rounds.push(decoded)
   }
   return { board: value.board, difficulty: value.difficulty, car: value.car, rounds, ...(isWeeklyCupId(week) ? { week } : {}) }
 }
@@ -134,13 +143,14 @@ export function validCupName(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() && value.length > 0 && value.length <= 32 &&
     !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value)
 }
+function isDigest(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+}
+
 function decodeEntry(value: unknown): CupBoardEntry | undefined {
-  if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || typeof value.points !== 'number' ||
-    !Number.isInteger(value.points) || value.points < 0 || value.points > 40 || typeof value.timeMs !== 'number' ||
-    !Number.isSafeInteger(value.timeMs) || value.timeMs < 1 || value.timeMs > 4 * MAX_ROUND_MS || typeof value.mine !== 'boolean') return undefined
+  if (!object(value) || !validCupName(value.name) || !isCarId(value.car) || !boundedInteger(value.points, 0, 40) || !boundedInteger(value.timeMs, 1, 4 * MAX_ROUND_MS) || typeof value.mine !== 'boolean') return undefined
   const target = value.moderation
-  const moderation = !value.mine && object(target) && typeof target.entryId === 'string' && /^[a-f0-9]{64}$/.test(target.entryId) &&
-    typeof target.revision === 'string' && /^[a-f0-9]{64}$/.test(target.revision)
+  const moderation = !value.mine && object(target) && isDigest(target.entryId) && isDigest(target.revision)
     ? { entryId: target.entryId, revision: target.revision } : undefined
   const rawAvatar = value.avatar
   const rarity = object(rawAvatar) ? RACER_CARD_RARITIES.find(tier => tier === rawAvatar.rarity) : undefined
