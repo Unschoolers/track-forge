@@ -112,7 +112,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   const filters = decodeMarketplaceFilters(request.query)
   const creatorOf = request.query.get('creatorOf')
   const page = creatorOf !== null
-    ? await marketplace.listByCreator(userId, creatorOf, cursor, sort, search, filters)
+    ? await marketplace.listByCreator(userId, creatorOf, { cursor, sort, search, filters })
     : await marketplace.list(userId, cursor, sort, search, filters)
   return response(200, page, origin)
 }
