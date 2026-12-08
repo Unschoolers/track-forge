@@ -226,6 +226,14 @@ export class DeviceSessionClient {
       return (await this.ensureAccess(stored, force && !alreadyRenewed)).accessToken
     })
   }
+  private canRetryDeniedRequest(input: string, init: RequestInit | undefined): boolean {
+    const method = (init?.method ?? 'GET').toUpperCase()
+    if (method === 'GET') return true
+    const route = input.slice((this.baseUrl + '/trackforge/').length).split('?')[0]
+    // A received 401 is definitive denial for these authenticated-before-write handlers.
+    return method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync', 'cup-leaderboard', 'rewards', 'rewards/reconcile'].includes(route ?? '')
+  }
+
   readonly fetch: typeof fetch = async (input, init) => {
     const headers = new Headers(init?.headers)
     const presented = /^Bearer (.+)$/.exec(headers.get('Authorization') ?? '')?.[1]
@@ -241,19 +249,14 @@ export class DeviceSessionClient {
       init?.signal?.throwIfAborted()
       const token = await this.tokenFor(presented)
       const response = await send(token)
-      const method = (init?.method ?? 'GET').toUpperCase()
-      const route = input.slice((this.baseUrl + '/trackforge/').length).split('?')[0]
-      // These deployed handlers all authenticate before any side effect.
-      // A received 401 is definitive denial, unlike a timeout or lost reply.
-      const safeDeniedWrite = method === 'POST' && ['initialize', 'activity', 'claim', 'paint', 'outfit', 'tracks/backup', 'personal-sync', 'cup-leaderboard', 'rewards', 'rewards/reconcile'].includes(route ?? '')
-      if (response.status !== 401 || (method !== 'GET' && !safeDeniedWrite)) return response
+      if (response.status !== 401 || !this.canRetryDeniedRequest(input, init)) return response
       init?.signal?.throwIfAborted()
       const renewed = await this.tokenFor(token, true)
       return send(renewed)
     } catch (error) {
       if (error instanceof SessionRejected) return new Response(null, { status: 401 })
       if (error instanceof SessionUnavailable) return new Response(null, {
-        status: error.status === 429 || error.status === 403 || error.status === 410 ? error.status : 503,
+        status: [429, 403, 410].includes(error.status) ? error.status : 503,
         ...(error.retryAfter ? { headers: { 'Retry-After': error.retryAfter } } : {}),
       })
       throw error

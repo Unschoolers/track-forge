@@ -17,6 +17,21 @@ const verifiedGrantOwners = new Set([
 ])
 const grants = new Set(['grantVerifiedOutfit', 'grantCollectibleOutfit', 'grantRacerCard', 'grantVintageSkin', 'commitVerifiedOutfit'])
 
+function importsUnverifiedGrant(node) {
+  if (node.type !== 'ImportDeclaration') return false
+  const source = node.source?.value
+  if (typeof source !== 'string' || !/(?:progress|repository)\.js$/.test(source)) return false
+  return node.specifiers.some(specifier => specifier.type === 'ImportNamespaceSpecifier' ||
+    (specifier.type === 'ImportSpecifier' && grants.has(specifier.imported?.name ?? specifier.imported?.value)))
+}
+
+function createsPrivateReveal(node) {
+  if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' ||
+    !['element', 'createUiSurface'].includes(node.callee.name)) return false
+  const name = node.arguments[1]?.value
+  return typeof name === 'string' && /(?:^|\s)racer-reveal-(?:stage|card|front|back|foil)(?:\s|$)/.test(name)
+}
+
 export function inspectSeasonalBoundaries(path, source) {
   const api = path.startsWith('apps/api/src/') && !path.endsWith('.test.ts')
   const ui = path.startsWith('src/ui/') && path !== 'src/ui/components/racerReveal.ts'
@@ -26,22 +41,11 @@ export function inspectSeasonalBoundaries(path, source) {
   const failures = []
   function visit(node) {
     if (!node || typeof node !== 'object') return
-    if (api && !verifiedGrantOwners.has(path) && node.type === 'ImportDeclaration') {
-      const source = node.source?.value
-      if (typeof source === 'string' && /(?:progress|repository)\.js$/.test(source)) {
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportNamespaceSpecifier' ||
-              (specifier.type === 'ImportSpecifier' && grants.has(specifier.imported?.name ?? specifier.imported?.value))) {
-            failures.push(path + ': Use the verified seasonal reward owner; direct reward imports are forbidden.')
-          }
-        }
-      }
+    if (api && !verifiedGrantOwners.has(path) && importsUnverifiedGrant(node)) {
+      failures.push(path + ': Use the verified seasonal reward owner; direct reward imports are forbidden.')
     }
-    if (ui && node.type === 'CallExpression' && node.callee.type === 'Identifier' &&
-        ['element', 'createUiSurface'].includes(node.callee.name)) {
-      const name = node.arguments[1]?.value
-      if (typeof name === 'string' && /(?:^|\s)racer-reveal-(?:stage|card|front|back|foil)(?:\s|$)/.test(name))
-        failures.push(path + ': Use createRewardReveal; do not create a second reveal animation.')
+    if (ui && createsPrivateReveal(node)) {
+      failures.push(path + ': Use createRewardReveal; do not create a second reveal animation.')
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) for (const child of value) visit(child)

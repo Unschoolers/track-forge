@@ -30,6 +30,20 @@ function nonemptyString(value: unknown): value is string {
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }
+function decodeSavedSetup(setup: Record<string, unknown>): LastRace['setup'] | null {
+  const mode = setup.mode
+  if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || !isRaceLapCount(setup.laps) ||
+      !isSavedRaceMode(mode) || !isLightingMode(setup.lighting) || !isSavedWeather(setup.weather)) return null
+  if (mode === 'boost-practice' && (!isDriftBoostRules(setup.driftBoostRules) || setup.playerTuning !== undefined)) return null
+  const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)
+  return {
+    car: setup.car, difficulty: setup.difficulty, laps: setup.laps, mode, lighting: setup.lighting,
+    ...(isWeatherId(setup.weather) ? { weather: setup.weather } : {}),
+    ...(playerTuning ? { playerTuning } : {}),
+    ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),
+  }
+}
+
 export class BrowserLastRaceRepository implements LastRaceStore {
   constructor(private readonly storage: KeyValueStore) {}
 
@@ -49,22 +63,9 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       if (item.version !== version || !nonemptyString(item.trackId) || !nonemptyString(item.course) || !object(item.setup)) return null
       const setup = item.setup
       if (version === 1 && setup.handling !== 'arcade') return null
-      const mode = setup.mode
-      if (!isCarId(setup.car) || !isDifficultyId(setup.difficulty) || !isRaceLapCount(setup.laps) ||
-          !isSavedRaceMode(mode) || !isLightingMode(setup.lighting)) return null
-      if (!isSavedWeather(setup.weather)) return null
-      if (mode === 'boost-practice' && !isDriftBoostRules(setup.driftBoostRules)) return null
-      if (setup.playerTuning !== undefined && mode === 'boost-practice') return null
-      const playerTuning = setup.playerTuning === undefined ? undefined : createPlayerTuning(setup.playerTuning)
-      return {
-        trackId: asTrackId(item.trackId), course: item.course,
-        setup: {
-          car: setup.car, difficulty: setup.difficulty, laps: setup.laps, mode, lighting: setup.lighting,
-          ...(isWeatherId(setup.weather) ? { weather: setup.weather } : {}),
-          ...(playerTuning ? { playerTuning } : {}),
-          ...(mode === 'boost-practice' ? { driftBoostRules: DRIFT_BOOST_V1_RULES } : {}),
-        },
-      }
+      const decoded = decodeSavedSetup(setup)
+      if (!decoded) return null
+      return { trackId: asTrackId(item.trackId), course: item.course, setup: decoded }
     } catch { return null }
   }
 

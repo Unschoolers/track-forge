@@ -84,6 +84,21 @@ try {
     return exported
   }
 
+  function trialPolicy(task) {
+  const passingStudy = task.policyKind === 'passing'
+  if (task.policyKind !== undefined && task.policyKind !== 'passing' &&
+      task.policyKind !== 'driving') throw new Error('Unknown policy kind')
+  const baseline = (passingStudy ? CAR_PASSING_POLICIES : CAR_DRIVING_PROFILES)[task.car]
+  if (!baseline) throw new Error(`Unknown car ${task.car}`)
+  const policy = { ...baseline, ...task.changes }
+  const drivingOverrides = task.profileOverrides ? Object.fromEntries(Object.entries(task.profileOverrides).map(([car, changes]) => {
+    if (!CAR_DRIVING_PROFILES[car]) throw new Error(`Unknown override car ${car}`)
+    return [car, { ...CAR_DRIVING_PROFILES[car], ...changes }]
+  })) : { [task.car]: policy }
+  if (passingStudy && task.profileOverrides) throw new Error('Combined overrides are driving-only')
+    return { passingStudy, policy, drivingOverrides }
+  }
+
   port.on('message', async message => {
     if (message.type !== 'trial') return
     const started = performance.now()
@@ -92,17 +107,7 @@ try {
       const entry = tracks.get(task.scenarioId)
       const scenario = workerData.scenarios.find(x => x.id === task.scenarioId)
       if (!entry || !scenario) throw new Error(`Unknown scenario ${task.scenarioId}`)
-      const passingStudy = task.policyKind === 'passing'
-      if (task.policyKind !== undefined && task.policyKind !== 'passing' &&
-          task.policyKind !== 'driving') throw new Error('Unknown policy kind')
-      const baseline = (passingStudy ? CAR_PASSING_POLICIES : CAR_DRIVING_PROFILES)[task.car]
-      if (!baseline) throw new Error(`Unknown car ${task.car}`)
-      const policy = { ...baseline, ...task.changes }
-      const drivingOverrides = task.profileOverrides ? Object.fromEntries(Object.entries(task.profileOverrides).map(([car, changes]) => {
-        if (!CAR_DRIVING_PROFILES[car]) throw new Error(`Unknown override car ${car}`)
-        return [car, { ...CAR_DRIVING_PROFILES[car], ...changes }]
-      })) : { [task.car]: policy }
-      if (passingStudy && task.profileOverrides) throw new Error('Combined overrides are driving-only')
+      const { passingStudy, policy, drivingOverrides } = trialPolicy(task)
       const trialGrid = task.mode === 'duel' ? [2, 0, 1, 3] : scenario.gridPositions
       const playerPhysics = await resolvePlayerPhysics(task)
       const run = runLaneCheck({

@@ -290,6 +290,14 @@ case 'cup-discard-publication': {
     return this.dependencies.isOnline() && !cloud?.requiresReconnect?.() ? cloud?.snapshot()?.userId : undefined
   }
 
+  private prepareWeeklyStart(week: number): boolean {
+    if (!isWeeklyCupId(week) || week !== weeklyCupId(Date.now())) {
+      this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
+      return false
+    }
+    return this.validateCupTracks(weeklyCup(week).trackIds) && this.preserveStoredRewards() && this.preserveCompletedCheckpoint()
+  }
+
   private async startWeekly(week: number): Promise<void> {
     if (this.weeklyStart || this.state.overlay.type !== 'cup') return
     const owner = this.weeklyOwner()
@@ -298,11 +306,7 @@ case 'cup-discard-publication': {
       this.update({ ...this.state, notice: 'Connect your Google account in Profile and go online to enter the Weekly Cup.' })
       return
     }
-    if (!isWeeklyCupId(week) || week !== weeklyCupId(Date.now())) {
-      this.update({ ...this.state, notice: 'The weekly championship changed. Reopen Cup to start this week.' })
-      return
-    }
-    if (!this.validateCupTracks(weeklyCup(week).trackIds) || !this.preserveStoredRewards() || !this.preserveCompletedCheckpoint()) return
+    if (!this.prepareWeeklyStart(week)) return
     const overlay = this.state.overlay
     const epoch = cloud.accountEpoch?.()
     const controller = new AbortController()
