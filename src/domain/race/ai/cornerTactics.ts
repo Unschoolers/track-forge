@@ -52,6 +52,12 @@ function readCornerPhase(past: number, near: number, peakNext: number) {
   return { phase, reversal, sign, exiting }
 }
 
+function pursuitScaleForPhase(phase: CornerTactics['phase'], bend: number): number {
+  if (phase === 'turn') return bend > 0.17 ? 0.92 : 1
+  if (phase === 'approach') return bend > 0.15 ? 0.96 : 1
+  return 1
+}
+
 /**
  * Read the local turn and the next arc before making control decisions.
  * Drift is *observed* from the real velocity vector: steering and throttle
@@ -91,8 +97,7 @@ export function planCornerTactics(
   const headingLead = clamp(approachLead + reversalLead, -0.22, 0.22) * (1 - edge)
   // Preserve a substantial pursuit horizon at speed; choking the target to
   // a handful of samples makes heavy cars oscillate rather than rotate.
-  const pursuitScale = phase === 'turn' && bend > 0.17 ? 0.92
-    : phase === 'approach' && bend > 0.15 ? 0.96 : 1
+  const pursuitScale = pursuitScaleForPhase(phase, bend)
   const drifting = Math.abs(slipAngle) > 0.075 &&
     speed > 65 && (bend > 0.045 ||
       (exiting && Math.abs(past) > 0.055)) &&

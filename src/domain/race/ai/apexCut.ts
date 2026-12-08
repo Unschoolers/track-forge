@@ -4,6 +4,29 @@ import type { CarId, DifficultyId, Vector2 } from '@/domain/model'
 import { turnAmountAt } from '@/domain/race/trackContext'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 
+const CUT_CAPABILITY: Record<CarId, number> = { red: 0.55, blue: 0.9, green: 1, yellow: 1 }
+
+function sustainableBend(path: RoadPath, index: number, direction: number): number | undefined {
+  const signedBend = turnAmountAt(path, index, 6) * direction
+  const bend = Math.abs(signedBend)
+  if (bend < 0.045 || bend > 0.19) return undefined
+  const before = turnAmountAt(path, index - direction * 12, 6) * direction
+  const after = turnAmountAt(path, index + direction * 12, 6) * direction
+  if (before * signedBend <= 0 || after * signedBend <= 0 ||
+      Math.abs(before) < 0.025 || Math.abs(after) < 0.025) return undefined
+  return signedBend
+}
+
+function safeCutDestination(path: RoadPath, index: number, destination: Vector2, width: number): boolean {
+  if (path.terrainSurface.materialAt(destination) === 'water') return false
+  if (path.crossings.some(crossing =>
+    Math.hypot(destination.x - crossing.position.x, destination.y - crossing.position.y) <
+      crossing.bridgeHalfLength + width + 20
+  )) return false
+  const roadHeight = path.roadSurface.at(index).height
+  return !(Math.abs(path.terrainSurface.heightAt(destination) - roadHeight) > 10)
+}
+
 /**
  * Returns a target-world-space displacement toward the *inside* of a bend.
  *
@@ -33,21 +56,11 @@ export function plannedApexCut(
   // The inside must be established at the prospective apex, not inferred
   // from the car's current normal, which can face another way in a hairpin.
   const direction = reversed ? -1 : 1
-  const signedBend = turnAmountAt(path, targetIndex, 6) * direction
+  const signedBend = sustainableBend(path, targetIndex, direction)
+  if (signedBend === undefined) return none
   const bend = Math.abs(signedBend)
-  // A 90° hairpin isn't a curb cut; it's a forced off-road excursion.
-  // Only consider sustained, medium-curvature bends that can be rejoined.
-  if (bend < 0.045 || bend > 0.19) return none
-
-  // A chicane calls for centering and rotating for the second turn. Cutting
-  // the first apex while the road reverses leads directly off the next arm.
-  const before = turnAmountAt(path, targetIndex - direction * 12, 6) * direction
-  const after = turnAmountAt(path, targetIndex + direction * 12, 6) * direction
-  if (before * signedBend <= 0 || after * signedBend <= 0 ||
-      Math.abs(before) < 0.025 || Math.abs(after) < 0.025) return none
-
   // Favor cars built for grass/dirt rather than overriding chassis identity.
-  const capability = car === 'red' ? 0.55 : car === 'blue' ? 0.9 : 1
+  const capability = CUT_CAPABILITY[car]
   const cornerStrength = clamp((bend - 0.04) / 0.065, 0, 1)
   const width = ROAD_GEOMETRY.onRoadRadius
   // At the apex, the target may extend only 3-6 units into the shoulder,
@@ -81,13 +94,7 @@ export function plannedApexCut(
 
   // Never plan a shortcut through water, bridge supports or crossing decks.
   // Physical offroad is fine; changing support levels is not.
-  if (path.terrainSurface.materialAt(destination) === 'water') return none
-  if (path.crossings.some(crossing =>
-    Math.hypot(destination.x - crossing.position.x, destination.y - crossing.position.y) <
-      crossing.bridgeHalfLength + width + 20
-  )) return none
-  const roadHeight = path.roadSurface.at(targetIndex).height
-  if (Math.abs(path.terrainSurface.heightAt(destination) - roadHeight) > 10) return none
+  if (!safeCutDestination(path, targetIndex, destination, width)) return none
 
   return { x: destination.x - point.x, y: destination.y - point.y }
 }
