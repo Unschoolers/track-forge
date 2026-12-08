@@ -67,16 +67,25 @@ async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, 
     const next: Quota = { id: quotaId, userId: document.userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
     const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
       : { operationType: 'Create' as const, resourceBody: next }
-    try {
-      const result = await withCosmosRetry(() => container.items.batch([
-        { operationType: 'Create' as const, resourceBody: document }, update,
-      ], document.userId))
-      const statuses = result.result?.map(operation => operation.statusCode) ?? []
-      if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return document
-      if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Challenge transaction failed.')
-    } catch (error) { if (!retryable(error)) throw error }
+    if (await commitChallengeBatch(container, document, update)) return document
   }
   throw new HttpError(409, 'Challenge changed. Retry.')
+}
+
+type ChallengeQuotaWrite =
+  | { operationType: 'Replace'; id: string; ifMatch: string; resourceBody: Quota }
+  | { operationType: 'Create'; resourceBody: Quota }
+
+async function commitChallengeBatch<T extends Owned>(container: ReturnType<typeof cosmosContainer>, document: T, update: ChallengeQuotaWrite): Promise<boolean> {
+  try {
+    const result = await withCosmosRetry(() => container.items.batch([
+      { operationType: 'Create' as const, resourceBody: document }, update,
+    ], document.userId))
+    const statuses = result.result?.map(operation => operation.statusCode) ?? []
+    if (statuses.length === 2 && statuses.every(code => code >= 200 && code < 300)) return true
+    if (!statuses.some(code => code === 409 || code === 412 || code === 404)) throw new Error('Challenge transaction failed.')
+  } catch (error) { if (!retryable(error)) throw error }
+  return false
 }
 
 async function checkDelivery(config: ApiConfig, sender: string, recipient: string): Promise<void> {
