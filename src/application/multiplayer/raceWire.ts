@@ -268,21 +268,7 @@ export class RemoteGhost {
       cut: packet.recovery !== this.recovery,
     })
     if (this.frames.length > REMOTE_HISTORY_LIMIT) this.frames.shift()
-    if (oldPrediction) {
-      const fresh = this.sampleAt(this.lastPresentationTime)
-      if (fresh && fresh.structureRunId === oldPrediction.structureRunId) {
-        const dx = oldPrediction.x - fresh.x
-        const dy = oldPrediction.y - fresh.y
-        const distance = Math.hypot(dx, dy)
-        // Blend small prediction errors, never disguise a teleport or bridge cut.
-        if (distance <= REMOTE_PREDICTION_DISTANCE) {
-          const angle = wrappedTurn(oldPrediction.angle - fresh.angle)
-          this.correction = { x: dx, y: dy, angle, at: this.lastPresentationAt }
-          this.metrics.corrections++
-          this.metrics.maxCorrectionDistance = Math.max(this.metrics.maxCorrectionDistance, distance)
-        } else this.correction = null
-      } else this.correction = null
-    }
+    if (oldPrediction) this.reconcilePrediction(oldPrediction)
     this.metrics.timedSamples++
     this.metrics.transitSumMs += now - sampleAt
     this.metrics.maxTransitMs = Math.max(this.metrics.maxTransitMs, now - sampleAt)
@@ -290,6 +276,26 @@ export class RemoteGhost {
     this.recovery = packet.recovery
     this.arrival = now
     return true
+  }
+
+  private reconcilePrediction(oldPrediction: GhostPose): void {
+    const fresh = this.sampleAt(this.lastPresentationTime)
+    if (!fresh || fresh.structureRunId !== oldPrediction.structureRunId) {
+      this.correction = null
+      return
+    }
+    const dx = oldPrediction.x - fresh.x
+    const dy = oldPrediction.y - fresh.y
+    const distance = Math.hypot(dx, dy)
+    // Blend small prediction errors, never disguise a teleport or bridge cut.
+    if (distance > REMOTE_PREDICTION_DISTANCE) {
+      this.correction = null
+      return
+    }
+    const angle = wrappedTurn(oldPrediction.angle - fresh.angle)
+    this.correction = { x: dx, y: dy, angle, at: this.lastPresentationAt }
+    this.metrics.corrections++
+    this.metrics.maxCorrectionDistance = Math.max(this.metrics.maxCorrectionDistance, distance)
   }
 
   /** The trace samples this same clock without moving it or changing render metrics. */

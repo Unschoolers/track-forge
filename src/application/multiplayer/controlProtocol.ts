@@ -130,10 +130,9 @@ function validLobbyPlayers(value: unknown): value is LobbyPlayer[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PLAYERS) return false
   const slots = new Set<number>()
   for (const entry of value as unknown[]) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-    const player = entry as Record<string, unknown>
-    if (typeof player.slot !== 'number' || !Number.isInteger(player.slot) ||
-        player.slot < 0 || player.slot >= MAX_PLAYERS || slots.has(player.slot) ||
+    if (!isControlRecord(entry)) return false
+    const player = entry
+    if (!isIntegerInRange(player.slot, 0, MAX_PLAYERS - 1) || slots.has(player.slot) ||
         (player.car !== null && !isCar(player.car)) ||
         (player.name !== null && (typeof player.name !== 'string' || normalizeDisplayName(player.name) !== player.name)) ||
         typeof player.accepted !== 'boolean' || (player.accepted && player.car === null) ||
@@ -213,24 +212,30 @@ function validLeft(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1)
 }
 
+function validLobby(message: ControlRecord): boolean {
+  return message.round !== undefined && validChoice(message.revision) && validLobbyPlayers(message.players)
+}
+
+function validStart(message: ControlRecord): boolean {
+  return message.round !== undefined && validCars(message.cars) && validClockTime(message.hostStartsAt)
+}
+
 function isControl(value: unknown): value is Control {
   if (!isControlRecord(value) || !validRound(value.round)) return false
   const message = value
   switch (message.type) {
     case 'share-offer':
     case 'share-ready': return true
-    case 'share-result': return message.status === 'saved' || message.status === 'declined'
+    case 'share-result': return ['saved', 'declined'].some(status => status === message.status)
     case 'prepare': return validPrepare(message)
     case 'ready': return validReady(message)
-    case 'lobby':
-      return message.round !== undefined && validChoice(message.revision) && validLobbyPlayers(message.players)
+    case 'lobby': return validLobby(message)
     case 'lineup': return validLineup(message)
     case 'clock-probe': return message.round !== undefined && validProbe(message.probe)
     case 'clock-reply': return validClockReply(message)
     case 'ranking': return validRanking(message)
     case 'armed': return true
-    case 'start':
-      return message.round !== undefined && validCars(message.cars) && validClockTime(message.hostStartsAt)
+    case 'start': return validStart(message)
     case 'finish': return validFinish(message)
     case 'left': return validLeft(message)
     default: return false
