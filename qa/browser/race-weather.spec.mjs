@@ -69,7 +69,7 @@ test('High storm renders in a real night race and retains weather on replay', as
   await expect.poll(async () => {
     expect(errors, 'Renderer errors before the race can advance').toEqual([])
     return page.evaluate(() => window.__trackForgeQa.snapshot().race?.elapsed ?? 0)
-  }, { timeout: 20_000 }).toBeGreaterThan(Math.max(1, startElapsed + 0.5))
+  }).toBeGreaterThan(Math.max(1, startElapsed + 0.5))
   await testInfo.attach('high-night-storm', { body: await page.screenshot(), contentType: 'image/png' })
   await page.locator('[data-action="pause"]').click()
   await page.getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()

@@ -38,7 +38,7 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
   }, damaged)
 
   await page.goto('/')
-  await expect(page.locator('#title-status')).toContainText('could not be read', { timeout: 45_000 })
+  await expect(page.locator('#title-status')).toContainText('could not be read')
   await expect(page.getByRole('button', { name: 'Continue with readable tracks' })).toBeVisible()
 
   const downloadPromise = page.waitForEvent('download')
@@ -67,7 +67,7 @@ test('exports damaged rows and explicitly boots with healthy tracks while preser
   expect(sourceAfterExport).toEqual(damaged)
 
   await page.getByRole('button', { name: 'Continue with readable tracks' }).click()
-  await expect(page.locator('#title-screen')).toHaveAttribute('data-state', 'ready', { timeout: 45_000 })
+  await expect(page.locator('#title-screen')).toHaveAttribute('data-state', 'ready')
   const recoveredLibrary = await page.evaluate(async () => {
     const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
     const repository = await IndexedDbTrackRepository.open(localStorage, indexedDB, true)

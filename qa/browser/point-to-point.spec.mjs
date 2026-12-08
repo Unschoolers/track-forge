@@ -62,7 +62,7 @@ test('persists an open route and displays its ordered finish splits', async ({ p
   const expectSplits = async () => {
     await page.evaluate(() => window.__trackForgeQa.advanceRace(16))
     const openSplits = results.locator('[data-action="open-race-splits"]')
-    await expect(openSplits).toBeVisible({ timeout: 18_000 })
+    await expect(openSplits).toBeVisible()
     await openSplits.click()
     const details = page.locator('[data-modal="race-splits"]')
     await expect(details.getByRole('heading', { name: 'RACE SPLITS' })).toBeVisible()
