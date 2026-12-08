@@ -94,18 +94,7 @@ export class EditorGroundOverview {
     const window = editorGroundRepeatWindow(view, replacement?.worldSize)
     if (!window) { this.hide(); return }
     const material = replacement ? `replacement:${night}:${replacement.worldSize}` : `${environment}:${night}:${Boolean(base)}`
-    if (material !== this.material) {
-      this.destroy()
-      this.repeat = replacement?.canvas ?? bakeGroundRepeat(environment, night, base)
-      this.material = material
-    }
-    if (this.factor !== window.factor) {
-      this.releaseImages()
-      if (!this.repeat) throw new Error('Missing editor ground repeat')
-      const canvas = bakeMacro(this.repeat, window.factor)
-      if (!this.scene.textures.addCanvas(this.textureKey, canvas)) throw new Error('Could not register editor ground repeat')
-      this.factor = window.factor
-    }
+    this.prepareTexture(material, window.factor, environment, night, { base, replacement: replacement?.canvas })
     const { left, top, right, bottom, size } = window
     const signature = `${left}:${top}:${right}:${bottom}:${size}`
     if (signature === this.previous) return
@@ -122,6 +111,21 @@ export class EditorGroundOverview {
     }
     for (let i = index; i < this.images.length; i++) this.images[i]?.setVisible(false)
     this.previous = signature
+  }
+
+  private prepareTexture(material: string, factor: number, environment: TrackEnvironmentId, night: boolean, { base, replacement }: { base: HTMLCanvasElement | undefined; replacement: HTMLCanvasElement | undefined }): void {
+    if (material !== this.material) {
+      this.destroy()
+      this.repeat = replacement ?? bakeGroundRepeat(environment, night, base)
+      this.material = material
+    }
+    if (this.factor !== factor) {
+      this.releaseImages()
+      if (!this.repeat) throw new Error('Missing editor ground repeat')
+      const canvas = bakeMacro(this.repeat, factor)
+      if (!this.scene.textures.addCanvas(this.textureKey, canvas)) throw new Error('Could not register editor ground repeat')
+      this.factor = factor
+    }
   }
 
   hide(): void {
