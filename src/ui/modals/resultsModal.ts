@@ -232,6 +232,12 @@ function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
 }
 
 function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
+  if (actions.changeTrack) {
+    const back = button('‹', 'change-track', actions.changeTrack, 'modal-close')
+    back.setAttribute('aria-label', 'Back to tracks')
+    frame.header.classList.add('results-header-with-back')
+    frame.header.prepend(back)
+  }
   frame.footer.classList.add('results-footer')
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
@@ -248,12 +254,9 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
   const secondary = element('div', 'results-secondary')
   arrangeRaceActions({ primary, secondary }, nextAction, { share, ghost, retry })
-  primary.append(button('CHANGE TRACK', 'change-track', actions.changeTrack ?? actions.home, 'button'))
-  secondary.append(
-    button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'),
-    actions.garage ? button('GARAGE', 'results-garage', actions.garage, 'button')
-      : button('HOME', 'results-home', actions.home, 'button'),
-  )
+  primary.append(button('HOME', 'results-home', actions.home, 'button'))
+  secondary.append(button('EDIT TRACK', 'edit-race-track', actions.edit, 'button'))
+  if (actions.garage) secondary.append(button('GARAGE', 'results-garage', actions.garage, 'button'))
   if (actions.challengeFriend && completed && result.mode !== 'boost-practice' && !share) {
     frame.body.append(button('CHALLENGE A FRIEND', 'challenge-friend', actions.challengeFriend, 'button'))
   }

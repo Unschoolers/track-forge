@@ -288,19 +288,31 @@ describe('Ghost Race setup', () => {
     expect(reply.querySelector('[data-action="challenge-friend"]')).toBeNull()
     expect(reply.querySelector('[data-action="share-challenge-result"]')).not.toBeNull()
   })
-  it('replaces Home with Garage only when the tuning route is available', () => {
+  it('keeps Home separate from the header back action and optional Garage', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
       playerPlace: 1, playerTime: 61, newRecord: true, standings: [], highScores: [] }
     const garage = vi.fn()
     const home = vi.fn()
-    const actions = { retry() {}, edit() {}, home, garage }
+    const changeTrack = vi.fn()
+    const actions = { retry() {}, edit() {}, home, garage, changeTrack }
     const modal = createResultsModal(result, actions)
-    expect(modal.querySelector('[data-action="results-home"]')).toBeNull()
+    const back = modal.querySelector<HTMLButtonElement>('.modal-header [data-action="change-track"]')
+    expect(back).toBe(modal.querySelector('.modal-header')?.firstElementChild)
+    expect(back?.getAttribute('aria-label')).toBe('Back to tracks')
+    back?.click()
+    expect(changeTrack).toHaveBeenCalledOnce()
     modal.querySelector<HTMLButtonElement>('[data-action="results-garage"]')?.click()
     expect(garage).toHaveBeenCalledOnce()
     expect(home).not.toHaveBeenCalled()
-    expect(modal.querySelector('[data-action="change-track"]')).not.toBeNull()
-    expect(createResultsModal(result, { retry() {}, edit() {}, home }).querySelector('[data-action="results-home"]')).not.toBeNull()
+    const homeButton = modal.querySelector<HTMLButtonElement>('.results-primary-actions [data-action="results-home"]')
+    expect(homeButton?.textContent).toBe('HOME')
+    homeButton?.click()
+    expect(home).toHaveBeenCalledOnce()
+    expect(changeTrack).toHaveBeenCalledOnce()
+    const withoutGarage = createResultsModal(result, { retry() {}, edit() {}, home, changeTrack })
+    expect(withoutGarage.querySelector('[data-action="results-garage"]')).toBeNull()
+    expect(withoutGarage.querySelectorAll('[data-action="results-home"]')).toHaveLength(1)
+    expect(withoutGarage.querySelector('.modal-header [data-action="change-track"]')).not.toBeNull()
   })
   it('promotes exactly one available next action without hiding retry', () => {
     const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
