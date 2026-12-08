@@ -30,20 +30,22 @@ interface CourseDesign {
 function buildLandscape(landforms: readonly Landform[], scale: number) {
   const { cellSize } = WORLD_ELEVATION
   const cells: TerrainCell[] = []
-  for (const [kind, x, y, radiusX, radiusY] of landforms) {
-    const cx = x * scale, cy = y * scale
-    const rx = radiusX * scale, ry = radiusY * scale
-    for (let row = Math.floor((cy - ry * 1.1) / cellSize); row <= Math.floor((cy + ry * 1.1) / cellSize); row++) {
-      for (let column = Math.floor((cx - rx * 1.1) / cellSize); column <= Math.floor((cx + rx * 1.1) / cellSize); column++) {
-        const dx = ((column + 0.5) * cellSize - cx) / rx
-        const dy = ((row + 0.5) * cellSize - cy) / ry
-        const angle = Math.atan2(dy, dx)
-        const radius = 1 + 0.035 * Math.sin(angle * 3) + 0.025 * Math.cos(angle * 5)
-        if (Math.hypot(dx, dy) <= radius) cells.push({ column, row, kind })
-      }
+  for (const landform of landforms) paintLandform(cells, landform, scale, cellSize)
+  return normalizeTerrain({ cells })
+}
+
+function paintLandform(cells: TerrainCell[], [kind, x, y, radiusX, radiusY]: Landform, scale: number, cellSize: number): void {
+  const cx = x * scale, cy = y * scale
+  const rx = radiusX * scale, ry = radiusY * scale
+  for (let row = Math.floor((cy - ry * 1.1) / cellSize); row <= Math.floor((cy + ry * 1.1) / cellSize); row++) {
+    for (let column = Math.floor((cx - rx * 1.1) / cellSize); column <= Math.floor((cx + rx * 1.1) / cellSize); column++) {
+      const dx = ((column + 0.5) * cellSize - cx) / rx
+      const dy = ((row + 0.5) * cellSize - cy) / ry
+      const angle = Math.atan2(dy, dx)
+      const radius = 1 + 0.035 * Math.sin(angle * 3) + 0.025 * Math.cos(angle * 5)
+      if (Math.hypot(dx, dy) <= radius) cells.push({ column, row, kind })
     }
   }
-  return normalizeTerrain({ cells })
 }
 
 function officialTrack(design: CourseDesign): Track {
