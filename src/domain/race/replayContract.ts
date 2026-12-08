@@ -32,6 +32,26 @@ function validControlAxis(value: unknown, minimum: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= 1
 }
 
+function decodeControlRow(row: unknown): ReplayControl {
+  if (!Array.isArray(row) || row.length !== 5) throw new Error('Invalid replay control shape.')
+  const [count, steering, throttle, braking, recover] = row
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_REPLAY_TICKS ||
+      !validControlAxis(steering, -1) || !validControlAxis(throttle, 0) ||
+      (braking !== 0 && braking !== 1) || (recover !== 0 && recover !== 1) ||
+      (recover === 1 && count !== 1)) throw new Error('Invalid replay control value.')
+  return [count, steering, throttle, braking, recover]
+}
+
+/** The recorder and proof decoder must produce the same canonical segmentation. */
+function appendControlRow(controls: ReplayControl[], row: ReplayControl): void {
+  const [count, steering, throttle, braking, recover] = row
+  const previous = controls.at(-1)
+  if (previous && previous[4] === 0 && recover === 0 &&
+      previous[1] === steering && previous[2] === throttle && previous[3] === braking) {
+    controls[controls.length - 1] = [previous[0] + count, steering, throttle, braking, 0]
+  } else controls.push(row)
+}
+
 /** Strict, lossless run-length encoding. A recovery is a one-tick edge.
  * No positions, elapsed times, AI controls or physics overrides accepted. */
 export function decodeControls(value: unknown): { controls: ReplayControl[]; ticks: number } {
@@ -39,21 +59,10 @@ export function decodeControls(value: unknown): { controls: ReplayControl[]; tic
   let ticks = 0
   const controls: ReplayControl[] = []
   for (const row of value) {
-    if (!Array.isArray(row) || row.length !== 5) throw new Error('Invalid replay control shape.')
-    const [count, steering, throttle, braking, recover] = row
-    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_REPLAY_TICKS ||
-        !validControlAxis(steering, -1) || !validControlAxis(throttle, 0) ||
-        (braking !== 0 && braking !== 1) || (recover !== 0 && recover !== 1) ||
-        (recover === 1 && count !== 1)) throw new Error('Invalid replay control value.')
-    ticks += count
+    const control = decodeControlRow(row)
+    ticks += control[0]
     if (ticks > MAX_REPLAY_TICKS) throw new Error('Replay tick budget exceeded.')
-    // Normalize segmentation, not the tick values. The same physical inputs
-    // produce the same proof digest regardless of run-length representation.
-    const previous = controls.at(-1)
-    if (previous && previous[4] === 0 && recover === 0 &&
-        previous[1] === steering && previous[2] === throttle && previous[3] === braking) {
-      controls[controls.length - 1] = [previous[0] + count, steering, throttle, braking, 0]
-    } else controls.push([count, steering, throttle, braking, recover])
+    appendControlRow(controls, control)
   }
   return { controls, ticks }
 }
@@ -77,12 +86,9 @@ export class ReplayControls {
   private ticks = 0
   append(steering: number, throttle: number, braking: boolean, recover = false): void {
     const row: ReplayControl = [1, steering, throttle, braking ? 1 : 0, recover ? 1 : 0]
-    decodeControls([row])
+    const control = decodeControlRow(row)
     if (this.ticks >= MAX_REPLAY_TICKS) throw new Error('Replay tick budget exceeded.')
-    const last = this.rows.at(-1)
-    if (last && !recover && last[4] === 0 && last[1] === steering && last[2] === throttle && last[3] === row[3]) {
-      this.rows[this.rows.length - 1] = [last[0] + 1, steering, throttle, row[3], 0]
-    } else this.rows.push(row)
+    appendControlRow(this.rows, control)
     this.ticks++
   }
   snapshot(): ReplayControl[] { return this.rows.map(row => [...row]) }

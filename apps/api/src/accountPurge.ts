@@ -6,6 +6,7 @@ import { deletionJobId, ownsCupRecord } from './accountDeletionContract.js'
 import { ANNOUNCEMENT_PARTITION, audienceMember, type AudienceChunk } from './announcementAudience.js'
 import { digest, isDigest } from './trackBackup.js'
 import { erasePublicTrackVote, publicTrackVoteId } from './trackMarketplace.js'
+import { isTrackShortCode } from '../../../src/domain/track/trackDiscovery.js'
 import { purgeFriendStep } from './friendRepository.js'
 
 export type DeletionCheckpoint = { stage: number; cursor?: string; recordBoard?: string }
@@ -182,17 +183,27 @@ async function purgeRecords(context: PurgeContext): Promise<boolean> {
   return false
 }
 
+function validPurgeTrack(row: Row, syncPartition: string): boolean {
+  switch (row.kind) {
+    case 'public-track': return row.id === 'published'
+    case 'private-track-revision': return isDigest(row.id)
+    case 'personal-sync': return row.trackId === syncPartition
+    default: return false
+  }
+}
+
 async function purgeTracks(context: PurgeContext): Promise<boolean> {
   const { tracks, userId, budget, syncPartition } = context
   return drainOwner(tracks, userId, undefined, budget, async row => {
+    if (row.userId !== userId) throw new Error('Invalid account track owner.')
     if (row.kind === 'public-track-vote') {
-      if (row.userId !== userId || !isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
+      if (!isDigest(row.trackId) || row.id !== publicTrackVoteId(userId)) throw new Error('Invalid account vote.')
       await erasePublicTrackVote(tracks, userId, row.trackId)
       return
     }
     if (row.kind === 'public-track-code-index') {
-      if (row.id !== 'public-code-index' || typeof row.trackId !== 'string' || typeof row.code !== 'string' || !/^[A-Z0-9]{5}$/.test(row.code) ||
-          row.trackId !== 'public-code:' + row.code || !isDigest(row.ownerTrackId) || row.userId !== userId) throw new Error('Invalid account public track code index.')
+      if (row.id !== 'public-code-index' || !isTrackShortCode(row.code) ||
+          row.trackId !== 'public-code:' + row.code || !isDigest(row.ownerTrackId)) throw new Error('Invalid account public track code index.')
       const { userId: _userId, ownerTrackId: _ownerTrackId, _etag: _etag, ...permanentCode } = row
       await withCosmosRetry(() => tracks.item(row.id, row.trackId).replace(permanentCode, {
         accessCondition: { type: 'IfMatch', condition: row._etag },
@@ -200,17 +211,12 @@ async function purgeTracks(context: PurgeContext): Promise<boolean> {
       return
     }
     if (row.kind === 'public-track-code-claim') {
-      if (row.id !== 'public-code-claim' || typeof row.code !== 'string' || !/^[A-Z0-9]{5}$/.test(row.code) ||
-          !isDigest(row.trackId) || row.userId !== userId) throw new Error('Invalid account public track code claim.')
+      if (row.id !== 'public-code-claim' || !isTrackShortCode(row.code) || !isDigest(row.trackId)) throw new Error('Invalid account public track code claim.')
       await deleteOwned(tracks, row, row.trackId)
       return
     }
-    if (row.userId !== userId || !isDigest(row.trackId) ||
-        (row.kind === 'public-track' ? row.id !== 'published' : !isDigest(row.id) && (row.kind !== 'personal-sync' || row.trackId !== syncPartition)) ||
-        (row.kind !== 'private-track-revision' && row.kind !== 'public-track' && (row.kind !== 'personal-sync' || row.trackId !== syncPartition))) throw new Error('Invalid account track.')
-    const trackId = row.trackId
-    if (!trackId) throw new Error('Invalid account track.')
-    await deleteOwned(tracks, row, trackId)
+    if (!isDigest(row.trackId) || !validPurgeTrack(row, syncPartition)) throw new Error('Invalid account track.')
+    await deleteOwned(tracks, row, row.trackId)
   })
 }
 

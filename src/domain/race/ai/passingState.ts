@@ -1,10 +1,17 @@
 import { AI_OVERTAKE } from '@/domain/config'
 import type { DifficultyId } from '@/domain/model'
 import type { RaceVehicle } from '@/domain/race/raceState'
-import type { AiDriverState } from '@/domain/race/ai/aiState'
+import type { AiDriverState, AiPersonality } from '@/domain/race/ai/aiState'
 import type { TrafficState } from '@/domain/race/ai/traffic'
 import { choosePassingLane } from '@/domain/race/ai/lanePlanner'
 import { CAR_PASSING_POLICIES, type CarPassingPolicy } from '@/domain/race/ai/aiCarPassingPolicies'
+
+const PASSING_PERSONALITIES = {
+  cautious: { distance: 1, speed: 12, preferredLane: 0 },
+  opportunist: { distance: 1.4, speed: 4, preferredLane: 1 },
+  steady: { distance: 1.25, speed: 4, preferredLane: -1 },
+} as const satisfies Record<AiPersonality, { distance: number; speed: number; preferredLane: -1 | 0 | 1 }>
+const DEFAULT_PASSING_PERSONALITY = { distance: 1.25, speed: 4, preferredLane: 0 } as const
 
 /** Pure overtake state machine. Vehicle integration remains in the AI driver. */
 export function advancePassingState(
@@ -19,17 +26,17 @@ export function advancePassingState(
   const ahead = traffic.ahead
   const cooldownRemaining = Math.max(0, ai.cooldownRemaining - deltaSeconds)
   if (ai.phase === 'follow') {
+    const personality = ai.personality ? PASSING_PERSONALITIES[ai.personality] : DEFAULT_PASSING_PERSONALITY
     if (
       cooldownRemaining <= 0 &&
       ahead &&
       ahead.distance < tuning.triggerDistance *
-        (ai.personality === 'cautious' ? 1 : ai.personality === 'opportunist' ? 1.4 : 1.25) *
-        policy.triggerDistanceScale &&
-      ahead.vehicle.speed + (ai.personality === 'cautious' ? 12 : 4) +
+        personality.distance * policy.triggerDistanceScale &&
+      ahead.vehicle.speed + personality.speed +
         policy.passSpeedAdvantage < vehicle.speed
     ) {
       const passLane = choosePassingLane(vehicle, traffic, difficulty,
-        ai.personality === 'opportunist' ? 1 : ai.personality === 'steady' ? -1 : 0, true)
+        personality.preferredLane, true)
       if (passLane !== vehicle.lane && passLane !== ai.baseLane) {
         return {
           ...ai,

@@ -22,7 +22,7 @@ import { registerPaintEconomyRoutes } from './paintEconomyRoutes.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { gameUser } from './auth.js'
-import { getConfig } from './config.js'
+import { getConfig, type ApiConfig } from './config.js'
 import { checkItemConnectivity, itemConnectivityContainers } from './itemConnectivity.js'
 import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
@@ -32,6 +32,38 @@ import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
 type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal'
+type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
+
+async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history'>, request: HttpRequest,
+  config: ApiConfig, userId: string, now: number): Promise<ProgressResponse> {
+  if (action === 'inventory') return { progress: await ensurePaintLedger(config, userId, now) }
+  const body = await readBody(request)
+  switch (action) {
+    case 'initialize':
+      // Existing cloud balances survive; unsigned device wallets cannot enter the new economy.
+      if (body.legacy !== undefined && !await readProgress(config, userId)) throw new HttpError(400, 'Offline inventory imports are closed.')
+      await initializeProgress(config, userId, now)
+      return { progress: await ensurePaintLedger(config, userId, now) }
+    case 'activity':
+      if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
+      return { progress: await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true) }
+    case 'card-reveal':
+      return { progress: (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress }
+    case 'claim': {
+      const claim = decodeQuestClaim(body)
+      return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
+        { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)
+    }
+    case 'paint':
+    case 'outfit':
+      return changeProgressWithReceipt(config, userId, current => {
+        requireRevision(current, body)
+        const refreshed = refreshProgress(current, now)
+        return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
+      }, undefined, now)
+  }
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -51,37 +83,7 @@ export function handler(action: Action) {
         if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(400, 'Invalid paint history cursor.')
         return response(200, await listPaintTransactions(config, userId, now, before), origin)
       }
-      let transaction: PaintTransaction | undefined
-      let progress: Awaited<ReturnType<typeof readProgress>>
-      if (action === 'inventory') progress = await ensurePaintLedger(config, userId, now)
-      else {
-        const body = await readBody(request)
-        if (action === 'initialize') {
-          // Existing cloud balances survive; unsigned device wallets cannot enter the new economy.
-          if (body.legacy !== undefined && !await readProgress(config, userId)) throw new HttpError(400, 'Offline inventory imports are closed.')
-          await initializeProgress(config, userId, now)
-          progress = await ensurePaintLedger(config, userId, now)
-        } else if (action === 'activity') {
-          if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
-          progress = await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true)
-        } else if (action === 'card-reveal') {
-          progress = (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress
-        } else if (action === 'claim') {
-          const claim = decodeQuestClaim(body)
-          const result = await changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
-            { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)
-          progress = result.progress
-          transaction = result.transaction
-        } else {
-          const result = await changeProgressWithReceipt(config, userId, current => {
-            requireRevision(current, body)
-            const refreshed = refreshProgress(current, now)
-            return action === 'paint' ? equipPaint(refreshed, body) : equipOutfit(refreshed, body)
-          }, undefined, now)
-          progress = result.progress
-          transaction = result.transaction
-        }
-      }
+      const { progress, transaction } = await resolveProgress(action, request, config, userId, now)
       return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
         ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),

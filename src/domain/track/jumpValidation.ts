@@ -18,19 +18,26 @@ function validateJumpApproaches(path: RoadPath, lips: RoadPath['roadSurface']['j
   return undefined
 }
 
+function jumpPath(track: Track, compiledPath?: RoadPath): RoadPath {
+  if (compiledPath) return compiledPath
+  const cached = cache.get(track.points)
+  if (cached && cached.terrain === track.terrain && cached.routeKind === track.routeKind) return cached.path
+  const path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
+  cache.set(track.points, { terrain: track.terrain, routeKind: track.routeKind, path })
+  return path
+}
+
+function jumpOverlapsStartGrid(path: RoadPath, startDistance: number, jumpDistance: number): boolean {
+  const approachDistance = startDistance - jumpDistance
+  const aheadOfGrid = path.closed ? (approachDistance + path.totalLength) % path.totalLength : approachDistance
+  return aheadOfGrid >= 0 && aheadOfGrid <= MAX_GRID_BACK + ROAD_GEOMETRY.surfaceWidth / 2
+}
+
 /** Only jump tracks need the additional geometry checks; ordinary tracks keep their existing path. */
 export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): string | undefined {
   if (!track.points.some(point => point.structure === 'jump')) return undefined
   if (track.routeKind !== 'point-to-point' && track.start?.reversed) return 'Jump ramps must be raced in the forward direction.'
-  let path = compiledPath
-  if (!path) {
-    const cached = cache.get(track.points)
-    if (cached && cached.terrain === track.terrain && cached.routeKind === track.routeKind) path = cached.path
-    else {
-      path = buildRoadPath(track.points, track.terrain, undefined, track.routeKind)
-      cache.set(track.points, { terrain: track.terrain, routeKind: track.routeKind, path })
-    }
-  }
+  const path = jumpPath(track, compiledPath)
   const jumpSections = new Set(track.points.flatMap((point, index) =>
     point.structure === 'jump' ? [trackPointSectionId(point, index)] : []))
   const compiledSections = new Set(path.points.filter(point => point.structure === 'jump').map(point => point.sectionId))
@@ -42,7 +49,7 @@ export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): st
     return id ? [id] : []
   }))
   if (!lips.length || jumpRunIds.size !== lips.length) return 'Each jump must end on ordinary surface road.'
-  const byRun = new Map(lips.map(lip => [lip.runId, lip]))
+  const lipRuns = new Set(lips.map(lip => lip.runId))
   const approachError = validateJumpApproaches(path, lips)
   if (approachError) return approachError
   const startDistance = path.closed ? path.totalLength * (track.start?.ratio ?? 0) : 0
@@ -50,12 +57,9 @@ export function jumpValidationMessage(track: Track, compiledPath?: RoadPath): st
   for (const [index, point] of path.points.entries()) {
     if (point.structure !== 'jump') continue
     jumpSegments.add(point.segment)
-    const lip = byRun.get(path.roadSurface.at(index).structureRunId ?? '')
-    if (!lip) return 'Each jump needs a valid takeoff lip.'
+    if (!lipRuns.has(path.roadSurface.at(index).structureRunId ?? '')) return 'Each jump needs a valid takeoff lip.'
     if (findRoadWaterExposure(path, index)) return 'Jump ramps must be placed on dry terrain.'
-    const approachDistance = startDistance - point.distance
-    const aheadOfGrid = path.closed ? (approachDistance + path.totalLength) % path.totalLength : approachDistance
-    if (aheadOfGrid >= 0 && aheadOfGrid <= MAX_GRID_BACK + ROAD_GEOMETRY.surfaceWidth / 2) return 'Move the start grid away from the jump ramp.'
+    if (jumpOverlapsStartGrid(path, startDistance, point.distance)) return 'Move the start grid away from the jump ramp.'
   }
   if (path.crossings.some(crossing => jumpSegments.has(crossing.firstSegment) || jumpSegments.has(crossing.secondSegment))) {
     return 'Jump ramps cannot overlap a road crossing.'

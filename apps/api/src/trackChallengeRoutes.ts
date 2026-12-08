@@ -6,6 +6,24 @@ import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { MAX_TRACK_BYTES } from './trackBackup.js'
 import { blockChallengeSender, downloadTrackChallenge, reportChallengeSender, sendTrackChallenge } from './trackChallengeStore.js'
 
+/** Validate the complete command before any write; each accepted action has one payload shape. */
+function decodeChallengeCommand(body: Awaited<ReturnType<typeof readBody>>, id: string | undefined) {
+  const keys = Object.keys(body).length
+  if (!id) {
+    if (keys !== 3 || typeof body.recipient !== 'string' || body.recipient.length > 100 ||
+        typeof body.content !== 'string' || !body.content || body.policyVersion !== COMMUNITY_POLICY_VERSION)
+      throw new HttpError(400, 'Invalid track challenge or community policy.')
+    return { type: 'send' as const, recipient: body.recipient, content: body.content }
+  }
+  if (body.action === 'block' && keys === 1) return { type: 'block' as const, id }
+  if (body.action === 'report' && keys === 2) {
+    const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === body.reason)?.[0]
+    if (!reason) throw new HttpError(400, 'Invalid report reason.')
+    return { type: 'report' as const, id, reason }
+  }
+  throw new HttpError(400, 'Invalid challenge action.')
+}
+
 export async function trackChallengeHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -21,18 +39,18 @@ export async function trackChallengeHandler(request: HttpRequest, context: Invoc
       return response(200, { content: await downloadTrackChallenge(config, owner, id, now) }, origin)
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, id ? 1024 : MAX_TRACK_BYTES + 4096)
-    if (!id) {
-      if (Object.keys(body).length !== 3 || typeof body.recipient !== 'string' || body.recipient.length > 100 ||
-          typeof body.content !== 'string' || !body.content || body.policyVersion !== COMMUNITY_POLICY_VERSION)
-        throw new HttpError(400, 'Invalid track challenge or community policy.')
-      await sendTrackChallenge(config, owner, body.recipient, body.content, now)
-    } else if (body.action === 'block' && Object.keys(body).length === 1) {
-      await blockChallengeSender(config, owner, id, now)
-    } else if (body.action === 'report' && Object.keys(body).length === 2) {
-      const reason = COMMUNITY_REPORT_REASONS.find(([code]) => code === body.reason)?.[0]
-      if (!reason) throw new HttpError(400, 'Invalid report reason.')
-      await reportChallengeSender(config, owner, id, reason, now)
-    } else throw new HttpError(400, 'Invalid challenge action.')
+    const command = decodeChallengeCommand(body, id)
+    switch (command.type) {
+      case 'send':
+        await sendTrackChallenge(config, owner, command.recipient, command.content, now)
+        break
+      case 'block':
+        await blockChallengeSender(config, owner, command.id, now)
+        break
+      case 'report':
+        await reportChallengeSender(config, owner, command.id, command.reason, now)
+        break
+    }
     return response(200, { accepted: true }, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
