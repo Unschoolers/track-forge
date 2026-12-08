@@ -42,7 +42,7 @@ export async function requestFriend(config: ApiConfig, owner: string, raw: unkno
   await requestFriendPeer(config, owner, peer, now)
 }
 async function requestFriendPeer(config: ApiConfig, owner: string, peer: string, now: number): Promise<void> {
-  await mutateFriendship(cosmosContainer(config, 'players'), owner, peer, 'request', now, undefined, () => requireAvailable(config, owner, peer))
+  await mutateFriendship(cosmosContainer(config, 'players'), owner, peer, now, { action: 'request', authorize: () => requireAvailable(config, owner, peer) })
 }
 
 export async function creatorFriend(config: ApiConfig, owner: string, trackId: unknown, now: number, request: boolean): Promise<Friend | null> {
@@ -67,8 +67,8 @@ export async function actOnFriend(config: ApiConfig, owner: string, id: string, 
     const name = await registeredPlayerName(config, edge.peer)
     await cosmosPublicContentSafety(config).setBlock(owner, { key: creatorSafetyKey(edge.peer), name: name ?? 'Blocked player' })
   }
-  await mutateFriendship(container, owner, edge.peer, action === 'block' ? 'remove' : action, now, id,
-    action === 'accept' ? () => requireAvailable(config, owner, edge.peer) : undefined)
+  await mutateFriendship(container, owner, edge.peer, now, { action: action === 'block' ? 'remove' : action, expected: id,
+    authorize: action === 'accept' ? () => requireAvailable(config, owner, edge.peer) : undefined })
 }
 
 /** Accept only an opaque relationship ID (or a legacy exact name already on the friend list). */
