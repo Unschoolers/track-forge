@@ -6,6 +6,7 @@ import parser from '@babel/eslint-parser'
 import { ESLint } from 'eslint'
 
 const limit = 30
+const fileLineLimit = 1000
 const root = fileURLToPath(new URL('../', import.meta.url))
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 
@@ -39,7 +40,18 @@ const checker = new ESLint({
     {
       files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
       languageOptions: { sourceType: 'module', parser, parserOptions: parserOptions(['typescript']) },
-      rules: { complexity: ['error', { max: limit, variant: 'classic' }] },
+      rules: {
+        complexity: ['error', { max: limit, variant: 'classic' }],
+        'max-lines': ['error', fileLineLimit],
+      },
+    },
+    {
+      files: [
+        '**/{test,tests,__tests__,__fixtures__}/**',
+        '**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+        'src/vendor/liquidglass/**',
+      ],
+      rules: { 'max-lines': 'off' },
     },
     {
       files: ['**/*.{jsx,tsx}'],
@@ -64,4 +76,4 @@ for (const result of results) {
     process.exitCode = 1
   }
 }
-if (!process.exitCode) console.log(`Complexity at most ${limit} in ${results.length} JavaScript and TypeScript files.`)
+if (!process.exitCode) console.log(`Complexity at most ${limit} in ${results.length} JavaScript and TypeScript files; authored non-test files have at most ${fileLineLimit} lines.`)
