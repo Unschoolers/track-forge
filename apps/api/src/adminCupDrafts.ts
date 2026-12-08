@@ -51,11 +51,19 @@ async function prepareTracks(value: unknown, validate: Validator): Promise<Draft
   if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(400, 'Choose three distinct track snapshots.')
   return tracks
 }
+function enforceDraftByteLimit(value: unknown, message: string): void {
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, message)
+}
+
+function validTitle(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(value.trim()) && value.trim().length <= 80
+}
+
 export async function prepareCupDraft(input: unknown, now: number, validate: Validator = validatePublication): Promise<CupDraft> {
   const body = object(input)
-  if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, 'Cup draft exceeds the combined 1.5 MB upload limit.')
+  enforceDraftByteLimit(body, 'Cup draft exceeds the combined 1.5 MB upload limit.')
   const { title, date, car, eventId } = body
-  if (typeof title !== 'string' || !title.trim() || title.trim().length > 80 || typeof eventId !== 'string' ||
+  if (!validTitle(title) || typeof eventId !== 'string' ||
       !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
     throw new HttpError(400, 'Enter a title, unique event ID, Monday UTC date and featured car.')
   const startsAt = Date.parse(date + 'T00:00:00Z')
@@ -74,7 +82,7 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   const definition: WeeklyEventDefinition = { ...candidate, trackIds: [first, second, third] }
   const id = hash(JSON.stringify([definition, tracks.map(track => track.revision)]))
   const draft: CupDraft = { id, userId: partition, kind: 'admin-cup-draft', state: 'draft', definition, tracks, createdAt: now, ttl: -1 }
-  if (Buffer.byteLength(JSON.stringify(draft), 'utf8') > MAX_CUP_DRAFT_BYTES) throw new HttpError(413, 'Cup draft exceeds the storage limit.')
+  enforceDraftByteLimit(draft, 'Cup draft exceeds the storage limit.')
   return draft
 }
 export function draftSummary(draft: CupDraft) {

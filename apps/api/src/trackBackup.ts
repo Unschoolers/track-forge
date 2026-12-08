@@ -46,10 +46,15 @@ function supportedBackupVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 6
 }
 
+function boundedNonBlankText(value: unknown, maximum: number): value is string {
+  return typeof value === 'string' && Boolean(value.trim()) && value.length <= maximum
+}
+
 /** Preserve the exact exported file. Envelope validation is NOT geometry
  * validation or authorship proof. Never publish or rank from this input. */
 export function describeBackup(userId: string, content: string, now: number): TrackBackupRevision {
-  if (content.length > MAX_TRACK_CHARS || Buffer.byteLength(content, 'utf8') > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
+  const bytes = Buffer.byteLength(content, 'utf8')
+  if (content.length > MAX_TRACK_CHARS || bytes > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
   let envelope: unknown
   try { envelope = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track JSON.') }
   if (!object(envelope) || !['trackforge-track', 'trackforge-track-reply'].includes(String(envelope.format)) ||
@@ -62,14 +67,13 @@ export function describeBackup(userId: string, content: string, now: number): Tr
   }
   if (!object(source) || source.format !== 'trackforge-track' || !supportedBackupVersion(source.formatVersion) || !object(source.track)) throw new HttpError(400, 'Missing track.')
   const track = source.track
-  if (typeof track.id !== 'string' || !track.id.trim() || track.id.length > 256 ||
-      typeof track.name !== 'string' || !track.name.trim() || track.name.length > 128 ||
+  if (!boundedNonBlankText(track.id, 256) || !boundedNonBlankText(track.name, 128) ||
       !Array.isArray(track.points) || track.points.length > 2000 ||
       (track.trees !== undefined && (!Array.isArray(track.trees) || track.trees.length > 5000))) throw new HttpError(400, 'Invalid track backup metadata.')
   const revision = digest(content)
   const trackId = digest(JSON.stringify([userId, track.id]))
   return { id: revision, trackId, userId, localTrackId: track.id, kind: 'private-track-revision',
-    name: track.name, revision, formatVersion: envelope.formatVersion, bytes: Buffer.byteLength(content, 'utf8'), createdAt: now }
+    name: track.name, revision, formatVersion: envelope.formatVersion, bytes, createdAt: now }
 }
 function owned(metadata: TrackBackupRevision | null, userId: string, trackId: string, revision: string): TrackBackupRevision {
   if (!metadata || metadata.userId !== userId || metadata.kind !== 'private-track-revision' ||
