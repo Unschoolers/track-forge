@@ -624,8 +624,10 @@ export class DomUiHost implements UiHost {
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
       close, save: (builds, car) => {
+        const before = this.controller.snapshot()
         this.controller.dispatch({ type: 'save-player-builds', builds, car })
-        return this.controller.snapshot().notice === 'Garage builds saved.'
+        const after = this.controller.snapshot()
+        return after.preferences !== before.preferences && after.notice === 'Garage builds saved.'
       },
       raceAgain: () => this.controller.dispatch({ type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
