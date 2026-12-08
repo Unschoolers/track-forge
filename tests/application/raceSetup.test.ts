@@ -101,3 +101,16 @@ describe('race setup policies', () => {
     expect(withFreshStartGrid(saved, () => 0).gridPositions).toEqual([1, 2, 3, 0])
   })
 })
+
+it('locks private friend challenge settings without locking the selected car garage build', () => {
+  const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
+    creatorChallenge: { car: 'green' as const, laps: 2 as const, time: 1, frames: [],
+      conditions: { difficulty: 'easy' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
+  const builds = { ...DEFAULT_PLAYER_BUILDS, green: { ...DEFAULT_PLAYER_BUILDS.green, speed: 6, braking: 4 } }
+  const actual = raceSetupFromPreferences(challenged, { ...prefs, car: 'red', playerBuilds: builds }, 'day', () => 0, 'clear')
+  expect(actual).toEqual({ car: 'green', laps: 2, mode: 'ghost', difficulty: 'easy', lighting: 'night', weather: 'snowstorm',
+    playerTuning: createPlayerTuning({ revision: PLAYER_TUNING_REVISION, allocation: builds.green }) })
+  expect(retuneRaceSetup(actual, { ...prefs, playerBuilds: DEFAULT_PLAYER_BUILDS })).toEqual({
+    car: 'green', laps: 2, mode: 'ghost', difficulty: 'easy', lighting: 'night', weather: 'snowstorm',
+  })
+})

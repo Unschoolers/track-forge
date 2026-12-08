@@ -1,5 +1,6 @@
 import { enforceFriendChallengeSetup } from './friendChallengeSetup'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
+import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
@@ -516,7 +517,7 @@ export class RaceSession implements RaceSessionPort {
     const frames = this.recording?.finish(player, result.playerTime)
     if (!frames) return result
     const splits = this.timing.complete(setup.laps)
-    const conditions = { difficulty: setup.difficulty, lighting: setup.lighting ?? track.lighting, weather: setup.weather ?? DEFAULT_WEATHER }
+    const conditions = recordedConditions(track, setup)
     this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
       run: { car: setup.car, time: result.playerTime, frames, conditions,
         ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
@@ -793,4 +794,8 @@ export class RaceSession implements RaceSessionPort {
     this.current = snapshot
     this.events.publish(snapshot)
   }
+}
+
+function recordedConditions(track: Track, setup: RaceSetup): GhostRaceConditions {
+  return { difficulty: setup.difficulty, lighting: setup.lighting ?? track.lighting, weather: setup.weather ?? DEFAULT_WEATHER }
 }

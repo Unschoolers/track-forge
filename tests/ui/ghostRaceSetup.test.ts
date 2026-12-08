@@ -413,3 +413,21 @@ it('offers optional reactions only on a winning direct reply and sends the selec
   expect(send).toHaveBeenCalledOnce()
   expect(createResultsModal({ ...result, playerTime: 62 }, actions).querySelector('[data-reaction]')).toBeNull()
 })
+
+it('shows read-only friend challenge settings and keeps garage and start available', () => {
+  const challenged = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
+    creatorChallenge: { car: 'red' as const, laps: 3 as const, time: 61.25, frames: [],
+      conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
+  const callbacks = { ...actions(), weather: vi.fn(), garage: vi.fn() }
+  const modal = createRaceSetupModal({ ...state, currentTrack: challenged }, callbacks)
+  expect(modal.textContent).toContain('Locked race settings')
+  expect(modal.textContent).toContain('3 laps')
+  expect(modal.textContent).toContain('Snowstorm')
+  expect(modal.textContent).toContain('Night')
+  expect(modal.querySelector('.car-picker, [data-action="mode-cycle"], [data-action="laps-increase"], [data-action="weather-toggle"], [data-action="lighting-toggle"]')).toBeNull()
+  modal.querySelector<HTMLButtonElement>('[data-action="setup-garage"]')?.click()
+  modal.querySelector<HTMLButtonElement>('[data-action="setup-start"]')?.click()
+  expect(callbacks.garage).toHaveBeenCalledOnce()
+  expect(callbacks.start).toHaveBeenCalledOnce()
+  expect(callbacks.preferences).not.toHaveBeenCalled()
+})

@@ -264,3 +264,29 @@ describe('Arcade ghost racing', () => {
     expect(store.load(track, setup)).toBeNull()
   })
 })
+
+it('reapplies the signed friend setup at session start and restart', () => {
+  const shared = { ...track, inboxChallengeOrigin: { id: 'message', owner: 'friend' },
+    creatorChallenge: { car: 'red' as const, laps: 1 as const, time: 1, frames,
+      conditions: { difficulty: 'hard' as const, lighting: 'night' as const, weather: 'snowstorm' as const } } }
+  const race = session(new BrowserGhostRepository(memory()))
+  race.start(shared, { ...setup, car: 'green', laps: 2, mode: 'ghost', lighting: 'day', weather: 'clear' })
+  const expected = { car: 'red', laps: 1, mode: 'ghost', difficulty: 'hard', lighting: 'night', weather: 'snowstorm' }
+  expect(race.snapshot().setup).toEqual(expected)
+  expect(race.snapshot().state?.vehicles.find(vehicle => vehicle.player)?.car).toBe('red')
+  expect(race.snapshot().ghostTime).toBe(1)
+  race.restart()
+  expect(race.snapshot().setup).toEqual(expected)
+})
+it('stores the recorded weather and lighting rather than the later sharing preferences', () => {
+  const store = new BrowserGhostRepository(memory())
+  const race = session(store, finishAt(0.2))
+  const original = { ...setup, lighting: 'night' as const, weather: 'snowstorm' as const, difficulty: 'hard' as const }
+  race.start(track, original)
+  race.advance(3.7, input)
+  race.advance(0.25, input)
+  const conditions = { lighting: 'night', weather: 'snowstorm', difficulty: 'hard' }
+  expect(store.load(track, setup)?.conditions).toEqual(conditions)
+  expect(race.creatorGhostChallenge(track, setup)?.conditions).toEqual(conditions)
+  expect(race.creatorGhostChallenge(track, setup, true)?.conditions).toEqual(conditions)
+})

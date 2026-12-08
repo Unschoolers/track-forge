@@ -1,3 +1,4 @@
+import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import type { AppSnapshot } from '@/application/appState'
 import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
 import type { GhostAvailability } from '@/application/race/ghostReplay'
@@ -36,4 +37,12 @@ export function resolveSetupGhost(session: RaceSessionPort, track: AppSnapshot['
   if (availability) return availability
   const time = session.ghostTime?.(track, setup)
   return time == null ? { kind: 'none' } : { kind: 'exact', time }
+}
+
+/** Preview and preparation must use the same fixed configuration as the actual start. */
+export function withLockedFriendChallenge(state: AppSnapshot): AppSnapshot {
+  const locked = friendChallengeSetup(state.currentTrack)
+  if (!locked) return state
+  return { ...state, raceLighting: locked.lighting, raceWeather: locked.weather,
+    preferences: { ...state.preferences, car: locked.car, difficulty: locked.difficulty, raceLaps: locked.laps, raceMode: locked.mode } }
 }

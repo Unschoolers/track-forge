@@ -117,6 +117,7 @@ export class RaceGameCoordinator {
   }
 
   dispatchRaceStart(command: AppCommand): boolean {
+    const locked = friendChallengeSetup(this.state.currentTrack)
     switch (command.type) {
       case 'start-race':
         // A Nearby lobby must never launch a solo race, even via stale UI commands.
@@ -125,13 +126,13 @@ export class RaceGameCoordinator {
         this.startRace()
         break
       case 'start-feature-lab-race':
-        if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && !friendChallengeSetup(this.state.currentTrack) && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
+        if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && !locked && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
         break
       case 'set-race-lighting':
-        if (this.state.overlay.type === 'race-setup' && !friendChallengeSetup(this.state.currentTrack)) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
+        if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
         break
       case 'set-race-weather':
-        if (this.state.overlay.type === 'race-setup' && !friendChallengeSetup(this.state.currentTrack)) this.dependencies.update({ ...this.state, raceWeather: command.weather })
+        if (this.state.overlay.type === 'race-setup' && !locked) this.dependencies.update({ ...this.state, raceWeather: command.weather })
         break
       case 'race-again': {
         const saved = this.resolveLastRace()
