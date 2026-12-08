@@ -53,8 +53,9 @@ function boundedNonBlankText(value: unknown, maximum: number): value is string {
 /** Preserve the exact exported file. Envelope validation is NOT geometry
  * validation or authorship proof. Never publish or rank from this input. */
 export function describeBackup(userId: string, content: string, now: number): TrackBackupRevision {
+  if (content.length > MAX_TRACK_CHARS) throw new HttpError(413, 'Track backup is too large.')
   const bytes = Buffer.byteLength(content, 'utf8')
-  if (content.length > MAX_TRACK_CHARS || bytes > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
+  if (bytes > MAX_TRACK_BYTES) throw new HttpError(413, 'Track backup is too large.')
   let envelope: unknown
   try { envelope = JSON.parse(content) } catch { throw new HttpError(400, 'Invalid track JSON.') }
   if (!object(envelope) || !['trackforge-track', 'trackforge-track-reply'].includes(String(envelope.format)) ||

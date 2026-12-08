@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { isCarId, type CarId } from '../../../src/domain/carId.js'
-import { WEEKLY_EVENTS, compileWeeklyEvents, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
-import { VEHICLE_SKINS, type VehicleSkinId } from '../../../src/domain/progression/vehicleSkins.js'
+import { WEEKLY_EVENTS, compileWeeklyEvents, validCupReward, type WeeklyEventDefinition } from '../../../src/domain/race/weeklyEvents.js'
 import type { ApiConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
@@ -33,11 +32,9 @@ function object(value: unknown): Record<string, unknown> {
 function reward(value: unknown, car: CarId) {
   if (value === undefined) return undefined
   const row = object(value)
-  if (typeof row.skinId !== 'string' || !Object.hasOwn(VEHICLE_SKINS, row.skinId) ||
-      VEHICLE_SKINS[row.skinId as VehicleSkinId].car !== car ||
-      typeof row.topRank !== 'number' || !Number.isSafeInteger(row.topRank) || row.topRank < 1 || row.topRank > 3)
+  if (!validCupReward(row, car))
     throw new HttpError(400, 'Select a registered skin for the featured car and a podium rank from 1 to 3.')
-  return { skinId: row.skinId as VehicleSkinId, topRank: row.topRank }
+  return { skinId: row.skinId, topRank: row.topRank }
 }
 async function prepareTracks(value: unknown, validate: Validator): Promise<DraftTrack[]> {
   if (!Array.isArray(value) || value.length !== 3 || value.some(item => typeof item !== 'string' || !item.length))
