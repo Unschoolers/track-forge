@@ -405,7 +405,7 @@ export class DomUiHost implements UiHost {
   private refreshExistingGarage(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
     if (previous?.overlay.type !== 'garage' || state.overlay.type !== 'garage' ||
       previous.overlay.returnTo !== state.overlay.returnTo || previous.mode !== state.mode ||
-      previous.preferences !== state.preferences || previous.overlay.draft !== state.overlay.draft) return false
+      previous.preferences.graphicsQuality !== state.preferences.graphicsQuality) return false
     const existing = this.root.querySelector<HTMLElement>('.garage-modal')
     return Boolean(existing && refreshGarageModal(existing, state.quests, state.notice))
   }
@@ -501,7 +501,7 @@ export class DomUiHost implements UiHost {
 
   private mountRenderedUi(state: AppSnapshot, screen: HTMLElement, overlay: HTMLElement | undefined): void {
     this.flyover.end()
-    const nodes: Node[] = [screen]
+    const nodes: Node[] = overlay?.querySelector('[data-navigation-screen]') ? [] : [screen]
     if (overlay) nodes.push(overlay)
     nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
@@ -623,7 +623,11 @@ export class DomUiHost implements UiHost {
 
   private renderGarageOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>, close: () => void): HTMLElement | undefined {
     return createGarageModal(overlay.draft ?? state.preferences.playerBuilds, overlay.car ?? state.preferences.car, {
-      close, save: (builds, car) => this.controller.dispatch({ type: 'save-player-builds', builds, car }),
+      close, save: (builds, car) => {
+        this.controller.dispatch({ type: 'save-player-builds', builds, car })
+        return this.controller.snapshot().notice === 'Garage builds saved.'
+      },
+      raceAgain: () => this.controller.dispatch({ type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
       neon: color => {
         const preferences = { ...this.controller.snapshot().preferences }
