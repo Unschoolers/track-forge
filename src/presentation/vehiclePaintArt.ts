@@ -18,22 +18,29 @@ function hueChannels(hue: number, delta: number): readonly [number, number, numb
   return [delta, 0, x]
 }
 
+function bodyHue(r: number, g: number, b: number, max: number, delta: number): number {
+  if (max === r) return ((g - b) / delta * 60 + 360) % 360
+  if (max === g) return (((b - r) / delta + 2) * 60 + 360) % 360
+  return (((r - g) / delta + 4) * 60 + 360) % 360
+}
+
 /** Preserve alpha, highlights and value; only recolor pixels near the factory body hue.
  * A supplied mask records the same body pixels before their hue changes. */
 export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: PaintColor, mask?: Uint8ClampedArray): void {
   const target = PAINT_COLORS[paint].hue
   const source = FACTORY_HUE[car]
+  const neutral = NEUTRAL_PAINT[paint]
+  const saturation = paint === 'gold' ? .82 : 1
   for (let i = 0; i + 3 < data.length; i += 4) {
     const alpha = data[i + 3] ?? 0
     if (!alpha) continue
     const r = data[i] ?? 0, g = data[i + 1] ?? 0, b = data[i + 2] ?? 0
     const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min
     if (max < 35 || delta < 20 || delta / max < 0.25) continue
-    const hue = ((max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4) * 60 + 360) % 360
+    const hue = bodyHue(r, g, b, max, delta)
     const offset = ((hue - source + 540) % 360) - 180
     if (Math.abs(offset) > 38) continue
     if (mask) mask[i + 3] = alpha
-    const neutral = NEUTRAL_PAINT[paint]
     if (neutral) {
       const luminance = .2126 * r + .7152 * g + .0722 * b
       const shade = neutral[0] + luminance * neutral[1]
@@ -44,7 +51,6 @@ export function recolorBodyPixels(data: Uint8ClampedArray, car: CarId, paint: Pa
     }
     const newHue = ((target + offset + 360) % 360) / 60
     const [red, green, blue] = hueChannels(newHue, delta)
-    const saturation = paint === 'gold' ? .82 : 1
     data[i] = red * saturation + min
     data[i + 1] = green * saturation + min
     data[i + 2] = blue * saturation + min
