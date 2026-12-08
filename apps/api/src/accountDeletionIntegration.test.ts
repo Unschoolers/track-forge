@@ -247,6 +247,19 @@ it('backs off failed jobs and still processes the following owner', async () => 
   expect(accountDeletionEnabled()).toBe(true)
 })
 
+async function advanceDeletionUntil(timer: () => Promise<unknown>, advanceClock: () => void, done: () => boolean, limit: number): Promise<void> {
+  for (let attempt = 0; attempt < limit && !done(); attempt++) {
+    advanceClock()
+    await timer()
+  }
+}
+function expectVoteErasedOnce(tracks: ReturnType<typeof setup>['rows']['tracks'], ids: readonly string[], voter: string): void {
+  for (const id of ids) {
+    expect(tracks.get(id + ':published')?.score).toBe(2)
+    expect(tracks.has(id + ':' + publicTrackVoteId(voter))).toBe(false)
+  }
+}
+
 it('resumes a paged legacy scan and reconciles votes once while other owners progress', async () => {
   const { rows, seed, timer, marker, queries, mutations, failDelete, precedeResultsWithEmptyPage } = setup()
   let now = Date.now()
@@ -293,18 +306,12 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
   expect(mutations() - before).toBeLessThan(ownerCupKeys.size)
   expect(queries.every(query => query.limit <= 25)).toBe(true)
   const afterInitialSlice = queries.length
-  for (let i = 0; i < 30 && marker()?.failures === 0; i++) {
-    now += timerInterval
-    await timer()
-  }
+  await advanceDeletionUntil(timer, () => { now += timerInterval }, () => marker()?.failures !== 0, 30)
   expect(marker()?.failures).toBe(1)
   expect(queries.slice(afterInitialSlice).some(query => query.name === 'records' && typeof query.after === 'string')).toBe(true)
   expect([...ownerCupKeys].some(key => rows.records.has(key))).toBe(false)
   expect(new Set(rows.records.keys())).toEqual(unrelatedCupKeys)
-  for (const trackId of votedTracks) {
-    expect(rows.tracks.get(trackId + ':published')?.score).toBe(2)
-    expect(rows.tracks.has(trackId + ':' + publicTrackVoteId(owner))).toBe(false)
-  }
+  expectVoteErasedOnce(rows.tracks, votedTracks, owner)
   expect(ownedTracks.every(trackId => !rows.tracks.has(trackId + ':published'))).toBe(true)
   expect(rows.tracks.get('public-code:' + permanentCode + ':public-code-index'))
     .toMatchObject({ code: permanentCode, kind: 'public-track-code-index' })
@@ -314,13 +321,10 @@ it('resumes a paged legacy scan and reconciles votes once while other owners pro
   expect((await personalSyncHandler(request(ownerToken, {}), context)).status).toBe(410)
 
   failDelete.clear()
-  for (let i = 0; i < 10 && marker()?.releaseAfter === null; i++) {
-    now += timerInterval
-    await timer()
-  }
+  await advanceDeletionUntil(timer, () => { now += timerInterval }, () => marker()?.releaseAfter !== null, 10)
   expect(marker()?.releaseAfter).toBe(now + DELETION_FENCE_MS)
   expect(marker()?.checkpoint).toBeUndefined()
-  for (const trackId of votedTracks) expect(rows.tracks.get(trackId + ':published')?.score).toBe(2)
+  expectVoteErasedOnce(rows.tracks, votedTracks, owner)
 })
 
 it.each(['no resource', '404'])('resumes a verified board after a lost checkpoint write and a missing pointer read returning %s', async missing => {
