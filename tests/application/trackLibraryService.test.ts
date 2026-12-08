@@ -5,6 +5,7 @@ import type {
 } from '@/application/ports/storage'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { asTrackId, type Track, type TrackId } from '@/domain/model'
+import { decodeTrack } from '@/domain/track/trackCodec'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 
 class TrackMemory implements TrackStore {
@@ -181,4 +182,25 @@ describe('TrackLibraryService', () => {
     expect(fork.track).not.toHaveProperty('creatorChallenge')
     expect(service.select(shared.id)).toMatchObject({ creatorChallenge: { time: 2 }, signedSource: 'canonical-signed-source' })
   })
+})
+
+it('keeps the original inbox message after rehydrating and only reuses the same challenge and account', async () => {
+  const origin = { id: '1796688000000:' + 'a'.repeat(64), owner: 'account-a' }
+  const source = { ...createStarterTrack(asTrackId('received'), 1), origin: 'imported' as const,
+    signedSource: 'signed course', inboxChallengeOrigin: origin,
+    creatorChallenge: { car: 'blue' as const, laps: 1 as const, time: 5, frames: [
+      { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+      { t: 5, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+    ] } }
+  const { service } = setup()
+  const saved = await service.importShared(source)
+  if (!saved.ok) throw new Error(saved.message)
+  const loaded = decodeTrack(JSON.parse(JSON.stringify(saved.track)), 600)
+  expect(loaded?.inboxChallengeOrigin).toEqual(origin)
+  if (!loaded) throw new Error('Stored track not restored')
+  const reopened = setup([loaded]).service
+  expect(reopened.findMarketplaceCopy(source)).toEqual(loaded)
+  expect(reopened.findMarketplaceCopy({ ...source, inboxChallengeOrigin: { ...origin, owner: 'account-b' } })).toBeUndefined()
+  expect(reopened.findMarketplaceCopy({ ...source, inboxChallengeOrigin: { ...origin, id: '1796688000000:' + 'b'.repeat(64) } })).toBeUndefined()
+  expect(decodeTrack({ ...loaded, inboxChallengeOrigin: { id: 'bad', owner: 'account-a' } }, 600)?.inboxChallengeOrigin).toBeUndefined()
 })
