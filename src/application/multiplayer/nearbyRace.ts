@@ -11,7 +11,7 @@ import type { GhostPose } from '@/application/race/ghostReplay'
 import { CAR_IDS, normalizeRouteKind, type CarId, type CreatorGhostChallenge, type LightingMode, type Track } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceProgress } from '@/domain/race/ranking'
-import { decodeProgress, Packet, RemoteGhost } from './raceWire'
+import { decodeProgress, Packet } from './raceWire'
 import { NearbyRaceClock } from './nearbyRaceClock'
 import { NearbyRanking, rankNearby } from './nearbyRanking'
 import { NearbyProgressSync } from './nearbyProgressSync'
@@ -20,13 +20,14 @@ import { NearbyPoseSync, type PoseRacer } from './nearbyPoseSync'
 import { NearbyRaceDiagnostics } from './nearbyRaceDiagnostics'
 import { TrackReceiver } from './trackTransfer'
 import { DEFAULT_PLAYER_IDENTITY, normalizePlayerIdentity, type PlayerIdentity } from './playerIdentity'
-import { randomGridPositions } from '@/domain/race/startGrid'
+import { createHostLineup, populateLineupRacers, type RaceLineup } from './nearbyRaceLineup'
 import { normalizeDisplayName } from '@/domain/track/trackCreator'
-import { decodeControl, encodeControl, validLineupPositions, MAX_PLAYERS, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
+import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCOL_VERSION, type Control, type LobbyPlayer } from './controlProtocol'
 
 import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
-import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, withLobbyDeliveryDeadline } from './nearbyLobbyDelivery'
+import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError } from './nearbyLobbyDelivery'
 import { NearbyRoomConnection } from './nearbyRoomConnection'
+import { NearbyControlDelivery } from './nearbyControlDelivery'
 export type { NearbyEvent, NearbyStart, NearbyTransport } from './nearbyRaceContracts'
 export { LOBBY_DELIVERY_TIMEOUT_MS } from './nearbyLobbyDelivery'
 
@@ -84,6 +85,7 @@ export class NearbyRace {
   private readonly poseSync: NearbyPoseSync
   private readonly progressSync: NearbyProgressSync
   private readonly resultDelivery: NearbyResultDelivery
+  private readonly controlDelivery: NearbyControlDelivery
   private readonly lobbyDelivery: NearbyLobbyDelivery
   private timeout: ReturnType<typeof setTimeout> | undefined
 
@@ -138,6 +140,13 @@ export class NearbyRace {
       errorKind: error => this.errorKind(error),
       changed: () => this.changed(),
       failed: () => { this.error = RESULT_DELIVERY_ERROR },
+    })
+    this.controlDelivery = new NearbyControlDelivery({
+      transport, resultDelivery: this.resultDelivery, generation: () => this.generation,
+      obsoleteReady: (round, choice) => round !== this.round || this.phase !== 'lobby' ||
+        choice < this.lobby.localChoice || this.lobby.acknowledgedChoice(this.slot, choice),
+      record: (event, details) => this.record(event, details), errorKind: error => this.errorKind(error),
+      fail: (message, source, error) => this.fail(message, source, error),
     })
     this.lobbyDelivery = new NearbyLobbyDelivery({
       transport,
@@ -205,17 +214,9 @@ export class NearbyRace {
     }))
   }
 
-  async diagnostics(): Promise<Record<string, unknown>> {
-    const report = this.diagnostic.report({
-      ...this.diagnosticCounters(),
-      synchronization: this.diagnosticSynchronization(),
-    })
-    if (!this.transport.diagnostics) return { ...report, native: { status: 'unavailable' } }
-    try {
-      return { ...report, native: { status: 'available', report: await this.transport.diagnostics() } }
-    } catch (error) {
-      return { ...report, native: { status: 'failed', error: this.errorKind(error) } }
-    }
+  diagnostics(): Promise<Record<string, unknown>> {
+    return this.diagnostic.reportWithNative({ ...this.diagnosticCounters(), synchronization: this.diagnosticSynchronization() },
+      this.transport, error => this.errorKind(error))
   }
 
   subscribe(listener: () => void) { return this.changes.subscribe(listener) }
@@ -761,7 +762,7 @@ export class NearbyRace {
     if (!fromHost || this.phase !== 'lobby' || message.type !== 'lineup' || incomingRound !== this.round ||
         !this.course || !(this.lobby.localAccepted || this.lobby.unlockPending) ||
         !message.cars[0] || message.cars[this.slot] !== this.localCar) return false
-      this.stage(this.course, message.cars, message.identities, message.positions, message.names, message.paints, message.skins, message.neonColors)
+      this.stage(this.course, message)
     return true
   }
 
@@ -805,64 +806,28 @@ export class NearbyRace {
     }
   }
 
+  private localCosmetics() {
+    return { name: this.localDisplayName, paint: this.localPaint, skin: this.localSkin, neonColor: this.localNeonColor }
+  }
+
   private startHost(): void {
     if (!this.course || this.phase !== 'lobby' || this.rosterDelivery.pending || !this.lobby.canStage(this.guests)) return
-    const cars: (CarId | null)[] = Array(MAX_PLAYERS).fill(null)
-    const identities: (PlayerIdentity | null)[] = Array(MAX_PLAYERS).fill(null)
-    const names: (string | null)[] = Array(MAX_PLAYERS).fill(null)
-    const paints: (PaintChoice | null)[] = Array(MAX_PLAYERS).fill(null)
-    const skins: (VehicleSkinId | null)[] = Array(MAX_PLAYERS).fill(null)
-    const neonColors: (PaintColor | null)[] = Array(MAX_PLAYERS).fill(null)
-    cars[0] = this.course.car
-    identities[0] = this.localIdentity
-    paints[0] = this.localPaint(this.course.car)
-    skins[0] = this.localSkin(this.course.car) ?? null
-    neonColors[0] = this.localNeonColor() ?? null
-    names[0] = this.localDisplayName ?? null
-    for (const [id, slot] of this.guests) {
-      const guest = this.lobby.peer(id)
-      if (!guest) return
-      cars[slot] = guest.car
-      identities[slot] = guest.identity
-      paints[slot] = guest.paint ?? 'factory'
-      skins[slot] = guest.skin ?? null
-      neonColors[slot] = guest.neonColor ?? null
-      names[slot] = guest.name ?? null
-    }
-    // Assign one unique spawn pad per connected racer, including the host.
-    // This order is chosen once and sent unchanged to every Android device.
-    const occupied = [0, ...this.guests.values()].sort((a, b) => a - b)
-    const shuffled = randomGridPositions(occupied.length, () =>
-      (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32)
-    const positions: (number | null)[] = Array(MAX_PLAYERS).fill(null)
-    occupied.forEach((slot, index) => {
-      const position = shuffled[index]
-      if (position === undefined) throw new Error('Missing shuffled Nearby grid position.')
-      positions[slot] = position
-    })
-    this.stage(this.course, cars, identities, positions, names, paints, skins, neonColors)
-    this.sendControl([...this.guests.keys()], { type: 'lineup', cars, identities, positions, round: this.round, paints, skins, neonColors,
+    const lineup = createHostLineup({ ...this.localCosmetics(), car: this.course.car, identity: this.localIdentity }, this.guests, this.lobby)
+    if (!lineup) return
+    this.stage(this.course, lineup)
+    const { names, ...rest } = lineup
+    this.sendControl([...this.guests.keys()], { type: 'lineup', ...rest, round: this.round,
       ...(names.some(name => name !== null) ? { names } : {}) })
   }
 
-  private stage(course: Course, cars: (CarId | null)[], identities: (PlayerIdentity | null)[], positions: (number | null)[], names?: (string | null)[], paints?: (PaintChoice | null)[], skins?: (VehicleSkinId | null)[], neonColors?: (PaintColor | null)[]): void {
-    const gridSlot = positions[this.slot]
-    if (gridSlot === null || gridSlot === undefined || !validLineupPositions(cars, positions)) {
+  private stage(course: Course, lineup: RaceLineup): void {
+    const gridSlot = lineup.positions[this.slot]
+    if (gridSlot === null || gridSlot === undefined || !validLineupPositions(lineup.cars, lineup.positions)) {
       this.fail('The multiplayer starting grid is invalid.')
       return
     }
-    this.lineup = cars
-    cars.forEach((car, slot) => {
-      const name = names?.[slot] ?? (slot === this.slot ? this.localDisplayName : undefined)
-      const skin = car ? slot === this.slot ? this.localSkin(car) : skins?.[slot] ?? undefined : undefined
-      const neonColor = slot === this.slot ? this.localNeonColor() : neonColors?.[slot] ?? undefined
-      if (car) this.racers.set(slot, {
-        ghost: new RemoteGhost(car), identity: identities[slot] ?? DEFAULT_PLAYER_IDENTITY,
-        paint: slot === this.slot ? this.localPaint(car) : paints?.[slot] ?? 'factory',
-        ...(skin ? { skin } : {}), ...(neonColor ? { neonColor } : {}),
-        ...(name ? { name } : {}),
-      })
-    })
+    this.lineup = lineup.cars
+    populateLineupRacers(lineup, { ...this.localCosmetics(), slot: this.slot }, this.racers)
     this.setPhase('staging')
     this.armTimeout('A player did not finish loading the race scene.')
     this.starts.publish({ ...course, gridSlot })
@@ -957,37 +922,7 @@ export class NearbyRace {
     return this.hostId ? [this.hostId] : [...this.guests.keys()].filter((id) => id !== exclude)
   }
 
-  private sendControl(ids: string[], message: Control): void {
-    if (!ids.length) return
-    if (message.type === 'finish' || message.type === 'left') {
-      for (const id of ids) this.resultDelivery.deliver(id, message, 0)
-      return
-    }
-    const active = this.generation
-    this.record('control', { kind: message.type, result: 'started', recipients: ids.length })
-    const delivery = this.transport.send(ids, encodeControl(message))
-    const bounded = message.type === 'ready' ? withLobbyDeliveryDeadline(delivery) : delivery
-    void bounded.then(() => {
-      if (active === this.generation) this.record('control', { kind: message.type, result: 'succeeded', recipients: ids.length })
-    }).catch((error: unknown) => {
-      this.record('control', { kind: message.type, result: 'failed', error: this.errorKind(error) })
-      if (active !== this.generation) return
-      // Each clock exchange has a guest-side deadline. A failed send consumes
-      // that attempt and the guest can continue with the remaining probes.
-      if (message.type === 'clock-probe' || message.type === 'clock-reply') return
-      if (message.type === 'ready' && message.choice !== undefined &&
-          (message.round !== this.round || this.phase !== 'lobby' ||
-           message.choice < this.lobby.localChoice || this.lobby.acknowledgedChoice(this.slot, message.choice))) {
-        // A newer choice has its own reliable delivery result; a host acknowledgement
-        // or a committed lineup is stronger evidence than a late native send failure.
-        this.record('lobby_choice_delivery_obsolete', { round: message.round, choice: message.choice })
-        return
-      }
-      if (error instanceof LobbyDeliveryTimeoutError) {
-        this.fail('Lobby synchronization timed out. Rejoin the room.', 'lobby_choice', error)
-      } else this.fail('A nearby race message could not be sent.')
-    })
-  }
+  private sendControl(ids: string[], message: Control): void { this.controlDelivery.send(ids, message) }
 
 
   private begin(phase: Phase): number {
