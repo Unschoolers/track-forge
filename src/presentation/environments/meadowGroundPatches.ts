@@ -20,9 +20,8 @@ const PATCH_PALETTES = {
 export function meadowGroundPatches(variant: number, night: boolean): readonly MeadowGroundMark[] {
   const random = createGroundTileRandom(variant, 0x671ead)
   const marks: MeadowGroundMark[] = []
-  const paint = (x: number, y: number, radiusX: number, radiusY: number, color: number, alpha: number) =>
-    marks.push({ x, y, radiusX, radiusY, color, alpha })
-
+  const paint: GroundPainter = mark => { marks.push(mark) }
+  const palette = PATCH_PALETTES[night ? 'night' : 'day']
   for (let patch = 0; patch < 4; patch++) {
     const x = random() * GROUND_TILE_SIZE
     const y = random() * GROUND_TILE_SIZE
@@ -30,38 +29,58 @@ export function meadowGroundPatches(variant: number, night: boolean): readonly M
     const ry = 12 + random() * 12
     const angle = random() * Math.PI * 2
     const mud = patch === 0
-    const flowers = patch === 1
-    const [shadow, mid, light] = PATCH_PALETTES[night ? 'night' : 'day'][mud ? 'mud' : 'grass']
-    // Overlapping soft-edged lobes form irregular patches instead of stamps
-    // with rectangular boundaries. Ground stays visible through the edges.
-    paint(x, y, rx + 5, ry + 5, shadow, 0.2)
-    for (let lobe = 0; lobe < 7; lobe++) {
-      const a = angle + lobe * Math.PI * 2 / 7
-      const px = x + Math.cos(a) * rx * 0.48
-      const py = y + Math.sin(a) * ry * 0.48
-      paint(px, py, rx * (0.38 + random() * 0.2), ry * (0.38 + random() * 0.2), shadow, 0.34)
-      paint(px - 2, py - 2, rx * 0.37, ry * 0.4, mid, 0.58)
-    }
-    for (let blade = 0; blade < 28; blade++) {
-      const a = random() * Math.PI * 2
-      const r = Math.sqrt(random())
-      const px = x + Math.cos(a) * rx * r
-      const py = y + Math.sin(a) * ry * r
-      if (mud) {
-        paint(px, py, 0.7 + random() * 1.8, 0.6 + random() * 1.1, blade % 3 ? light : shadow, 0.48)
-      } else {
-        paint(px + 1, py + 1, 2.6, 3.8, shadow, 0.65)
-        paint(px, py - 1, 1.4 + random(), 2.8 + random() * 2, blade % 3 ? mid : light, 0.84)
-      }
-      if (flowers && blade % 3 === 0) {
-        const petal = night ? 0xc4c6a0 : (blade % 2 ? 0xffe9a1 : 0xfff2db)
-        for (let i = 0; i < 5; i++) {
-          const a = i * Math.PI * 2 / 5
-          paint(px + Math.cos(a) * 1.7, py + Math.sin(a) * 1.7, 1.15, 1.15, petal, 0.94)
-        }
-        paint(px, py, 0.9, 0.9, night ? 0xa58a46 : 0xe5b641, 1)
-      }
-    }
+    const colors = palette[mud ? 'mud' : 'grass']
+    const shape = { x, y, rx, ry }
+    paintPatchBase(shape, angle, colors, random, paint)
+    paintPatchDetails(shape, { mud, flowers: patch === 1, night }, colors, random, paint)
   }
   return marks
+}
+
+type PatchShape = { x: number; y: number; rx: number; ry: number }
+type PatchColors = readonly [number, number, number]
+type GroundPainter = (mark: MeadowGroundMark) => void
+type PatchMaterial = { mud: boolean; flowers: boolean; night: boolean }
+
+function paintPatchBase(
+  { x, y, rx, ry }: PatchShape, angle: number,
+  [shadow, mid]: PatchColors, random: () => number, paint: GroundPainter,
+): void {
+  // Overlapping soft-edged lobes form irregular patches instead of stamps.
+  paint({ x, y, radiusX: rx + 5, radiusY: ry + 5, color: shadow, alpha: 0.2 })
+  for (let lobe = 0; lobe < 7; lobe++) {
+    const a = angle + lobe * Math.PI * 2 / 7
+    const px = x + Math.cos(a) * rx * 0.48
+    const py = y + Math.sin(a) * ry * 0.48
+    paint({ x: px, y: py, radiusX: rx * (0.38 + random() * 0.2), radiusY: ry * (0.38 + random() * 0.2), color: shadow, alpha: 0.34 })
+    paint({ x: px - 2, y: py - 2, radiusX: rx * 0.37, radiusY: ry * 0.4, color: mid, alpha: 0.58 })
+  }
+}
+
+function paintPatchDetails(
+  { x, y, rx, ry }: PatchShape, material: PatchMaterial,
+  [shadow, mid, light]: PatchColors, random: () => number, paint: GroundPainter,
+): void {
+  for (let blade = 0; blade < 28; blade++) {
+    const a = random() * Math.PI * 2
+    const r = Math.sqrt(random())
+    const px = x + Math.cos(a) * rx * r
+    const py = y + Math.sin(a) * ry * r
+    if (material.mud) {
+      paint({ x: px, y: py, radiusX: 0.7 + random() * 1.8, radiusY: 0.6 + random() * 1.1, color: blade % 3 ? light : shadow, alpha: 0.48 })
+    } else {
+      paint({ x: px + 1, y: py + 1, radiusX: 2.6, radiusY: 3.8, color: shadow, alpha: 0.65 })
+      paint({ x: px, y: py - 1, radiusX: 1.4 + random(), radiusY: 2.8 + random() * 2, color: blade % 3 ? mid : light, alpha: 0.84 })
+    }
+    if (material.flowers && blade % 3 === 0) paintFlower(px, py, blade, material.night, paint)
+  }
+}
+
+function paintFlower(px: number, py: number, blade: number, night: boolean, paint: GroundPainter): void {
+  const petal = night ? 0xc4c6a0 : (blade % 2 ? 0xffe9a1 : 0xfff2db)
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 2 / 5
+    paint({ x: px + Math.cos(a) * 1.7, y: py + Math.sin(a) * 1.7, radiusX: 1.15, radiusY: 1.15, color: petal, alpha: 0.94 })
+  }
+  paint({ x: px, y: py, radiusX: 0.9, radiusY: 0.9, color: night ? 0xa58a46 : 0xe5b641, alpha: 1 })
 }
