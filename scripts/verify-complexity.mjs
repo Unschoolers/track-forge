@@ -72,10 +72,6 @@ const checker = new ESLint({
       rules: { complexity: ['error', { max: vendorLimit, variant: 'classic' }] },
     },
     {
-      files: ['src/vendor/liquidglass/**'],
-      rules: { complexity: ['error', { max: vendorLimit, variant: 'classic' }] },
-    },
-    {
       files: ['**/*.{jsx,tsx}'],
       languageOptions: { parserOptions: parserOptions(['typescript', 'jsx']) },
     },
