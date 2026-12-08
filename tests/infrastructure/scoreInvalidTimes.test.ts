@@ -13,7 +13,7 @@ describe('score time validity', () => {
     const repository = new BrowserScoreRepository(storage)
     const track = asTrackId('tuned-rank')
     const playerTuning = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
-      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 2 } })
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 1, braking: 4 } })
     const score = { car: 'blue' as const, difficulty: 'normal' as const, recordedAt: 100,
       category: { course: 'test', laps: 1, mode: 'normal' as const } }
     for (const time of [10, 11, 12, 13, 14]) expect(repository.record(track, { ...score, time })).toBe(true)
