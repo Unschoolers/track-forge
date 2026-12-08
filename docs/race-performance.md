@@ -190,6 +190,8 @@ WebView versions, display refresh rate, and build commit with the JSON. Use
 
 ## Mobile Chromium smoke test
 
+The shared Playwright profile now uses 1× pixel density; compare browser samples only at the same device scale factor. Historical high-DPI results are not directly comparable.
+
 Use the existing mobile browser harness to capture the same JSON with the Pixel 7
 emulation in an 844 × 390 viewport. The default run uses Starter Circuit.
 

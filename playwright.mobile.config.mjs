@@ -16,6 +16,8 @@ export default defineConfig({
   ],
   use: {
     ...devices['Pixel 7'],
+    // Retain mobile input and logical viewport; avoid high-DPI rasterization in QA.
+    deviceScaleFactor: 1,
     browserName: 'chromium',
     // Fail fast on missing locators, independently of the full test budget.
     actionTimeout: 15_000,

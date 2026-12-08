@@ -33,9 +33,7 @@ to use it for either suite.
 
 ## Functional and visual pixel density
 
-Keep the default Pixel 7 device profile, viewport, touch support and user agent. Functional specs opt into `deviceScaleFactor: 1` at file scope: Cup, editor controls and bounded edit work, creator-ghost sharing, IndexedDB migration/recovery, music lifecycle and point-to-point results. This reduces software rasterization without changing logical viewport dimensions, application graphics settings or assertions. It applies locally and in CI for reproducibility.
-
-Keep the default high-DPI profile in mobile concurrent touch and pinch, large-track zoom, ramp visibility, race-picker optics/flyover, production startup smoke and opt-in performance captures. The existing storm GPU fixture already explicitly uses 1× with High effects and pixel assertions. Do not change that contract. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 20 development scenarios still pass.
+All development and production Playwright scenarios use the shared Pixel 7 profile with `deviceScaleFactor: 1`. Mobile viewport dimensions, touch support, user agent, actual browser rendering and application graphics settings are unchanged. The existing storm fixture retains High effects and pixel assertions. This also applies to opt-in browser performance captures; label their pixel density and do not compare them directly with historical high-DPI captures. High-DPI-specific rendering regressions require separate physical device verification. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 20 development scenarios still pass.
 
 ## Required browser suite: 20 scenarios
 
