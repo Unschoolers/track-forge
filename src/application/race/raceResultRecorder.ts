@@ -1,7 +1,7 @@
 import type { PlayerTuning } from '@/domain/race/playerTuning'
 import { normalizeRouteKind, type Track } from '@/domain/model'
 import { rankVehicles } from '@/domain/race/ranking'
-import type { RaceOutcome, RaceState, RaceVehicle } from '@/domain/race/raceState'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
 import { raceCategory, sameCategory } from '@/application/race/raceRecords'
 import type { ScoreEntry, ScoreStore } from '@/application/ports/storage'
 import type { RaceResult, RaceSetup, RaceSplit, RaceStanding } from '@/application/race/raceSessionTypes'
@@ -10,7 +10,7 @@ export interface RaceResultInput {
   readonly state: RaceState
   readonly track: Track | null
   readonly setup: RaceSetup | null
-  readonly terminalReason: RaceOutcome | undefined
+  readonly terminalReason: RaceResult['outcome'] | undefined
   readonly scoreStore: ScoreStore
   readonly now: () => number
   readonly splits: readonly RaceSplit[]

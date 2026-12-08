@@ -51,7 +51,7 @@ export class RaceGameCoordinator {
       this.updateCupRaceResult(result)
       return
     }
-    if (result.featureLab) {
+    if (result.featureLab || result.outcome === 'abandoned') {
       this.dependencies.update({ ...this.state, paused: true, newTimeMedal: null, overlay: { type: 'results' } })
       return
     }
@@ -75,6 +75,7 @@ export class RaceGameCoordinator {
   }
 
   private updateCupRaceResult(result: NonNullable<RaceSessionSnapshot['result']>): void {
+    if (result.outcome === 'abandoned') return
     const { cup } = this.state
     const { standings } = result
     if (!this.state.cupPublishing && cup?.rounds[cup.index]?.some((driver, index) => driver.id !== standings[index]?.id)) {
@@ -180,6 +181,12 @@ export class RaceGameCoordinator {
                 })
               }
               break
+      case 'abandon-race':
+        if (this.state.mode === 'race' && this.state.overlay.type === 'pause' && !this.dependencies.nearbyActive()) {
+          this.dependencies.ranked.cancel()
+          this.dependencies.raceSession.abandon()
+        }
+        break
       case 'resume-race':
               if (this.state.mode === 'race' && this.state.overlay.type !== 'results') {
                 this.dependencies.raceSession.setPaused(false)

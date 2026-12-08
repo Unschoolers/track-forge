@@ -19,7 +19,7 @@ import {
 import { createRace } from '@/domain/race/raceFactory'
 import { rankVehicles, raceProgress } from '@/domain/race/ranking'
 import { countdownCue } from '@/domain/race/raceState'
-import type { DriverInput, RaceOutcome, RaceState } from '@/domain/race/raceState'
+import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import type { FeedbackPort } from '@/application/ports/feedback'
 import { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import {
@@ -57,6 +57,7 @@ export interface RaceSessionPort {
   start(track: Track, setup: RaceSetup, startsAt?: number): void
   scheduleNearbyStart?(startsAt: number): void
   restart(): void
+  abandon(): void
   stop(): void
   resetPlayer(): void
   setPaused(paused: boolean): void
@@ -341,6 +342,19 @@ export class RaceSession implements RaceSessionPort {
     this.start(track, setup)
   }
 
+  abandon(): void {
+    const { track, setup, state, result } = this.current
+    if (!track || !setup || !state || result || setup.mode === 'nearby' || this.destroyed) return
+    const terminal = this.withoutPlayerFinish({ ...state, phase: 'finished', paused: true })
+    const abandoned = this.createCurrentResult(terminal, 'abandoned')
+    if (!abandoned) return
+    this.previousPresentationTick = null
+    this.presentationDiscontinuities.clear()
+    this.remainder = 0
+    this.rivalFinishRemaining = 0
+    this.publish(this.buildSnapshot(track, setup, terminal, this.finishPlayerRun(abandoned, terminal)))
+  }
+
   stop(): void {
     if (!this.current.state || this.destroyed) return
     this.previousPresentationTick = null
@@ -455,7 +469,7 @@ export class RaceSession implements RaceSessionPort {
     this.publish(nextSnapshot)
   }
 
-  private createCurrentResult(state: RaceState, terminalReason: RaceOutcome | undefined): RaceResult | null {
+  private createCurrentResult(state: RaceState, terminalReason: RaceResult['outcome'] | undefined): RaceResult | null {
     if (state.phase !== 'finished') return null
     return this.current.result ?? createRaceResult({
       track: this.current.track, setup: this.current.setup, state, terminalReason,
@@ -486,7 +500,7 @@ export class RaceSession implements RaceSessionPort {
     }
     result = this.saveFinishedGhost(result, state)
     this.dependencies.feedback.silenceContinuous()
-    this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
+    if (result.outcome !== 'abandoned') this.dependencies.feedback.handle({ type: 'finish', place: result.playerPlace, newRecord: result.newRecord })
     this.recording = null
     return result
   }

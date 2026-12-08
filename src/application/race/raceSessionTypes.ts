@@ -67,7 +67,7 @@ export interface RaceResult {
   readonly routeKind?: RouteKind
   readonly splits?: readonly RaceSplit[]
   readonly finishGate?: number
-  readonly outcome: RaceOutcome
+  readonly outcome: RaceOutcome | 'abandoned'
   readonly trackId: TrackId
   readonly trackName: string
   readonly playerPlace: number
