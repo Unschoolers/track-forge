@@ -50,6 +50,7 @@ import { VictoryCelebration } from '@/ui/components/victoryCelebration'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import { createHostScreen } from './uiHostScreen'
 import { CupResultsPresenter } from './cupResultsPresenter'
+import { isTrackOverlay, returnsToTrackLibrary, resolveSetupGhost } from './uiHostNavigation'
 
 export type { UiControllerPort, UiRuntime } from './uiHostPorts'
 
@@ -464,14 +465,7 @@ export class DomUiHost implements UiHost {
 
   private captureTrackLibraryView(state: AppSnapshot): void {
     const returningThroughSetup = this.returningThroughRaceSetup(state)
-    const returningThroughShare = ((state.overlay.type === 'track-share' || state.overlay.type === 'track-publication') && state.overlay.returnTo.type === 'track-library') ||
-      (state.overlay.type === 'nearby' && state.overlay.shareReturnTo?.type === 'track-library') ||
-      (state.overlay.type === 'track-library' && (this.previousOverlayType === 'track-share' || this.previousOverlayType === 'track-publication' || this.previousOverlayType === 'nearby'))
-    const returningThroughDiscover = (state.overlay.type === 'track-market' && state.overlay.returnTo === 'race-library') ||
-      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-market')
-    const returningThroughDelete = state.overlay.type === 'track-delete' ||
-      (state.overlay.type === 'track-library' && this.previousOverlayType === 'track-delete')
-    const returningToLibrary = returningThroughSetup || returningThroughShare || returningThroughDelete || returningThroughDiscover
+    const returningToLibrary = returningThroughSetup || returnsToTrackLibrary(state.overlay, this.previousOverlayType)
     const currentLibrary = this.previousOverlayType === 'track-library' &&
       (state.overlay.type === 'track-library' || returningToLibrary)
       ? this.root.querySelector<HTMLElement>('.track-library-modal')
@@ -538,6 +532,7 @@ export class DomUiHost implements UiHost {
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
+    if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
@@ -547,12 +542,6 @@ export class DomUiHost implements UiHost {
       case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
-      case 'track-delete':
-      case 'track-share':
-      case 'track-market':
-      case 'track-publication':
-      case 'track-library':
-      case 'track-name': return this.renderTrackOverlay(state, close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
       case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
@@ -848,10 +837,7 @@ export class DomUiHost implements UiHost {
       difficulty: preferences.difficulty,
       laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
     } as const
-    const availability = currentTrack
-      ? this.runtime.raceSession.ghostAvailability?.(currentTrack, ghostSetup) ??
-        (() => { const time = this.runtime.raceSession.ghostTime?.(currentTrack, ghostSetup); return time == null ? { kind: 'none' as const } : { kind: 'exact' as const, time } })()
-      : { kind: 'none' as const }
+    const availability = resolveSetupGhost(this.runtime.raceSession, currentTrack, ghostSetup)
     const ghostTime = availability.kind === 'exact' ? availability.time : null
     const geometry = currentTrack && this.runtime.geometry.get(currentTrack)
     const flyover = currentTrack && geometry && geometry.path.points.length > 1

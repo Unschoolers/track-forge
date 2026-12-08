@@ -1,0 +1,39 @@
+import type { AppSnapshot } from '@/application/appState'
+import type { RaceSessionPort, RaceSetup } from '@/application/race/raceSession'
+import type { GhostAvailability } from '@/application/race/ghostReplay'
+
+type Overlay = AppSnapshot['overlay']
+type TrackOverlay = Extract<Overlay, { type: 'track-delete' | 'track-share' | 'track-market' | 'track-publication' | 'track-library' | 'track-name' }>
+
+export function isTrackOverlay(overlay: Overlay): overlay is TrackOverlay {
+  switch (overlay.type) {
+    case 'track-delete':
+    case 'track-share':
+    case 'track-market':
+    case 'track-publication':
+    case 'track-library':
+    case 'track-name': return true
+    default: return false
+  }
+}
+
+/** Preserve the library's buffered scroll/filter state across related modal journeys. */
+export function returnsToTrackLibrary(overlay: Overlay, previous: Overlay['type']): boolean {
+  const returningThroughShare = ((overlay.type === 'track-share' || overlay.type === 'track-publication') && overlay.returnTo.type === 'track-library') ||
+    (overlay.type === 'nearby' && overlay.shareReturnTo?.type === 'track-library') ||
+    (overlay.type === 'track-library' && (previous === 'track-share' || previous === 'track-publication' || previous === 'nearby'))
+  const returningThroughDiscover = (overlay.type === 'track-market' && overlay.returnTo === 'race-library') ||
+    (overlay.type === 'track-library' && previous === 'track-market')
+  const returningThroughDelete = overlay.type === 'track-delete' ||
+    (overlay.type === 'track-library' && previous === 'track-delete')
+  return returningThroughShare || returningThroughDelete || returningThroughDiscover
+}
+
+/** Older race-session ports expose ghostTime only; preserve the same fallback. */
+export function resolveSetupGhost(session: RaceSessionPort, track: AppSnapshot['currentTrack'], setup: RaceSetup): GhostAvailability {
+  if (!track) return { kind: 'none' }
+  const availability = session.ghostAvailability?.(track, setup)
+  if (availability) return availability
+  const time = session.ghostTime?.(track, setup)
+  return time == null ? { kind: 'none' } : { kind: 'exact', time }
+}
