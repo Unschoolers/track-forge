@@ -14,6 +14,9 @@ export interface RoadTransitionCue {
   readonly night: boolean
 }
 
+const ACTIVE_CHECKPOINT = { width: 11, line: 0x79efff, alpha: 1, dot: 0xffdf68, dotAlpha: 1, radius: 7 }
+const INACTIVE_CHECKPOINT = { width: 5, line: 0x38a5c4, alpha: 0.58, dot: 0x9bdbe8, dotAlpha: 0.72, radius: 4 }
+
 /** Player recovery markers use the same geometry as the timing gates. */
 export function renderRecoveryCheckpoints(
   graphics: Phaser.GameObjects.Graphics,
@@ -30,16 +33,17 @@ export function renderRecoveryCheckpoints(
     const left = { x: point.x - tangent.y * span.min, y: point.y + tangent.x * span.min }
     const right = { x: point.x - tangent.y * span.max, y: point.y + tangent.x * span.max }
     const active = index === nextCheckpoint
+    const style = active ? ACTIVE_CHECKPOINT : INACTIVE_CHECKPOINT
     if (editorZoom) graphics.lineStyle(6 / editorZoom, 0x66d9ff, 1)
-    else graphics.lineStyle(active ? 11 : 5, active ? 0x79efff : 0x38a5c4, active ? 1 : 0.58)
+    else graphics.lineStyle(style.width, style.line, style.alpha)
     graphics.beginPath()
     graphics.moveTo(left.x, left.y)
     graphics.lineTo(right.x, right.y)
     graphics.strokePath()
     if (!editorZoom) {
-      graphics.fillStyle(active ? 0xffdf68 : 0x9bdbe8, active ? 1 : 0.72)
-      graphics.fillCircle(left.x, left.y, active ? 7 : 4)
-      graphics.fillCircle(right.x, right.y, active ? 7 : 4)
+      graphics.fillStyle(style.dot, style.dotAlpha)
+      graphics.fillCircle(left.x, left.y, style.radius)
+      graphics.fillCircle(right.x, right.y, style.radius)
     }
     if (editorZoom) {
       const scale = 1 / Math.max(0.01, editorZoom)
@@ -68,12 +72,9 @@ export function buildRoadTransitionCues(
     const before = path.points[index]
     const after = path.points[(index + 1) % path.points.length]
     if (!before || !after) continue
-    const surfaceChange = before.surface !== after.surface
-    const rampStart = before.structure !== 'overpass' && after.structure === 'overpass'
-    const rampEnd = before.structure === 'overpass' && after.structure !== 'overpass'
     const jumpLip = path.roadSurface.jumpLips.find(lip => lip.beforeIndex === index)
-    if (!surfaceChange && !rampStart && !rampEnd && !jumpLip) continue
-    const kind = jumpLip ? 'jump-lip' : rampStart ? 'ramp-entry' : rampEnd ? 'ramp-exit' : 'surface'
+    const kind = transitionKind(before, after, Boolean(jumpLip))
+    if (!kind) continue
     const gate = jumpLip ?? roadGateGeometry(path, index + 1)
     if (!gate) continue
     const span = jumpLip ? { min: -ROAD_GEOMETRY.surfaceWidth / 2 + 3, max: ROAD_GEOMETRY.surfaceWidth / 2 - 3 } : roadGateSpan(path, index + 1, ROAD_GEOMETRY.surfaceWidth / 2 - 3)
@@ -92,6 +93,14 @@ export function buildRoadTransitionCues(
     })
   }
   return cues
+}
+
+function transitionKind(before: RoadPath['points'][number], after: RoadPath['points'][number], jumpLip: boolean): RoadTransitionCue['kind'] | undefined {
+  if (jumpLip) return 'jump-lip'
+  if (before.structure !== 'overpass' && after.structure === 'overpass') return 'ramp-entry'
+  if (before.structure === 'overpass' && after.structure !== 'overpass') return 'ramp-exit'
+  if (before.surface !== after.surface) return 'surface'
+  return undefined
 }
 
 function transitionCueStyle(kind: RoadTransitionCue['kind'], surface: RoadPath['points'][number]['surface'], night: boolean): Pick<RoadTransitionCue, 'markCount' | 'color'> {
