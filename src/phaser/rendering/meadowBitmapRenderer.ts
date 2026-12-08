@@ -523,6 +523,11 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
     scheduler.destroy()
   }
   scene.events.once('shutdown', destroy)
+  // The optional regional cache belongs to the hill source, not the update loop.
+  const buildHillTiles = (geometry: TrackGeometry, night: boolean, environment: TrackEnvironmentId) =>
+    regionalCache
+      ? createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
+      : createEditorHillBitmapTiles(geometry, night, environment, hillLimit)
   const renderers = (): readonly BitmapTileRenderer[] => [
     ...(water ? [water] : []), ...(hill ? [hill] : []), ...roadLayers.values(),
   ]
@@ -560,7 +565,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
         if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.2, 1, waterLimit, true)
       }
       if (hasHill && (!hill || previousHillInfluence !== hillInfluence)) {
-        const tiles = createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
+        const tiles = buildHillTiles(geometry, night, environment)
         if (tiles) {
           if (hill) hill.replaceTiles(tiles)
           else hill = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.21, 4, hillLimit, true)
