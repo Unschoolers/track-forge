@@ -139,6 +139,14 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       const last = items.at(-1)
       return response(200, { items, ...(more && last ? { cursor: 'latest:' + last.key } : {}) }, origin)
     }
+    const validateSyncWrite = (current: Awaited<ReturnType<typeof readCurrent>>, previous: Awaited<ReturnType<typeof latestLegacy>>,
+      baseHash: string | null | undefined, hash: string) => {
+      // A current row may have appeared between the point read and legacy query.
+      const changed = baseHash !== undefined && baseHash !== (previous?.hash ?? null) && previous?.hash !== hash
+      if (changed || (!current && previous?.schemaVersion === 2)) {
+        throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+      }
+    }
     const saveItem = async () => {
       const body = await readSaveBody(request, maximum)
       const key = body.key
@@ -147,11 +155,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       const current = await readCurrent(key)
       if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
       const previous = current ?? await latestLegacy(key)
-      if (body.baseHash !== undefined && body.baseHash !== (previous?.hash ?? null) && previous?.hash !== hash) {
-        throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
-      }
-      // A current row may have appeared between the point read and legacy query.
-      if (!current && previous?.schemaVersion === 2) throw new HttpError(409, 'Cloud snapshot changed; synchronize before saving.')
+      validateSyncWrite(current, previous, body.baseHash, hash)
       const etag = current?._etag
       if (current && !etag) throw new Error('Current sync document has no ETag.')
       const sequence = (current?.sequence ?? 0) + 1
