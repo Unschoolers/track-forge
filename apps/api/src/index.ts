@@ -64,6 +64,20 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
   }
 }
 
+function paintHistoryCursor(request: HttpRequest): number | undefined {
+  const raw = request.query.get('before')
+  const before = raw === null ? undefined : Number(raw)
+  if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(400, 'Invalid paint history cursor.')
+  return before
+}
+
+function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof resolveProgress>>['progress'], transaction: Awaited<ReturnType<typeof resolveProgress>>['transaction'], now: number) {
+  return { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
+        ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
+        ...(transaction ? { transaction } : {}),
+        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
+}
+
 export function handler(action: Action) {
   return async (request: HttpRequest, context: InvocationContext) => {
     let origin: string | undefined
@@ -78,16 +92,10 @@ export function handler(action: Action) {
         return response(200, { events: seasonalStatus(await readProgress(config, userId), readSeasonalCatalog(), now) }, origin)
       }
       if (action === 'paint-history') {
-        const raw = request.query.get('before')
-        const before = raw === null ? undefined : Number(raw)
-        if (raw !== null && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(before) || (before ?? 0) < 2)) throw new HttpError(400, 'Invalid paint history cursor.')
-        return response(200, await listPaintTransactions(config, userId, now, before), origin)
+        return response(200, await listPaintTransactions(config, userId, now, paintHistoryCursor(request)), origin)
       }
       const { progress, transaction } = await resolveProgress(action, request, config, userId, now)
-      return response(200, { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
-        ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
-        ...(transaction ? { transaction } : {}),
-        trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }, origin)
+      return response(200, progressionResponse(userId, progress, transaction, now), origin)
     } catch (error) {
       if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
       context.error('Track Forge progression failed', error instanceof Error ? error.name : 'Unknown error')
