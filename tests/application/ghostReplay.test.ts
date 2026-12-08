@@ -58,9 +58,9 @@ describe('personal-best ghost replay', () => {
     const storage = memory()
     const store = new BrowserGhostRepository(storage)
     const first = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
-      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 2 } })
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 1, braking: 4 } })
     const second = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
-      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, handling: 10, braking: 2 } })
+      allocation: { ...DEFAULT_PLAYER_BUILDS.blue, handling: 10, braking: 1, acceleration: 4 } })
     const firstSetup = { ...setup, playerTuning: first }
     const secondSetup = { ...setup, playerTuning: second }
     expect(ghostRaceKey(track, firstSetup)).toBe(ghostRaceKey(track, setup))
