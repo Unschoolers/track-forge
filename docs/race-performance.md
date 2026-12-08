@@ -62,7 +62,7 @@ first five seconds after **GO**.
 1. Reload the app, open Race Setup for the track and choose the lighting and mode
    from the table. Leave the flyover playing for five seconds after setting
    those options, then press **Start Race**. Save this as the first-run capture.
-2. After the capture completes, use the race menu to **Quit to Home**. Open the
+2. After the capture completes, use the race menu to **Abandon Race**, then return to Home from the results. Open the
    same Race Setup again, apply the same settings, and press **Start Race**
    after the same five seconds of flyover playback. Save this as the warm run.
 3. Capture three pairs per scenario on each build. Compare the median of the

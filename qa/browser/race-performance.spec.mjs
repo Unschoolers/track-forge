@@ -61,7 +61,10 @@ for (const scenario of scenarios) {
       if (run === 'warm') {
         await page.locator('[data-action="pause"]').click()
         await page.getByRole('dialog', { name: 'Race paused' })
-          .getByRole('button', { name: 'QUIT TO HOME', exact: true }).click()
+          .getByRole('button', { name: 'ABANDON RACE', exact: true }).click()
+        await expect(page.getByRole('dialog', { name: 'RACE ABANDONED' })).toBeVisible()
+        await page.locator('[data-action="change-track"]').click()
+        await page.locator('.track-library-modal .modal-close').click()
       }
 
       await openPicker()

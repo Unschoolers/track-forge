@@ -76,6 +76,27 @@ function runToFirstTick(session: RaceSession) {
 }
 
 describe('RaceSession', () => {
+  it('freezes an abandoned race without saving a score or ghost or emitting finish feedback', () => {
+    const { store } = createScoreStore()
+    const feedback = createFeedback()
+    const ghostStore = { load: vi.fn(() => null), record: vi.fn(() => true) }
+    const session = new RaceSession({ scoreStore: store, ghostStore, feedback, random: { next: () => 0.5 } })
+    session.start(track, setup)
+    session.setPaused(true)
+    session.abandon()
+    const terminal = session.snapshot()
+    expect(terminal.result).toMatchObject({ outcome: 'abandoned', playerTime: null, newRecord: false })
+    expect(terminal.state).toMatchObject({ phase: 'finished', paused: true })
+    session.abandon()
+    session.advance(1, noInput)
+    expect(session.snapshot()).toBe(terminal)
+    expect(store.record).not.toHaveBeenCalled()
+    expect(ghostStore.record).not.toHaveBeenCalled()
+    expect(feedback.handle).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'finish' }))
+    session.restart()
+    expect(session.snapshot().result).toBeNull()
+    session.destroy()
+  })
   const parityCases = CAR_IDS.flatMap(car => SURFACE_IDS.map(surface => ({ car, surface })))
   it.each(parityCases)('matches server physics for $car on $surface with mixed frame cadence', async ({ car, surface }) => {
     const content = JSON.stringify({ format: 'trackforge-track', formatVersion: 1,
