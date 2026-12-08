@@ -7,6 +7,10 @@ export interface DeviceSessionStorage {
   write(data: string): Promise<void>
   clear(): Promise<void>
 }
+function unavailableHttpStatus(status: number | null): number {
+  return status === 429 || status === 403 || status === 410 ? status : 503
+}
+
 export class SessionUnavailable extends Error {
   constructor(readonly status: number | null, readonly retryAfter: string | null = null, options?: ErrorOptions) {
     super('Device session temporarily unavailable (' + (status === null ? 'network error' : 'HTTP ' + status) + ').', options)
@@ -256,7 +260,7 @@ export class DeviceSessionClient {
     } catch (error) {
       if (error instanceof SessionRejected) return new Response(null, { status: 401 })
       if (error instanceof SessionUnavailable) return new Response(null, {
-        status: [429, 403, 410].includes(error.status) ? error.status : 503,
+        status: unavailableHttpStatus(error.status),
         ...(error.retryAfter ? { headers: { 'Retry-After': error.retryAfter } } : {}),
       })
       throw error
