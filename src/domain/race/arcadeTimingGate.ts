@@ -65,6 +65,13 @@ function passedStageFinish(path: RaceState['path'], vehicle: RaceVehicle): boole
   return (vehicle.x - b.x) * dx + (vehicle.y - b.y) * dy > 0
 }
 
+function passedPendingTimingGate(race: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, position: number, finish: boolean): boolean {
+  const { path, startPathIndex, reversed } = race
+  if (!path.closed) return finish ? passedStageFinish(path, vehicle) : vehicle.pathIndex > position + 2
+  if (previous.recoveryAnchorIndex !== undefined || vehicle.recoveryAnchorIndex !== undefined) return false
+  return passedCircuitGateByProgress(path.points.length, startPathIndex, reversed, position, finish, previous.pathIndex, vehicle.pathIndex)
+}
+
 export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
@@ -74,7 +81,7 @@ export function advanceArcadeTimingGate(
   wasOnRoad: () => boolean,
   onCrossing?: (fraction: number) => void,
 ): { vehicle: RaceVehicle; missedCheckpoint: RaceState['missedCheckpoint'] } {
-  const { path, startPathIndex, reversed } = race
+  const { path, reversed } = race
   const missedCheckpoint = previous.player ? race.missedCheckpoint : previous.missedCheckpoint
   const count = path.points.length
   if (count < 2 || previous.finishedAt !== null) return { vehicle, missedCheckpoint }
@@ -84,8 +91,9 @@ export function advanceArcadeTimingGate(
   let lastCrossing = -1
   let pending = missedCheckpoint
   const radius = timingGateCrossingRadius(ROAD_GEOMETRY.onRoadRadius, onRoad && wasOnRoad())
-  while (gate <= finishGateNumber(race)) {
-    const finish = gate === finishGateNumber(race)
+  const finishGate = finishGateNumber(race)
+  while (gate <= finishGate) {
+    const finish = gate === finishGate
     const position = pendingTimingGateIndex(race, gate)
     const crossing = roadGateCrossingFraction(path, previous, vehicle, position, radius, reversed, ROAD_GEOMETRY.onRoadRadius)
     if (crossing === undefined || crossing <= lastCrossing) break
@@ -99,13 +107,10 @@ export function advanceArcadeTimingGate(
     gate++
   }
   if (gate !== previous.nextSector) vehicle = { ...vehicle, nextSector: gate }
-  const finish = gate === finishGateNumber(race)
+  const finish = gate === finishGate
   const position = pendingTimingGateIndex(race, gate)
   const crossedLine = crossesRoadGate(path, previous, vehicle, position, Infinity, reversed)
-  const passedGate = path.closed
-    ? previous.recoveryAnchorIndex === undefined && vehicle.recoveryAnchorIndex === undefined &&
-      passedCircuitGateByProgress(count, startPathIndex, reversed, position, finish, previous.pathIndex, vehicle.pathIndex)
-    : finish ? passedStageFinish(path, vehicle) : vehicle.pathIndex > position + 2
+  const passedGate = passedPendingTimingGate(race, previous, vehicle, position, finish)
   const confirmedBypass = passedGate && (!path.closed && finish ||
     clearlyBeyondGate(path, position, vehicle, reversed))
   // The infinite extension of a stripe can intersect the incoming asphalt
