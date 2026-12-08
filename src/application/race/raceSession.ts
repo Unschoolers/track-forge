@@ -1,3 +1,5 @@
+import { enforceFriendChallengeSetup } from './friendChallengeSetup'
+import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import { createPlayerTuning, resolvePlayerTuning } from '@/domain/race/playerTuning'
@@ -178,7 +180,7 @@ export class RaceSession implements RaceSessionPort {
 
   private startRun(track: Track, setup: RaceSetup, startsAt?: number, proofCapture?: ProofCapture): void {
     if (this.destroyed) return
-    const prepared = this.prepareSetup(setup)
+    const prepared = this.prepareSetup(enforceFriendChallengeSetup(track, setup))
     if (!prepared) return
     setup = prepared
     this.proofCapture = proofCapture ?? null
@@ -333,7 +335,7 @@ export class RaceSession implements RaceSessionPort {
       : this.dependencies.ghostStore?.load(track, setup) ?? null
     if (!run) return null
     return decodeCreatorGhostChallenge({ car: run.car, laps: setup.laps, time: run.time, frames: run.frames,
-      ...(run.splits ? { splits: run.splits } : {}) }) ?? null
+      ...(run.splits ? { splits: run.splits } : {}), ...(run.conditions ? { conditions: run.conditions } : {}) }) ?? null
   }
 
   restart(): void {
@@ -514,11 +516,12 @@ export class RaceSession implements RaceSessionPort {
     const frames = this.recording?.finish(player, result.playerTime)
     if (!frames) return result
     const splits = this.timing.complete(setup.laps)
+    const conditions = { difficulty: setup.difficulty, lighting: setup.lighting ?? track.lighting, weather: setup.weather ?? DEFAULT_WEATHER }
     this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
-      run: { car: setup.car, time: result.playerTime, frames,
+      run: { car: setup.car, time: result.playerTime, frames, conditions,
         ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
     const previous = store.load(track, setup)
-    const saved = store.record(track, setup, result.playerTime, frames, splits)
+    const saved = store.record(track, { ...setup, conditions }, result.playerTime, frames, splits)
     const best = store.load(track, setup)
     const failed = !saved && (!previous || result.playerTime < previous.time)
     return { ...result, ghostSaved: saved, ghostSaveFailed: failed, ...(best ? { savedGhostTime: best.time } : {}) }

@@ -1,3 +1,4 @@
+import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
@@ -837,8 +838,9 @@ export class DomUiHost implements UiHost {
   }
   private renderRaceSetupOverlay(state: AppSnapshot, close: () => void, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const { currentTrack, preferences } = state
-    const lighting = state.raceLighting ?? currentTrack?.lighting ?? 'day'
-    const ghostSetup = {
+    const locked = friendChallengeSetup(currentTrack)
+    const lighting = locked?.lighting ?? state.raceLighting ?? currentTrack?.lighting ?? 'day'
+    const ghostSetup = locked ?? {
       car: preferences.car,
       difficulty: preferences.difficulty,
       laps: currentTrack?.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2,
@@ -850,16 +852,16 @@ export class DomUiHost implements UiHost {
       ? this.flyover.get(
           currentTrack,
           geometry,
-          preferences.car,
+          ghostSetup.car,
           lighting,
-          preferences.raceMode === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
+          (locked?.mode ?? preferences.raceMode) === 'ghost' && ghostTime !== null && Number.isFinite(ghostTime) && ghostTime > 0,
           true,
           state.quests?.vintageSkin === 'equipped',
         )
       : undefined
     const prepareFlyoverRace = () => {
       if (currentTrack && geometry && flyover && !this.racePreparation) {
-        const snow = state.raceWeather === 'snowstorm'
+        const snow = (locked?.weather ?? state.raceWeather) === 'snowstorm'
         const cancel = snow ? this.runtime.prepareRace?.(currentTrack, geometry, lighting, true) : this.runtime.prepareRace?.(currentTrack, geometry, lighting)
         if (cancel) this.racePreparation = { track: currentTrack, lighting, snow, cancel }
       }

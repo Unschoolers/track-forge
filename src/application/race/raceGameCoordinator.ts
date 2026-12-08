@@ -1,3 +1,4 @@
+import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Track } from '@/domain/model'
 import type { LastRace, LastRaceStore, ScoreEntry, TrackStore } from '@/application/ports/storage'
@@ -124,13 +125,13 @@ export class RaceGameCoordinator {
         this.startRace()
         break
       case 'start-feature-lab-race':
-        if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
+        if (this.state.overlay.type === 'race-setup' && this.dependencies.cloud.hasFeatureLab() && !this.state.cup && !friendChallengeSetup(this.state.currentTrack) && isFeatureLabSkin(command.skinId)) this.startRace(command.skinId)
         break
       case 'set-race-lighting':
-        if (this.state.overlay.type === 'race-setup') this.dependencies.update({ ...this.state, raceLighting: command.lighting })
+        if (this.state.overlay.type === 'race-setup' && !friendChallengeSetup(this.state.currentTrack)) this.dependencies.update({ ...this.state, raceLighting: command.lighting })
         break
       case 'set-race-weather':
-        if (this.state.overlay.type === 'race-setup') this.dependencies.update({ ...this.state, raceWeather: command.weather })
+        if (this.state.overlay.type === 'race-setup' && !friendChallengeSetup(this.state.currentTrack)) this.dependencies.update({ ...this.state, raceWeather: command.weather })
         break
       case 'race-again': {
         const saved = this.resolveLastRace()

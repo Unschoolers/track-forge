@@ -1,3 +1,4 @@
+import { createFriendChallengeModal } from './friendChallengeModal'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
 import { DEFAULT_WEATHER, type WeatherId } from '@/domain/race/weather'
 import { createWeatherToggle, updateWeatherToggle } from '@/ui/components/weatherToggle'
@@ -70,6 +71,9 @@ export function createRaceSetupModal(
   availableSetups?: readonly GhostSetup[],
   existing?: HTMLElement,
 ): HTMLElement {
+  if (initial.currentTrack?.inboxChallengeOrigin && initial.currentTrack.creatorChallenge) {
+    return createFriendChallengeModal(initial.currentTrack, actions, flyover, existing)
+  }
   const updateExisting = existing && updates.get(existing)
   if (existing && updateExisting) {
     updateExisting(initial, availability, flyover, availableSetups)
