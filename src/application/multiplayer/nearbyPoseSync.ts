@@ -187,9 +187,7 @@ export class NearbyPoseSync {
       for (const packet of packets) {
         const racer = racers.get(packet.slot)
         if (!racer || racer.left || packet.slot === localSlot) continue
-        this.poseCounts.received++
-        const accepted = this.acceptPose(racer, packet, now)
-        this.observePose?.(packet.slot, packet.sequence, accepted, now)
+        this.receivePose(racer, packet, now)
       }
       return true
     }
@@ -198,10 +196,8 @@ export class NearbyPoseSync {
       const racer = packet && racers.get(packet.slot)
       if (!packet || packet.round !== this.round || !racer || racer.left || packet.slot === localSlot ||
           (!fromHost && packet.slot !== guestSlot)) return true
-      this.poseCounts.received++
       const now = this.now()
-      const accepted = this.acceptPose(racer, packet, now)
-      this.observePose?.(packet.slot, packet.sequence, accepted, now)
+      const accepted = this.receivePose(racer, packet, now)
       if (accepted && !fromHost) {
         this.latestPoses.set(packet.slot, { bytes: new Uint8Array(bytes), receivedAt: now })
         this.poseCounts.relayed++
@@ -209,6 +205,13 @@ export class NearbyPoseSync {
       return true
     }
     return false
+  }
+
+  private receivePose(racer: PoseRacer, packet: NonNullable<ReturnType<typeof decodePose>>, now: number): boolean {
+    this.poseCounts.received++
+    const accepted = this.acceptPose(racer, packet, now)
+    this.observePose?.(packet.slot, packet.sequence, accepted, now)
+    return accepted
   }
 
   private acceptPose(racer: PoseRacer, packet: NonNullable<ReturnType<typeof decodePose>>, now: number): boolean {

@@ -39,6 +39,15 @@ function purchaseIssue(tx: PaintTransaction): PaintEconomyIssue | undefined {
   if (cost === undefined || tx.delta[color] !== -cost || Object.keys(tx.delta).length !== 1) return 'purchase-amount'
 }
 
+function validGiftSource(sourceId: string): boolean {
+  return sourceId.startsWith('inbox:') && Boolean(announcementId(sourceId.slice(6)))
+}
+
+function meanUnlockAge(openingAt: number | undefined, purchaseTimes: readonly number[]): number | null {
+  if (openingAt === undefined || !purchaseTimes.length) return null
+  return purchaseTimes.reduce((sum, time) => sum + (time - openingAt), 0) / purchaseTimes.length
+}
+
 /** Version 1 checks use the version 1 economy rules. New rules require a new version. */
 export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   const issues: PaintEconomyIssue[] = []
@@ -49,7 +58,7 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   }
   if (tx.sequence === 1) issues.push('opening')
   if (tx.type === 'inbox-gift') {
-    if (!tx.sourceId.startsWith('inbox:') || !announcementId(tx.sourceId.slice(6))) issues.push('gift-source')
+    if (!validGiftSource(tx.sourceId)) issues.push('gift-source')
     const { total, negative } = rewardDelta(tx)
     if (total < 1 || total > 100 || negative) issues.push('gift-amount')
     return issues
@@ -158,9 +167,7 @@ export function auditPaintWallet(inventory: PaintInventory, sequence: number, tr
   const reconstructed = complete ? reconstructPaintInventory(inventory, remaining) : null
   const totals = summarizePaintEconomy(transactions)
   const matches = complete && !sequenceErrors && !negativeHistoricalBalances && !mismatchedColors.length && !Object.keys(totals.issues).length && totals.openings === 1
-  const opened = openingAt
-  const meanUnlockAgeMs = matches && opened !== undefined && purchaseTimes.length
-    ? purchaseTimes.reduce((sum, time) => sum + (time - opened), 0) / purchaseTimes.length : null
+  const meanUnlockAgeMs = matches ? meanUnlockAge(openingAt, purchaseTimes) : null
   return { complete, matches, scanned: transactions.length, snapshotSequence: sequence,
     remainingBefore: next > 0 ? next + 1 : null, sequenceErrors, negativeHistoricalBalances,
     mismatchedColors, reconstructed, totals, meanUnlockAgeMs }

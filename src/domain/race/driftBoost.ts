@@ -98,6 +98,10 @@ function qualifies(sample: DriftBoostSample, rules: DriftBoostRules): boolean {
 	)
 }
 
+function boostInterrupted(sample: DriftBoostSample): boolean {
+	return sample.braking || sample.recovering
+}
+
 export function advanceDriftBoost(
 	previous: DriftBoostSnapshot | undefined,
 	rules: DriftBoostRules | undefined,
@@ -111,7 +115,7 @@ export function advanceDriftBoost(
 	const dt = clampedDt(deltaSeconds)
 	if (current.phase === 'active') {
 		const remainingTicks = Math.max(0, current.remainingTicks - 1)
-		if (sample.braking || sample.recovering || remainingTicks <= 0) {
+		if (boostInterrupted(sample) || !(remainingTicks > 0)) {
 			return {
 				snapshot: {
 					...current,
@@ -140,7 +144,7 @@ export function advanceDriftBoost(
 		}
 	}
 
-	const canCharge = !sample.recovering && qualifies(sample, rules)
+	const canCharge = qualifies(sample, rules)
 	const previousDriftSeconds = current.continuousDriftSeconds ?? 0
 	const continuousDriftSeconds = canCharge ? previousDriftSeconds + dt : 0
 	const chargeSeconds = canCharge ? Math.max(0, continuousDriftSeconds -
@@ -160,8 +164,7 @@ export function advanceDriftBoost(
 	if (
 		activationRequested &&
 		phase === 'ready' &&
-		!sample.braking &&
-		!sample.recovering
+		!boostInterrupted(sample)
 	) {
 		const activeTicks = Math.max(
 			1,

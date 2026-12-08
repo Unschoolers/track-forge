@@ -4,6 +4,8 @@ import type { CarId, DifficultyId, Vector2 } from '@/domain/model'
 import { turnAmountAt } from '@/domain/race/trackContext'
 import type { RoadPath } from '@/domain/track/pathBuilder'
 
+const CUT_LIMITS = { easy: { speed: 0, extra: 0 }, normal: { speed: 175, extra: 3 }, hard: { speed: 200, extra: 6 } } as const
+
 const CUT_CAPABILITY: Record<CarId, number> = { red: 0.55, blue: 0.9, green: 1, yellow: 1 }
 
 function sustainableBend(path: RoadPath, index: number, direction: number): number | undefined {
@@ -51,7 +53,7 @@ export function plannedApexCut(
   if (!path.closed && (targetIndex < 4 || targetIndex >= count - 4)) return none
   const point = path.points[targetIndex]
   if (!point || point.structure !== 'surface' || point.surface !== 'street' ||
-      speed > (difficulty === 'hard' ? 200 : 175)) return none
+      speed > CUT_LIMITS[difficulty].speed) return none
 
   // The inside must be established at the prospective apex, not inferred
   // from the car's current normal, which can face another way in a hairpin.
@@ -65,7 +67,7 @@ export function plannedApexCut(
   const width = ROAD_GEOMETRY.onRoadRadius
   // At the apex, the target may extend only 3-6 units into the shoulder,
   // well inside the ordinary AI recovery distance.
-  const maximumCut = width + (difficulty === 'hard' ? 6 : 3)
+  const maximumCut = width + CUT_LIMITS[difficulty].extra
   const offset = maximumCut * cornerStrength * capability
   if (offset < 7) return none
 

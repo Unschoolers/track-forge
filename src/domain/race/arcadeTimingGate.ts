@@ -72,6 +72,11 @@ function passedPendingTimingGate(race: RaceState, previous: RaceVehicle, vehicle
   return passedCircuitGateByProgress(path.points.length, startPathIndex, reversed, position, finish, previous.pathIndex, vehicle.pathIndex)
 }
 
+function confirmedGateBypass(race: RaceState, previous: RaceVehicle, vehicle: RaceVehicle, position: number, finish: boolean): boolean {
+  return passedPendingTimingGate(race, previous, vehicle, position, finish) &&
+    (!race.path.closed && finish || clearlyBeyondGate(race.path, position, vehicle, race.reversed))
+}
+
 export function advanceArcadeTimingGate(
   race: RaceState,
   previous: RaceVehicle,
@@ -110,9 +115,7 @@ export function advanceArcadeTimingGate(
   const finish = gate === finishGate
   const position = pendingTimingGateIndex(race, gate)
   const crossedLine = crossesRoadGate(path, previous, vehicle, position, Infinity, reversed)
-  const passedGate = passedPendingTimingGate(race, previous, vehicle, position, finish)
-  const confirmedBypass = passedGate && (!path.closed && finish ||
-    clearlyBeyondGate(path, position, vehicle, reversed))
+  const confirmedBypass = confirmedGateBypass(race, previous, vehicle, position, finish)
   // The infinite extension of a stripe can intersect the incoming asphalt
   // of a sharp bend. That alone is not a missed gate while still on the road.
   // A true off-road bypass or confirmed route progression remains a miss.
