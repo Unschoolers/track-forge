@@ -36,9 +36,9 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
   notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch = false): HTMLElement {
-  const frame = createModalFrame('Garage', '', actions.close, 'garage-modal')
+  const frame = createModalFrame('Garage', '', requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
   let neonColor = initialNeon
   let activeTab: GarageTab = showCards ? 'outfits' : 'performance'
@@ -46,7 +46,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   let historyReturn: 'paint' | 'collection' = 'collection'
   function clearHistory(): void { history?.dispose(); history = undefined }
   actions.registerCleanup?.(clearHistory)
-  const saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
+  let saved = createPlayerBuilds(initial ?? DEFAULT_PLAYER_BUILDS)
   const draft = { ...saved }
   let selected = initialCar
   const tabs = element('nav', 'garage-car-tabs')
@@ -116,7 +116,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const outfitTab = createMenuAction('Racers', 'garage-outfit-tab', () => setTab('outfits'))
   outfitTab.hidden = false
   modeTabs.append(performanceTab, paintTab, outfitTab)
-  frame.header.insertBefore(modeTabs, frame.header.lastElementChild)
+  frame.header.append(modeTabs)
   const collectionPanel = element('section', 'garage-collection-panel')
   const paintPanel = createUiSurface('section', 'garage-paint-panel')
   paintPanel.setAttribute('aria-label', 'Car paint')
@@ -136,17 +136,45 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   frame.body.append(error, workspace, collectionPanel)
   const reset = createMenuAction('Reset build', 'garage-reset', () => { draft[selected] = DEFAULT_PLAYER_BUILDS[selected]; update() })
   reset.setAttribute('aria-label', 'Reset selected car')
-  const save = createMenuAction(rematch ? 'Save & race again' : 'Save builds', 'garage-save', () => {
-    actions.save(createPlayerBuilds(draft), selected)
-  }, 'primary')
-  const done = createMenuAction('Done', 'garage-paint-done', () => {
-    if (CAR_IDS.some(changed)) setTab('performance')
-    else {
-      if (neonColor !== initialNeon && actions.neon && !actions.neon(neonColor)) return
-      actions.close()
-    }
-  }, 'primary')
-  frame.footer.append(reset, save, done)
+  const status = element('p', 'garage-save-status')
+  status.setAttribute('role', 'status')
+  const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, 'primary')
+  const raceAgain = createMenuAction('Race again', 'garage-race-again', () => {
+    if (CAR_IDS.some(changed)) { setTab('performance'); save.focus(); return }
+    actions.raceAgain?.()
+  })
+  const confirmation = createUiSurface('section', 'garage-leave-confirmation')
+  confirmation.hidden = true
+  const keep = createMenuAction('Keep editing', 'garage-keep-editing', cancelBack)
+  confirmation.append(element('h3', undefined, 'Unsaved tuning changes'),
+    element('p', 'modal-subtitle', 'Save your changes or discard them before leaving.'),
+    keep,
+    createMenuAction('Discard changes', 'garage-discard', actions.close),
+    createMenuAction('Save and leave', 'garage-save-leave', () => { if (saveDraft()) actions.close() }, 'primary'))
+  frame.body.prepend(confirmation)
+  frame.footer.append(status, reset, save, raceAgain)
+
+  function saveDraft(): boolean {
+    const builds = createPlayerBuilds(draft)
+    if (actions.save(builds, selected) === false) return false
+    saved = builds
+    update()
+    return true
+  }
+  function cancelBack(): void {
+    confirmation.hidden = true
+    update()
+    frame.header.querySelector<HTMLButtonElement>('.modal-back')?.focus()
+  }
+  function requestBack(): void {
+    if (!confirmation.hidden) { cancelBack(); return }
+    if (activeTab === 'history') { setTab(historyReturn); return }
+    if (activeTab === 'collection') { setTab('paint'); return }
+    if (!CAR_IDS.some(changed)) { actions.close(); return }
+    confirmation.hidden = false
+    update()
+    keep.focus()
+  }
   function changed(car: CarId): boolean {
     return PLAYER_ATTRIBUTES.some(attribute => draft[car][attribute] !== saved[car][attribute])
   }
@@ -162,14 +190,19 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   function appendNeonChoices(): void {
     if (actions.neon) {
       const heading = element('strong', 'garage-neon-heading', 'Neon color')
-      const hint = element('p', 'garage-neon-hint', 'Rare & super rare · Save with Done')
+      const hint = element('p', 'garage-neon-hint', 'Rare & super rare · Saved automatically')
       const grid = element('div', 'garage-neon-grid')
       grid.setAttribute('role', 'group')
       grid.setAttribute('aria-label', 'Neon color')
       const colors: readonly (PaintColor | undefined)[] = [undefined, 'cyan', 'blue', 'violet', 'magenta', 'red', 'orange', 'yellow', 'green', 'white']
       for (const color of colors) {
         const name = color ? PAINT_COLORS[color].label : 'Auto'
-        const choice = createMenuAction(name, `garage-neon-${color ?? 'auto'}`, () => { neonColor = color; updatePaintPanel() })
+        const choice = createMenuAction(name, `garage-neon-${color ?? 'auto'}`, () => {
+          if (color === neonColor || !actions.neon?.(color)) return
+          neonColor = color
+          updatePaintPanel()
+          status.textContent = 'Neon saved'
+        })
         choice.setAttribute('aria-label', name + ' neon')
         choice.classList.add('garage-neon-choice')
         choice.setAttribute('aria-pressed', String(color === neonColor))
@@ -456,9 +489,14 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     panel.hidden = activeTab !== 'performance'
     paintPanel.hidden = activeTab !== 'paint'
     reset.hidden = save.hidden = activeTab !== 'performance'
-    done.hidden = activeTab === 'performance'
-    const label = [...done.childNodes].find(node => node.nodeType === Node.TEXT_NODE)
-    if (label) label.textContent = edits ? 'Review performance edits' : 'Done'
+    save.disabled = edits === 0
+    raceAgain.hidden = !rematch
+    raceAgain.disabled = edits > 0
+    status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
+      paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
+    modeTabs.hidden = !confirmation.hidden
+    if (!confirmation.hidden) { workspace.hidden = collectionPanel.hidden = true; frame.footer.hidden = true }
+    else frame.footer.hidden = false
     if (activeTab === 'paint') updatePaintPanel()
   }
   refreshers.set(frame.overlay, (snapshot, nextNotice) => {
