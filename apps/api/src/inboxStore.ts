@@ -36,8 +36,11 @@ export function cupEvent(award: RacerCardAward): Event {
     sourceId: String(award.week), createdAt: weeklyCup(award.week).endsAt + PODIUM_SETTLEMENT_GRACE_MS }
 }
 
+type InboxSources = { announcements?: boolean; challenges?: boolean; friends?: boolean }
+type InboxListOptions = InboxSources & { before?: string | undefined; unreadOnly?: boolean }
+
 /** The durable game records and shared announcements are the inbox; reads do not materialize them. */
-async function projectMessages(config: ApiConfig, userId: string, now: number, announcements: boolean, challenges = false, friends = false): Promise<StoredMessage[]> {
+async function projectMessages(config: ApiConfig, userId: string, now: number, { announcements, challenges, friends }: InboxSources): Promise<StoredMessage[]> {
   const [progress, broadcasts, directChallenges, friendRequests] = await Promise.all([
     readProgress(config, userId),
     announcements ? activeAnnouncements(config, userId, now) : Promise.resolve([]),
@@ -68,8 +71,9 @@ function unreadCount(projected: readonly StoredMessage[], states: ReadonlyMap<st
   return count
 }
 
-export async function listInbox(config: ApiConfig, userId: string, now: number, before?: string, announcements = false, challenges = false, friends = false, unreadOnly = false): Promise<InboxPage> {
-  const [projected, states] = await Promise.all([projectMessages(config, userId, now, announcements, challenges, friends), readStates(config, userId, now)])
+export async function listInbox(config: ApiConfig, userId: string, now: number, options: InboxListOptions = {}): Promise<InboxPage> {
+  const { before, unreadOnly } = options
+  const [projected, states] = await Promise.all([projectMessages(config, userId, now, options), readStates(config, userId, now)])
   const unread = unreadCount(projected, states)
   // The badge needs neither message content nor per-gift receipt reads.
   if (unreadOnly) return { items: [], unread }
@@ -93,23 +97,31 @@ async function readStored(config: ApiConfig, userId: string, id: string): Promis
   catch (error) { if (isNotFoundError(error)) return undefined; throw error }
 }
 
+/** False requests a new read after an ETag conflict or concurrent deletion. */
+async function markStoredMessageRead(config: ApiConfig, userId: string, id: string, row: StoredMessage, now: number): Promise<boolean> {
+  if (row.userId !== userId || row.id !== id || row.kind !== 'inbox-message' || !row._etag) throw new Error('Invalid inbox state.')
+  if (row.expiresAt <= now || row.readAt !== null) return true
+  const { _etag, ...document } = row
+  try {
+    await withCosmosRetry(() => cosmosContainer(config, 'inbox').item(id, userId).replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
+      accessCondition: { type: 'IfMatch', condition: _etag },
+    }))
+    return true
+  } catch (error) {
+    if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error
+    return false
+  }
+}
+
 export async function markInboxRead(config: ApiConfig, userId: string, id: string, now: number): Promise<void> {
   const inbox = cosmosContainer(config, 'inbox')
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await readStored(config, userId, id)
     if (row) {
-      if (row.userId !== userId || row.id !== id || row.kind !== 'inbox-message' || !row._etag) throw new Error('Invalid inbox state.')
-      if (row.expiresAt <= now || row.readAt !== null) return
-      const { _etag, ...document } = row
-      try {
-        await withCosmosRetry(() => inbox.item(id, userId).replace({ ...document, readAt: now, ttl: ttl(row.expiresAt, now) }, {
-          accessCondition: { type: 'IfMatch', condition: _etag },
-        }))
-        return
-      } catch (error) { if (!isPreconditionFailedError(error) && !isNotFoundError(error)) throw error }
+      if (await markStoredMessageRead(config, userId, id, row, now)) return
       continue
     }
-    const message = (await projectMessages(config, userId, now, true, true, true)).find(candidate => candidate.id === id)
+    const message = (await projectMessages(config, userId, now, { announcements: true, challenges: true, friends: true })).find(candidate => candidate.id === id)
     if (!message) return
     const state = { id, userId, kind: 'inbox-message', schemaVersion: 1, createdAt: message.createdAt,
       expiresAt: message.expiresAt, ttl: ttl(message.expiresAt, now), readAt: now }
@@ -123,7 +135,7 @@ export async function markInboxRead(config: ApiConfig, userId: string, id: strin
  * Retraction stops new authorizations; claims already authorized may finish. */
 export async function claimInboxGift(config: ApiConfig, userId: string, id: string, now: number): Promise<PaintTransaction> {
   // Resolve eligibility from the server-owned snapshot, never from client-submitted content.
-  const row = (await projectMessages(config, userId, now, true)).find(candidate => candidate.id === id)
+  const row = (await projectMessages(config, userId, now, { announcements: true })).find(candidate => candidate.id === id)
   if (row?.event?.kind !== 'admin-announcement') throw new HttpError(404, 'Gift unavailable.')
   const sourceId = 'inbox:' + row.event.announcementId
   const receipt = await readPaintTransaction(config, userId, 'paint:' + sourceId)
