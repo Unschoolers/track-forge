@@ -75,7 +75,7 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
   }
   const readRankRecord = async (): Promise<CupRankRecord | null> => {
     const result = await withCosmosRetry(() => container.items.query<CupRankRecord>({
-      query: 'SELECT TOP 1 c.id, c.leaderboardId, c.kind, c._etag, c.car, c.timeMs FROM c WHERE c.id = @id AND (c.kind = @kind OR c.kind = @withdrawnKind)' + eligibilityClause,
+      query: `SELECT TOP 1 c.id, c.leaderboardId, c.kind, c._etag, c.car, c.timeMs FROM c WHERE c.id = @id AND (c.kind = @kind OR c.kind = @withdrawnKind)${eligibilityClause}`,
       parameters: [{ name: '@id', value: id }, { name: '@kind', value: 'casual-cup-best' },
         { name: '@withdrawnKind', value: WITHDRAWN_CUP_RANK }, ...eligibilityParameters],
     }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
@@ -89,7 +89,7 @@ function createCupStore(config: ReturnType<typeof getConfig>, userId: string, no
   }
   const count = async (before?: number): Promise<number> => {
     const result = await withCosmosRetry(() => container.items.query<number>({
-      query: 'SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind' + eligibilityClause + (before === undefined ? '' : ' AND c.timeMs < @time'),
+      query: `SELECT VALUE COUNT(1) FROM c WHERE c.kind = @kind${eligibilityClause}${before === undefined ? '' : ' AND c.timeMs < @time'}`,
       parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters, ...(before === undefined ? [] : [{ name: '@time', value: before }])],
     }, { partitionKey: leaderboardId }).fetchAll())
     const total = result.resources[0]
@@ -111,7 +111,7 @@ async function readLeaderGhost(store: CupStore, origin: string | undefined) {
   const { board, week, currentWeek, container, eligibilityClause, eligibilityParameters, leaderboardId, hiddenForViewer } = store
   if (board !== SOLO_WEEKLY_BOARD || week === undefined || week !== currentWeek) throw new HttpError(400, 'Current Weekly Cup required.')
   const top = await withCosmosRetry(() => container.items.query<CupRecord>({
-    query: 'SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
+    query: `SELECT TOP 1 c.id, c.kind, c.name, c.creatorKey, c.moderated, c.timeMs, c.ghosts FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
     parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
   }, { partitionKey: leaderboardId, maxItemCount: 1 }).fetchAll())
   const row = top.resources[0]
@@ -218,7 +218,7 @@ async function listLeaderboard(store: CupStore, origin: string | undefined, week
   const { container, eligibilityClause, eligibilityParameters, leaderboardId, read, eligible, count, hiddenForViewer, config, userId, id } = store
   const [top, mine] = await Promise.all([
     container.items.query<CupRecord>({
-      query: 'SELECT TOP 25 ' + projection + ' FROM c WHERE c.kind = @kind' + eligibilityClause + ' ORDER BY c.timeMs ASC',
+      query: `SELECT TOP 25 ${projection} FROM c WHERE c.kind = @kind${eligibilityClause} ORDER BY c.timeMs ASC`,
       parameters: [{ name: '@kind', value: 'casual-cup-best' }, ...eligibilityParameters],
     }, { partitionKey: leaderboardId, maxItemCount: 25 }).fetchAll(),
     read().then(row => eligible(row) ? row : null),

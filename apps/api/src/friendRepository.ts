@@ -10,7 +10,7 @@ const DAY = 86_400_000
 const DAILY_LIMIT = 10
 export type Edge = { id: string; peer: string; state: FriendState; createdAt: number }
 type State = { id: string; userId: string; owner: string; kind: 'friend-list'; edges: Edge[]; day: number; sent: number; _etag?: string }
-const idFor = (owner: string) => 'friends:' + digest(owner)
+const idFor = (owner: string) => `friends:${digest(owner)}`
 const validOwner = (owner: unknown): owner is string => typeof owner === 'string' && /^[0-9]{1,128}$/.test(owner)
 
 function validate(row: State, owner: string): void {

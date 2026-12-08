@@ -15,7 +15,7 @@ const skinGrants: Record<VehicleSkinId, (progress: PlayerProgress) => PlayerProg
 
 type Difficulty = CupSubmission['difficulty']
 type Candidate = { id: string; userId: string; kind: 'cup-podium-candidate'; week: number; difficulty: Difficulty; status: 'pending' | 'settled'; _etag?: string }
-const candidateId = (week: number, difficulty: Difficulty) => 'cup-podium:' + week + ':' + difficulty
+const candidateId = (week: number, difficulty: Difficulty) => `cup-podium:${week}:${difficulty}`
 export const weeklyBoardPartition = (week: number, difficulty: Difficulty) => digest(JSON.stringify(['casual-cup', SOLO_WEEKLY_BOARD, difficulty, week]))
 const playerRecord = (board: string, owner: string) => digest(JSON.stringify(['casual-cup-best', board, owner]))
 

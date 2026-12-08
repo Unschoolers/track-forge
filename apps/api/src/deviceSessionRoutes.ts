@@ -37,8 +37,8 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
   }
 }
 for (const action of ['exchange', 'refresh', 'logout'] as const) {
-  app.http('trackForgeDeviceSession' + action, {
+  app.http(`trackForgeDeviceSession${action}`, {
     methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
-    route: 'trackforge/auth/' + action, handler: deviceSessionHandler(action),
+    route: `trackforge/auth/${action}`, handler: deviceSessionHandler(action),
   })
 }

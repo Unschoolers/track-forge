@@ -33,7 +33,7 @@ function query(container: Container, where: string, parameters: SqlQuerySpec['pa
   return container.items.query<Row>({ query: projection + where, parameters }, options)
 }
 function readOwner(container: Container, userId: string, partitionKey?: string, excludeJob = false) {
-  return query(container, 'c.userId = @user' + (excludeJob ? ' AND c.id != @job' : ''), [
+  return query(container, `c.userId = @user${excludeJob ? ' AND c.id != @job' : ''}`, [
     { name: '@user', value: userId }, ...(excludeJob ? [{ name: '@job', value: deletionJobId }] : []),
   ], { ...(partitionKey ? { partitionKey } : {}), maxItemCount: PAGE_SIZE })
 }
@@ -105,12 +105,12 @@ async function purgeSessions(context: PurgeContext): Promise<boolean> {
 async function purgeLegacyCup(context: PurgeContext): Promise<boolean> {
   const { records, userId, budget } = context
   while (budget.used < MAX_WORK) {
-    const where = 'c.kind = @kind AND (c.userId = @user OR NOT IS_DEFINED(c.userId))' + (context.cursor ? ' AND c.id > @after' : '')
+    const where = `c.kind = @kind AND (c.userId = @user OR NOT IS_DEFINED(c.userId))${context.cursor ? ' AND c.id > @after' : ''}`
     const parameters: SqlQuerySpec['parameters'] = [
       { name: '@kind', value: 'casual-cup-best' }, { name: '@user', value: userId },
       ...(context.cursor ? [{ name: '@after', value: context.cursor }] : []),
     ]
-    const page = await nextPage(query(records, where + ' ORDER BY c.id', parameters,
+    const page = await nextPage(query(records, `${where} ORDER BY c.id`, parameters,
       { maxItemCount: Math.min(PAGE_SIZE, MAX_WORK - budget.used) }), budget)
     if (!page) return false
     if (!await purgeLegacyCupPage(context, page.rows)) return false
@@ -216,7 +216,7 @@ async function purgeTracks(context: PurgeContext): Promise<boolean> {
     }
     if (row.kind === 'public-track-code-index') {
       if (row.id !== 'public-code-index' || !isTrackShortCode(row.code) ||
-          row.trackId !== 'public-code:' + row.code || !isDigest(row.ownerTrackId)) throw new Error('Invalid account public track code index.')
+          row.trackId !== `public-code:${row.code}` || !isDigest(row.ownerTrackId)) throw new Error('Invalid account public track code index.')
       const { userId: _userId, ownerTrackId: _ownerTrackId, _etag: _etag, ...permanentCode } = row
       await withCosmosRetry(() => tracks.item(row.id, row.trackId).replace(permanentCode, {
         accessCondition: { type: 'IfMatch', condition: row._etag },
@@ -247,7 +247,7 @@ async function purgeNameRegistry(context: PurgeContext): Promise<boolean> {
     { name: '@registry', value: registry }, { name: '@user', value: userId },
   ], { partitionKey: registry, maxItemCount: PAGE_SIZE })
   return drainPages(budget, readNames, async row => {
-    if (row.userId !== registry || row.owner !== userId || !((row.kind === 'player-name-owner' && row.id === 'owner:' + digest(userId)) ||
+    if (row.userId !== registry || row.owner !== userId || !((row.kind === 'player-name-owner' && row.id === `owner:${digest(userId)}`) ||
         (row.kind === 'player-name-reservation' && /^name:[a-f0-9]{64}$/.test(row.id)))) throw new Error('Invalid account name reservation.')
     await deleteOwned(players, row, registry)
   })

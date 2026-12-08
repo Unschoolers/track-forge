@@ -75,11 +75,11 @@ function issueAccess(row: AdminSession, now: number) {
   const secret = randomBytes(32).toString('base64url')
   const accessExpiresAt = Math.min(now + ACCESS_MS, row.expiresAt)
   const access = [...row.access.filter(item => item.expiresAt > now).slice(-7), { hash: digest(secret), expiresAt: accessExpiresAt }]
-  return { row: { ...row, access }, reply: { id: row.id, accessToken: 'tfa1.' + row.id + '.' + secret, accessExpiresAt, expiresAt: row.expiresAt } }
+  return { row: { ...row, access }, reply: { id: row.id, accessToken: `tfa1.${row.id}.${secret}`, accessExpiresAt, expiresAt: row.expiresAt } }
 }
 export async function createAdminSession(store: AdminSessionStore, owner: AdminOwner, key: unknown, now = Date.now()) {
   const row: AdminSession = {
-    id: 'admin-' + randomBytes(16).toString('hex'), kind: 'admin-session', adminSubject: owner.subject,
+    id: `admin-${randomBytes(16).toString('hex')}`, kind: 'admin-session', adminSubject: owner.subject,
     audience: owner.audience, publicKey: publicKey(key), expiresAt: now + SESSION_MS,
     proofs: [], access: [], ttl: SESSION_MS / 1000,
   }
