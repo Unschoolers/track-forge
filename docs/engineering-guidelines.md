@@ -14,6 +14,8 @@ The north star is **clear behavior, a maintainable change surface, and predictab
 
 ## TypeScript and module boundaries
 
+- Maximum file length is 1,000 physical lines per authored non-test JavaScript or TypeScript source file, including comments and blank lines. Test/spec files, test directories and vendored Liquid Glass code are exempt from the file-length rule only; existing complexity checks and test execution remain mandatory. ESLint's `max-lines` rule is enforced by `npm run verify:complexity` in the same frontend and backend gates. Split oversized files by cohesive responsibility; do not compress formatting or suppress the rule to pass CI.
+
 - Maximum cyclomatic complexity is 20 per JavaScript or TypeScript function (ESLint classic scoring). `npm run verify:complexity` checks the repository; Frontend CI and `npm run verify` enforce the same limit. Backend CI also runs `npm run verify:complexity -- --api` before packaging, covering API code, shared domain code and shared application sources used by the backend. Fix violations at their behavioral owner without weakening tests or suppressing the rule.
 
 - Respect strict `tsconfig.json`: `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noUnusedLocals`, and typed imports. Avoid `any`, non-null assertions, and `as` on untrusted input.
