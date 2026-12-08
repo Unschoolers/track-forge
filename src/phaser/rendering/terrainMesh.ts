@@ -417,6 +417,57 @@ function weightedChunks<T>(
   return result
 }
 
+function assertTerrainPresentationBudget(surface: TerrainSurface, stats: TerrainPresentationStats): void {
+  const cellCount = surface.authoredCellCount
+  const allowedTriangles = Math.min(
+    TERRAIN_PRESENTATION_LIMITS.maximumTriangles,
+    (cellCount ?? TERRAIN_LIMITS.maximumCells) *
+      TERRAIN_PRESENTATION_LIMITS.trianglesPerCell,
+  )
+  const allowedContourPoints = Math.min(
+    TERRAIN_PRESENTATION_LIMITS.maximumContourPoints,
+    (cellCount ?? TERRAIN_LIMITS.maximumCells) * 4,
+  )
+  const allowedTextureLines = Math.min(
+    TERRAIN_PRESENTATION_LIMITS.maximumTextureLines,
+    (cellCount ?? TERRAIN_LIMITS.maximumCells) * 3,
+  )
+  const violations = [
+    stats.triangleCount > allowedTriangles
+      ? `${stats.triangleCount} triangles > ${allowedTriangles}`
+      : undefined,
+    stats.chunkCount > TERRAIN_PRESENTATION_LIMITS.maximumChunks
+      ? `${stats.chunkCount} chunks > ${TERRAIN_PRESENTATION_LIMITS.maximumChunks}`
+      : undefined,
+    stats.contourPointCount > allowedContourPoints
+      ? `${stats.contourPointCount} contour points > ${allowedContourPoints}`
+      : undefined,
+    stats.textureLineCount > allowedTextureLines
+      ? `${stats.textureLineCount} texture lines > ${allowedTextureLines}`
+      : undefined,
+    stats.weight > TERRAIN_PRESENTATION_LIMITS.maximumWeight
+      ? `${stats.weight} weight > ${TERRAIN_PRESENTATION_LIMITS.maximumWeight}`
+      : undefined,
+  ].filter((violation) => violation !== undefined)
+  if (violations.length > 0) {
+    throw new TerrainPresentationBudgetError(
+      stats,
+      cellCount,
+      violations.join(', '),
+    )
+  }
+}
+
+function appendLevelGroup<T>(groups: Map<number, T[]>, level: number, values: readonly T[]): void {
+  let group = groups.get(level)
+  if (!group) {
+    group = []
+    groups.set(level, group)
+  }
+  // Avoid spreading potentially large terrain meshes into a single call.
+  for (const value of values) group.push(value)
+}
+
 function buildUncachedPresentation(
   surface: TerrainSurface,
   detail: TerrainPresentationDetail,
@@ -428,26 +479,8 @@ function buildUncachedPresentation(
   const plateauGroups = new Map<number, TerrainTriangle[]>()
   for (const component of hills) {
     const mesh = terrainHeightMesh(component, surface, detail, regionalCache)
-    for (const { level, facets } of mesh.slopes) {
-      const group = slopeGroups.get(level)
-      if (group) {
-        for (const facet of facets) group.push(facet)
-      } else {
-        const newGroup: HillSlopeFacet[] = []
-        for (const facet of facets) newGroup.push(facet)
-        slopeGroups.set(level, newGroup)
-      }
-    }
-    for (const { level, triangles } of mesh.plateau) {
-      const group = plateauGroups.get(level)
-      if (group) {
-        for (const triangle of triangles) group.push(triangle)
-      } else {
-        const newGroup: TerrainTriangle[] = []
-        for (const triangle of triangles) newGroup.push(triangle)
-        plateauGroups.set(level, newGroup)
-      }
-    }
+    for (const { level, facets } of mesh.slopes) appendLevelGroup(slopeGroups, level, facets)
+    for (const { level, triangles } of mesh.plateau) appendLevelGroup(plateauGroups, level, triangles)
   }
 
   const primitives: TerrainPrimitive[] = []
@@ -533,44 +566,7 @@ function buildUncachedPresentation(
       contourPointCount +
       waterTextureLines.length * 2,
   }
-  const cellCount = surface.authoredCellCount
-  const allowedTriangles = Math.min(
-    TERRAIN_PRESENTATION_LIMITS.maximumTriangles,
-    (cellCount ?? TERRAIN_LIMITS.maximumCells) *
-      TERRAIN_PRESENTATION_LIMITS.trianglesPerCell,
-  )
-  const allowedContourPoints = Math.min(
-    TERRAIN_PRESENTATION_LIMITS.maximumContourPoints,
-    (cellCount ?? TERRAIN_LIMITS.maximumCells) * 4,
-  )
-  const allowedTextureLines = Math.min(
-    TERRAIN_PRESENTATION_LIMITS.maximumTextureLines,
-    (cellCount ?? TERRAIN_LIMITS.maximumCells) * 3,
-  )
-  const violations = [
-    stats.triangleCount > allowedTriangles
-      ? `${stats.triangleCount} triangles > ${allowedTriangles}`
-      : undefined,
-    stats.chunkCount > TERRAIN_PRESENTATION_LIMITS.maximumChunks
-      ? `${stats.chunkCount} chunks > ${TERRAIN_PRESENTATION_LIMITS.maximumChunks}`
-      : undefined,
-    stats.contourPointCount > allowedContourPoints
-      ? `${stats.contourPointCount} contour points > ${allowedContourPoints}`
-      : undefined,
-    stats.textureLineCount > allowedTextureLines
-      ? `${stats.textureLineCount} texture lines > ${allowedTextureLines}`
-      : undefined,
-    stats.weight > TERRAIN_PRESENTATION_LIMITS.maximumWeight
-      ? `${stats.weight} weight > ${TERRAIN_PRESENTATION_LIMITS.maximumWeight}`
-      : undefined,
-  ].filter((violation) => violation !== undefined)
-  if (violations.length > 0) {
-    throw new TerrainPresentationBudgetError(
-      stats,
-      cellCount,
-      violations.join(', '),
-    )
-  }
+  assertTerrainPresentationBudget(surface, stats)
   return { primitives, stats }
 }
 

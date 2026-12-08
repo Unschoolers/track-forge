@@ -256,6 +256,13 @@ export class BitmapTileRenderer {
     private readonly coherentWindow = false,
   ) {}
 
+  private tileSelectionSignature(grid: string, view: GroundViewport, bounds?: WorldBounds): string {
+    const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
+    const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
+    const zoomBand = this.coherentWindow ? terrainZoomBand(view) : ''
+    return `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${zoomBand}:${heading}:${center}`
+  }
+
   render(view: GroundViewport, bounds?: WorldBounds): void {
     if (this.destroyed || this.suspended) return
     const window = bounds ?? groundViewportBounds(view)
@@ -263,10 +270,7 @@ export class BitmapTileRenderer {
       .map(edge => Math.floor(edge / GROUND_TILE_SIZE)).join(':')
     // Tile membership depends on grid bounds and the bitmap zoom cutoff.
     // Directional priorities only need refreshing at meaningful camera changes.
-    const heading = bounds ? Math.round(view.rotation * HEADING_BUCKETS / (2 * Math.PI)) : 0
-    const center = bounds ? `${Math.floor(view.centerX / (GROUND_TILE_SIZE / 2))}:${Math.floor(view.centerY / (GROUND_TILE_SIZE / 2))}` : ''
-    const zoomBand = this.coherentWindow ? terrainZoomBand(view) : ''
-    const selection = `${grid}:${!this.coherentWindow && Math.min(view.zoom, view.minimumZoom ?? view.zoom) < 0.18}:${zoomBand}:${heading}:${center}`
+    const selection = this.tileSelectionSignature(grid, view, bounds)
     if (selection === this.selectionSignature) return
     this.selectionSignature = selection
     const currentTiles = this.tiles.visible(view, window)
@@ -529,6 +533,9 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
       if (changed) {
         water?.destroy()
         water = undefined
+        hill?.destroy()
+        hill = undefined
+        previousHillInfluence = undefined
         previousTerrain = terrain
         previousNight = night
         previousEnvironment = environment
@@ -538,11 +545,6 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
         // both materials. Each source and GPU cache enforces its allocation.
         waterLimit = hasHill ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
         hillLimit = hasWater ? BITMAP_TILE_LIMIT / 2 : BITMAP_TILE_LIMIT
-      }
-      if (changed) {
-        hill?.destroy()
-        hill = undefined
-        previousHillInfluence = undefined
       }
       // Preserve the committed hill bitmap during an unrelated live gesture.
       // If slope influence changes, hide that pass until commit so stale hill
@@ -558,9 +560,7 @@ export function createMeadowBitmapRenderer(scene: Phaser.Scene, shadowMode: Trac
         if (tiles) water = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.2, 1, waterLimit, true)
       }
       if (hasHill && (!hill || previousHillInfluence !== hillInfluence)) {
-        const tiles = regionalCache
-          ? createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
-          : createEditorHillBitmapTiles(geometry, night, environment, hillLimit)
+        const tiles = createEditorHillBitmapTiles(geometry, night, environment, hillLimit, regionalCache)
         if (tiles) {
           if (hill) hill.replaceTiles(tiles)
           else hill = new BitmapTileRenderer(scene, scheduler, tiles, WORLD_RENDER_DEPTH.terrain + 0.21, 4, hillLimit, true)
