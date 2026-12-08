@@ -29,7 +29,7 @@ export async function inboxHandler(request: HttpRequest, context: InvocationCont
     if (request.method === 'GET') {
       const { before, unreadOnly, versionTwo, challenges, friends } = decodeInboxReadQuery(request.query)
       if (!before) await notePlayerConnection(config, owner, now)
-      return response(200, await listInbox(config, owner, now, before, versionTwo, challenges, friends, unreadOnly), origin)
+      return response(200, await listInbox(config, owner, now, { before, announcements: versionTwo, challenges, friends, unreadOnly }), origin)
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const body = await readBody(request, 1024)
