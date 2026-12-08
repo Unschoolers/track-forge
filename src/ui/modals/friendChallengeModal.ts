@@ -35,7 +35,6 @@ export function createFriendChallengeModal(track: Track, actions: Actions, previ
     element('p', 'modal-subtitle', CAR_SPECS[locked.car].name + ' · ' + locked.laps + (locked.laps === 1 ? ' lap' : ' laps')),
     element('p', 'modal-subtitle', weatherDefinition(locked.weather).label + ' · ' + (locked.lighting === 'day' ? 'Day' : 'Night') + ' · ' + DIFFICULTY_SPECS[locked.difficulty].name),
     element('p', 'modal-subtitle', 'Ghost Race · Garage tuning is allowed.'))
-  if (!track.creatorChallenge.conditions) summary.append(element('p', 'modal-subtitle', 'Older replay: original conditions unavailable; standard conditions applied.'))
   frame.body.append(summary)
   if (actions.garage) frame.body.append(button('Garage', 'setup-garage', actions.garage, 'button'))
   frame.header.append(button('Options', 'setup-options', actions.options, 'button'))
