@@ -141,13 +141,13 @@ export class RankedRecords {
       if (previous) {
         requireRecord(previous, record.leaderboardId, record.category.trackId, record.category.revision)
         if (previous.userId !== race.userId) throw new Error('Ranked account mismatch.')
-        if (previous.sessionId === record.sessionId) {
-          const replayed = await this.replayCommittedSession(previous, record, content, authorize)
-          if (replayed) return replayed
-          continue
-        }
-        if (previous.timeMicros <= record.timeMicros) return { improved: false, best: publicRecord(previous, race.userId) }
       }
+      if (previous && previous.sessionId === record.sessionId) {
+        const replayed = await this.replayCommittedSession(previous, record, content, authorize)
+        if (replayed) return replayed
+        continue
+      }
+      if (previous && previous.timeMicros <= record.timeMicros) return { improved: false, best: publicRecord(previous, race.userId) }
       // Persist content first, then atomically publish the best pointer with ETag CAS.
       // A failed compare-and-swap can leave an orphan, not a dangling best pointer.
       await this.ghosts.createOnly(ghostKey(record), content)
