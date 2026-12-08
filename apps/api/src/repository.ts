@@ -1,6 +1,6 @@
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
-import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintTransactionType, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
+import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
 import { createPaintInventory, decodePaintInventory, paintTotal, getCarPaint, PAINT_IDS } from '../../../src/domain/progression/carPaint.js';
 import { randomInt } from 'node:crypto';
 import { claimableRewards, periodIds, rewardCans, QUEST_REWARDS, type QuestPeriod, type QuestReward } from '../../../src/domain/progression/quests.js';
@@ -69,7 +69,11 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 type StoredPaintTransaction = PaintTransaction & { userId: string };
 type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string };
 
-function entry(current: PlayerProgress, next: PlayerProgress, now: number, type: PaintTransactionType, sourceId: string, earnedAt?: number): StoredPaintTransaction {
+type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
+
+function entry(current: PlayerProgress, next: PlayerProgress, now: number, command: LedgerEntryCommand): StoredPaintTransaction {
+  const { type, sourceId } = command;
+  const earnedAt = type === 'quest-reward' ? command.earnedAt : undefined;
   const sequence = (current.paintSequence ?? 0) + 1;
   return { id: 'paint:' + sourceId, userId: current.userId, kind: 'paint-transaction', schemaVersion: 1,
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
@@ -170,7 +174,7 @@ export async function ensurePaintLedger(config: ApiConfig, userId: string, now: 
     if (!current || current.paintSequence !== undefined) return current;
     const inventory = decodePaintInventory(current.ledger.inventory);
     if (!inventory || current.ledger.balance !== paintTotal(inventory)) throw new Error('Invalid opening paint inventory.');
-    const opening = entry(current, current, now, 'opening-balance', 'opening');
+    const opening = entry(current, current, now, { type: 'opening-balance', sourceId: 'opening' });
     const document = { ...nextDocument(current, current), revision: current.revision, paintSequence: 1 };
     if (await commitReceipt(config, current, opening, document)) {
       const stored = await readProgress(config, userId);
@@ -214,7 +218,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     if (Object.keys(delta).length) {
       // Only explicit reward receipts and permanent paint unlocks may change balances.
       const command = classifyInventoryChange(current, document, delta, economy);
-      const transaction = entry(current, document, now, command.type, command.sourceId, command.type === 'quest-reward' ? command.earnedAt : undefined);
+      const transaction = entry(current, document, now, command);
       document.paintSequence = transaction.sequence;
       const publicTransaction = decodePaintTransaction(transaction);
       if (!publicTransaction) throw new Error('Invalid proposed paint transaction.');
