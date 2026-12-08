@@ -81,3 +81,28 @@ Tune, Appearance and Racers are the three primary sections. Paint inventory and 
 ### Tune-first layout
 
 The car selector is sufficient vehicle identification in Tune. Large painted/stock vehicle artwork is created only on Appearance and removed on leaving it; Racers retains its own card artwork. Tune shows the selected chassis role, the actual count of unassigned points, compact meter/control rows and a visible explanation when incomplete allocations prevent saving. Ready cars omit redundant status text; incomplete and edited drafts retain visible badges and accessible state. Reset build still resets only the selected chassis. The persistent header contains three compact tabs and Close. Portrait uses one full-width tuning panel; wide landscape places the selector beside the panel, with a single scrollable body and persistent save/reset footer. Existing allocation, appearance, racer, and rematch behavior remains authoritative. Device verification is required on narrow portrait and short landscape.
+
+## Garage-v3 neutral tuning
+
+Every chassis starts at five points per attribute (25 assigned, zero available).
+The cap is 25 (five attributes × five points); increasing one attribute requires
+freeing points from another. Allocations with unused points can be saved and raced.
+The existing 1–10 bounds, ±15% parameter envelope and terrain identity
+protections are unchanged. The neutral anchor is identical across chassis;
+stock car and AI physics are unchanged. Existing v1/v2 race snapshots retain
+their historical anchors and exact 30-point validation.
+
+Garage preferences store a versioned build payload. Untouched legacy factory
+allocations become the neutral defaults. Customized legacy allocations retain
+their points where possible: excess above 25 is removed one point at a time
+from the highest attribute (ties follow attribute order). Values at or below
+five are not reduced by migration. This can change their effective physics in
+future races; Reset build restores stock. Historical races and ghosts are not
+rewritten. The unreleased v3 keeps its revision and preference format.
+
+The five existing labels display live comparative parameter indices next to
+their names (factory Blue = 100). Speed, acceleration, handling and braking
+represent the tuned chassis maximum, acceleration, grip and braking traction
+parameters respectively. Off-road averages the effective speed, acceleration
+and grip parameters on dirt and grass relative to stock Blue. They are not
+real-world units or measured lap performance.

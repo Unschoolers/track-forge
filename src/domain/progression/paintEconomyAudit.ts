@@ -27,6 +27,18 @@ function questSource(tx: PaintTransaction) {
   return { period, id: Number(rawId), reward: reward as QuestReward } as const
 }
 
+function rewardDelta(tx: PaintTransaction) {
+  return { total: PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0),
+    negative: PAINT_IDS.some(color => (tx.delta[color] ?? 0) < 0) }
+}
+
+function purchaseIssue(tx: PaintTransaction): PaintEconomyIssue | undefined {
+  const [prefix, car, color, ...extra] = tx.sourceId.split(':')
+  if (prefix !== 'unlock' || !isCarId(car) || !isPaintColor(color) || extra.length) return 'purchase-source'
+  const cost = paintUnlockCost(car, color)
+  if (cost === undefined || tx.delta[color] !== -cost || Object.keys(tx.delta).length !== 1) return 'purchase-amount'
+}
+
 /** Version 1 checks use the version 1 economy rules. New rules require a new version. */
 export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   const issues: PaintEconomyIssue[] = []
@@ -38,26 +50,39 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
   if (tx.sequence === 1) issues.push('opening')
   if (tx.type === 'inbox-gift') {
     if (!tx.sourceId.startsWith('inbox:') || !announcementId(tx.sourceId.slice(6))) issues.push('gift-source')
-    const total = PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0)
-    if (total < 1 || total > 100 || PAINT_IDS.some(color => (tx.delta[color] ?? 0) < 0)) issues.push('gift-amount')
+    const { total, negative } = rewardDelta(tx)
+    if (total < 1 || total > 100 || negative) issues.push('gift-amount')
     return issues
   }
   if (tx.type === 'quest-reward') {
     const source = questSource(tx)
     if (!source || periodIds(tx.earnedAt ?? tx.timestamp)[source.period] !== source.id) { issues.push('quest-source'); return issues }
-    const total = PAINT_IDS.reduce((sum, color) => sum + (tx.delta[color] ?? 0), 0)
-    if (total !== rewardCans(source.period, source.reward) || PAINT_IDS.some(color => (tx.delta[color] ?? 0) < 0)) issues.push('quest-amount')
+    const { total, negative } = rewardDelta(tx)
+    if (total !== rewardCans(source.period, source.reward) || negative) issues.push('quest-amount')
     if (source.period === 'weekly') {
       const palette: readonly string[] = CAR_PALETTE[featuredPaintCar(source.id)]
       if (PAINT_IDS.some(color => (tx.delta[color] ?? 0) !== 0 && !palette.includes(color))) issues.push('weekly-color')
     }
   } else {
-    const [prefix, car, color, ...extra] = tx.sourceId.split(':')
-    if (prefix !== 'unlock' || !isCarId(car) || !isPaintColor(color) || extra.length) { issues.push('purchase-source'); return issues }
-    const cost = paintUnlockCost(car, color)
-    if (cost === undefined || tx.delta[color] !== -cost || Object.keys(tx.delta).length !== 1) issues.push('purchase-amount')
+    const issue = purchaseIssue(tx)
+    if (issue) issues.push(issue)
   }
   return issues
+}
+
+function addExpectedDrops(expected400: Record<typeof PAINT_IDS[number], number>, tx: PaintTransaction, source: NonNullable<ReturnType<typeof questSource>>): void {
+  const featured = featuredPaintCar(periodIds(tx.earnedAt ?? tx.timestamp).weekly)
+  const count = rewardCans(source.period, source.reward)
+  const weekly = source.period === 'weekly'
+  const cars = weekly ? [featured] : CAR_IDS
+  for (const car of cars) {
+    for (const color of CAR_PALETTE[car]) expected400[color] += count * (paintDropRate(car, color, featured) ?? 0) * (weekly ? 4 : 1)
+  }
+}
+
+function assertSafeTotals(...inventories: PaintInventory[]): void {
+  if (inventories.some(inventory => PAINT_IDS.some(color => !Number.isSafeInteger(inventory[color]))))
+    throw new Error('Paint analytics count overflow.')
 }
 
 /** Additive metrics exclude imported/opening balances from earnings and drop rates. */
@@ -84,14 +109,9 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
     if (source.period === 'weekly') weeklyClaims++; else dailyClaims++
     // An invalid transaction remains observable in actual counts, but only valid reward rules define expectations.
     if (defects.length) continue
-    const featured = featuredPaintCar(periodIds(tx.earnedAt ?? tx.timestamp).weekly)
-    const count = rewardCans(source.period, source.reward)
-    for (const car of CAR_IDS) {
-      if (source.period === 'weekly' && car !== featured) continue
-      for (const color of CAR_PALETTE[car]) expected400[color] += count * (paintDropRate(car, color, featured) ?? 0) * (source.period === 'weekly' ? 4 : 1)
-    }
+    addExpectedDrops(expected400, tx, source)
   }
-  if (PAINT_IDS.some(color => !Number.isSafeInteger(earned[color]) || !Number.isSafeInteger(spent[color]) || !Number.isSafeInteger(expected400[color]))) throw new Error('Paint analytics count overflow.')
+  assertSafeTotals(earned, spent, expected400)
   return { transactions: transactions.length, openings, legacyOpenings, claims, dailyClaims, weeklyClaims, unlocks, earned, spent, expected400, issues }
 }
 
@@ -108,6 +128,12 @@ export interface PaintWalletAudit {
   readonly totals: PaintEconomyTotals
   /** Time since ledger opening (not playtime), available only on complete audit. */
   readonly meanUnlockAgeMs: number | null
+}
+
+function reconstructPaintInventory(inventory: PaintInventory, remaining: Record<typeof PAINT_IDS[number], bigint>): PaintInventory | null {
+  const values = PAINT_IDS.map(color => BigInt(inventory[color]) - remaining[color])
+  if (!values.every(value => value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER))) return null
+  return Object.fromEntries(PAINT_IDS.map((color, index) => [color, Number(values[index])])) as PaintInventory
 }
 
 /** Transactions are supplied newest first, bounded by the captured projection sequence.
@@ -129,9 +155,7 @@ export function auditPaintWallet(inventory: PaintInventory, sequence: number, tr
   }
   const complete = next === 0 && openingAt !== undefined
   const mismatchedColors = complete ? PAINT_IDS.filter(color => remaining[color] !== 0n) : []
-  const values = PAINT_IDS.map(color => BigInt(inventory[color]) - remaining[color])
-  const reconstructed = complete && values.every(value => value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER))
-    ? Object.fromEntries(PAINT_IDS.map((color, index) => [color, Number(values[index])])) as PaintInventory : null
+  const reconstructed = complete ? reconstructPaintInventory(inventory, remaining) : null
   const totals = summarizePaintEconomy(transactions)
   const matches = complete && !sequenceErrors && !negativeHistoricalBalances && !mismatchedColors.length && !Object.keys(totals.issues).length && totals.openings === 1
   const opened = openingAt

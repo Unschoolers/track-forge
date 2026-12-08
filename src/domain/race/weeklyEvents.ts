@@ -13,6 +13,15 @@ export interface CupReward {
   readonly skinId: VehicleSkinId
   readonly topRank: number
 }
+/** A podium reward must be registered for the featured car and a real podium position. */
+export function validCupReward(value: unknown, car: CarId | undefined): value is CupReward {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { skinId, topRank } = value as Record<string, unknown>
+  return typeof skinId === 'string' && Object.hasOwn(VEHICLE_SKINS, skinId) &&
+    VEHICLE_SKINS[skinId as VehicleSkinId].car === car &&
+    typeof topRank === 'number' && Number.isSafeInteger(topRank) && topRank >= 1 && topRank <= 3
+}
+
 type ThreeTracks = readonly [string, string, string]
 export type WeeklyEventDefinition = {
   readonly date: string
@@ -52,13 +61,12 @@ export function compileWeeklyEvents(definitions: readonly WeeklyEventDefinition[
       throw new Error('Invalid or duplicate weekly event: ' + event.id)
     if (event.trackIds.length !== 3 || new Set(event.trackIds).size !== 3 || event.trackIds.some(id => !/^official-[a-z0-9-]+$/.test(id)))
       throw new Error('Cup needs three distinct immutable tracks: ' + event.id)
-    if ((event.kind !== 'special' && event.kind !== 'standard') || (event.kind === 'special' && !isCarId(event.car)) ||
-        (event.car !== undefined && !isCarId(event.car))) throw new Error('Invalid featured car: ' + event.id)
-    if (event.extraReward) {
-      const { skinId, topRank } = event.extraReward
-      if (!Object.hasOwn(VEHICLE_SKINS, skinId) || VEHICLE_SKINS[skinId].car !== event.car ||
-          !Number.isSafeInteger(topRank) || topRank < 1 || topRank > 3)
-        throw new Error('Invalid extra podium reward: ' + event.id)
+    if ((event.kind !== 'special' && event.kind !== 'standard') ||
+        ((event.kind === 'special' || event.car !== undefined) && !isCarId(event.car))) {
+      throw new Error('Invalid featured car: ' + event.id)
+    }
+    if (event.extraReward && !validCupReward(event.extraReward, event.car)) {
+      throw new Error('Invalid extra podium reward: ' + event.id)
     }
     ids.add(event.id)
     entries.set(week, event)

@@ -50,12 +50,16 @@ export function projectSceneryRotation(state: RotationState, command: RotationCo
   return { sceneryRotationPreview: rotation === null ? null : { target, rotation } }
 }
 
+function isReadOnlyEditor(state: AppSnapshot): boolean {
+  return state.mode === 'editor' && isSharedTrack(state.currentTrack)
+}
+
 /** Normalize editor presentation across mode and track transitions. */
 export function normalizeEditorPresentation(previous: AppSnapshot, state: AppSnapshot): AppSnapshot {
   if (state.sceneryRotationPreview) state = { ...state, sceneryRotationPreview: null }
   let editorUi = state.editorUi
-  const readOnly = state.mode === 'editor' && isSharedTrack(state.currentTrack)
-  const leavingPreview = previous.mode === 'editor' && isSharedTrack(previous.currentTrack) && !readOnly
+  const readOnly = isReadOnlyEditor(state)
+  const leavingPreview = isReadOnlyEditor(previous) && !readOnly
   if (readOnly && editorUi.tool !== 'pan') {
     editorUi = { ...editorUi, tool: 'pan' }
   } else if ((leavingPreview && editorUi.tool === 'pan') ||

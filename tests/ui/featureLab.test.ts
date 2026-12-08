@@ -112,6 +112,11 @@ it('uses the actual production settlement for every registered special Cup place
     const podium = weeklyPlacementReward(week, 1, 100)
     expect(podium.podiumOutfitId).toBeDefined()
     expect(podium.skinId).toBe(event.extraReward?.skinId)
+    if (event.extraReward) {
+      const { topRank, skinId } = event.extraReward
+      expect(weeklyPlacementReward(week, topRank, 100).skinId).toBe(skinId)
+      expect(weeklyPlacementReward(week, topRank + 1, 100).skinId).toBeUndefined()
+    }
     for (const [rank, rarity] of [[4, 'Super Rare'], [6, 'Rare'], [26, 'Common']] as const) {
       const reward = weeklyPlacementReward(week, rank, 100)
       expect(racerCardRarity(reward.award.rank, reward.award.entrants)).toBe(rarity)
@@ -169,4 +174,12 @@ it('previews the standard weekly lineup in order, including rotation wraparound'
     next.click()
   }
   expect(seen.size).toBe(tracks.length)
+})
+
+it('rejects invalid quest preview time and target boundaries', () => {
+  const event = { id: 'winter', title: 'Winter', startsAt: 1, endsAt: 2, activity: 'win', target: 1, outfitId: 'blue:winter' }
+  expect(decodeSeasonalQuestFeatures([event])).toHaveLength(1)
+  for (const invalid of [{ endsAt: 1 }, { startsAt: -1 }, { target: 0 }, { target: 1001 }, { title: ' ' }]) {
+    expect(() => decodeSeasonalQuestFeatures([{ ...event, ...invalid }])).toThrow('Invalid seasonal event definition')
+  }
 })

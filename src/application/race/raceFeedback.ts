@@ -3,6 +3,32 @@ import type { DriverInput, RaceState } from '@/domain/race/raceState'
 import type { RaceStep } from '@/domain/race/raceEngine'
 import type { FeedbackPort } from '@/application/ports/feedback'
 
+/** Select the closest unfinished rival in one pass; equal distances keep the first car. */
+function routeRivalFeedback(feedback: FeedbackPort, state: RaceState, player: RaceState['vehicles'][number]): void {
+  let rival: RaceState['vehicles'][number] | undefined
+  let nearestDistance = Infinity
+  for (const vehicle of state.vehicles) {
+    if (vehicle.player || vehicle.finishedAt !== null) continue
+    const distance = Math.hypot(vehicle.x - player.x, vehicle.y - player.y)
+    if (!rival || distance < nearestDistance) {
+      rival = vehicle
+      nearestDistance = distance
+    }
+  }
+  if (!rival) {
+    feedback.handle({ type: 'rival', proximity: 0, pan: 0, speedRatio: 0 })
+    return
+  }
+  const dx = rival.x - player.x
+  const dy = rival.y - player.y
+  feedback.handle({
+    type: 'rival',
+    proximity: Math.max(0, 1 - nearestDistance / 250),
+    pan: nearestDistance > 0 ? Math.max(-1, Math.min(1, (-Math.sin(player.angle) * dx + Math.cos(player.angle) * dy) / nearestDistance)) : 0,
+    speedRatio: Math.min(1, rival.speed / CAR_SPECS[rival.car].max),
+  })
+}
+
 /** Translate race state/events to continuous and one-shot feedback commands. */
 export function routeRaceFeedback(
   feedback: FeedbackPort,
@@ -26,16 +52,17 @@ export function routeRaceFeedback(
         cornering: Math.min(1, Math.abs(input.steering)),
       })
       const airborneJump = player.jumpFlight === true && !player.grounded
+      const surfaceSpeed = airborneJump ? 0 : speedRatio
       feedback.handle({
         type: 'surface',
         surface: player.currentSurface,
-        speedRatio: airborneJump ? 0 : speedRatio,
+        speedRatio: surfaceSpeed,
         grounded: player.grounded,
       })
       feedback.handle({
         type: 'tire-slip',
         strength: !airborneJump && player.slip > 8 ? Math.min(1, player.slip / 80) : 0,
-        speedRatio: airborneJump ? 0 : speedRatio,
+        speedRatio: surfaceSpeed,
         surface: player.currentSurface,
       })
       for (const event of events) {
@@ -46,18 +73,7 @@ export function routeRaceFeedback(
       const jumpLanding = events.find(event => event.type === 'vehicle-landed' && event.vehicleId === player.id && event.jump)
       const landing = jumpLanding?.type === 'vehicle-landed' ? Math.max(0.4, peakLanding, jumpLanding.strength) : peakLanding
       if (landing > 0.1) feedback.handle({ type: 'landing', strength: landing })
-      const rival = state.vehicles
-        .filter((vehicle) => !vehicle.player && vehicle.finishedAt === null)
-        .map((vehicle) => ({ vehicle, distance: Math.hypot(vehicle.x - player.x, vehicle.y - player.y) }))
-        .sort((a, b) => a.distance - b.distance)[0]
-      const dx = (rival?.vehicle.x ?? player.x) - player.x
-      const dy = (rival?.vehicle.y ?? player.y) - player.y
-      feedback.handle({
-        type: 'rival',
-        proximity: rival ? Math.max(0, 1 - rival.distance / 250) : 0,
-        pan: rival && rival.distance > 0 ? Math.max(-1, Math.min(1, (-Math.sin(player.angle) * dx + Math.cos(player.angle) * dy) / rival.distance)) : 0,
-        speedRatio: rival ? Math.min(1, rival.vehicle.speed / CAR_SPECS[rival.vehicle.car].max) : 0,
-      })
+      routeRivalFeedback(feedback, state, player)
     }
     if (boostIgnited) feedback.handle({ type: 'boost-ignition' })
     for (const event of events) {

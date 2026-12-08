@@ -228,24 +228,27 @@ export function patchEditorState(
   }
 }
 
+function validAuthoredSceneryTransform(command: EditorCommand): boolean {
+  switch (command.type) {
+    case 'transform-scenery': return Boolean(normalizeSceneryTransform(command.transform))
+    case 'add-tree': return Boolean(normalizeSceneryTransform(command.tree))
+    case 'add-scenery-prop': return Boolean(normalizeSceneryTransform(command.prop))
+    default: return true
+  }
+}
+
 function validateSceneryCommand(state: EditorState, command: EditorCommand): EditorCommandResult | undefined {
-  const authoredTransform = command.type === 'transform-scenery' ? command.transform
-    : command.type === 'add-tree' ? command.tree
-    : command.type === 'add-scenery-prop' ? command.prop : undefined
-  if (authoredTransform && !normalizeSceneryTransform(authoredTransform)) {
+  if (!validAuthoredSceneryTransform(command)) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid scenery scale or rotation.' } }
   }
   if ((command.type === 'set-tree-season' && !isTreeSeason(command.season)) ||
       (command.type === 'add-tree' && command.tree.season !== undefined && !isTreeSeason(command.tree.season))) {
     return { state, rejection: { code: 'invalid-scenery-position', message: 'Invalid tree season.' } }
   }
-  if (command.type === 'add-tree') {
-    const rejection = treePlacementRejection(state.terrain, command.tree)
-    if (rejection) return { state, rejection }
-  }
-  if (command.type === 'move-tree') {
-    if (!isSceneryPosition(command.position)) return { state, rejection: null }
-    const rejection = treePlacementRejection(state.terrain, command.position)
+  if (command.type === 'add-tree' || command.type === 'move-tree') {
+    const position = command.type === 'add-tree' ? command.tree : command.position
+    if (command.type === 'move-tree' && !isSceneryPosition(position)) return { state, rejection: null }
+    const rejection = treePlacementRejection(state.terrain, position)
     if (rejection) return { state, rejection }
   }
   if (command.type === 'add-scenery-prop' || command.type === 'move-scenery-prop') {

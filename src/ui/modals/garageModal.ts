@@ -4,6 +4,7 @@ import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/compo
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
+import { playerPerformanceIndices } from '@/domain/race/playerTuning'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
@@ -83,7 +84,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const budgetHelp = element('span', 'garage-budget-help')
   budgetDetails.append(tuneContext, element('span', 'garage-budget-label', 'Points available'), budgetHelp)
   heading.append(budgetDetails, count)
-  panel.append(heading)
+  panel.append(heading, element('p', 'garage-budget-help', 'Performance index · Factory Blue = 100'))
   const rows = PLAYER_ATTRIBUTES.map(attribute => {
     const row = element('div', 'garage-stat-row')
     const label = element('span', 'garage-stat-label', labels[attribute])
@@ -104,11 +105,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     plus.setAttribute('aria-label', 'Increase ' + labels[attribute])
     row.append(label, meter, minus, value, plus)
     panel.append(row)
-    return { attribute, minus, plus, value, segments }
+    return { attribute, label, minus, plus, value, segments }
   })
-  const status = element('span', 'garage-draft-status')
-  status.setAttribute('role', 'status')
-  panel.append(status)
   const modeTabs = element('nav', 'garage-mode-tabs')
   modeTabs.setAttribute('aria-label', 'Garage customization')
   const performanceTab = createMenuAction('Tune', 'garage-performance-tab', () => setTab('performance'))
@@ -139,7 +137,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const reset = createMenuAction('Reset build', 'garage-reset', () => { draft[selected] = DEFAULT_PLAYER_BUILDS[selected]; update() })
   reset.setAttribute('aria-label', 'Reset selected car')
   const save = createMenuAction(rematch ? 'Save & race again' : 'Save builds', 'garage-save', () => {
-    if (CAR_IDS.every(car => remaining(car) === 0)) actions.save(createPlayerBuilds(draft), selected)
+    actions.save(createPlayerBuilds(draft), selected)
   }, 'primary')
   const done = createMenuAction('Done', 'garage-paint-done', () => {
     if (CAR_IDS.some(changed)) setTab('performance')
@@ -274,7 +272,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const free = remaining(car)
       const indicator = choiceStates.get(car)
       if (indicator) indicator.textContent = free > 0 ? `+${free} free` : changed(car) ? 'Edited' : ''
-      choice.dataset.draftState = free > 0 ? 'incomplete' : changed(car) ? 'edited' : 'ready'
+      choice.dataset.draftState = changed(car) ? 'edited' : 'ready'
       choice.setAttribute('aria-label', `${CAR_SPECS[car].name}, ${free > 0 ? `${free} points available` : changed(car) ? 'edited' : 'ready'}`)
     }
     }
@@ -283,9 +281,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     const available = remaining(selected)
     count.textContent = String(available)
     count.setAttribute('aria-label', `${available} of ${PLAYER_STAT_BUDGET} points available`)
-    budgetHelp.textContent = available > 0 ? 'Assign your remaining points.' : 'Remove a point to redistribute it.'
+    budgetHelp.textContent = available > 0 ? 'Spend or keep your remaining points.' : 'Remove a point to redistribute it.'
     count.dataset.available = String(available > 0)
-    for (const { attribute, minus, plus, value, segments } of rows) {
+    const indices = playerPerformanceIndices(selected, draft[selected])
+    for (const { attribute, label, minus, plus, value, segments } of rows) {
+      label.textContent = `${labels[attribute]} · ${indices[attribute]}`
+      label.title = `${labels[attribute]} performance index (factory Blue = 100)`
       const points = draft[selected][attribute]
       const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
       value.textContent = String(points)
@@ -300,11 +301,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     }
     }
     updateStatRows()
-    const unfinished = CAR_IDS.filter(car => remaining(car) !== 0)
-    save.disabled = unfinished.length > 0
     const edits = CAR_IDS.filter(changed).length
-    status.hidden = unfinished.length === 0
-    status.textContent = unfinished.length ? `Allocate remaining points: ${unfinished.map(car => CAR_SPECS[car].name).join(', ')}` : ''
     performanceTab.setAttribute('aria-pressed', String(activeTab === 'performance'))
     paintTab.setAttribute('aria-pressed', String(activeTab === 'paint' || activeTab === 'collection' || activeTab === 'history'))
     collectionTab.setAttribute('aria-pressed', String(activeTab === 'collection' || activeTab === 'history'))

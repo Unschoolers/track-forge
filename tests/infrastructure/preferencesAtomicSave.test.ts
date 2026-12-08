@@ -1,4 +1,4 @@
-import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
+import { DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
 import { BrowserPreferencesRepository } from '@/infrastructure/storage/preferencesRepository'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -110,12 +110,26 @@ describe('durable preferences snapshot', () => {
     store.values.set(STORAGE_KEYS.car, 'yellow')
     expect(repo.load().car).toBe('red')
     expect(repo.load().playerBuilds).toBeUndefined()
-    const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, braking: 8 } }
+    const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 8, braking: 2 } }
     expect(repo.save({ ...repo.load(), playerBuilds: builds })).toBe(true)
     expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
     store.failed.add(STORAGE_KEYS.preferencesSnapshot)
     expect(repo.save({ ...repo.load(), playerBuilds: DEFAULT_PLAYER_BUILDS })).toBe(false)
     expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(builds)
+  })
+
+  it('migrates legacy garage preferences to the 25-point cap and saves the result', () => {
+    const store = new FailingStore()
+    const repo = new BrowserPreferencesRepository(store)
+    store.values.set(STORAGE_KEYS.playerBuilds, JSON.stringify({
+      ...LEGACY_PLAYER_BUILDS, red: { ...LEGACY_PLAYER_BUILDS.red, speed: 10, braking: 6 },
+    }))
+    const migrated = repo.load()
+    expect(migrated.playerBuilds).toEqual({
+      ...DEFAULT_PLAYER_BUILDS, red: { speed: 6, acceleration: 7, handling: 4, braking: 6, offroad: 2 },
+    })
+    expect(repo.save(migrated)).toBe(true)
+    expect(new BrowserPreferencesRepository(store).load().playerBuilds).toEqual(migrated.playerBuilds)
   })
 
   it('defaults legacy snapshots to the regular camera and persists comfort independently of dynamic zoom', () => {

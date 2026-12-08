@@ -1,14 +1,15 @@
 import type { CarId } from '@/domain/model'
 import { CAR_PHYSICS_SPECS, VEHICLE_TERRAIN_PHYSICS_SPECS } from '@/domain/race/vehiclePhysicsConfig'
 import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
-import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_MIN, PLAYER_STAT_MAX,
+import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_FACTORY_POINTS, LEGACY_PLAYER_STAT_BUDGET, PLAYER_STAT_BUDGET, PLAYER_ATTRIBUTES, PLAYER_STAT_MIN, PLAYER_STAT_MAX,
   type PlayerStatAllocation, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
-export const PLAYER_TUNING_REVISION = 'garage-v2'
+export const PLAYER_TUNING_REVISION = 'garage-v3'
+const PREVIOUS_TUNING_REVISION = 'garage-v2'
 const LEGACY_TUNING_REVISION = 'garage-v1'
 export const PLAYER_MAX_STAT_CHANGE = 0.15
 export interface PlayerTuning {
-  readonly revision: typeof PLAYER_TUNING_REVISION | typeof LEGACY_TUNING_REVISION
+  readonly revision: typeof PLAYER_TUNING_REVISION | typeof LEGACY_TUNING_REVISION | typeof PREVIOUS_TUNING_REVISION
   readonly allocation: PlayerStatAllocation
 }
 
@@ -20,8 +21,14 @@ const LEGACY_POINT_SCALE: Readonly<Record<PlayerAttribute, number>> = Object.fre
 export function createPlayerTuning(value: unknown): PlayerTuning {
   if (!value || typeof value !== 'object') throw new TypeError('Invalid player tuning')
   const record = value as Record<string, unknown>
-  if (record.revision !== PLAYER_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
-  return Object.freeze({ revision: record.revision, allocation: createPlayerStatAllocation(record.allocation) })
+  if (record.revision !== PLAYER_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION && record.revision !== PREVIOUS_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
+  const budget = record.revision === PLAYER_TUNING_REVISION ? PLAYER_STAT_BUDGET : LEGACY_PLAYER_STAT_BUDGET
+  const allocation = createPlayerStatAllocation(record.allocation, budget)
+  if (record.revision !== PLAYER_TUNING_REVISION &&
+      PLAYER_ATTRIBUTES.reduce((sum, key) => sum + allocation[key], 0) !== LEGACY_PLAYER_STAT_BUDGET) {
+    throw new RangeError('Legacy tuning requires a complete allocation')
+  }
+  return Object.freeze({ revision: record.revision, allocation })
 }
 
 export function playerTuningForBuild(car: CarId, allocation?: PlayerStatAllocation): PlayerTuning | undefined {
@@ -33,8 +40,11 @@ export function playerTuningForBuild(car: CarId, allocation?: PlayerStatAllocati
 
 /** Ten points target +15%, one point -15%, factory is exactly stock.
  * Ratings remain relative to each individual chassis. */
-export function playerStatFactor(carId: CarId, key: PlayerAttribute, points: number): number {
-  const original = DEFAULT_PLAYER_BUILDS[carId][key]
+export function playerStatFactor(_carId: CarId, _key: PlayerAttribute, points: number): number {
+  return anchoredStatFactor(PLAYER_FACTORY_POINTS, points)
+}
+
+function anchoredStatFactor(original: number, points: number): number {
   const delta = points - original
   if (delta === 0) return 1
   const range = delta > 0 ? PLAYER_STAT_MAX - original : original - PLAYER_STAT_MIN
@@ -63,10 +73,12 @@ function protectTruckIdentity(carId: CarId, surface: LooseSurface,
 
 export function resolvePlayerTuning(carId: CarId, tuning: PlayerTuning): PlayerPhysicsOverride {
   const { revision, allocation } = createPlayerTuning(tuning)
-  const original = DEFAULT_PLAYER_BUILDS[carId]
+  const original = LEGACY_PLAYER_BUILDS[carId]
   const factor = (key: PlayerAttribute) => revision === LEGACY_TUNING_REVISION
     ? 1 + (allocation[key] - original[key]) * LEGACY_POINT_SCALE[key]
-    : playerStatFactor(carId, key, allocation[key])
+    : revision === PREVIOUS_TUNING_REVISION
+      ? anchoredStatFactor(original[key], allocation[key])
+      : playerStatFactor(carId, key, allocation[key])
   const car = CAR_PHYSICS_SPECS[carId]
   const terrain = VEHICLE_TERRAIN_PHYSICS_SPECS[carId]
   const chassis = { ...car, max: car.max * factor('speed'), accel: car.accel * factor('acceleration'),
@@ -82,4 +94,24 @@ export function resolvePlayerTuning(carId: CarId, tuning: PlayerTuning): PlayerP
 export function playerTuningLabel(tuning: PlayerTuning): string {
   const a = tuning.allocation
   return `SPD ${a.speed} · ACC ${a.acceleration} · HND ${a.handling} · BRK ${a.braking} · OFF ${a.offroad}`
+}
+
+/** Comparative physics parameter indices, with the stock Blue car as 100.
+ * Offroad averages effective dirt/grass speed, acceleration and grip ratios.
+ * These are not measured lap times or real-world units.
+ */
+export function playerPerformanceIndices(carId: CarId, allocation: PlayerStatAllocation): Readonly<Record<PlayerAttribute, number>> {
+  const { car, terrain } = resolvePlayerTuning(carId, { revision: PLAYER_TUNING_REVISION, allocation })
+  const blue = CAR_PHYSICS_SPECS.blue
+  const baselineTerrain = VEHICLE_TERRAIN_PHYSICS_SPECS.blue
+  const offroad = (['dirt', 'grass'] as const).reduce((sum, surface) =>
+    sum + looseAxes.reduce((total, axis) => total +
+      car[axis] * terrain[surface][axis] / (blue[axis] * baselineTerrain[surface][axis]), 0), 0) / 6
+  return {
+    speed: Math.round(100 * car.max / blue.max),
+    acceleration: Math.round(100 * car.accel / blue.accel),
+    handling: Math.round(100 * car.grip / blue.grip),
+    braking: Math.round(100 * car.brakingTractionScale / blue.brakingTractionScale),
+    offroad: Math.round(100 * offroad),
+  }
 }
