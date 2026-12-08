@@ -6,6 +6,7 @@ import { NearbyOperationQueue } from './nearbyOperationQueue'
 import { NearbyTrackShare } from './nearbyTrackShare'
 import { NearbyLobby } from './nearbyLobby'
 import { NearbyRosterDelivery } from './nearbyRosterDelivery'
+import { NearbyResultDelivery, RESULT_DELIVERY_ERROR } from './nearbyResultDelivery'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import { CAR_IDS, normalizeRouteKind, type CarId, type CreatorGhostChallenge, type LightingMode, type Track } from '@/domain/model'
 import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
@@ -69,21 +70,6 @@ const LOBBY_ACK_TIMEOUT_MS = 30_000
 const CLOCK_AUDIT_INTERVAL_MS = 15_000
 const CLOCK_AUDIT_TIMEOUT_MS = 5000
 const CLOCK_STAGING_PROBE_TIMEOUT_MS = 1000
-const RESULT_DELIVERY_TIMEOUT_MS = 1500
-const RESULT_DELIVERY_BACKOFF_MS = [250, 500] as const
-
-interface ResultDeliveryTask {
-  readonly id: number
-  readonly generation: number
-  readonly round: number
-  readonly type: 'finish' | 'left'
-  readonly slot: number
-  readonly peer: string
-  readonly message: Extract<Control, { type: 'finish' | 'left' }>
-  attempt: number
-  deadlineCancel: (() => void) | null
-  backoffTimer: ReturnType<typeof setTimeout> | null
-}
 
 class LobbyDeliveryTimeoutError extends Error {
   constructor() { super('Lobby delivery timed out.') }
@@ -170,10 +156,8 @@ export class NearbyRace {
   private slot = 0
   private readonly poseSync: NearbyPoseSync
   private readonly progressSync: NearbyProgressSync
+  private readonly resultDelivery: NearbyResultDelivery
   private timeout: ReturnType<typeof setTimeout> | undefined
-  private readonly resultDeliveries = new Map<number, ResultDeliveryTask>()
-  private nextResultDeliveryId = 0
-  private readonly failedResultPeers = new Set<string>()
 
   constructor(
     private readonly transport: NearbyTransport,
@@ -194,6 +178,17 @@ export class NearbyRace {
     this.poseSync = new NearbyPoseSync((ids, bytes) => transport.send(ids, bytes), this.now,
       (slot, sequence, accepted, at) => this.diagnostic.recordPose(slot, sequence, accepted, at))
     this.progressSync = new NearbyProgressSync((ids, bytes) => transport.send(ids, bytes), this.now)
+    this.resultDelivery = new NearbyResultDelivery({
+      generation: () => this.generation,
+      round: () => this.round,
+      isRacing: () => this.phase === 'racing',
+      isConnected: peer => peer === this.hostId || this.guests.has(peer),
+      send: (ids, bytes) => transport.send(ids, bytes),
+      record: (event, details) => this.record(event, details),
+      errorKind: error => this.errorKind(error),
+      changed: () => this.changed(),
+      failed: () => { this.error = RESULT_DELIVERY_ERROR },
+    })
     this.unsubscribe = transport.subscribe((event) => this.onEvent(event))
   }
 
@@ -425,7 +420,7 @@ export class NearbyRace {
     return this.role === 'host' && this.purpose === 'race' && this.phase === 'racing' &&
       this.guests.size > 0 && this.pendingPairs.size === 0 && this.racers.size > 0 &&
       [...this.racers.values()].every(racer => racer.time !== undefined || racer.left) &&
-      this.failedResultPeers.size === 0 && ![...this.resultDeliveries.values()].some(task => task.round === this.round) &&
+      !this.resultDelivery.blocksRematch(this.round) &&
       (this.cupTotal === 0 || this.cupIndex < this.cupTotal - 1)
   }
 
@@ -530,8 +525,7 @@ export class NearbyRace {
 
   /** Clear state shared by round changes and room teardown. */
   private clearRoundState(): void {
-    this.cancelResultDeliveries()
-    this.failedResultPeers.clear()
+    this.resultDelivery.reset()
     this.lobby.reset()
     this.rosterDelivery.reset()
     this.armed.clear()
@@ -1222,9 +1216,7 @@ export class NearbyRace {
   }
 
   private disconnected(id: string): void {
-    this.cancelResultDeliveries(id)
-    this.failedResultPeers.delete(id)
-    if (!this.failedResultPeers.size && this.error === 'Race result delivery failed. Reconnect before starting another round.') {
+    if (this.resultDelivery.disconnect(id) && this.error === RESULT_DELIVERY_ERROR) {
       this.error = null
     }
     this.pendingPairs.delete(id)
@@ -1275,7 +1267,7 @@ export class NearbyRace {
   private sendControl(ids: string[], message: Control): void {
     if (!ids.length) return
     if (message.type === 'finish' || message.type === 'left') {
-      for (const id of ids) this.deliverResult(id, message, 0)
+      for (const id of ids) this.resultDelivery.deliver(id, message, 0)
       return
     }
     const active = this.generation
@@ -1304,70 +1296,6 @@ export class NearbyRace {
     })
   }
 
-  private deliverResult(id: string, message: Extract<Control, { type: 'finish' | 'left' }>, attempt: number): void {
-    const task: ResultDeliveryTask = {
-      id: ++this.nextResultDeliveryId, generation: this.generation, round: message.round ?? this.round, type: message.type,
-      slot: message.slot, peer: id, message, attempt, deadlineCancel: null, backoffTimer: null,
-    }
-    this.resultDeliveries.set(task.id, task)
-    this.attemptResultDelivery(task)
-  }
-
-  private attemptResultDelivery(task: ResultDeliveryTask): void {
-    const stillRelevant = () => this.resultDeliveries.get(task.id) === task && this.generation === task.generation &&
-      this.round === task.round && this.phase === 'racing' &&
-      (task.peer === this.hostId || this.guests.has(task.peer))
-    if (!stillRelevant()) { this.cancelResultDelivery(task); return }
-    let deadlineTimer: ReturnType<typeof setTimeout> | undefined
-    let cancelDeadline = () => {}
-    const deadline = new Promise<void>((resolve, reject) => {
-      deadlineTimer = setTimeout(() => reject(new Error('Nearby result delivery timed out.')), RESULT_DELIVERY_TIMEOUT_MS)
-      cancelDeadline = () => { clearTimeout(deadlineTimer); deadlineTimer = undefined; resolve() }
-    })
-    task.deadlineCancel = cancelDeadline
-    const send = Promise.resolve().then(() => {
-      if (stillRelevant()) return this.transport.send([task.peer], encodeControl(task.message))
-    })
-    void Promise.race([send, deadline])
-      .then(() => {
-        cancelDeadline()
-        if (!stillRelevant()) return
-        this.resultDeliveries.delete(task.id)
-        this.record('result_delivery', { kind: task.type, result: 'succeeded', attempt: task.attempt + 1 })
-        this.changed()
-      }).catch((error: unknown) => {
-        cancelDeadline()
-        if (!stillRelevant()) return
-        task.deadlineCancel = null
-        this.record('result_delivery', { kind: task.type, result: 'failed', attempt: task.attempt + 1, error: this.errorKind(error) })
-        const delay = RESULT_DELIVERY_BACKOFF_MS[task.attempt]
-        if (delay !== undefined) {
-          task.attempt++
-          task.backoffTimer = setTimeout(() => {
-            task.backoffTimer = null
-            this.attemptResultDelivery(task)
-          }, delay)
-          return
-        }
-        this.resultDeliveries.delete(task.id)
-        this.failedResultPeers.add(task.peer)
-        this.error = 'Race result delivery failed. Reconnect before starting another round.'
-        this.changed()
-      })
-  }
-
-  private cancelResultDelivery(task: ResultDeliveryTask): void {
-    if (this.resultDeliveries.get(task.id) !== task) return
-    this.resultDeliveries.delete(task.id)
-    task.deadlineCancel?.()
-    task.deadlineCancel = null
-    if (task.backoffTimer !== null) clearTimeout(task.backoffTimer)
-    task.backoffTimer = null
-  }
-
-  private cancelResultDeliveries(peer?: string): void {
-    for (const task of this.resultDeliveries.values()) if (!peer || task.peer === peer) this.cancelResultDelivery(task)
-  }
 
   private begin(phase: Phase): number {
     this.diagnostic.begin()
