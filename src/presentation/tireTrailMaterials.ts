@@ -31,14 +31,15 @@ const GROUND: Record<TrackEnvironmentId, TireMaterial | undefined> = {
 }
 
 export function tireMaterial(environment: TrackEnvironmentId, surface: SurfaceId | 'grass', wet: boolean, sliding: boolean): TireMaterial | undefined {
+  const rubber = wet ? 'wet-rubber' : 'rubber'
+  const skid = sliding ? rubber : undefined
   if (surface === 'grass') {
     const ground = GROUND[environment]
-    return ground === 'grass' && wet ? 'mud' : ground ?? (sliding ? (wet ? 'wet-rubber' : 'rubber') : undefined)
+    if (ground === 'grass' && wet) return 'mud'
+    return ground ?? skid
   }
-  if (surface === 'dirt') {
-    if (environment === 'desert') return 'sand'
-    if (environment === 'kids-room') return 'dirt'
-    return wet ? 'mud' : 'dirt'
-  }
-  return sliding ? (wet ? 'wet-rubber' : 'rubber') : undefined
+  if (surface !== 'dirt') return skid
+  if (environment === 'desert') return 'sand'
+  if (environment === 'kids-room') return 'dirt'
+  return wet ? 'mud' : 'dirt'
 }
