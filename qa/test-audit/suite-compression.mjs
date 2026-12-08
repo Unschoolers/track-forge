@@ -12,15 +12,20 @@ const normalize = path => relative(root, path).replaceAll('\\', '/')
 const key = (file, title) => JSON.stringify([file, title])
 const risk = /account|auth|cloud|credit|reward|quest|wallet|ranked|cup|ghost|protocol|nearby|network|storage|migration|persist|save|delete|import|export|signatur|signing|security|payment|replay|physics|vehicle|carHandling|carSpeed|\bai\b|recovery|checkpoint|collision|water|ramp|bridge|native|android|deploy|update|parity|destroy|dispose|cleanup|teardown|disconnect|timeout|subscription|listener/i
 
-function inventory(report) {
+// Duplicate generated parameter names are valid. Preserve every occurrence and
+// its status; only unique plain declarations are eligible for deletion.
+export function inventory(report) {
   if (!report.success || !report.testResults?.length) throw Error('Incomplete Vitest run')
   const tests = new Map()
+  const occurrences = new Map()
   for (const result of report.testResults) {
     const file = normalize(result.name)
     for (const test of result.assertionResults) {
-      const id = JSON.stringify([file, test.fullName])
-      if (tests.has(id)) throw Error('Ambiguous full test identity: ' + id)
-      tests.set(id, { file, title: test.title, name: test.fullName, status: test.status })
+      const nameKey = key(file, test.fullName)
+      const ordinal = occurrences.get(nameKey) ?? 0
+      occurrences.set(nameKey, ordinal + 1)
+      const id = JSON.stringify([file, test.fullName, ordinal])
+      tests.set(id, { file, title: test.title, name: test.fullName, status: test.status, id })
     }
   }
   return tests
@@ -141,7 +146,7 @@ export function select(cases, cap) {
     if (!removable(test, group.counts, group.remaining)) continue
     for (const range of test.ranges) group.counts.set(range, group.counts.get(range) - 1)
     group.remaining--
-    selected.push({ file: test.file, title: test.title, name: test.name, start: test.start, end: test.end,
+    selected.push({ file: test.file, title: test.title, name: test.name, id: test.id, start: test.start, end: test.end,
       ranges: test.ranges.size, closest: item.closest })
   }
   return selected
@@ -220,7 +225,7 @@ function verify() {
   const baseline = inventory(read(dir + '/baseline.json'))
   const candidate = inventory(read(dir + '/candidate.json'))
   const plan = read(dir + '/plan.json')
-  const removed = new Set(plan.selected.map(test => JSON.stringify([test.file, test.name])))
+  const removed = new Set(plan.selected.map(test => test.id))
   if (baseline.size - candidate.size !== removed.size) throw Error('Unexpected test inventory delta')
   for (const [id, test] of baseline) {
     if (removed.has(id)) {
