@@ -20,6 +20,11 @@ type EditorUiAction =
 
 export type EditorUiCommand = Extract<AppCommand, { readonly type: EditorUiAction }>
 
+/** Preserve the optional field when no scenery was selected. */
+function clearScenerySelection(state: EditorUiState, keep = false): Pick<EditorUiState, 'selectedScenery'> {
+  return keep || !state.selectedScenery ? {} : { selectedScenery: null }
+}
+
 /** Pure editor chrome transitions. The controller owns publishing and saving. */
 export function reduceEditorUi(
   state: EditorUiState,
@@ -30,13 +35,12 @@ export function reduceEditorUi(
     case 'select-editor-scenery':
       return state.tool === 'tree' ? { ...state, selectedScenery: command.target } : state
     case 'set-editor-scenery':
-      return { ...state, sceneryChoice: normalizeEditorSceneryChoice(command.choice, environmentId), ...(state.selectedScenery ? { selectedScenery: null } : {}) }
+      return { ...state, sceneryChoice: normalizeEditorSceneryChoice(command.choice, environmentId), ...clearScenerySelection(state) }
     case 'set-editor-tool':
       return {
         ...state, tool: command.tool,
-        ...(command.tool !== 'tree' && state.selectedScenery ? { selectedScenery: null } : {}),
-        selectedCrossing: command.tool === 'select' ? state.selectedCrossing : null,
-        selectedPoint: command.tool === 'select' ? state.selectedPoint : null,
+        ...clearScenerySelection(state, command.tool === 'tree'),
+        ...(command.tool === 'select' ? {} : { selectedCrossing: null, selectedPoint: null }),
       }
     case 'select-editor-crossing':
       return {

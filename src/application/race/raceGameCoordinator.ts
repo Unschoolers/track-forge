@@ -157,12 +157,21 @@ export class RaceGameCoordinator {
     return true
   }
 
+  private canPauseRace(): boolean {
+    if (this.state.mode !== 'race') return false
+    const overlay = this.state.overlay
+    switch (overlay.type) {
+      case 'results': return false
+      case 'track-share': return overlay.returnTo.type !== 'results'
+      case 'nearby': return overlay.shareReturnTo?.type !== 'results'
+      default: return true
+    }
+  }
+
   dispatchRaceLifecycle(command: AppCommand): boolean {
     switch (command.type) {
       case 'pause-race':
-              if (this.state.mode === 'race' && this.state.overlay.type !== 'results' &&
-                  !(this.state.overlay.type === 'track-share' && this.state.overlay.returnTo.type === 'results') &&
-                  !(this.state.overlay.type === 'nearby' && this.state.overlay.shareReturnTo?.type === 'results')) {
+              if (this.canPauseRace()) {
                 if (!this.dependencies.nearbyActive()) this.dependencies.raceSession.setPaused(true)
                 this.dependencies.update({
                   ...this.state,
