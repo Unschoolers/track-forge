@@ -578,6 +578,13 @@ export class CloudProgressClient implements CloudProgressPort {
     await this.trackChallengeMutation('inbox/challenges', { recipient, content, policyVersion }, signal)
   }
 
+  async replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
+    if (!inboxId(id)) throw new Error('Invalid challenge.')
+    validatePublicTrackContent(content)
+    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id),
+      { action: 'reply', content, policyVersion: COMMUNITY_POLICY_VERSION, ...(reaction === undefined ? {} : { reaction }) }, signal)
+  }
+
   async downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> {
     if (!this.account?.trackChallengesAllowed || !inboxId(id) || !isDigest(revision)) throw new Error('Track challenge unavailable.')
     return this.accountRequest('inbox/challenges/' + encodeURIComponent(id), { method: 'GET' }, async response => {
