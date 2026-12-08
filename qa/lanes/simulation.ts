@@ -99,11 +99,15 @@ function validateLanePath(path: RoadPath): void {
 	if (!valid) throw new Error('Lane checker requires a finite closed road path')
 }
 
+function integerBetween(value: number, min: number, max: number): boolean {
+	return Number.isInteger(value) && value >= min && value <= max
+}
+
 function validateLaneOptions(options: LaneRunOptions): void {
 	validateLanePath(options.path)
 	const validRun = Number.isFinite(options.seconds) && options.seconds > 0 && options.seconds <= 600 &&
-		Number.isInteger(options.laps) && options.laps >= 1 && options.laps <= 10 &&
-		Number.isInteger(options.seed) && options.seed >= 0 && options.seed <= 0xffff_ffff &&
+		integerBetween(options.laps, 1, 10) &&
+		integerBetween(options.seed, 0, 0xffff_ffff) &&
 		CAR_IDS.includes(options.car) && DIFFICULTY_IDS.includes(options.difficulty) &&
 		['solo', 'duel', 'traffic'].includes(options.mode)
 	if (!validRun || (options.playerPhysics !== undefined && options.mode !== 'solo'))

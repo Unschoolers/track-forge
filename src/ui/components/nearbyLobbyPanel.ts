@@ -6,6 +6,29 @@ import type { ModalFrame } from '@/ui/modals/modalFrame'
 
 type LobbySnapshot = ReturnType<NearbyRace['snapshot']>
 
+function lobbyRoster(snapshot: LobbySnapshot, localSlot: ReturnType<NearbyRace['localSlot']>) {
+  return snapshot.lobbyPlayers.map(player => {
+    const local = player.slot === localSlot
+    const car = local ? snapshot.localCar : player.car
+    const status = local && snapshot.unlockPending ? 'updating'
+      : local && snapshot.readyPending ? 'confirming'
+      : player.accepted ? 'ready' : car ? 'choosing' : 'loading'
+    return { player, local, car, status } as const
+  })
+}
+
+function lobbyPlayerName(player: LobbySnapshot['lobbyPlayers'][number], local: boolean): string {
+  if (player.name) return player.name + (local ? ' (You)' : '')
+  return local ? 'You' : 'Player ' + (player.slot + 1)
+}
+
+function lobbyFeedback(snapshot: LobbySnapshot): string {
+  if (snapshot.unlockPending) return 'Waiting for the host to unlock your car.'
+  if (snapshot.readyPending) return 'Confirming your readiness with the host…'
+  if (snapshot.localReady) return 'You’re ready. Waiting for the other players. Cancel Ready to change your car.'
+  return 'Choose your car. The race starts when everyone is ready.'
+}
+
 export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snapshot: LobbySnapshot, preview?: HTMLElement): void {
   const localSlot = nearby.localSlot()
   const laps = snapshot.laps ?? 1
@@ -16,14 +39,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
   ]
   const rosterPanel = createUiSurface('section', 'setup-section nearby-lobby-roster')
   const heading = element('div', 'nearby-lobby-roster-header')
-  const players = snapshot.lobbyPlayers.map(player => {
-    const local = player.slot === localSlot
-    const car = local ? snapshot.localCar : player.car
-    const status = local && snapshot.unlockPending ? 'updating'
-      : local && snapshot.readyPending ? 'confirming'
-      : player.accepted ? 'ready' : car ? 'choosing' : 'loading'
-    return { player, local, car, status } as const
-  })
+  const players = lobbyRoster(snapshot, localSlot)
   const accepted = players.filter(player => player.status === 'ready').length
   const count = element('span', 'nearby-lobby-count', accepted + '/' + players.length + ' READY')
   count.setAttribute('role', 'status')
@@ -38,7 +54,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     swatch.setAttribute('aria-hidden', 'true')
     if (car) swatch.style.setProperty('--lobby-car-color', CAR_SPECS[car].color)
     const copy = element('div', 'nearby-lobby-player-copy')
-    const name = player.name ? player.name + (local ? ' (You)' : '') : local ? 'You' : 'Player ' + (player.slot + 1)
+    const name = lobbyPlayerName(player, local)
     const label = element('strong', 'nearby-lobby-player-name', name)
     label.title = name
     copy.append(label, element('span', 'nearby-lobby-player-meta',
@@ -61,10 +77,7 @@ export function populateNearbyLobby(frame: ModalFrame, nearby: NearbyRace, snaps
     sections: [rosterPanel],
   })
 
-  const message = snapshot.unlockPending ? 'Waiting for the host to unlock your car.'
-    : snapshot.readyPending ? 'Confirming your readiness with the host…'
-    : snapshot.localReady ? 'You’re ready. Waiting for the other players. Cancel Ready to change your car.'
-    : 'Choose your car. The race starts when everyone is ready.'
+  const message = lobbyFeedback(snapshot)
   const feedback = element('p', 'nearby-lobby-feedback', message)
   feedback.setAttribute('role', 'status')
   feedback.dataset.ready = String(snapshot.localReady && !snapshot.readyPending && !snapshot.unlockPending)

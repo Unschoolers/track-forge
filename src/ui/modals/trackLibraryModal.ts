@@ -230,15 +230,19 @@ function createTrackCardMenu(track: Track, official: boolean, context: TrackCard
   return options
 }
 
+function trackCardAction(context: TrackCardContext, readOnly: boolean): string {
+  if (!context.race) return readOnly ? 'View' : 'Edit'
+  if (context.cupSelection) return 'Add'
+  return context.nearbyHosting ? 'Host' : 'Race'
+}
+
 function createTrackCard(track: Track, official: boolean, context: TrackCardContext): HTMLElement {
   const readOnly = isSharedTrack(track)
   const path = context.geometry.get(track).path
   const validation = validateTrack(track, path.totalLength)
   const selected = track.id === context.state.currentTrack?.id
   const card = createUiSurface('article', `track-card${context.race ? '' : ' edit'}${selected ? ' selected' : ''}`)
-  const action = context.race
-    ? context.cupSelection ? 'Add' : context.nearbyHosting ? 'Host' : 'Race'
-    : readOnly ? 'View' : 'Edit'
+  const action = trackCardAction(context, readOnly)
   const select = button('', context.race ? `select-race-${track.id}` : `select-edit-${track.id}`,
     () => context.race ? context.actions.selectForRace(track.id) : context.actions.selectForEdit(track.id), 'track-card-select')
   select.setAttribute('aria-label', `${action} ${track.name}`)
@@ -302,12 +306,17 @@ function createFavoriteButton(track: Track, context: TrackCardContext): HTMLButt
   return control
 }
 
+function initialLibraryScope(state: AppSnapshot, initial: TrackLibraryViewState | undefined): LibraryScope {
+  const scope = initial?.scope ?? 'all'
+  return scope === 'official' && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit' ? 'all' : scope
+}
+
 function createTrackLibraryControls(state: AppSnapshot, initial: TrackLibraryViewState | undefined,
   onChange: () => void): TrackLibraryControls {
   const toolbar = element('div', 'track-library-toolbar')
   const view: MutableLibraryView = {
     filter: initial?.filter ?? 'all',
-    scope: initial?.scope === 'official' && state.overlay.type === 'track-library' && state.overlay.purpose === 'edit' ? 'all' : initial?.scope ?? 'all',
+    scope: initialLibraryScope(state, initial),
     environment: initial?.environment ?? 'all',
     ghostDuration: initial?.ghostDuration ?? 'all',
     tags: new Set<TrackTagId>((initial?.tags ?? []).slice(0, 3)),

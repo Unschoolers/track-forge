@@ -122,10 +122,19 @@ try {
   await server.close()
 }
 
+function pointMoveTargets(track, index) {
+  const count = track.points.length
+  const circuit = track.routeKind === 'circuit'
+  const previous = index > 0 ? track.points[index - 1] : circuit ? track.points[count - 1] : undefined
+  const next = index + 1 < count ? track.points[index + 1] : circuit ? track.points[0] : undefined
+  const targets = [previous, next].filter(Boolean)
+  if (previous && next) targets.unshift({ x: (previous.x + next.x) / 2, y: (previous.y + next.y) / 2 })
+  return targets
+}
+
 function findValidPointMove(track, editorState, applyCommand, preferredIndex) {
   const count = track.points.length
   if (count < 2) return { move: null, reason: 'the track has fewer than two points.' }
-  const isCircuit = track.routeKind === 'circuit'
   const indices = [...new Set([
     preferredIndex, 1, count - 2, 0, count - 1,
     preferredIndex - 1, preferredIndex + 1,
@@ -138,13 +147,9 @@ function findValidPointMove(track, editorState, applyCommand, preferredIndex) {
   for (const index of indices) {
     const point = track.points[index]
     if (!point) continue
-    const previous = index > 0 ? track.points[index - 1] : isCircuit ? track.points[count - 1] : undefined
-    const next = index + 1 < count ? track.points[index + 1] : isCircuit ? track.points[0] : undefined
-    const targets = [previous, next].filter(Boolean)
-    if (previous && next) targets.unshift({ x: (previous.x + next.x) / 2, y: (previous.y + next.y) / 2 })
+    const targets = pointMoveTargets(track, index)
 
     for (const target of targets) {
-      if (!target) continue
       for (const fraction of fractions) {
         if (attempts >= maximumAttempts) break
         const candidate = {

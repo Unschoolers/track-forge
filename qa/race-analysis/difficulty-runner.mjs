@@ -2,6 +2,16 @@ import { SimulationPool } from '../optimization/pool.mjs'
 import { selectScenarios } from '../optimization/scenarios.mjs'
 import { compareDifficultyTraces } from './difficulty.mjs'
 
+function validateComparisonArgs(args) {
+  const optionsWithValues = new Set(['--car', '--mode', '--seed', '--bin-size', '--normal-bonus', '--normal-reserve'])
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === '--json' || args[i] === '--trace') continue
+    if (!optionsWithValues.has(args[i])) throw new Error(`Unknown option ${args[i]}`)
+    if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Missing ${args[i]} value`)
+    i++
+  }
+}
+
 /** Run the real AI lab twice with matched course, car, grid, seed and mode. */
 export async function runDifficultyComparison(args) {
   const value = (name, fallback) => {
@@ -10,13 +20,7 @@ export async function runDifficultyComparison(args) {
     if (!args[index + 1] || args[index + 1].startsWith('--')) throw new Error(`Missing --${name} value`)
     return args[index + 1]
   }
-  const optionsWithValues = new Set(['--car', '--mode', '--seed', '--bin-size', '--normal-bonus', '--normal-reserve'])
-  for (let i = 1; i < args.length; i++) {
-    if (args[i] === '--json' || args[i] === '--trace') continue
-    if (!optionsWithValues.has(args[i])) throw new Error(`Unknown option ${args[i]}`)
-    if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Missing ${args[i]} value`)
-    i++
-  }
+  validateComparisonArgs(args)
   const scenarioName = args[0]
   if (!scenarioName || scenarioName.startsWith('--')) throw new Error('Provide a named AI lab scenario')
   const [scenario] = selectScenarios([scenarioName])

@@ -198,6 +198,16 @@ function summarizeEvents(events, end, frames, statsById) {
   return locations
 }
 
+function vehicleDiagnosticFields(vehicle) {
+  const optional = ['braking', 'brakePressure', 'pathIndex', 'lap', 'grounded', 'x', 'y']
+  return { ...Object.fromEntries(optional.map(key => [key, vehicle[key] ?? null])),
+    angle: finite(vehicle.angle) ? vehicle.angle : null,
+    yawRate: finite(vehicle.yawRate) ? vehicle.yawRate : null,
+    slip: finite(vehicle.slip) ? vehicle.slip : null, surface: vehicle.currentSurface ?? null,
+    cut: vehicle.cut === true,
+  }
+}
+
 function diagnosticSamples(stats, frames, end, controls) {
   let controlIndex = 0
   return frames.filter(frame => frame.t <= end).map(frame => {
@@ -205,13 +215,9 @@ function diagnosticSamples(stats, frames, end, controls) {
     while (controlIndex + 1 < controls.length && controls[controlIndex + 1][0] <= frame.tick) controlIndex++
     const control = stats.player && controls[controlIndex]?.[0] <= frame.tick ? controls[controlIndex] : null
     return {
-      time: frame.t, speed: vehicle.speed, angle: finite(vehicle.angle) ? vehicle.angle : null,
-      yawRate: finite(vehicle.yawRate) ? vehicle.yawRate : null, slip: finite(vehicle.slip) ? vehicle.slip : null,
+      time: frame.t, speed: vehicle.speed, ...vehicleDiagnosticFields(vehicle),
       steering: control?.[1] ?? vehicle.ai?.steer ?? (stats.player ? frame.input?.steering : null) ?? null,
-      throttle: control?.[2] ?? (stats.player ? frame.input?.throttle : null) ?? null, braking: vehicle.braking ?? null,
-      brakePressure: vehicle.brakePressure ?? null, surface: vehicle.currentSurface ?? null,
-      pathIndex: vehicle.pathIndex ?? null, lap: vehicle.lap ?? null, grounded: vehicle.grounded ?? null,
-      x: vehicle.x ?? null, y: vehicle.y ?? null, cut: vehicle.cut === true,
+      throttle: control?.[2] ?? (stats.player ? frame.input?.throttle : null) ?? null,
     }
   })
 }
