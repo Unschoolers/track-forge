@@ -210,9 +210,9 @@ export class BrowserPreferencesRepository implements PreferencesStore {
     if (storedIdentity === null) {
       // Assign once, persist immediately, and keep the same choice this session
       // even if the storage write fails. Existing selections are never rerolled.
-      const identity = this.firstIdentity ??= normalizePlayerIdentity(this.createIdentity())
-      this.storage.set(STORAGE_KEYS.playerIdentity, JSON.stringify(identity))
-      return identity
+      this.firstIdentity ??= normalizePlayerIdentity(this.createIdentity())
+      this.storage.set(STORAGE_KEYS.playerIdentity, JSON.stringify(this.firstIdentity))
+      return this.firstIdentity
     }
     try {
       return normalizePlayerIdentity(JSON.parse(storedIdentity))
