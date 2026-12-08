@@ -1,3 +1,4 @@
+import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import { playerTuningLabel, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
@@ -233,7 +234,7 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
   const shareChallengeResult = completed && result.playerTime !== null && result.ghostTime !== undefined &&
-    result.ghostTime - result.playerTime >= 0.0005 ? actions.shareChallengeResult : undefined
+    beatsGhost(result.playerTime, result.ghostTime) ? actions.shareChallengeResult : undefined
   const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
   const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
@@ -270,7 +271,7 @@ type NextRaceAction = 'retry' | 'share' | 'ghost'
 function nextRaceAction(result: RaceResult, canShare: boolean, canRaceGhost: boolean): NextRaceAction {
   if (result.outcome !== 'finished' || result.playerTime === null || result.featureLab || result.mode === 'boost-practice') return 'retry'
   if (result.ghostTime !== undefined) {
-    return canShare && result.ghostTime - result.playerTime >= 0.0005 ? 'share' : 'retry'
+    return canShare && beatsGhost(result.playerTime, result.ghostTime) ? 'share' : 'retry'
   }
   return canRaceGhost && result.newRecord ? 'ghost' : 'retry'
 }
