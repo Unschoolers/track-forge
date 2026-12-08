@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inventory, select } from './suite-compression.mjs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { inventory, select, traceFiles } from './suite-compression.mjs'
 
 function fixture(title, ranges, options = {}) {
   return { file: 'tests/domain/example.test.ts', title, name: title, start: 0, end: 1,
@@ -37,4 +40,14 @@ test('keeps all same-name parameterized cases with distinct identities', () => {
   assert.equal(cases.length, 3)
   assert.equal(new Set(cases.map(item => item.id)).size, 3)
   assert.deepEqual(cases.map(item => item.status), ['passed', 'passed', 'pending'])
+})
+
+test('discovers trace archives both at the root and inside an artifact directory prefix', t => {
+  const root = mkdtempSync(join(tmpdir(), 'compression-traces-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'baseline-traces'))
+  writeFileSync(join(root, 'a.json.gz'), '')
+  writeFileSync(join(root, 'baseline-traces', 'b.json.gz'), '')
+  writeFileSync(join(root, 'manifest.json'), '{}')
+  assert.deepEqual(traceFiles(root), ['a.json.gz', join('baseline-traces', 'b.json.gz')])
 })

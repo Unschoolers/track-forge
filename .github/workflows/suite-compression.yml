@@ -9,6 +9,10 @@ on:
       - 'qa/test-audit/vitest.compression.config.mjs'
       - 'qa/test-audit/verify-compression-mutants.mjs'
 
+concurrency:
+  group: suite-compression-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: read
@@ -49,6 +53,7 @@ jobs:
         run: |
           test -s qa/results/suite-compression/baseline.json
           test "$(find qa/results/suite-compression/baseline-traces -name '*.json.gz' | wc -l)" -eq 342
+          find qa/results/suite-compression/baseline-traces -name '*.json.gz' | sort | sed -n '1,3p'
       - name: Select and physically delete up to 100 cases
         id: plan
         shell: bash

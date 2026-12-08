@@ -31,6 +31,12 @@ export function inventory(report) {
   return tests
 }
 
+// GitHub artifact uploads can preserve a directory prefix when multiple
+// paths share an ancestor. Keep relative paths; never flatten or overwrite.
+export function traceFiles(path) {
+  return readdirSync(path, { recursive: true }).filter(name => name.endsWith('.json.gz')).sort()
+}
+
 function traces(path, tests) {
   const result = new Map()
   const counts = new Map()
@@ -40,7 +46,10 @@ function traces(path, tests) {
     counts.set(id, (counts.get(id) ?? 0) + 1)
   }
   const seen = new Map()
-  for (const name of readdirSync(path).filter(name => name.endsWith('.json.gz'))) {
+  const names = traceFiles(path)
+  console.log('Reading ' + names.length + ' trace files from ' + path)
+  if (!names.length) throw Error('No trace files found in artifact: ' + path)
+  for (const name of names) {
     const trace = JSON.parse(gunzipSync(readFileSync(resolve(path, name))))
     for (const test of trace.cases) {
       if (test.file !== trace.file) throw Error('Trace file mismatch')
@@ -56,7 +65,7 @@ function traces(path, tests) {
     }
   }
   for (const [id, count] of counts) {
-    if (seen.get(id) !== count) throw Error('Missing or duplicate trace: ' + id)
+    if (seen.get(id) !== count) throw Error('Missing or duplicate trace: ' + id + '; expected ' + count + ', observed ' + (seen.get(id) ?? 0))
   }
   const observed = [...result.values()].filter(ranges => ranges.size).length
   if (observed < 100) throw Error('Trace instrumentation did not observe enough production-exercising cases: ' + observed)
