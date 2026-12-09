@@ -6,7 +6,7 @@ No new Azure roles, repository secrets or credentials are needed. The protected 
 
 ## Implementing a migration
 
-- Add a narrowly scoped, versioned implementation of DatabaseMigration in apps/api/src/migrations and register its ID in migrationRoutes.ts. Unknown IDs fail closed. Never accept arbitrary queries, code, or database commands from the workflow.
+- Add a narrowly scoped, versioned implementation of DatabaseMigration (defined in migrations/migrationContract.ts) in apps/api/src/migrations and register its ID in migrationRoutes.ts. Unknown IDs fail closed. Never accept arbitrary queries, code, or database commands from the workflow.
 - Use existing Cosmos managed identity and storage helpers. Plan must be read-only, bounded and deterministic; return an opaque advancing cursor, operation count, aggregate counts and a private plan payload. Return undefined only at confirmed exhaustion. Reuse migrationAccounts.ts for private track account discovery and account deletion protection when applicable.
 - Apply recomputes and verifies the digest (including migration ID and cursor) before invoking the registered implementation. Use conditional writes, verify durable destinations, preserve rollback data, and ensure interrupted runs are safe to retry. The runner replans a batch until its operations reach zero.
 - Report only aggregate counts and safe diagnostics; never log IDs, payloads, cursors or credentials. Add focused contract tests for the implementation.

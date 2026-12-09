@@ -4,16 +4,7 @@ import { migrationFailure } from './migrations/migrationDiagnostics.js'
 import { digest, isDigest } from './trackBackup.js'
 import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
 
-export interface MigrationPlan {
-  readonly next: string
-  readonly operations: number
-  readonly counts: Readonly<Record<string, number>>
-  readonly payload: unknown
-}
-export interface DatabaseMigration {
-  plan(after: string | undefined, phase: (name: string) => void): Promise<MigrationPlan | undefined>
-  apply(plan: MigrationPlan, phase: (name: string) => void): Promise<{ applied: number; counts: Readonly<Record<string, number>> }>
-}
+import type { DatabaseMigration } from './migrations/migrationContract.js'
 
 // Register only reviewed, pending migrations. Completed implementations are
 // removed from the deployment; their history remains in Git.

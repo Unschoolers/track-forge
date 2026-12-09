@@ -1,4 +1,4 @@
-import type { DatabaseMigration } from '../migrationRoutes.js'
+import type { DatabaseMigration, MigrationPlan } from './migrationContract.js'
 import { getConfig } from '../config.js'
 import { cosmosContainer } from '../cloudCosmos.js'
 import { decodeContent } from '../compressedContent.js'
@@ -39,7 +39,7 @@ export function summarizeTrackLibrary(rows: readonly PrivateTrackInspection[]) {
 /** Temporary read-only diagnostic. Same latest-row policy as personal sync;
  * no track names, payloads or account identifiers are printed by the runner. */
 export const trackLibraryAudit: DatabaseMigration = {
-  async plan(after, phase) {
+  async plan(after, phase): Promise<MigrationPlan | undefined> {
     phase('discover-account')
     const config = getConfig()
     const tracks = cosmosContainer(config, 'tracks')
