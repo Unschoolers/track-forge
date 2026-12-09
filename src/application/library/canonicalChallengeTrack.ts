@@ -14,11 +14,11 @@ export function canonicalChallengeTrack(track: Track): Track {
 export async function findCanonicalChallengeTrack(source: Track, tracks: readonly Track[], signer?: string): Promise<Track | undefined> {
   const identity = await verifiedChallengeCourse(source)
   if (!identity) throw new Error('Challenge course signature is invalid.')
-  const sorted = [...tracks].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const sorted = [...tracks].sort((a, b) => Number(!!b.shortCode) - Number(!!a.shortCode) || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
   const owned = sorted.find(track => matchesLocalChallengeCourse(identity, track, signer))
   if (owned) return owned
   for (const track of sorted) {
-    if (!track.inboxCourse && !track.inboxChallengeOrigin) continue
+    if (track.origin !== 'imported' || !track.signedSource) continue
     const candidate = await verifiedChallengeCourse(track)
     if (candidate && sameSignedChallengeCourse(identity, candidate)) return track
   }

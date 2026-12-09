@@ -183,7 +183,7 @@ it('keeps full web checks and gates publishing on Android, JavaScript, and Windo
   expect(workflow).toContain('GitHub release-notes API failed after three attempts.')
   expect(workflow).toContain('GitHub release creation failed after three attempts.')
   expect(workflow).toContain('runs-on: windows-latest')
-  expect(workflow).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release')
+  expect(workflow).toContain('cargo build --manifest-path src-tauri/Cargo.toml --release --locked --timings')
   expect(workflow).toContain('artifact-ids: ${{ needs.windows.outputs.exe_artifact_id }}')
   expect(workflow).toContain('gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk')
 
@@ -216,6 +216,17 @@ it('smoke-tests the exact verified web artifact rather than rebuilding it in CI'
   expect(config).toContain('npm run build && ${preview}')
 })
 
+it('resolves Windows dependencies before restoring a profile-specific cache', () => {
+  const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
+  const windows = workflow.split('\n  windows:\n')[1]?.split('\n  lanes:')[0] ?? ''
+  const resolve = windows.indexOf('cargo generate-lockfile --manifest-path src-tauri/Cargo.toml')
+  const cache = windows.indexOf('Swatinem/rust-cache@v2')
+  expect(resolve).toBeGreaterThanOrEqual(0)
+  expect(cache).toBeGreaterThan(resolve)
+  expect(windows).toContain("key: ${{ needs.web-build.outputs.release == 'true' && 'release' || 'debug' }}")
+  expect(windows).toContain('path: src-tauri/target/cargo-timings/*.html')
+})
+
 it('keeps preview APK builds and Windows artifact publication release-only', () => {
   const workflow = readFileSync('.github/workflows/build.yml', 'utf8')
   const releaseOnly = "if: needs.web-build.outputs.release == 'true'"
@@ -224,8 +235,8 @@ it('keeps preview APK builds and Windows artifact publication release-only', () 
     'Validate and stage standalone Windows executable', 'Upload portable Windows executable']) {
     expect(workflow).toContain('- name: ' + step + '\n        ' + releaseOnly)
   }
-  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge")
-  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge")
+  expect(workflow).toContain("- name: Test Windows LAN handshake and native contracts\n        if: needs.web-build.outputs.release != 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --bin trackforge --locked --timings")
+  expect(workflow).toContain("- name: Test Windows native contracts in release profile\n        if: needs.web-build.outputs.release == 'true'\n        run: cargo test --manifest-path src-tauri/Cargo.toml --release --bin trackforge --locked --timings")
   expect(workflow).toContain("- name: Build legacy update channel web assets\n        if: steps.changes.outputs.release == 'true'")
   const play = readFileSync('.github/workflows/play-aab.yml', 'utf8')
   expect(play).not.toContain("'src/main.ts'")

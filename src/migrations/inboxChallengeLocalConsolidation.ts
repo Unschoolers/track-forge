@@ -44,6 +44,8 @@ async function storeReceived(deps: Dependencies, source: Track, target: Track): 
 /** Source rows stay intact until all dependent writes and the retirement journal commit. */
 export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigrationPort {
   return { list: () => deps.tracks.list(), async consolidate(merges, syncOwner) {
+    const entries = await Promise.all(merges.map(async ({ duplicate, canonical }) =>
+      [duplicate.id, await createInboxRetirement(duplicate, canonical, syncOwner)] as const))
     const targets = new Map(merges.map(merge => [merge.duplicate.id, merge.canonical]))
     const legacy = deps.tracks.list().filter(track => track.inboxChallengeOrigin)
     const verified: Track[] = []
@@ -55,7 +57,7 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
     verified.sort((a, b) => (a.inboxChallengeOrigin?.id ?? '').localeCompare(b.inboxChallengeOrigin?.id ?? ''))
     for (const track of verified) await storeReceived(deps, track, targets.get(track.id) ?? track)
     for (const { duplicate, canonical } of merges) {
-      if (duplicate.inboxCourse && (!syncOwner || !deps.received.moveTrack)) throw new Error('Canonical track consolidation requires account and cache migration.')
+      if (!duplicate.inboxChallengeOrigin && (!syncOwner || !deps.received.moveTrack)) throw new Error('Canonical track consolidation requires account and cache migration.')
       if (deps.received.moveTrack) await deps.received.moveTrack(duplicate.id, canonical.id, deps.lastRace.load()?.challenge?.id)
       requireWrite(deps.scores.consolidateTrack(duplicate.id, canonical.id), 'scores')
       requireWrite(deps.ghosts.consolidateTrack(duplicate, canonical), 'personal ghosts')
@@ -69,8 +71,6 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
         requireWrite(deps.lastRace.save({ ...last, trackId: replacement.id }), 'last race')
       }
       requireWrite(deps.cups.save(remapCupProgress(deps.cups.load(), map)), 'cup lineup')
-      const entries = await Promise.all(merges.map(async ({ duplicate, canonical }) =>
-        [duplicate.id, await createInboxRetirement(duplicate, canonical, syncOwner)] as const))
       saveInboxRetirements(deps.storage, entries)
     }
     const rewrites = verified.filter(track => !targets.has(track.id)).map(canonicalChallengeTrack)

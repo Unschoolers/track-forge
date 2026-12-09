@@ -1,3 +1,5 @@
+import { isSeededTrack } from '@/domain/track/trackCreator'
+import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
@@ -32,12 +34,33 @@ export async function validateTrack(content: string) {
 /** Audit all stored tracks, not just migration-eligible inbox copies. */
 export async function inspectPrivateTrack(content: string, key: string, owner: string) {
   const track = decodeTrack(JSON.parse(content) as unknown, 0)
-  if (!track || track.id !== key) return undefined
+  if (!track || track.id !== key || isSeededTrack(track)) return undefined
   const layout = challengeCourseLayout(track)
   if (!layout) return undefined
   const imported = track.origin === 'imported'
   const inbox = track.inboxCourse ? 'canonical' : track.inboxChallengeOrigin?.owner === owner ? 'legacy' : 'none'
   const identity = imported ? await verifiedChallengeCourse(track) : undefined
   return { imported, inbox, numbered: imported && / \(\d+\)$/.test(track.name),
-    layoutHash: await hashCourseLayout(layout), signedFingerprint: identity ? await signedCourseFingerprint(identity) : undefined }
+    layoutHash: await hashCourseLayout(layout), signedFingerprint: identity ? await signedCourseFingerprint(identity) : undefined,
+    authoredId: identity?.authoredId, creatorId: imported ? identity?.creatorId : track.creator?.id,
+    shortCode: track.shortCode, foreignInbox: !!track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner }
+}
+
+/** Same-account repair, not proof of ownership for public publication. */
+export async function verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string) {
+  const from = decodeTrack(JSON.parse(source) as unknown, 0)
+  const to = decodeTrack(JSON.parse(target) as unknown, 0)
+  if (!from || !to || from.id !== sourceKey || to.id !== targetKey || isSeededTrack(from) || isSeededTrack(to) ||
+      (to.inboxChallengeOrigin && to.inboxChallengeOrigin.owner !== owner) ||
+      (to.origin !== 'imported' && (!to.creator || !from.creator || to.creator.id !== from.creator.id))) return undefined
+  return proveInboxRetirement(from, to, owner)
+}
+
+export function resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>) {
+  const rows: Record<string, InboxTrackRetirement> = Object.create(null)
+  for (const [key, value] of Object.entries(entries)) {
+    if (!validRetirement(value)) throw new Error('Invalid track retirement journal.')
+    rows[key] = value
+  }
+  return flattenInboxRetirements(rows)
 }
