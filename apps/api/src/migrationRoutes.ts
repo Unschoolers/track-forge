@@ -2,6 +2,7 @@ import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions
 import { HttpError, readBody, response } from './http.js'
 import { migrationFailure } from './migrations/migrationDiagnostics.js'
 import { digest, isDigest } from './trackBackup.js'
+import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
 
 export interface MigrationPlan {
   readonly next: string
@@ -16,7 +17,7 @@ export interface DatabaseMigration {
 
 // Register only reviewed, pending migrations. Completed implementations are
 // removed from the deployment; their history remains in Git.
-const migrations: ReadonlyMap<string, DatabaseMigration> = new Map()
+const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([['track-library-audit-v1', trackLibraryAudit]])
 const completed = new Set(['inbox-challenges-v1'])
 
 function parseMigrationInput(body: Record<string, unknown>) {

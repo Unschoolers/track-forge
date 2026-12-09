@@ -18,4 +18,4 @@ No new Azure roles, repository secrets or credentials are needed. The protected 
 | --- | --- | --- |
 | inbox-challenges-v1 | [Run 48227818656](https://github.com/Unschoolers/track-forge/actions/runs/48227818656) | 5 accounts, 5 canonical tracks created, 6 sources retired, 0 remaining operations; no historical rows deleted |
 
-No pending migration is currently registered. The retired ID returns HTTP 410. A new migration requires only a reviewed implementation and registration, followed by API deployment; the workflow does not need another credential or dedicated script.
+The read-only diagnostic `track-library-audit-v1` is currently registered. Run it with Apply unchecked to count active and retired private track IDs, signed-course duplicate groups (including unmarked imports), possible owned/import layout matches, and missing retirement targets. The possible layout matches are not proof of ownership or authorization to merge. It does not write data. The retired ID returns HTTP 410. A new migration requires only a reviewed implementation and registration, followed by API deployment; the workflow does not need another credential or dedicated script.
