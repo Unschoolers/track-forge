@@ -75,6 +75,8 @@ export interface VehicleDynamicsTuning {
 
 export interface CarPhysicsSpec {
   readonly max: number
+  /** Preserve the stock numerical speed ceiling off asphalt when street speed is tuned. */
+  readonly looseSafetySpeed?: number
   readonly accel: number
   /** Original steering rack scale, retained for high-speed authority and AI planning. */
   readonly steer: number
