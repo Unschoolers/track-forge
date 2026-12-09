@@ -1,3 +1,4 @@
+import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isPaintColor, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { VEHICLE_SKINS, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
@@ -35,6 +36,7 @@ export type Control =
   | { type: 'armed'; round?: number }
   | { type: 'start'; cars: (CarId | null)[]; hostStartsAt: number; round: number }
   | { type: 'finish'; slot: number; time: number | null; round?: number }
+  | { type: 'reaction'; slot: number; round: number; sequence: number; reaction: RaceReaction }
   | { type: 'left'; slot: number; round?: number }
   | { type: 'share-offer' }
   | { type: 'share-ready' }
@@ -208,6 +210,12 @@ function validFinish(message: ControlRecord): boolean {
       Number.isFinite(message.time) && message.time > 0 && message.time < 86_400))
 }
 
+function validReaction(message: ControlRecord): boolean {
+  return Object.keys(message).length === 5 && message.round !== undefined &&
+    isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
+    isIntegerInRange(message.sequence, 1, 65_535) && isRaceReaction(message.reaction)
+}
+
 function validLeft(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1)
 }
@@ -237,6 +245,7 @@ function isControl(value: unknown): value is Control {
     case 'armed': return true
     case 'start': return validStart(message)
     case 'finish': return validFinish(message)
+    case 'reaction': return validReaction(message)
     case 'left': return validLeft(message)
     default: return false
   }

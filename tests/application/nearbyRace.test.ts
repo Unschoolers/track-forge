@@ -41,6 +41,45 @@ async function startPairInRace(host: NearbyRace, guest: NearbyRace): Promise<voi
 }
 
 describe('Nearby Arcade', () => {
+  it('broadcasts a finished guest reaction to the host and other results screens', async () => {
+    const network = new NearbyNetwork()
+    const host = new NearbyRace(network.endpoint('host'), () => true)
+    const first = new NearbyRace(network.endpoint('guest-a'), () => true)
+    const second = new NearbyRace(network.endpoint('guest-b'), () => true)
+    try {
+      await hostRaceRoom(host)
+      for (const guest of [first, second]) {
+        await joinRaceRoom(guest)
+        await vi.waitFor(() => expect(guest.snapshot().phase).toBe('waiting'), { interval: 5 })
+      }
+      await readyEveryone(host, [first, second])
+      await vi.waitFor(() => expect(host.snapshot().phase).toBe('staging'), { interval: 5 })
+      host.sceneReady(); first.sceneReady(); second.sceneReady()
+      await vi.waitFor(() => {
+        expect(host.snapshot().phase).toBe('racing')
+        expect(first.snapshot().phase).toBe('racing')
+        expect(second.snapshot().phase).toBe('racing')
+      }, { interval: 5 })
+      expect(first.reactions.send('skull')).toBe(false)
+      first.finish(39)
+      await vi.waitFor(() => expect(host.standings().find(racer => racer.slot === first.localSlot())?.time).toBe(39))
+      await vi.waitFor(() => expect(first.reactions.canSend()).toBe(true))
+      expect(first.reactions.send('skull')).toBe(true)
+      await vi.waitFor(() => {
+        for (const device of [host, first, second]) {
+          expect(device.reactions.recent()).toMatchObject([{ reaction: 'skull', slot: first.localSlot() }])
+        }
+      })
+      second.finish(40); host.finish(41)
+      await vi.waitFor(() => expect(host.snapshot().canRematch).toBe(true))
+      host.start()
+      expect(host.reactions.recent()).toEqual([])
+      await vi.waitFor(() => expect(first.reactions.recent()).toEqual([]))
+    } finally {
+      host.destroy(); first.destroy(); second.destroy()
+    }
+  }, 7000)
+
   it('tracks simultaneous host relays per racer and gates rematch until delivery completes', async () => {
     const failedSlots = new Set<number>()
     const network = new NearbyNetwork(undefined, async (sender, recipient, bytes) => {
