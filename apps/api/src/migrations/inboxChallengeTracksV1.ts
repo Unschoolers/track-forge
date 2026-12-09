@@ -76,12 +76,12 @@ export async function commitInboxTrackRetirement(store: Store, request: Retireme
   const hash = digest(content)
   const id = store.currentId(source.key)
   const archive = { id: archiveId(source.key, source.hash), trackId: store.partition, userId: store.userId,
-    kind: 'personal-sync-migration-backup', key: source.key, hash: source.hash, payload: source.payload,
+    kind: 'personal-sync-migration-backup', key: source.key, hash: source.hash, payload: { ...source.payload },
     canonicalId: target.key, createdAt: Date.now() }
   const tombstone = { id, trackId: store.partition, userId: store.userId, kind: 'personal-sync',
     key: source.key, hash, schemaVersion: 2, sequence, versionId: store.versionId(source.key, hash, sequence),
-    createdAt: Math.max(Date.now(), source.createdAt + 1), retirement: proof, retiredSourceHash: source.hash,
-    payload: encodeContent(content, store.maximum) }
+    createdAt: Math.max(Date.now(), source.createdAt + 1), retirement: { ...proof, ghostKeys: { ...proof.ghostKeys } }, retiredSourceHash: source.hash,
+    payload: { ...encodeContent(content, store.maximum) } }
   ensureDocumentFits(archive)
   ensureDocumentFits(tombstone)
   const operations: OperationInput[] = [
