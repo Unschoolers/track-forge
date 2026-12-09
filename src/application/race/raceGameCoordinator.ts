@@ -245,7 +245,7 @@ export class RaceGameCoordinator {
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.previewSkin) return
+    if (!track || !setup || setup.previewSkin || track.inboxChallengeOrigin) return
     this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 

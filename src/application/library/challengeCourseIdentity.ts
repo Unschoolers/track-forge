@@ -2,7 +2,7 @@ import type { Track } from '@/domain/model'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { parseSharedTrackImport } from './trackImport'
 
-interface AuthoredCourse {
+export interface AuthoredCourse {
   readonly signer: string
   readonly authoredId: string
   readonly creatorId: string | undefined

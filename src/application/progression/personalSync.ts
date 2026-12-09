@@ -4,6 +4,7 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
+import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { GhostRun } from '@/application/race/ghostReplay'
@@ -296,6 +297,7 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   const payload = { ...track }
   delete payload.signedSource
   delete payload.signedChallengeSource
+  delete payload.inboxCourse
   delete payload.inboxChallengeOrigin
   delete payload.creatorChallenge
   const content = source ?? JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
@@ -304,12 +306,13 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   if (source) {
     // Preserve the signed original's geometry and local identity used by records.
     if (track.origin !== 'imported') throw new Error('Invalid signed track provenance.')
-    return { ...validated.track, id: track.id, name: track.name, origin: 'imported',
+    const restored: Track = { ...validated.track, id: track.id, name: track.name, origin: 'imported',
       createdAt: track.createdAt, updatedAt: track.updatedAt,
       ...(track.raceRevision !== undefined ? { raceRevision: track.raceRevision } : {}),
       ...(validated.signedSource ? { signedSource: validated.signedSource } : {}),
       ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}),
       ...(track.inboxChallengeOrigin ? { inboxChallengeOrigin: track.inboxChallengeOrigin } : {}) }
+    return track.inboxCourse ? canonicalChallengeTrack(restored) : restored
   }
   return track
 }

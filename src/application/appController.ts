@@ -26,6 +26,7 @@ import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
 import { TrackLibraryTransactions } from '@/application/library/trackLibraryTransactions'
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type TrackId } from '@/domain/model'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
@@ -47,6 +48,8 @@ export interface AppControllerDependencies {
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly cloudRewardQueue?: CloudRewardQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
+  readonly receivedGhosts?: ReceivedChallengeGhostStore
+  readonly localSigner?: () => Promise<string>
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -100,6 +103,8 @@ export class AppController {
     })
     this.transactions = new TrackLibraryTransactions({
       library,
+      ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
+      ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
       trackStore: dependencies.trackStore,
       preferencesStore: dependencies.preferencesStore,
       geometry: dependencies.geometry,

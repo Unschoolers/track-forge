@@ -26,6 +26,8 @@ import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepo
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { IndexedDbReceivedChallengeGhostRepository } from '@/infrastructure/storage/indexedDbReceivedChallengeGhostRepository'
+import { getTrackSigningKeys } from '@/infrastructure/storage/trackSigningKeyStore'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
 import { TRACK_LIBRARY_RECOVERY_SESSION_KEY } from '@/infrastructure/storage/trackLibraryRecovery'
@@ -110,6 +112,8 @@ const feedback = new FeedbackRouter({
   ),
 })
 const ghostStore = new BrowserGhostRepository(storage)
+const receivedGhosts = await IndexedDbReceivedChallengeGhostRepository.open()
+const localSigner = async () => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', (await getTrackSigningKeys()).publicKey))))
 const raceSession = new RaceSession({
   nearby,
   scoreStore,
@@ -132,6 +136,8 @@ const controller = new AppController({
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
+  receivedGhosts,
+  localSigner,
   scoreStore,
   lastRaceStore,
   preferencesStore: initialPreferences,

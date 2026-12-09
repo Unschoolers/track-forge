@@ -178,10 +178,11 @@ interface DecodedTrackContent {
   readonly creatorChallenge: Track['creatorChallenge']
 }
 
-function importedProvenance(item: Record<string, unknown>, hasGhost: boolean): Pick<Track, 'signedSource' | 'signedChallengeSource' | 'inboxChallengeOrigin'> {
+function importedProvenance(item: Record<string, unknown>, hasGhost: boolean): Pick<Track, 'signedSource' | 'signedChallengeSource' | 'inboxChallengeOrigin' | 'inboxCourse'> {
   if (item.origin !== 'imported') return {}
   const inboxChallengeOrigin = decodeInboxChallengeOrigin(item, hasGhost)
   return {
+    ...(item.inboxCourse === true && !hasGhost && typeof item.signedSource === 'string' ? { inboxCourse: true as const } : {}),
     ...(typeof item.signedSource === 'string' && item.signedSource.length <= MAX_TRACK_EXPORT_CHARS
       ? { signedSource: item.signedSource } : {}),
     ...(typeof item.signedChallengeSource === 'string' && item.signedChallengeSource.length <= MAX_TRACK_EXPORT_CHARS

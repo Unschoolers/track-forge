@@ -1,0 +1,35 @@
+import type { Track } from '@/domain/model'
+import type { InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from './challengeCourseIdentity'
+
+/** The signed original remains available for provenance; the selected replay is session-only. */
+export function canonicalChallengeTrack(track: Track): Track {
+  const copy = { ...track }
+  delete copy.creatorChallenge
+  delete copy.signedChallengeSource
+  delete copy.inboxChallengeOrigin
+  return { ...copy, origin: 'imported', inboxCourse: true }
+}
+
+export async function findCanonicalChallengeTrack(source: Track, tracks: readonly Track[], signer?: string): Promise<Track | undefined> {
+  const identity = await verifiedChallengeCourse(source)
+  if (!identity) throw new Error('Challenge course signature is invalid.')
+  const sorted = [...tracks].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const owned = sorted.find(track => matchesLocalChallengeCourse(identity, track, signer))
+  if (owned) return owned
+  for (const track of sorted) {
+    if (!track.inboxCourse) continue
+    const candidate = await verifiedChallengeCourse(track)
+    if (candidate && sameSignedChallengeCourse(identity, candidate)) return track
+  }
+  return undefined
+}
+
+/** An ephemeral projection retains the canonical ID but binds the exact target and reply. Never save it. */
+export function selectReceivedChallenge(canonical: Track, source: Track, origin: InboxChallengeOrigin): Track {
+  if (!source.creatorChallenge || !source.signedSource) throw new Error('Challenge replay unavailable.')
+  const selected = { ...canonical }
+  delete selected.signedChallengeSource
+  return { ...selected, creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
+    ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
+}

@@ -110,9 +110,10 @@ export class TrackLibraryService {
     if (id === source.id || this.dependencies.trackStore.find(id)) {
       return { ok: false, message: 'Track copy could not be saved.' }
     }
-    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, shortCode, inboxChallengeOrigin, ...course } = source
+    const { creator: sourceCreator, signedSource, signedChallengeSource, creatorChallenge, shortCode, inboxChallengeOrigin, inboxCourse, ...course } = source
     void signedSource
     void signedChallengeSource
+    void inboxCourse
     void inboxChallengeOrigin
     void creatorChallenge
     void shortCode

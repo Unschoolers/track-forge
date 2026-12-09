@@ -32,6 +32,7 @@ export function serializeTrack(track: Track): { filename: string; content: strin
   const legacyTrack = { ...track }
   delete legacyTrack.signedSource
   delete legacyTrack.signedChallengeSource
+  delete legacyTrack.inboxCourse
   delete legacyTrack.inboxChallengeOrigin
   delete legacyTrack.creatorChallenge
   const content = JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(legacyTrack),
@@ -74,6 +75,7 @@ export async function serializeSharedTrack(track: Track, creatorChallenge?: Crea
   const authoredTrack = { ...track }
   delete authoredTrack.signedSource
   delete authoredTrack.signedChallengeSource
+  delete authoredTrack.inboxCourse
   delete authoredTrack.inboxChallengeOrigin
   if (challenge) authoredTrack.creatorChallenge = challenge
   const content = await serializeSignedTrack(authoredTrack, getTrackSigningKeys, challenge ? undefined : track.signedSource)
