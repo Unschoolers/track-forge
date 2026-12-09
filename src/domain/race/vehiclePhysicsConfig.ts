@@ -174,7 +174,7 @@ export const VEHICLE_DYNAMICS_TUNING = {
   },
   resistance: {
     roadRolling: 1.15,
-    offroadRolling: 7.5,
+    offroadRolling: 12,
     aerodynamicBase: 8.5,
     steeringDragScale: 22,
   },
