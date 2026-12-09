@@ -8,7 +8,7 @@ import blue from '@/assets/avatars/s1-blue.webp'
 import red from '@/assets/avatars/s1-red.webp'
 import green from '@/assets/avatars/s1-green.webp'
 import yellow from '@/assets/avatars/s1-yellow.webp'
-import type { CarId } from '@/domain/carId'
+import { CAR_IDS, type CarId } from '@/domain/carId'
 import { equippedOutfit, podiumOutfit, type OutfitSelection } from '@/domain/progression/outfits'
 
 import bluePortrait from '@/assets/avatars/portraits/s1-blue.webp'
@@ -38,6 +38,15 @@ export function equippedRacerArtwork(car: CarId, progress: { readonly ownedOutfi
   const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfit)
   const avatar = progress?.avatarRewards?.find(reward => reward.outfitId === outfit)
   return rarity ? racerArtwork(car, rarity) : avatar ? racerArtwork(car, avatar.rarity) : undefined
+}
+
+/** Home and startup share one display racer, independent of an unequipped race car. */
+export function menuRacer(car: CarId, progress: Parameters<typeof equippedRacerArtwork>[1]): { car: CarId; artwork: string } | undefined {
+  for (const candidate of [car, ...CAR_IDS.filter(id => id !== car)]) {
+    const artwork = equippedRacerArtwork(candidate, progress)
+    if (artwork) return { car: candidate, artwork }
+  }
+  return undefined
 }
 
 export function equippedRacerRank(car: CarId, progress: {
