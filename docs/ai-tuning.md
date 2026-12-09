@@ -39,3 +39,32 @@ Run 45404929348 validated the difficulty-scoped repair on fc05cf4: all 48 Hairpi
 Owner-approved temporary pace-only debt (#315, follow-up #314): production validation at e17061e passed 1379 tests, with only the Émile Medium/Easy separation failing (Hard 60.78s, Medium 64.85s, Easy 65.72s; exact gap 1.3536089%). The previous approved 2.91% floor is temporarily replaced by the measured 1.35% floor (rounded down), preserving the desired 3% target, strict difficulty ordering, finish/recovery requirements, Hard-to-Medium gap, field-spread and maximum slowdown bounds. The matched optimization gate passed and the fast lab reported no combined recalibration failures before the same Émile assertion. Restore the 3% target through per-car tuning in #314, not physics or track-specific exceptions. Evidence: runs 45406132612, 45406132645, 45406125561.
 
 **Superseding owner decision (#315):** a minimum 1% adjacent difficulty gap is the permanent balance contract, replacing the prior 3% target and temporary 1.35% Émile floor. Both Normal/Hard and Easy/Normal finish-time ratios must be at least 1.01. The same threshold is enforced on Émile's existing field-average comparison and each matched car/seed in the Kids Room solo benchmark. No pace debt is needed for the measured Émile separation. All existing finish, recovery, maximum slowdown and cross-track requirements remain independent and unchanged. See `docs/ai-difficulty-tuning.md`.
+
+### Off-road rolling resistance
+
+The off-road base rolling resistance is 12 simulation speed units/s²
+(previously 7.5), multiplied by the existing per-car terrain drag and tire
+contact load. On-road resistance remains 1.15, including authored dirt and
+ice roads. This increases the cost of leaving the road without an immediate
+velocity clamp or a track-specific rule. Check matched AI optimization
+baselines, lane recoveries and corner-cutting behavior before promotion.
+Rollback is the single base constant in `vehiclePhysicsConfig.ts`.
+
+### Garage integration calibration (PR #840)
+
+With base resistance 12, run 48409528257 screened 2,688 stock AI trials.
+The combined candidate had zero ineligible matched comparisons (168),
+including the two Desert Reverse Blue recovery regressions. The fleet
+mean gain was only 0.0345 s, so the lap-benefit-only optimizer rejected it.
+Apply the measured joint candidate for verification: Blue hardSteerGain
+2.58, Red hardLookAheadSamples 12, Green hardEdgeAvoidanceScale 0.1,
+Yellow hardSteerGain 2.7. This is not a production promotion.
+
+The approved gameplay objective is more off-road slowdown, not faster AI.
+Before using the existing gameplay-improvement classification, compare
+actual player probes on the reference and candidate: all four grass terminal
+speed observations must decrease and asphalt probes must remain identical.
+Do not relax recovery, finish, timing-review or matched-physics gates.
+This probe measures controlled grass behavior, not a track-specific shortcut.
+The separate player garage study completed with five rejected holdouts and
+one manual-review build; do not infer balanced point weights from that run.

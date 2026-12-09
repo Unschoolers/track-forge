@@ -106,3 +106,56 @@ represent the tuned chassis maximum, acceleration, grip and braking traction
 parameters respectively. Off-road averages the effective speed, acceleration
 and grip parameters on dirt and grass relative to stock Blue. They are not
 real-world units or measured lap performance.
+
+## Garage-v4: brake stability (phase one)
+
+New race snapshots add a fixed 0.12 brake-stability scale increment per
+braking point relative to neutral five. Brake pressure blends this scale
+into rear tire capacity and yaw recovery; a weak build retains more yaw
+and slip under braking. No random shake is injected. Straight undisturbed
+braking, coasting, stock vehicles and AI retain the existing behavior.
+Handling still owns underlying grip. Longitudinal braking and all other
+attribute mappings are unchanged in this phase. The v1–v3 snapshots retain
+their former behavior and budget; existing preferences need no migration.
+
+The increment is provisional. Complete the fixed-point mapping in the next
+phase before final AI & Physics Lab calibration, including matched allocations,
+holdouts, recoveries and touch driving feel. This slice can integrate without
+promoting a production build. The braking display still reports longitudinal
+traction only; update comparative indices with the final mapping.
+
+New clients read v3 and v4 scores, ghosts and last-race snapshots. The active
+revision is separate from supported revisions and their physics mappings. A
+rollback must change only the emitted revision to v3, retaining v4 decoding
+and physics. Do not revert to a binary that predates the v4 decoder: older
+clients reject v4 metadata, and rewriting a record bank can discard those
+records. Before production promotion, verify mixed-version cloud sync and
+coordinate compatible client upgrades; no metadata may be relabeled as v3.
+
+## Garage-v5: fixed increments
+
+Five remains the exact factory anchor; the point limits and 25-point budget
+are unchanged. Asphalt speed changes by 9 simulation units/s per point.
+Speed points do not change the maximum speed or numerical ceiling on loose
+surfaces. Off-road changes effective maximum speed on dirt, grass and ice
+by 5 units/s per point, never on asphalt. No garage bonus multiplies another.
+
+Street engine acceleration, grip and base braking traction change by 6.5,
+0.05 and 0.08 per point; brake stability retains the v4 increment of 0.12.
+Acceleration and handling also affect loose surfaces with smaller fixed
+increments to preserve existing terrain specialties. Off-road additionally
+changes loose-surface acceleration and grip.
+
+| Surface | General acceleration / grip | Off-road acceleration / grip |
+| --- | --- | --- |
+| Dirt | 3 / 0.035 | 3 / 0.03 |
+| Grass | 2 / 0.035 | 3 / 0.03 |
+| Ice | 4 / 0.02 | 4 / 0.02 |
+
+These are absolute configured parameter increments, not measured lap-time
+improvements. The terrain multiplier is derived from the effective target.
+Legacy v1–v4 race snapshots keep their conversion; saved preferences keep
+their points. Garage labels show configured values in simulation units and
+coefficients instead of a Blue-car index. Off-road displays the mean
+configured maximum speed over dirt, grass and ice. Existing Liquid Glass
+layout remains unchanged. Values require AI Lab balance and device checks.

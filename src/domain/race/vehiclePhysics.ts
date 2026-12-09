@@ -235,6 +235,7 @@ function buildDynamicsParameters(
     mass: car.mass, wheelbase: car.wheelbase, centerOfMassHeight: car.centerOfMassHeight,
     yawInertia: car.yawInertia, frontWeightBias: car.frontWeightBias, cornerStiffness: car.cornerStiffness,
     brakeForce: car.brakeForce, brakingTractionScale: brakingTractionForSurface(car, context.surface),
+    ...(car.brakeStabilityScale === undefined ? {} : { brakeStabilityScale: car.brakeStabilityScale }),
     lowSpeedBrakeCornerReserve: terrain.lowSpeedBrakeCornerReserve ?? 0,
     ...(context.surface === 'grass' ? {} : { brakeCornerResponse: BRAKE_CORNER_RESPONSE[vehicle.car][context.surface] }),
     recovery: car.recovery,
@@ -248,7 +249,7 @@ function buildDynamicsParameters(
     ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
       accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
     } : {}),
-    safetySpeed: Math.min(motion.physicsSpeedLimit, car.max),
+    safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
     engineAcceleration: car.accel * surface.accel * terrain.accel,
     maxSteerAngle: car.steer * tuning.steering.maximumAngleScale,
     ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),

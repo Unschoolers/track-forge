@@ -43,7 +43,7 @@ export const CAR_DRIVING_PROFILES = {
   // Pair stronger steering with less pursuit shortening near the road edge.
   blue: {
     hardReaction: 8,
-    hardSteerGain: 2.4,
+    hardSteerGain: 2.58,
     hardCornerReserve: 0,
     hardIceApexPaceScale: 0.72,
     hardLookAheadSamples: 12,
@@ -61,7 +61,7 @@ export const CAR_DRIVING_PROFILES = {
     hardSteerGain: 2.22,
     hardCornerReserve: 0.01,
     hardIceApexPaceScale: 0.86,
-    hardLookAheadSamples: 10,
+    hardLookAheadSamples: 12,
     hardCornerTargetBonus: 0.06,
     hardDirtCornerTargetBonus: 0.27,
     hardStreetCornerTargetBonus: 0.19,
@@ -82,7 +82,7 @@ export const CAR_DRIVING_PROFILES = {
     // Validated on Desert sand, Kids Room, Pine Hairpins, Meadow Loop:
     // preserve forward pursuit preview near ordinary road edges without
     // overriding real tire grip, corner/braking safety, or recovery rules.
-    hardEdgeAvoidanceScale: 0.25,
+    hardEdgeAvoidanceScale: 0.1,
     lowerDifficultyReserveScale: 0.97,
     technicalCornerPaceByDifficulty: { easy: 1, normal: 1 },
     technicalCornerPursuitByDifficulty: { easy: 0.8, normal: 0.85 },
@@ -91,7 +91,7 @@ export const CAR_DRIVING_PROFILES = {
   // controller; its terrain advantages remain exclusively in physics.
   yellow: {
     hardReaction: 12,
-    hardSteerGain: 3,
+    hardSteerGain: 2.7,
     hardCornerReserve: 0,
     hardLookAheadSamples: 8,
     hardCornerTargetBonus: 0.45,

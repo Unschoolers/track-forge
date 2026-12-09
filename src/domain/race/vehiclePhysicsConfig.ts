@@ -75,6 +75,8 @@ export interface VehicleDynamicsTuning {
 
 export interface CarPhysicsSpec {
   readonly max: number
+  /** Preserve the stock numerical speed ceiling off asphalt when street speed is tuned. */
+  readonly looseSafetySpeed?: number
   readonly accel: number
   /** Original steering rack scale, retained for high-speed authority and AI planning. */
   readonly steer: number
@@ -92,6 +94,8 @@ export interface CarPhysicsSpec {
   readonly brakeForce: number
   /** Additional braking traction relative to other cars. */
   readonly brakingTractionScale: number
+  /** Player tuning only: rear tire authority and yaw recovery under brake pressure. */
+  readonly brakeStabilityScale?: number
   /** Additional longitudinal brake force on paved roads only. */
   readonly pavementBrakeMultiplier?: number
   /** Additional longitudinal brake force on ice only. */
@@ -174,7 +178,7 @@ export const VEHICLE_DYNAMICS_TUNING = {
   },
   resistance: {
     roadRolling: 1.15,
-    offroadRolling: 7.5,
+    offroadRolling: 12,
     aerodynamicBase: 8.5,
     steeringDragScale: 22,
   },
