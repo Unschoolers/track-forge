@@ -3,9 +3,19 @@ import { CAR_IDS } from '@/domain/model'
 import { PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET, DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { PLAYER_TUNING_REVISION, resolvePlayerTuning } from '@/domain/race/playerTuning'
 import { garageProbeBuilds } from '../../qa/lanes/garagePhysicsMatrix'
-import { GARAGE_SURFACES, runGarageProbe } from '../../qa/lanes/garagePhysicsProbes'
+import { GARAGE_SURFACES, runGarageProbe, slipAngle } from '../../qa/lanes/garagePhysicsProbes'
+
+import { probePlayer } from '../../qa/lanes/balancePlayerProbes'
 
 describe('garage physics lab', () => {
+  it('excludes near-stationary slip without treating it as zero', () => {
+    const vehicle = probePlayer('blue', 'street', 5)
+    expect(slipAngle({ ...vehicle, angle: Math.PI / 2 })).toBeNull()
+    const moving = probePlayer('blue', 'street', 50)
+    expect(slipAngle({ ...moving, angle: Math.PI / 2 })).toBeCloseTo(Math.PI / 2)
+    expect(slipAngle(moving)).toBe(0)
+  })
+
   it.each(CAR_IDS)('sweeps every point legally while holding donors fixed for %s', car => {
     const builds = garageProbeBuilds(car)
     expect(builds).toHaveLength(51)
