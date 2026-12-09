@@ -4,6 +4,7 @@ import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
 import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createRaceHud } from '@/ui/screens/raceHud'
+import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import type { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
 import type { InboxIndicator } from '@/ui/components/inboxIndicator'
@@ -17,10 +18,6 @@ interface ScreenContext {
   setCleanup(cleanup: () => void): void
 }
 
-function hasPendingSync(info: CloudSyncInfo | undefined): boolean {
-  return Boolean(info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending || info?.startupFollowupPending)
-}
-
 function homeSyncStatus(runtime: ScreenContext['runtime']): HomeSyncStatus {
   const cloud = runtime.cloudProgress
   if (!cloud) return 'none'
@@ -28,10 +25,10 @@ function homeSyncStatus(runtime: ScreenContext['runtime']): HomeSyncStatus {
   const info = runtime.cloudSyncInfo?.()
   const connection = cloud.connectionDiagnostics?.()
   if (info?.busy) return account ? 'syncing' : 'connecting'
-  if (info?.lastError || connection?.lastAccountFailure) return 'error'
+  if (hasCloudSyncFailure(info, connection)) return 'error'
   if (connection?.restorePending) return 'pending'
   if (cloud.requiresReconnect?.()) return 'error'
-  if (hasPendingSync(info)) return 'pending'
+  if (hasPendingCloudSync(info)) return 'pending'
   return connectedSyncStatus(account, info)
 }
 

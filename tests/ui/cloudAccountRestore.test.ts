@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { CloudProgressClient, type CloudProgressPort, type CloudSyncInfo, type CloudAccount } from '@/application/progression/cloudProgress'
+import { CloudProgressClient, type CloudProgressPort, type CloudSyncInfo, type CloudAccount, type CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { newQuestLedger } from '@/domain/progression/quests'
 import { createCloudProgressPanel } from '@/ui/components/cloudProgressPanel'
 
@@ -56,18 +56,22 @@ it('leaves offline players alone', () => {
 })
 
 
-function connectedPanel(lastError: string | null = null, enabled = true, overrides: Partial<CloudSyncInfo> = {}) {
+function connectedPanel(lastError: string | null = null, enabled = true, overrides: Partial<CloudSyncInfo> = {},
+  connection?: () => CloudConnectionDiagnostics, requiresReconnect = () => false) {
   const account: CloudAccount = { userId: 'private-google-subject', trackBackupsAllowed: true,
     personalRecordsAllowed: true, progress: { ledger: newQuestLedger(0), revision: 7,
       ownedOutfits: [], equippedOutfits: {}, legacyImported: true } }
-  const client = { snapshot: () => account, refresh: vi.fn(async () => account) } as unknown as CloudProgressPort
+  const client = { snapshot: () => account, refresh: vi.fn(async () => account), connectionDiagnostics: connection,
+    requiresReconnect, reconnect: vi.fn(async () => account) } as unknown as CloudProgressPort
   const info: CloudSyncInfo = { enabled, busy: false, lastAttempt: 100, lastSuccess: lastError ? null : 100,
     lastError, lastResult: null, pendingActivities: 0, ...overrides }
   const sync = vi.fn(async () => 'Sync completed')
-  const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info)
+  let refreshPanel: (() => void) | undefined
+  const root = createCloudProgressPanel(client, undefined, sync, undefined, () => info,
+    listener => { refreshPanel = listener; return () => { refreshPanel = undefined } })
   document.body.append(root)
   const control = (action: string) => root.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')
-  return { root, control, sync }
+  return { root, control, sync, refresh: () => refreshPanel?.() }
 }
 
 it('shows one compact row when synced, with only Disconnect and Diagnostics in the overflow', async () => {
@@ -94,6 +98,30 @@ it('offers Sync only after a failure and exports diagnostics without credentials
   expect(JSON.stringify(report)).not.toContain('private-token')
   expect(control('cloud-export-diagnostics')).not.toBeNull()
   expect(sync).not.toHaveBeenCalled()
+})
+
+it('reports a failed direct account request even after successful sync and offers retry until it clears', () => {
+  let failure: CloudConnectionDiagnostics['lastAccountFailure'] = { route: 'inventory', status: 503 }
+  const { root, control, refresh } = connectedPanel(null, true, {}, () => ({
+    credentialExpiresAt: null, lastCredentialMs: null, lastInventoryReadMs: null, lastInventoryReadAt: null,
+    ...(failure ? { lastAccountFailure: failure } : {}),
+  }))
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Sync failed')
+  expect(root.querySelector('[role="status"]')?.getAttribute('data-status')).toBe('error')
+  control('cloud-account-menu')?.click()
+  expect(control('cloud-device-sync')?.textContent).toBe('Sync')
+  failure = undefined
+  refresh()
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Synced')
+  expect(control('cloud-device-sync')).toBeNull()
+})
+
+it('does not report a connected account as synced when its credentials require reconnect', () => {
+  const { root, control } = connectedPanel(null, true, {}, undefined, () => true)
+  expect(root.querySelector('[role="status"]')?.textContent).toBe('Connected · Reconnect required')
+  control('cloud-account-menu')?.click()
+  expect(control('cloud-reconnect')?.textContent).toBe('Reconnect')
+  expect(control('cloud-device-sync')).toBeNull()
 })
 
 it('preserves explicit first-time device upload consent', async () => {
@@ -289,4 +317,21 @@ it('does not show an unsupported account deletion action', () => {
   const { root, control } = connectedPanel()
   control('cloud-account-menu')!.click()
   expect(root.querySelector('[data-action="cloud-delete-account"]')).toBeNull()
+})
+
+it('does not mark a scheduled automatic restore as a failed reconnect', () => {
+  const client = {
+    snapshot: () => undefined,
+    requiresReconnect: () => true,
+    reconnect: vi.fn(),
+    connectionDiagnostics: () => ({
+      credentialExpiresAt: null, lastCredentialMs: null,
+      lastInventoryReadMs: null, lastInventoryReadAt: null, restorePending: true,
+    }),
+  } as unknown as CloudProgressPort
+  const root = createCloudProgressPanel(client, undefined)
+  const status = root.querySelector('[role="status"]')
+  expect(status?.textContent).toBe('Connection scheduled')
+  expect(status?.getAttribute('data-status')).not.toBe('error')
+  expect(client.reconnect).not.toHaveBeenCalled()
 })
