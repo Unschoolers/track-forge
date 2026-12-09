@@ -75,7 +75,13 @@ GitHub's `build.yml` verifies PRs and main pushes without publishing binaries. N
 - **Backend** (deploy-api.yml): verifies/packages API changes on PRs, then automatically deploys eligible main pushes without toggling production settings, with mandatory Cosmos lifecycle checks and live authentication/CORS readiness. PR jobs have no Azure credentials or deployment access. The API and isolated verifier archives share one clean production-only dependency installation and compiled staging tree. Archive the API before switching the staging host configuration and entry point for the verifier; do not mutate the API archive or deploy the verifier automatically.
 - **AI & Physics Lab** (ai-optimization.yml): manual studies for optimization, balance, passing, jumps, lanes, matched physics, reliability, fast experiment and historic Hard AI diagnostics. Run the relevant AI tuning study before promoting changes intended to improve car times. No speculative optimization sweep runs on unrelated PRs. The all option runs the four standard tuning studies plus lanes; physics requires an explicit full base SHA.
 
-Existing check names under the consolidated workflows should be reviewed in GitHub branch protection/rulesets before enforcing required checks. Retired workflow histories are retained by GitHub; only the live definitions are removed. Never bypass a required regression because a workflow was renamed.
+### Main branch merge protection
+
+Main must require pull requests and the always-running Frontend `web-build` check, Code quality `quality` check and Dependency graph check (select their actual GitHub Actions contexts in repository rules). Require branches to be up to date with main before merging, and disallow bypass, including administrators and automation. Conditional platform jobs must not be configured as individually required checks without a stable aggregate that accounts for their scope.
+
+Before merging, verify that every required check succeeded for the latest PR head against the current main; also review all applicable optional jobs. A green check from an earlier commit, a pending check, or a skipped/cancelled required validation is not evidence of success. Revalidate after any change to the head or base. If main is broken, prioritize a focused repair or revert over additional feature merges. Do not bypass these rules for a repair.
+
+These protections are repository settings, not automatically installed by editing this document. Retired workflow histories are retained by GitHub; only the live definitions are removed. Review the live check contexts before changing rules, and never bypass a required regression because a workflow was renamed.
 
 ### Browser shard timing keys
 

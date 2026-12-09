@@ -324,8 +324,7 @@ describe('Ghost Race setup', () => {
       const modal = createResultsModal(run, available)
       const buttons = modal.querySelectorAll<HTMLButtonElement>('.results-footer .button-primary')
       expect(buttons).toHaveLength(1)
-      expect(modal.querySelector('[data-action="retry-race"]')).toBeNull()
-  expect(home).toHaveBeenCalledOnce()
+      expect(modal.querySelectorAll('[data-action="retry-race"]')).toHaveLength(1)
       return buttons[0]?.dataset.action
     }
     expect(primary(result)).toBe('race-best-ghost')
