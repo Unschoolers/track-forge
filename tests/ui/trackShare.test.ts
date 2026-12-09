@@ -129,6 +129,9 @@ it('sends directly from a restored track only for the receiving account', async 
   epoch++
   const reply = presenter.action(restored, ghost(4), result, cloud)
   if (!reply) throw new Error('Missing restored reply')
+  await reply.send()
+  expect(reply.status).toBe('ready')
+  expect(send).not.toHaveBeenCalled()
   reply.reaction = 'skull'
   await reply.send()
   await reply.send()
