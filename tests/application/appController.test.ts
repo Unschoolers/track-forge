@@ -212,7 +212,7 @@ describe('AppController', () => {
     expect(raceSession.snapshot().result).not.toBeNull()
     controller.dispatch({ type: 'garage-race-again' })
     expect(controller.snapshot()).toMatchObject({ mode: 'race', paused: false, overlay: { type: 'none' }, preferences: { playerBuilds: builds } })
-    expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v4', allocation: builds[before.car] } })
+    expect(raceSession.snapshot().setup).toEqual({ ...before, playerTuning: { revision: 'garage-v5', allocation: builds[before.car] } })
     expect(raceSession.snapshot().result).toBeNull()
   })
 
