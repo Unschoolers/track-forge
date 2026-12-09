@@ -318,3 +318,20 @@ it('does not show an unsupported account deletion action', () => {
   control('cloud-account-menu')!.click()
   expect(root.querySelector('[data-action="cloud-delete-account"]')).toBeNull()
 })
+
+it('does not mark a scheduled automatic restore as a failed reconnect', () => {
+  const client = {
+    snapshot: () => undefined,
+    requiresReconnect: () => true,
+    reconnect: vi.fn(),
+    connectionDiagnostics: () => ({
+      credentialExpiresAt: null, lastCredentialMs: null,
+      lastInventoryReadMs: null, lastInventoryReadAt: null, restorePending: true,
+    }),
+  } as unknown as CloudProgressPort
+  const root = createCloudProgressPanel(client, undefined)
+  const status = root.querySelector('[role="status"]')
+  expect(status?.textContent).toBe('Connection scheduled')
+  expect(status?.getAttribute('data-status')).not.toBe('error')
+  expect(client.reconnect).not.toHaveBeenCalled()
+})
