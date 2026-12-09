@@ -13,7 +13,17 @@ const totals = { accounts: 0, skipped: 0, destinations: 0, pendingRetirements: 0
 async function call(body) {
   const result = await fetch(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(210_000),
     headers: { 'Content-Type': 'application/json', 'x-functions-key': key }, body: JSON.stringify(body) })
-  if (!result.ok) throw new Error('Migration endpoint returned HTTP ' + result.status + '; re-run dry run before retrying.')
+  if (!result.ok) {
+    // Print only the endpoint's structured diagnostics, never the raw response.
+    const body = await result.json().catch(() => null)
+    const d = body?.diagnostic
+    if (d && typeof d === 'object') {
+      const diagnostic = Object.fromEntries(['phase', 'invocationId', 'elapsedMs', 'reason', 'status', 'substatus', 'activityId']
+        .filter(name => d[name] !== undefined).map(name => [name, d[name]]))
+      console.error('Migration diagnostics:', JSON.stringify(diagnostic))
+    }
+    throw new Error('Migration endpoint returned HTTP ' + result.status + '; re-run dry run before retrying.')
+  }
   return result.json()
 }
 function count(value) {
@@ -28,6 +38,7 @@ let after
 let passes = 0
 while (true) {
   if (++passes > 10000) throw new Error('Migration pass limit reached; rerun to continue.')
+  console.log('Planning account batch ' + passes)
   const plan = await call({ mode: 'dry-run', ...(after ? { after } : {}) })
   if (plan.done === true) break
   validPage(plan, after)
@@ -39,6 +50,7 @@ while (true) {
   if (typeof plan.digest !== 'string' || !/^[a-f0-9]{64}$/.test(plan.digest)) throw new Error('Invalid migration plan digest.')
   const operations = count(plan.destinations) + count(plan.retirements) + count(plan.historicalDuplicates)
   if (apply && operations > 0) {
+    console.log('Applying verified batch ' + passes)
     const result = await call({ mode: 'apply', ...(after ? { after } : {}), digest: plan.digest })
     if (result.next !== plan.next || count(result.created) + count(result.retired) + count(result.deleted) === 0) throw new Error('Migration did not progress; replan.')
     totals.created += result.created

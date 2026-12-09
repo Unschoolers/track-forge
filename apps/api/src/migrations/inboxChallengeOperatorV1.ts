@@ -93,7 +93,7 @@ function selectDestination(targets: readonly MigrationCandidate[], pins: readonl
  * player identities in logs or requiring manually maintained account lists. */
 export async function discoverNextMigrationAccount(tracks: Container, after = ''): Promise<string | undefined> {
   const iterator = tracks.items.query<string>({
-    query: 'SELECT DISTINCT VALUE c.userId FROM c WHERE c.kind = @kind AND IS_STRING(c.userId) AND c.userId > @after ORDER BY c.userId ASC',
+    query: 'SELECT TOP 1 VALUE c.userId FROM c WHERE c.kind = @kind AND IS_STRING(c.userId) AND c.userId > @after ORDER BY c.userId ASC',
     parameters: [{ name: '@kind', value: 'personal-sync' }, { name: '@after', value: after }],
   }, { maxItemCount: 1 })
   while (iterator.hasMoreResults()) {
@@ -205,20 +205,26 @@ async function createDestination(store: ReturnType<typeof operatorStore>, operat
 }
 
 /** Read-only plan for one account; the workflow owns account enumeration. */
-export async function planInboxMigration(tracks: Container, players: Container, owner: string): Promise<OperatorPlan> {
+export async function planInboxMigration(tracks: Container, players: Container, owner: string, phase: (name: string) => void = () => {}): Promise<OperatorPlan> {
   await requireActiveAccount(players, owner)
   const store = operatorStore(tracks, owner)
+  phase('scan-private-tracks')
   const { latest, rows } = await scanAccount(store)
   const fences = [...latest.values()].filter(row => row.retirement)
   const pins = new Set(fences.map(row => row.retirement!.canonicalId))
+  phase('verify-signed-courses')
   const candidates = await classifyAccount(store, latest)
+  phase('select-canonical-tracks')
   const { requests, missing, deferredGroups } = planCandidateGroups(candidates, pins, new Set(latest.keys()))
+  phase('prepare-destinations')
   const destinations: DestinationOperation[] = []
   for (const { source, targetKey, pendingRetirements } of missing.slice(0, MAX_RETIREMENTS)) {
     const content = await prepareDestination(store, source.key, source.hash, targetKey)
     destinations.push({ sourceKey: source.key, sourceHash: source.hash, targetKey, targetHash: digest(content), pendingRetirements })
   }
+  phase('verify-retirement-proofs')
   const retirements = await planRetirements(store, requests)
+  phase('verify-historical-archives')
   const existing = await planExistingHistory(store, latest)
   const history = existing.slice(0, MAX_RETIREMENTS)
   const retiredKeys = new Set([...retirements.map(row => row.request.sourceKey), ...fences.map(row => row.key)])
@@ -229,27 +235,32 @@ export async function planInboxMigration(tracks: Container, players: Container, 
 
 /** Apply only the recomputed, approved plan. A changed source or destination
  * fails closed. Original personal score/ghost containers are never modified. */
-export async function applyInboxMigration(tracks: Container, players: Container, plan: OperatorPlan, approved: string) {
+export async function applyInboxMigration(tracks: Container, players: Container, plan: OperatorPlan, approved: string, phase: (name: string) => void = () => {}) {
   assertApprovedPlan(plan, approved)
   const store = operatorStore(tracks, plan.owner)
   const check = () => requireActiveAccount(players, plan.owner)
   let retired = 0, deleted = 0, created = 0
+  phase('create-destinations')
   for (const operation of plan.destinations) {
     await check()
     await createDestination(store, operation)
     created++
   }
   for (const operation of plan.retirements) {
+    phase('commit-retirement')
     await check()
     await commitInboxTrackRetirement(store, operation.request)
+    phase('verify-committed-archive')
     const archive = await recoverInboxRetirementArchive(store, operation.request.sourceKey)
     if (archive.hash !== operation.request.sourceHash || archive.retirement.canonicalId !== operation.request.targetKey) throw new Error('Retirement archive verification failed.')
     retired++
     if (operation.history) {
+      phase('delete-archived-history')
       await check()
       if (await deleteArchivedHistoryDuplicate(store, operation.history)) deleted++
     }
   }
+  phase('delete-archived-history')
   for (const operation of plan.history) {
     await check()
     if (await deleteArchivedHistoryDuplicate(store, operation)) deleted++
