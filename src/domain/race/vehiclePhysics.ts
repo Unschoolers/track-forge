@@ -235,6 +235,7 @@ function buildDynamicsParameters(
     mass: car.mass, wheelbase: car.wheelbase, centerOfMassHeight: car.centerOfMassHeight,
     yawInertia: car.yawInertia, frontWeightBias: car.frontWeightBias, cornerStiffness: car.cornerStiffness,
     brakeForce: car.brakeForce, brakingTractionScale: brakingTractionForSurface(car, context.surface),
+    ...(car.brakeStabilityScale === undefined ? {} : { brakeStabilityScale: car.brakeStabilityScale }),
     lowSpeedBrakeCornerReserve: terrain.lowSpeedBrakeCornerReserve ?? 0,
     ...(context.surface === 'grass' ? {} : { brakeCornerResponse: BRAKE_CORNER_RESPONSE[vehicle.car][context.surface] }),
     recovery: car.recovery,
