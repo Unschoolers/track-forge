@@ -1,6 +1,8 @@
 name: AI & Physics Lab
 
 on:
+  push:
+    branches: [lab/pr-838-offroad-recalibration]
   workflow_dispatch:
     inputs:
       study:
@@ -271,7 +273,7 @@ jobs:
           if-no-files-found: warn
 
   experiment:
-    if: inputs.study == 'fast'
+    if: github.event_name == 'push' || inputs.study == 'fast'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
