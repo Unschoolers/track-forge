@@ -21,7 +21,16 @@ export interface InboxRetirementProof {
   readonly ghostKeys: Readonly<Record<string, string>>
 }
 
+export interface PrivateTrackInspection {
+  readonly imported: boolean
+  readonly inbox: 'canonical' | 'legacy' | 'none'
+  readonly numbered: boolean
+  readonly layoutHash: string
+  readonly signedFingerprint?: string
+}
+
 interface ValidatorModule {
+  inspectPrivateTrack(content: string, key: string, owner: string): Promise<PrivateTrackInspection | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
 }
 
@@ -33,3 +42,8 @@ export async function validatePublication(content: string) {
   return { ...result, revision: digest(content), publishable: false as const }
 }
 
+
+export async function inspectPrivateTrack(content: string, key: string, owner: string) {
+  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  return module.inspectPrivateTrack(content, key, owner)
+}

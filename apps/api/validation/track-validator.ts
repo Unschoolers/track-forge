@@ -1,3 +1,5 @@
+import { decodeTrack } from '@/domain/track/trackCodec'
+import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -26,3 +28,16 @@ export async function validateTrack(content: string) {
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }
 
+
+/** Audit all stored tracks, not just migration-eligible inbox copies. */
+export async function inspectPrivateTrack(content: string, key: string, owner: string) {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== key) return undefined
+  const layout = challengeCourseLayout(track)
+  if (!layout) return undefined
+  const imported = track.origin === 'imported'
+  const inbox = track.inboxCourse ? 'canonical' : track.inboxChallengeOrigin?.owner === owner ? 'legacy' : 'none'
+  const identity = imported ? await verifiedChallengeCourse(track) : undefined
+  return { imported, inbox, numbered: imported && / \(\d+\)$/.test(track.name),
+    layoutHash: await hashCourseLayout(layout), signedFingerprint: identity ? await signedCourseFingerprint(identity) : undefined }
+}

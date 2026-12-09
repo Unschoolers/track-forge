@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
-import { databaseMigrationHandler, databaseMigrationRoute, type DatabaseMigration } from './migrationRoutes.js'
+import { databaseMigrationHandler, databaseMigrationRoute } from './migrationRoutes.js'
+import type { DatabaseMigration } from './migrations/migrationContract.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
 const context = { error: vi.fn(), invocationId: '11111111-1111-1111-1111-111111111111' } as unknown as InvocationContext
