@@ -1,5 +1,5 @@
-import { CAR_IDS, type CarId } from '../../../src/domain/carId.js'
-import { equippedOutfit, podiumOutfit } from '../../../src/domain/progression/outfits.js'
+import type { CarId } from '../../../src/domain/carId.js'
+import { equippedAvatar, podiumOutfit } from '../../../src/domain/progression/outfits.js'
 import { RACER_CARD_RARITIES, awardOutfit, racerCardOutfit } from '../../../src/domain/progression/racerCards.js'
 import type { CupRacerAvatar } from '../../../src/domain/race/cupLeaderboard.js'
 import { normalizeDisplayName } from '../../../src/domain/track/trackCreator.js'
@@ -18,17 +18,15 @@ interface AvatarRow {
   userId?: string
 }
 
-export function selectCupAvatar(progress: PlayerProgress, preferred: CarId): CupRacerAvatar | undefined {
-  const seasonal = publicProgress(progress).avatarRewards ?? []
-  for (const car of [preferred, ...CAR_IDS.filter(car => car !== preferred)]) {
-    const outfit = equippedOutfit(progress.equippedOutfits, car, progress.ownedOutfits)
-    const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfit)
-    if (rarity && progress.racerCards?.some(card => card.revealed && awardOutfit(card) === outfit)) return { car, rarity }
-    if (outfit === podiumOutfit(car)) return { car, rarity: 'Common' }
-    const reward = seasonal.find(item => item.outfitId === outfit)
-    if (reward) return { car, rarity: reward.rarity }
-  }
-  return undefined
+export function selectCupAvatar(progress: PlayerProgress): CupRacerAvatar | undefined {
+  const selected = equippedAvatar(progress.equippedOutfits, progress.ownedOutfits)
+  if (!selected) return undefined
+  const { car, outfitId } = selected
+  const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfitId)
+  if (rarity && progress.racerCards?.some(card => card.revealed && awardOutfit(card) === outfitId)) return { car, rarity }
+  if (outfitId === podiumOutfit(car)) return { car, rarity: 'Common' }
+  const reward = publicProgress(progress).avatarRewards?.find(item => item.outfitId === outfitId)
+  return reward ? { car, rarity: reward.rarity } : undefined
 }
 
 function matchesOwner(row: AvatarRow, board: string, owner: string): boolean {
@@ -57,7 +55,7 @@ export async function cupLeaderboardAvatars(config: ApiConfig, rows: readonly Av
       if (!owner) return
       const progress = await readProgress(config, owner)
       if (!progress) return
-      const avatar = selectCupAvatar(progress, row.car)
+      const avatar = selectCupAvatar(progress)
       if (avatar) avatars.set(row.id, avatar)
     }))
   }
