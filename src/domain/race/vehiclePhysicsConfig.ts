@@ -92,6 +92,8 @@ export interface CarPhysicsSpec {
   readonly brakeForce: number
   /** Additional braking traction relative to other cars. */
   readonly brakingTractionScale: number
+  /** Player tuning only: rear tire authority and yaw recovery under brake pressure. */
+  readonly brakeStabilityScale?: number
   /** Additional longitudinal brake force on paved roads only. */
   readonly pavementBrakeMultiplier?: number
   /** Additional longitudinal brake force on ice only. */
