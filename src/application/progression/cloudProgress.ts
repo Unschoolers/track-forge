@@ -1,4 +1,3 @@
-import { validRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
@@ -15,7 +14,7 @@ import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './clo
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
-import type { InboxRetirementRequest, CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
+import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
 import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
@@ -344,38 +343,6 @@ export class CloudProgressClient implements CloudProgressPort {
       return { items: value.items.map(decodePersonalItem), ...(Array.isArray(retirements) ? { retirements: retirements.map(row => decodePersonalRetirement(row, owner)) } : {}),
         ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
-  }
-
-  previewInboxRetirement(request: InboxRetirementRequest, signal?: AbortSignal) {
-    return this.personalRequest('track', { action: 'inbox-retirement-preview' },
-      { method: 'POST', body: JSON.stringify(request), headers: { 'Content-Type': 'application/json' } }, async (response, owner) => {
-        const value: unknown = await response.json()
-        if (!object(value) || value.sourceKey !== request.sourceKey || value.targetKey !== request.targetKey ||
-            value.sourceHash !== request.sourceHash || value.targetHash !== request.targetHash ||
-            !validRetirement(value.retirement) || value.retirement.owner !== owner ||
-            value.retirement.canonicalId !== request.targetKey) throw new Error('Invalid track retirement preview.')
-        return value.retirement
-      }, signal)
-  }
-
-  commitInboxRetirement(request: InboxRetirementRequest, signal?: AbortSignal) {
-    return this.personalRequest('track', { action: 'inbox-retirement-commit' },
-      { method: 'POST', body: JSON.stringify(request), headers: { 'Content-Type': 'application/json' } }, async (response, owner) => {
-        const value: unknown = await response.json()
-        if (!validRetirement(value) || value.owner !== owner || value.canonicalId !== request.targetKey) throw new Error('Invalid track retirement acknowledgement.')
-        return value
-      }, signal)
-  }
-
-  cleanInboxRetirementHistory(key: string, after?: string, signal?: AbortSignal) {
-    return this.personalRequest('track', { action: 'inbox-retirement-history' },
-      { method: 'POST', body: JSON.stringify({ key, ...(after ? { after } : {}) }), headers: { 'Content-Type': 'application/json' } }, async response => {
-        const value: unknown = await response.json()
-        if (!object(value) || typeof value.removed !== 'number' || !Number.isInteger(value.removed) || value.removed < 0 ||
-            typeof value.retained !== 'number' || !Number.isInteger(value.retained) || value.retained < 0 ||
-            value.removed + value.retained > 5 || (value.cursor !== undefined && !isDigest(value.cursor))) throw new Error('Invalid retirement history result.')
-        return { removed: value.removed, retained: value.retained, ...(typeof value.cursor === 'string' ? { cursor: value.cursor } : {}) }
-      }, signal)
   }
 
   async downloadRetiredTrack(key: string, signal?: AbortSignal) {

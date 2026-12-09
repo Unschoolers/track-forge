@@ -1,6 +1,5 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
-import { commitCloudInboxRetirements } from './cloudInboxRetirementCommit'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
@@ -190,6 +189,17 @@ export class PersonalSync {
       }
       return active
     }
+    const restoreRetiredSource = async (track: Track, item: PersonalSyncItem): Promise<boolean> => {
+      const retired = (await activeRetirements()).get(track.id)
+      if (!retired || (!track.inboxCourse && track.inboxChallengeOrigin?.owner !== owner)) return false
+      const identity = await verifiedChallengeCourse(track)
+      if (!identity || await signedCourseFingerprint(identity) !== retired.fingerprint) return false
+      check()
+      if (track.inboxChallengeOrigin) await restoreReceivedGhost(this.receivedGhosts, track, retired.canonicalId)
+      check()
+      baseline.set(item.key, item.hash)
+      return true
+    }
     const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
       const track = await decodePrivateTrack(decoded, item.key)
       check()
@@ -197,19 +207,7 @@ export class PersonalSync {
         throw new Error('Private challenge belongs to another account.')
       }
       const existing = this.tracks.find(track.id)
-      // A completed local retirement must also survive explicit recovery.
-      // The source is still downloaded and validated; unknown revisions are not discarded.
-      const retired = (await activeRetirements()).get(track.id)
-      if (retired && (track.inboxCourse || track.inboxChallengeOrigin?.owner === owner)) {
-        const identity = await verifiedChallengeCourse(track)
-        if (identity && await signedCourseFingerprint(identity) === retired.fingerprint) {
-          check()
-          if (track.inboxChallengeOrigin) await restoreReceivedGhost(this.receivedGhosts, track, retired.canonicalId)
-          check()
-          baseline.set(item.key, item.hash)
-          return true
-        }
-      }
+      if (await restoreRetiredSource(track, item)) return true
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
@@ -316,14 +314,12 @@ export class PersonalSync {
         check()
         if (item.key !== itemKey || item.hash !== hash) throw new Error('Invalid cloud sync acknowledgement.')
         seen.add(item.id)
-        latest.set(itemKey, item)
         if (kind === 'track') baseline.set(itemKey, hash)
         pending[kind].delete(itemKey)
         uploaded++
         checkpoint()
       }
     }
-    let trackSnapshots = new Map<string, PersonalSyncItem>()
     const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
     for (const [index, kind] of kinds.entries()) {
       const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
@@ -331,7 +327,6 @@ export class PersonalSync {
       check()
       emit(0, `Checking ${label}`)
       const latest = await listLatest(kind)
-      if (kind === 'track') trackSnapshots = latest
       reconcilePending(kind, latest)
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
@@ -346,19 +341,7 @@ export class PersonalSync {
       check()
       emit(1, `Synchronized ${label}`)
     }
-    // Never retire a cloud source during explicit recovery, incomplete record
-    // sync, conflicts or oversized writes. Old personal record keys remain
-    // intact in the cloud and are remapped via the verified retirement alias.
-    let retiredCount = 0
-    if (!recoverMissing && kinds.length === 3 && !conflicts && !Object.keys(oversized).length) {
-      retiredCount = await commitCloudInboxRetirements({
-        cloud, storage: this.storage, owner, tracks: this.tracks, snapshots: trackSnapshots,
-        decode: decodePrivateTrack, check, signal,
-        restoreGhost: (track, id) => restoreReceivedGhost(this.receivedGhosts, track, id),
-      })
-    }
     const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
-      (retiredCount ? ' ' + retiredCount + ' duplicate track(s) retired.' : '') +
       (conflicts ? ` ${conflicts} track conflict(s); local and cloud edits retained separately; manual resolution required.` : '')
     if (Object.keys(oversized).length) {
       const failed = (['track', 'score', 'ghost'] as const)

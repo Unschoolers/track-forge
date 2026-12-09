@@ -51,13 +51,15 @@ async function archiveAndDelete(store: RetirementStore, row: RetirementSnapshot,
     { operationType: 'Patch', id: fence.id, ifMatch: fence._etag!, resourceBody: { operations: [{ op: PatchOperationType.set, path: '/hash', value: fence.hash }] } },
     { operationType: 'Patch', id: target.id, ifMatch: target._etag!, resourceBody: { operations: [{ op: PatchOperationType.set, path: '/hash', value: target.hash }] } },
     ...(existing ? [] : [{ operationType: 'Create' as const, resourceBody: archive }]),
-    { operationType: 'Delete', id: row.id, ifMatch: row._etag! },
   ]
   try {
     const result = await withCosmosRetry(() => store.container.items.batch(operations, store.partition))
     if (result.result?.length !== operations.length || !result.result.every(item => item.statusCode >= 200 && item.statusCode < 300)) {
       throw new HttpError(409, 'Private history changed; retry cleanup.')
     }
+    // Batch DeleteOperationInput does not support ifMatch in the SDK.
+    // The archive is durable before the individually conditional deletion.
+    await withCosmosRetry(() => store.container.item(row.id, store.partition).delete({ accessCondition: { type: 'IfMatch', condition: row._etag! } }))
   } catch (error) {
     if (isConflictError(error) || isPreconditionFailedError(error) || isNotFoundError(error)) throw new HttpError(409, 'Private history changed; retry cleanup.')
     throw error
@@ -66,7 +68,7 @@ async function archiveAndDelete(store: RetirementStore, row: RetirementSnapshot,
 
 /** Archive and physically remove at most five verified historical track rows.
  * Any unknown revision remains untouched. Latest archive verification is required
- * before the first deletion, and each archive/delete is one conditional batch. */
+ * before the first deletion, and deletion is conditional on the source ETag after archival. */
 export async function cleanInboxRetirementHistory(store: RetirementStore, request: CleanupRequest) {
   const archive = await recoverInboxRetirementArchive(store, request.key)
   const candidates = await listHistory(store, request)

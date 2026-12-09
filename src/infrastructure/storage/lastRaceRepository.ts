@@ -45,6 +45,13 @@ function decodeSavedSetup(setup: Record<string, unknown>): LastRace['setup'] | n
   }
 }
 
+function decodeChallenge(value: unknown, mode: LastRace['setup']['mode']): LastRace['challenge'] | null {
+  if (value === undefined) return undefined
+  if (!object(value) || !inboxId(value.id) || typeof value.owner !== 'string' ||
+      !value.owner.trim() || value.owner.length > 256 || mode !== 'ghost') return null
+  return { id: value.id, owner: value.owner }
+}
+
 export class BrowserLastRaceRepository implements LastRaceStore {
   constructor(private readonly storage: KeyValueStore) {}
 
@@ -66,11 +73,9 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       if (version === 1 && setup.handling !== 'arcade') return null
       const decoded = decodeSavedSetup(setup)
       if (!decoded) return null
-      const challenge = item.challenge
-      if (challenge !== undefined && (!object(challenge) || !inboxId(challenge.id) ||
-        typeof challenge.owner !== 'string' || !challenge.owner.trim() || challenge.owner.length > 256 || decoded.mode !== 'ghost')) return null
-      return { trackId: asTrackId(item.trackId), course: item.course, setup: decoded,
-        ...(object(challenge) && inboxId(challenge.id) && typeof challenge.owner === 'string' ? { challenge: { id: challenge.id, owner: challenge.owner } } : {}) }
+      const challenge = decodeChallenge(item.challenge, decoded.mode)
+      if (challenge === null) return null
+      return { trackId: asTrackId(item.trackId), course: item.course, setup: decoded, ...(challenge ? { challenge } : {}) }
     } catch { return null }
   }
 
