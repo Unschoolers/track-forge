@@ -15,7 +15,7 @@ vi.mock('./migrations/inboxChallengeOperatorV1.js', () => ({
 }))
 const approved = 'a'.repeat(64)
 const plan = { version: 1 as const, owner: '111', destinations: [], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = { error: vi.fn(), invocationId: '11111111-1111-1111-1111-111111111111' } as unknown as InvocationContext
 const request = (body: unknown, origin?: string) => ({
   method: 'POST', headers: new Headers(origin ? { origin } : {}), text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
@@ -41,7 +41,7 @@ it('automatically discovers the next account and never mutates on dry run', asyn
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ done: false, next: '111', digest: approved, destinations: 0 })
   expect(discoverNextMigrationAccount).toHaveBeenCalledWith(expect.anything(), '110')
-  expect(planInboxMigration).toHaveBeenCalledWith(expect.anything(), expect.anything(), '111')
+  expect(planInboxMigration).toHaveBeenCalledWith(expect.anything(), expect.anything(), '111', expect.any(Function))
   expect(applyInboxMigration).not.toHaveBeenCalled()
 })
 
@@ -65,5 +65,31 @@ it('skips accounts being deleted and finishes when discovery is exhausted', asyn
   vi.mocked(discoverNextMigrationAccount).mockResolvedValueOnce(undefined)
   expect((await databaseMigrationHandler(request({ mode: 'dry-run', after: '111' }), context)).jsonBody).toEqual({ done: true })
   expect(planInboxMigration).not.toHaveBeenCalled()
+  expect(applyInboxMigration).not.toHaveBeenCalled()
+})
+
+it('reports the actual failing phase and Cosmos status without exposing private error details', async () => {
+  vi.mocked(discoverNextMigrationAccount).mockRejectedValueOnce(Object.assign(new Error('private account 123 replay content'), {
+    code: 400, substatus: 1004, activityId: '22222222-2222-2222-2222-222222222222',
+  }))
+  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
+  expect(result.status).toBe(503)
+  expect(result.jsonBody).toMatchObject({ diagnostic: {
+    phase: 'discover-account', status: 400, substatus: 1004, activityId: '22222222-2222-2222-2222-222222222222',
+    invocationId: context.invocationId, elapsedMs: expect.any(Number),
+  } })
+  expect(JSON.stringify(result.jsonBody)).not.toContain('private account')
+  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('replay content')
+  expect(applyInboxMigration).not.toHaveBeenCalled()
+})
+
+it('identifies a failing inner planning phase', async () => {
+  vi.mocked(planInboxMigration).mockImplementationOnce(async (_tracks, _players, _owner, phase) => {
+    phase?.('verify-signed-courses')
+    throw new Error('Corrupted private migration snapshot.')
+  })
+  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
+  expect(result.status).toBe(503)
+  expect(result.jsonBody).toMatchObject({ diagnostic: { phase: 'verify-signed-courses', reason: 'Corrupted private migration snapshot.' } })
   expect(applyInboxMigration).not.toHaveBeenCalled()
 })

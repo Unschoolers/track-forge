@@ -57,5 +57,5 @@ it('discovers all private account owners by ordered cursor without an input list
     after = owner
   }
   expect(await discoverNextMigrationAccount(container, after)).toBeUndefined()
-  expect(query.mock.calls.every(([spec]) => spec.query.includes('DISTINCT') && spec.parameters.some(p => p.name === '@kind' && p.value === 'personal-sync'))).toBe(true)
+  expect(query.mock.calls.every(([spec]) => spec.query.includes('TOP 1 VALUE') && !spec.query.includes('DISTINCT') && spec.query.includes('ORDER BY c.userId ASC') && spec.parameters.some(p => p.name === '@kind' && p.value === 'personal-sync'))).toBe(true)
 })
