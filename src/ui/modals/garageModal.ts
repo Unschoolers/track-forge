@@ -139,9 +139,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
   const pauseRetry = rematch === 'pause'
+  let retrySaveRequired = false
   const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, pauseRetry ? 'secondary' : 'primary')
   const raceAgain = createMenuAction(pauseRetry ? 'Retry' : 'Race again', 'garage-race-again', () => {
-    if (CAR_IDS.some(changed) && (!pauseRetry || !saveDraft())) return
+    if ((CAR_IDS.some(changed) || retrySaveRequired) && (!pauseRetry || !saveDraft())) return
     actions.raceAgain?.()
   }, pauseRetry ? 'primary' : 'secondary')
   const confirmation = createUiSurface('section', 'garage-leave-confirmation')
@@ -157,7 +158,11 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
 
   function saveDraft(): boolean {
     const builds = createPlayerBuilds(draft)
-    if (actions.save(builds, selected) === false) return false
+    if (actions.save(builds, selected) === false) {
+      retrySaveRequired = pauseRetry
+      return false
+    }
+    retrySaveRequired = false
     saved = builds
     update()
     return true
