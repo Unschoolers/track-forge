@@ -55,7 +55,7 @@ export type RaceSetupOverlay = { readonly type: 'race-setup'; readonly returnTo?
 export type OptionsOverlay = {
   readonly type: 'options'
   readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
-  readonly tab?: 'updates'
+  readonly tab?: 'updates' | 'profile'
   readonly raceSetupReturn?: RaceSetupReturn
 }
 
@@ -226,7 +226,7 @@ export type AppCommand =
   | {
       readonly type: 'open-options'
       readonly returnTo: 'home' | 'editor' | 'race' | 'race-setup'
-      readonly tab?: 'updates'
+      readonly tab?: 'updates' | 'profile'
     }
   | { readonly type: 'open-editor-menu' }
   | { readonly type: 'save-current-track' }

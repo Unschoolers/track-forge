@@ -3,6 +3,7 @@ import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progre
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import type { Phase } from '@/application/multiplayer/nearbyRaceContracts'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -87,6 +88,55 @@ function setup(
 }
 
 describe('DomUiHost', () => {
+  it('updates the gear sync badge without rebuilding Home and opens Profile for a failure', () => {
+    let account: CloudAccount | undefined
+    let info: CloudSyncInfo = { enabled: true, busy: false, lastAttempt: null, lastSuccess: null,
+      lastError: null, lastResult: null, pendingActivities: 0 }
+    const listeners = new Set<() => void>()
+    const cloudProgress: CloudProgressPort = {
+      snapshot: () => account, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
+      equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(),
+    }
+    const { root, port, host, update } = setup('home', undefined, undefined, undefined, {
+      cloudProgress, cloudSyncInfo: () => info,
+      subscribeCloudSync: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    })
+    const publish = (change: Partial<CloudSyncInfo>) => {
+      info = { ...info, ...change }
+      for (const listener of listeners) listener()
+    }
+    const gear = root.querySelector<HTMLButtonElement>('[data-action="options"]')
+    const badge = root.querySelector<HTMLElement>('.home-sync-badge')
+    try {
+      expect(badge?.hidden).toBe(true)
+      publish({ busy: true })
+      expect(badge?.dataset.status).toBe('connecting')
+      expect(gear?.getAttribute('aria-label')).toContain('Connecting')
+      account = { userId: 'player', progress: { ledger: newQuestLedger(0), ownedOutfits: [],
+        equippedOutfits: {}, revision: 1, legacyImported: false } }
+      publish({})
+      expect(badge?.dataset.status).toBe('syncing')
+      publish({ busy: false, lastError: 'Sync failed' })
+      expect(badge?.textContent).toBe('!')
+      expect(gear?.getAttribute('aria-label')).toContain('needs attention')
+      gear?.click()
+      expect(port.dispatch).toHaveBeenCalledWith({ type: 'open-options', returnTo: 'home', tab: 'profile' })
+      publish({ lastError: null, lastSuccess: 1, pendingActivities: 2 })
+      expect(badge?.dataset.status).toBe('pending')
+      publish({ pendingActivities: 0 })
+      expect(badge?.textContent).toBe('✓')
+      expect(root.querySelector('[data-action="options"]')).toBe(gear)
+      account = undefined
+      publish({ lastSuccess: null })
+      expect(badge?.hidden).toBe(true)
+      update(snapshot('editor'))
+      expect(listeners.size).toBe(0)
+      update(snapshot('home'))
+      expect(listeners.size).toBe(1)
+    } finally { host.destroy() }
+    expect(listeners.size).toBe(0)
+  })
+
   it('shows a top quest toast for five seconds without restarting it on snapshot updates', () => {
     vi.useFakeTimers()
     const { root, update, host } = setup()

@@ -100,7 +100,13 @@ function appendHomeShortcuts(header: HTMLElement, state: AppSnapshot, actions: H
     shortcuts.append(shortcut)
   }
   if (actions.friends) shortcuts.append(createHeaderIcon('Friends', 'friends', actions.friends, 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M22 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8'))
-  shortcuts.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
+  const optionsShortcut = element('div', 'home-quest-shortcut')
+  optionsShortcut.append(createHeaderIcon('Options', 'options', actions.options, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M10 2h4l.5 3 2 .8 2.5-1.8 2.8 2.8-1.8 2.5.8 2 3 .5v4l-3 .5-.8 2 1.8 2.5-2.8 2.8-2.5-1.8-2 .8-.5 3h-4l-.5-3-2-.8-2.5 1.8-2.8-2.8 1.8-2.5-.8-2-3-.5v-4l3-.5.8-2-1.8-2.5 2.8-2.8 2.5 1.8 2-.8z', '-1 0 26 28'))
+  const syncBadge = element('span', 'home-sync-badge')
+  syncBadge.hidden = true
+  syncBadge.setAttribute('aria-hidden', 'true')
+  optionsShortcut.append(syncBadge)
+  shortcuts.append(optionsShortcut)
   if (actions.updates) shortcuts.append(createMenuAction('Update available', 'open-updates', actions.updates))
   header.append(shortcuts)
 }
@@ -206,4 +212,28 @@ export function updateInboxShortcut(shortcut: HTMLElement, unread: number): void
   const label = unread ? 'Inbox · ' + count + ' unread' : 'Inbox'
   action?.setAttribute('aria-label', label)
   if (action) action.title = label
+}
+
+export type HomeSyncStatus = 'none' | 'connecting' | 'syncing' | 'synced' | 'error' | 'pending' | 'connected'
+
+const syncPresentation: Record<HomeSyncStatus, { glyph: string; label: string }> = {
+  none: { glyph: '', label: 'Options' },
+  connecting: { glyph: '↻', label: 'Options · Connecting to cloud' },
+  syncing: { glyph: '↻', label: 'Options · Cloud sync in progress' },
+  synced: { glyph: '✓', label: 'Options · Cloud synchronized' },
+  error: { glyph: '!', label: 'Options · Cloud sync needs attention' },
+  pending: { glyph: '…', label: 'Options · Cloud sync pending' },
+  connected: { glyph: '•', label: 'Options · Cloud connected' },
+}
+
+export function updateOptionsSyncBadge(screen: HTMLElement, status: HomeSyncStatus): void {
+  const badge = screen.querySelector<HTMLElement>('.home-sync-badge')
+  const action = screen.querySelector<HTMLButtonElement>('[data-action="options"]')
+  if (!badge || !action || badge.dataset.status === status) return
+  const { glyph, label } = syncPresentation[status]
+  badge.dataset.status = status
+  badge.hidden = status === 'none'
+  badge.textContent = glyph
+  action.setAttribute('aria-label', label)
+  action.title = label
 }
