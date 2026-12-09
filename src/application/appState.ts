@@ -2,7 +2,7 @@ import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import type { QuestClaim, QuestPeriod } from '@/domain/progression/quests'
-import type { PaintChoice, PaintReward } from '@/domain/progression/carPaint'
+import type { PaintChoice, PaintColor, PaintReward } from '@/domain/progression/carPaint'
 import type { CarId } from '@/domain/model'
 import type { QuestSnapshot } from '@/application/progression/questService'
 import type { ScenerySelection } from '@/domain/track/sceneryTransform'
@@ -164,6 +164,7 @@ export type AppCommand =
   | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }
   | { readonly type: 'refresh-cloud-gameplay' }
   | { readonly type: 'select-quest-period'; readonly period: QuestPeriod }
+  | { readonly type: 'convert-car-paint'; readonly car: CarId; readonly color: PaintColor }
   | { readonly type: 'select-car-paint'; readonly car: CarId; readonly paint: PaintChoice }
   | { readonly type: 'open-racer-cards' }
   | { readonly type: 'racer-card-revealed'; readonly week: number }

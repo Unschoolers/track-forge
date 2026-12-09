@@ -1,16 +1,19 @@
-import { CAR_IDS } from '@/domain/model'
-import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost } from '@/domain/progression/carPaint'
+import { CAR_IDS, type CarId } from '@/domain/model'
+import { CAR_PALETTE, featuredPaintCar, getCarPaint, PAINT_COLORS, PAINT_IDS, paintDropRate, paintRarity, paintUnlockCost, nextPaintRarity, PAINT_CONVERSION_COST, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestLedger } from '@/domain/progression/quests'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
-import { createUiSurface, element } from '@/ui/dom'
+import { button, createUiSurface, element } from '@/ui/dom'
 
-/** Shared read-only inventory. Each color funds its own unlock, never a generic wallet. */
-export function createPaintCollection(ledger: QuestLedger): HTMLElement {
+type ConvertPaint = (car: CarId, color: PaintColor) => void
+
+/** Shared inventory; only My Paints supplies a conversion action. */
+export function createPaintCollection(ledger: QuestLedger, convert?: ConvertPaint): HTMLElement {
   const section = createUiSurface('section', 'paint-collection', 'dense')
   section.setAttribute('aria-label', 'Paint collection')
   const featured = featuredPaintCar(ledger.weekly.id)
   let unlocked = 0
   const groups: HTMLElement[] = []
+  const conversion = convert ? createConversionSelection(convert) : undefined
   for (const car of CAR_IDS) {
     const group = createUiSurface('section', 'paint-collection-car', 'dense')
     const label = car.charAt(0).toUpperCase() + car.slice(1)
@@ -20,23 +23,33 @@ export function createPaintCollection(ledger: QuestLedger): HTMLElement {
     for (const color of CAR_PALETTE[car]) {
       const owned = getCarPaint(ledger.paintGarage, car).owned.includes(color)
       if (owned) unlocked++
-      grid.append(createPaintCollectionTile(ledger, car, color, featured, owned))
+      const target = nextPaintRarity(car, color)
+      const select = conversion && target && ledger.inventory[color] >= PAINT_CONVERSION_COST
+        ? () => conversion.select(group, car, color, target) : undefined
+      grid.append(createPaintCollectionTile(ledger, car, color, featured, owned, select))
     }
     group.append(grid)
     groups.push(group)
   }
   section.append(element('h3', 'paint-collection-heading', `${unlocked}/${PAINT_IDS.length} colors unlocked`),
-    element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly: featured car. Odds per car.'), ...groups)
+    element('p', 'modal-subtitle', 'Daily rewards: all cars. Weekly: featured car. Odds per car.'))
+  if (convert) section.append(element('p', 'modal-subtitle', `Tap a paint with ${PAINT_CONVERSION_COST} or more cans to convert to the next rarity.`))
+  section.append(...groups)
   return section
 }
 
 
-function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], featured: typeof CAR_IDS[number], owned: boolean): HTMLElement {
+function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[number], color: typeof PAINT_IDS[number], featured: typeof CAR_IDS[number], owned: boolean, select?: () => void): HTMLElement {
   const entry = PAINT_COLORS[color]
   const cost = paintUnlockCost(car, color)
   if (cost === undefined) throw new Error('Missing paint unlock cost')
   const count = ledger.inventory[color]
-  const item = createUiSurface('div', 'paint-collection-item', 'dense')
+  const item = select ? button('', 'paint-convert-select-' + color, select, 'paint-collection-item')
+    : createUiSurface('div', 'paint-collection-item', 'dense')
+  if (select) {
+    item.setAttribute('aria-label', `${entry.label}, ${count} cans, conversion available`)
+    item.setAttribute('aria-pressed', 'false')
+  }
   item.dataset.paintColor = color
   item.dataset.paintRarity = paintRarity(car, color) ?? 'Legacy'
   item.style.setProperty('--paint-swatch', entry.swatch)
@@ -45,7 +58,7 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
     element('span', 'paint-collection-rarity', `${paintRarity(car, color)} · ${paintDropRate(car, color, featured)}%`))
   if (owned) {
     item.append(element('span', 'paint-collection-owned', '✓ Unlocked'),
-      element('span', 'paint-collection-count', `${count} cans`))
+      element('span', 'paint-collection-count', `${count} ${count === 1 ? 'can' : 'cans'}`))
   } else {
     const meter = element('progress', 'paint-collection-progress')
     meter.max = cost
@@ -54,5 +67,35 @@ function createPaintCollectionTile(ledger: QuestLedger, car: typeof CAR_IDS[numb
     item.append(element('span', 'paint-collection-count', `${count}/${cost}`), meter)
     if (count >= cost) item.append(element('span', 'paint-collection-owned', 'Ready to unlock'))
   }
+  if (select) item.append(element('span', 'paint-collection-owned', 'Convert available'))
   return item
+}
+
+/** One selection and one explicit confirmation within the existing collection. */
+function createConversionSelection(convert: ConvertPaint) {
+  const panel = createUiSurface('section', 'paint-convert-panel')
+  let selected: HTMLButtonElement | null = null
+  function clear() {
+    panel.remove()
+    selected?.setAttribute('aria-pressed', 'false')
+    selected = null
+  }
+  return {
+    select(group: HTMLElement, car: CarId, color: PaintColor, target: PaintColor) {
+      clear()
+      selected = group.querySelector<HTMLButtonElement>('[data-action="paint-convert-select-' + color + '"]')
+      selected?.setAttribute('aria-pressed', 'true')
+      const exchange = `${PAINT_CONVERSION_COST} ${PAINT_COLORS[color].label} cans → 1 ${PAINT_COLORS[target].label} can`
+      const summary = element('p', 'modal-subtitle', exchange)
+      const start = button('Convert', 'paint-convert-open', () => {
+        const no = button('No', 'paint-convert-no', () => { const focus = selected; clear(); focus?.focus() })
+        const yes = button('Yes', 'paint-convert-yes', () => { clear(); convert(car, color) }, 'button button-primary')
+        panel.replaceChildren(element('strong', undefined, 'Are you sure?'), summary, no, yes)
+        no.focus()
+      }, 'button button-primary')
+      panel.replaceChildren(summary, start)
+      group.append(panel)
+      start.focus()
+    },
+  }
 }

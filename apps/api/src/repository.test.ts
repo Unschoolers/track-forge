@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PlayerProgress } from './progress.js'
-import { claimReward, equipPaint, requireRevision } from './progress.js'
+import { claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from './progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
@@ -278,4 +278,52 @@ it('archives an earned unclaimed quest before rollover and grants the original p
   expect(fake.receipts.get('111:paint:' + source)).toMatchObject({ timestamp: later, earnedAt: later - 1 })
   expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
   expect(await reconcileRewardEntitlements(config, '111', later)).toMatchObject({ recovered: 0, pending: 0 })
+})
+
+it('converts atomically, deduplicates retries and rejects stale exchanges', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  const exchange = (color: string, expectedRevision: number) => {
+    const command = decodePaintConversion({ car: 'blue', color, expectedRevision })
+    return changeProgressWithReceipt(config, '111', current => exchangePaint(current, command),
+      { type: 'paint-conversion', sourceId: `convert:blue:${color}:${expectedRevision}` }, now)
+  }
+  const results = await Promise.all([exchange('cyan', 1), exchange('cyan', 1)])
+  expect(results[0].transaction).toEqual(results[1].transaction)
+  expect(results[0].transaction).toMatchObject({ type: 'paint-conversion', delta: { cyan: -100, turquoise: 1 } })
+  await expect(exchange('violet', 1)).rejects.toMatchObject({ status: 409 })
+  await expect(exchange('cyan', 2)).rejects.toMatchObject({ status: 409 })
+  const stored = await readProgress(config, '111')
+  expect(stored?.ledger.inventory).toMatchObject({ cyan: 0, turquoise: 101, violet: 100 })
+  expect(stored?.ledger.balance).toBe(1501)
+  expect(stored?.revision).toBe(2)
+  expect((await inspectPaintWallet(config, '111'))?.matches).toBe(true)
+})
+
+it('returns the exact conversion receipt when a competing request commits between receipt and progress reads', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1 })
+  const economy = { type: 'paint-conversion', sourceId: 'convert:blue:cyan:1' } as const
+  const exchange = () => changeProgressWithReceipt(config, '111', current => exchangePaint(current, command), economy, now)
+  const originalItem = fake.item
+  let intercepted = false
+  let winner: Awaited<ReturnType<typeof exchange>> | undefined
+  const spy = vi.spyOn(fake, 'item').mockImplementation((id, userId) => {
+    const item = originalItem(id, userId)
+    if (id !== 'paint:' + economy.sourceId || intercepted) return item
+    intercepted = true
+    return { ...item, read: async () => {
+      try { return await item.read() }
+      catch (error) {
+        winner = await exchange()
+        throw error
+      }
+    } }
+  })
+  try {
+    const retry = await exchange()
+    expect(winner?.transaction).toBeDefined()
+    expect(retry.transaction).toEqual(winner?.transaction)
+    expect(retry.progress.revision).toBe(2)
+    expect(retry.progress.ledger.inventory).toMatchObject({ cyan: 0, turquoise: 101 })
+  } finally { spy.mockRestore() }
 })

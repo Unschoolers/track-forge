@@ -1,7 +1,7 @@
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
-import type { PaintReward } from '@/domain/progression/carPaint'
+import type { PaintColor, PaintReward } from '@/domain/progression/carPaint'
 import type { QuestClaim } from '@/domain/progression/quests'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { captureNearbyLobbyViewState, createNearbyLeaveConfirmation, createNearbyRaceMenu, createNearbyRaceModal, restoreNearbyLobbyDiagnostics, restoreNearbyLobbyScroll, type NearbyLobbyViewState } from '@/ui/modals/nearbyRaceModal'
@@ -632,6 +632,7 @@ export class DomUiHost implements UiHost {
       },
       raceAgain: () => this.controller.dispatch({ type: 'garage-race-again' }),
       paint: (car, paint) => this.controller.dispatch({ type: 'select-car-paint', car, paint }),
+      ...(this.runtime.cloudProgress?.convertPaint ? { convert: (car: CarId, color: PaintColor) => this.controller.dispatch({ type: 'convert-car-paint', car, color }) } : {}),
       neon: color => {
         const preferences = { ...this.controller.snapshot().preferences }
         if (color) preferences.neonColor = color

@@ -40,6 +40,14 @@ export class GarageFlow {
       case 'garage-race-again':
         if (this.state.overlay.type === 'garage' && this.state.overlay.returnTo === 'results' && garageRematchAvailable(this.dependencies.raceSession.snapshot())) this.startGarageRematch(this.state.preferences)
         break
+      case 'convert-car-paint':
+        if (this.canCustomizeGarage()) {
+          this.dependencies.cloud.runCloudMutation(async cloud => {
+            if (!cloud.convertPaint) throw new Error('Paint conversion unavailable.')
+            await cloud.convertPaint(command.car, command.color)
+          })
+        }
+        break
       case 'select-car-paint':
         if (this.canCustomizeGarage()) {
           this.dependencies.cloud.runCloudMutation(async cloud => { await cloud.paint(command.car, command.paint) })

@@ -67,7 +67,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -198,9 +198,22 @@ function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, 
       .map(color => `${car}:${color}`));
     if (unlocks.length === 1 && amounts.every(amount => amount <= 0)) command = { type: 'paint-purchase', sourceId: `unlock:${unlocks[0]}` };
   }
-  if (!command || amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0))
+  if (!command || (command.type !== 'paint-conversion' && amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0)))
     throw new Error('Unclassified inventory change.');
   return command;
+}
+
+// A competing identical exchange can commit after the receipt lookup but before
+// the progress read. Recover only its exact receipt; unrelated stale commands
+// and insufficient balances must still fail.
+async function recoverConversionConflict(config: ApiConfig, userId: string, economy: EconomyCommand | undefined,
+  error: unknown): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
+  if (economy?.type !== 'paint-conversion' || !(error instanceof HttpError) || error.status !== 409) throw error;
+  const transaction = await readPaintTransaction(config, userId, `paint:${economy.sourceId}`);
+  if (!transaction) throw error;
+  const progress = await readProgress(config, userId);
+  if (!progress) throw error;
+  return { progress, transaction };
 }
 
 export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
@@ -210,7 +223,9 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     if (duplicate) return { progress: current, transaction: duplicate };
     await preserveExpiredQuestRewards(config, current, now);
-    const next = change(current);
+    let next: PlayerProgress;
+    try { next = change(current); }
+    catch (error) { return recoverConversionConflict(config, userId, economy, error); }
     if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
     if (next === current) return { progress: current };
     const document = nextDocument(current, next);
@@ -234,7 +249,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
 
 async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],
   { economy, now }: { economy: EconomyCommand | undefined; now: number }): Promise<{ progress: PlayerProgress; transaction: PaintTransaction } | undefined> {
-  // Only explicit reward receipts and permanent paint unlocks may change balances.
+  // Only explicit reward/exchange receipts and permanent paint unlocks may change balances.
   const command = classifyInventoryChange(current, document, delta, economy);
   const transaction = entry(current, document, now, command);
   document.paintSequence = transaction.sequence;

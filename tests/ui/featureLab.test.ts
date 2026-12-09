@@ -7,6 +7,7 @@ import { CUP_RANKING, decodeCupLeaderboard, PODIUM_CUP_START, WEEKLY_CUP_START }
 import { expect, it } from 'vitest'
 import { featureLabCatalog, isFeatureLabSkin, seasonalFeatureRegistry } from '@/domain/progression/featureLab'
 import { CAR_IDS } from '@/domain/carId'
+import { CAR_PALETTE, convertPaintCans, createPaintInventory, nextPaintRarity, paintRarity } from '@/domain/progression/carPaint'
 import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/progression/racerCards'
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
@@ -241,4 +242,35 @@ it('matches every seasonal card preview to the account-wide equipped avatar with
     expect(progress.equippedOutfits).toEqual({ [card.car]: card.id })
   }
   expect(ownedOutfits).toEqual(cards.map(card => card.id))
+})
+
+it('keeps paint conversions aligned with every featured-car rarity preview without mutating the wallet', () => {
+  const panel = createFeatureLabPanel([])
+  const boost = panel.querySelector('[data-seasonal-feature="paint-boost:featured-paint"]')
+  if (!boost) throw new Error('Missing paint boost preview')
+  const inventory = Object.freeze(createPaintInventory(100))
+  for (const featured of CAR_IDS) {
+    const control = boost.querySelector<HTMLButtonElement>('[data-action="lab-boost-' + featured + '"]')
+    if (!control) throw new Error('Missing featured paint control')
+    control.click()
+    const tables = [...boost.querySelectorAll('table')]
+    expect(tables).toHaveLength(CAR_IDS.length)
+    for (const [carIndex, car] of CAR_IDS.entries()) {
+      const rates = [...(tables[carIndex]?.querySelectorAll('progress') ?? [])]
+      expect(rates.map(rate => rate.value)).toEqual(car === featured ? [68, 20, 9, 3] : [70, 20, 9, 1])
+      for (const [index, color] of CAR_PALETTE[car].entries()) {
+        const target = nextPaintRarity(car, color)
+        const converted = convertPaintCans(inventory, car, color)
+        if (index === rates.length - 1) {
+          expect(target).toBeUndefined()
+          expect(converted).toBeNull()
+          continue
+        }
+        if (!target) throw new Error('Missing next rarity')
+        expect(rates[index + 1]?.getAttribute('aria-label')).toBe(paintRarity(car, target) + ' drop chance')
+        expect(converted).toEqual({ ...inventory, [color]: 0, [target]: 101 })
+      }
+    }
+  }
+  expect(inventory).toEqual(createPaintInventory(100))
 })

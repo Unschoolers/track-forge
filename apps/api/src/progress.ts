@@ -4,7 +4,7 @@ import { randomInt } from "node:crypto";
 import { CAR_IDS, isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
 import { canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
-import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
+import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
 import type { SeasonalProgress } from './seasonalProgress.js';
@@ -77,6 +77,21 @@ export function equipPaint(current: PlayerProgress, body: unknown): PlayerProgre
   if (selected.inventory === current.ledger.inventory && selected.garage === current.ledger.paintGarage) return current;
   return { ...current, ledger: { ...current.ledger, inventory: selected.inventory,
     balance: paintTotal(selected.inventory), paintGarage: selected.garage } };
+}
+
+export function decodePaintConversion(body: Record<string, unknown>) {
+  if (Object.keys(body).length !== 3 || !isCarId(body.car) || !isPaintColor(body.color) ||
+      !nextPaintRarity(body.car, body.color) || typeof body.expectedRevision !== 'number' ||
+      !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 1)
+    throw new HttpError(400, 'Invalid paint conversion.');
+  return { car: body.car, color: body.color, expectedRevision: body.expectedRevision };
+}
+
+export function exchangePaint(current: PlayerProgress, command: ReturnType<typeof decodePaintConversion>): PlayerProgress {
+  requireRevision(current, command);
+  const inventory = convertPaintCans(current.ledger.inventory, command.car, command.color);
+  if (!inventory) throw new HttpError(409, `You need ${PAINT_CONVERSION_COST} matching paint cans to convert.`);
+  return { ...current, ledger: { ...current.ledger, inventory, balance: paintTotal(inventory) } };
 }
 
 /** A stale cosmetic selection must not overwrite another device's newer choice. */
