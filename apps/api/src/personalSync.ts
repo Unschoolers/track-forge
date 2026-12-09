@@ -223,6 +223,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const action = request.query.get('action')
     if (kind === 'track' && action === 'inbox-retirement-preview') return await inboxRetirement(store, request, origin, false)
+    if (action !== null) throw new HttpError(400, 'Unknown private sync action.')
     return await saveItem(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
