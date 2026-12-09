@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: trackforge-database-migrations-prod
+  group: trackforge-api-prod
   cancel-in-progress: false
 
 jobs:
@@ -20,6 +20,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    environment: azure-prod
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_NAME: trackforge-api-prod
+      RESOURCE_GROUP: DefaultResourceGroup-CCAN
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -28,9 +35,30 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Run selected migration mode
         env:
-          MIGRATION_FUNCTION_KEY: ${{ secrets.MIGRATION_FUNCTION_KEY }}
           MIGRATION_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
           MIGRATION_APPLY: ${{ inputs.apply }}
-        run: node apps/api/scripts/migrate-inbox-challenges.mjs
+        run: |
+          set -euo pipefail
+          # Same scoped key retrieval as the existing backend readiness probes.
+          # Keep the key in this step only, never in outputs, artifacts or URLs.
+          key=$(az functionapp function keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --function-name trackForgeDatabaseMigration --query default -o tsv --only-show-errors)
+          if [[ -z "$key" || "$key" == null ]]; then
+            echo "::error::Could not retrieve the deployed migration function key."
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          endpoint="$MIGRATION_API_URL/api/trackforge/migrations/inbox-challenges-v1"
+          status=$(curl --silent --show-error --max-time 30 -X POST -H 'Content-Type: application/json' --data '{"mode":"dry-run"}' -o /dev/null -w '%{http_code}' "$endpoint")
+          if [[ "$status" != 401 && "$status" != 403 ]]; then
+            echo "::error::Migration endpoint must reject unauthenticated requests (HTTP $status)."
+            exit 1
+          fi
+          MIGRATION_FUNCTION_KEY="$key" node apps/api/scripts/migrate-inbox-challenges.mjs
+          unset key

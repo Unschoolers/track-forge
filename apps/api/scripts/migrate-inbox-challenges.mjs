@@ -2,7 +2,7 @@ import { appendFile } from 'node:fs/promises'
 
 const key = process.env.MIGRATION_FUNCTION_KEY
 const base = process.env.MIGRATION_API_URL?.trim()
-if (!key || !base) throw new Error('Configure MIGRATION_FUNCTION_KEY and MIGRATION_API_URL in GitHub Actions.')
+if (!key || !base) throw new Error('Migration workflow did not supply its runtime credentials or endpoint.')
 const url = new URL(base)
 if (url.protocol !== 'https:' || !url.hostname.endsWith('.azurewebsites.net') || url.username || url.password ||
     url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid migration Function App URL.')
