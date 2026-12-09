@@ -3,7 +3,7 @@ import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progre
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
-import type { CloudAccount, CloudProgressPort, CloudSyncInfo } from '@/application/progression/cloudProgress'
+import type { CloudAccount, CloudProgressPort, CloudSyncInfo, CloudConnectionDiagnostics } from '@/application/progression/cloudProgress'
 import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import type { Phase } from '@/application/multiplayer/nearbyRaceContracts'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
@@ -93,9 +93,14 @@ describe('DomUiHost', () => {
     let info: CloudSyncInfo = { enabled: true, busy: false, lastAttempt: null, lastSuccess: null,
       lastError: null, lastResult: null, pendingActivities: 0 }
     const listeners = new Set<() => void>()
+    let accountFailure: CloudConnectionDiagnostics['lastAccountFailure']
+    let reconnect = false
     const cloudProgress: CloudProgressPort = {
       snapshot: () => account, signIn: vi.fn(), refresh: vi.fn(), initialize: vi.fn(),
       equipOutfit: vi.fn(), claim: vi.fn(), paint: vi.fn(), signOut: vi.fn(),
+      connectionDiagnostics: () => ({ credentialExpiresAt: null, lastCredentialMs: null,
+        lastInventoryReadMs: null, lastInventoryReadAt: null, ...(accountFailure ? { lastAccountFailure: accountFailure } : {}) }),
+      requiresReconnect: () => reconnect,
     }
     const { root, port, host, update } = setup('home', undefined, undefined, undefined, {
       cloudProgress, cloudSyncInfo: () => info,
@@ -124,6 +129,16 @@ describe('DomUiHost', () => {
       publish({ lastError: null, lastSuccess: 1, pendingActivities: 2 })
       expect(badge?.dataset.status).toBe('pending')
       publish({ pendingActivities: 0 })
+      expect(badge?.textContent).toBe('✓')
+      accountFailure = { route: 'inventory', status: 503 }
+      publish({})
+      expect(badge?.textContent).toBe('!')
+      accountFailure = undefined
+      reconnect = true
+      publish({})
+      expect(badge?.textContent).toBe('!')
+      reconnect = false
+      publish({})
       expect(badge?.textContent).toBe('✓')
       expect(root.querySelector('[data-action="options"]')).toBe(gear)
       account = undefined
