@@ -310,6 +310,8 @@ function appendDirectGhostReply(frame: ModalFrame, actions: ResultsActions, acti
   showFriendChallengeHero(frame)
   const confirm = (): void => {
     frame.overlay.classList.remove('ghost-reply-step')
+    frame.header.querySelector('[data-action="results-home"]')?.remove()
+    frame.header.classList.remove('results-header-with-back')
     const confirmation = element('p', 'ghost-reply-confirmation', 'Winning ghost sent!')
     confirmation.setAttribute('role', 'status')
     showFriendChallengeHero(frame)
