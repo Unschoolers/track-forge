@@ -425,6 +425,42 @@ pilot study before these data can support point prices.
 The AI optimization and matched-physics workflows exclude only the two cloud authentication/inventory transport modules (`src/application/progression/cloudProgress.ts` and `src/infrastructure/auth/nativeCloudProgress.ts`) from their otherwise conservative source-path triggers. Neither is imported by the simulation harness or race engine. Mixed changes touching racing code, fixtures, or optimization tooling still trigger the existing studies. API checks, game build, unit tests, and mobile gameplay QA remain unchanged. Manual AI optimization dispatch remains available. Revisit these exclusions if either transport becomes a simulator dependency.
 
 
+## Garage Physics Lab (current player garage study)
+
+`npm run qa:garage` runs the production player physics adapter at 60 Hz on an
+isolated flat plane. In Actions, choose `garage` for the standalone study;
+`balance` runs stock AI balance and the garage matrix as separate jobs. The
+old optional `--player-laps --tune-player-pilot` diagnostic remains available
+for investigating automated pilot behavior, but no longer runs garage builds
+or determines garage point values. Stock AI gates are unchanged.
+
+The matrix covers every car, street/dirt/ice/grass and all ten values of each
+attribute, plus the true factory build. For a legal single-attribute sweep,
+other attributes stay fixed at 3/4/4/4 throughout that sweep. The factory
+25-point budget cannot support a 10/5/5/5/5 test; compare adjacent values in
+the same sweep, not different donor configurations. No physics parameters,
+garage mapping, save format or runtime UI change in this experiment.
+
+Eight controlled experiments per row: 20s straight throttle (max/final speed,
+time to 50/100/150); straight and turning brakes at 80/170 units/s (up to
+12s, actual stopping distance/time, signed/net and absolute rotation,
+lateral displacement, slip); 5s fixed 0.65 steering at 50/150 units/s without
+throttle; and 150-unit/s street entry onto the destination with throttle,
+sampled at 1/3/5s. Dirt and ice are on-road in steady-state tests; entry onto
+loose surfaces is off-road. Street entry is the control. Grass is off-road.
+Turning radius is an effective path-length/absolute-heading-change proxy,
+not a fitted tire trajectory; interpret alongside slip and speed loss.
+Unreached speed thresholds and invalid radii are null, and incomplete stops
+are flagged, not treated as stopping distances. Every step rejects nonfinite
+state. Raw rotation is unwrapped across ticks in degrees.
+
+The JSON artifact records the commit, active garage revision, 816 rows,
+6,528 experiments, adjacent-point differences, startup and execution timing.
+No AI, recovery, gates, traffic, or lap timing is involved. This is a physical
+characterization, not a measure of fun or an automatic balance optimizer.
+Compare its observed runtime to the historical pilot workflow rather than
+assuming a speedup. Full production regression checks remain mandatory.
+
 ## Current CI layout
 
 The Frontend workflow automatically runs deterministic lane and matched-physics regression checks on relevant PRs. Expensive candidate tuning (optimization, passing, jumps, balance) is now explicitly selected in AI & Physics Lab, not triggered by unrelated changes. Lab also exposes lane telemetry, reliability, fast experiment and Hard AI diagnostics. Run relevant seeded optimization before promoting improvements to car times. The former separate workflow names above describe historical runs.
