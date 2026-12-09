@@ -22,8 +22,8 @@ function slipAngle(vehicle: RaceVehicle): number {
   return Math.abs(angleDelta(vehicle.angle, direction))
 }
 
-function integrator(surface: ProbeSurface, physics: PlayerPhysicsOverride) {
-  const context = probeContext(surface)
+function integrator(surface: ProbeSurface, physics: PlayerPhysicsOverride, onRoad = surface !== 'grass') {
+  const context = { ...probeContext(surface), onRoad }
   return (vehicle: RaceVehicle, input: DriverInput) => {
     const next = stepVehicle(vehicle, input, context, DT, { playerPhysics: physics })
     if (![next.x, next.y, next.angle, next.speed, next.vx, next.vy, next.yawRate].every(Number.isFinite))
@@ -98,6 +98,6 @@ export function runGarageProbe(car: CarId, surface: ProbeSurface, physics: Playe
     braking: { low: run(80, BRAKE, 12), high: run(170, BRAKE, 12) },
     brakeTurn: { low: run(80, BRAKE_TURN, 12), high: run(170, BRAKE_TURN, 12) },
     handling: { low: run(50, STEER, 5), high: run(150, STEER, 5) },
-    transition: transition(car, advance),
+    transition: transition(car, integrator(surface, physics, surface === 'street')),
   }
 }
