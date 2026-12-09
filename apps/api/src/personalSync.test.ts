@@ -167,3 +167,13 @@ it.each(['inbox-retirement-preview', 'inbox-retirement-commit', 'inbox-retiremen
   expect(f.replace).not.toHaveBeenCalled()
   expect(f.query).not.toHaveBeenCalled()
 })
+
+it('refuses to overwrite a current legacy inbox challenge before archival, including old clients', async () => {
+  const f = fixture()
+  const legacy = JSON.stringify({ inboxChallengeOrigin: { owner: '111', id: 'message' }, creatorChallenge: { time: 5 } })
+  const saved = (await f.post('legacy', legacy, null)).jsonBody as Item
+  expect((await f.post('legacy', '{"inboxCourse":true}', saved.hash)).status).toBe(409)
+  expect((await f.post('legacy', '{"inboxCourse":true}')).status).toBe(409)
+  expect((await f.get(saved.id)).jsonBody).toEqual({ ...saved, content: legacy })
+  expect(f.replace).not.toHaveBeenCalled()
+})

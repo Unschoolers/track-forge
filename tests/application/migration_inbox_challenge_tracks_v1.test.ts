@@ -180,3 +180,11 @@ it('converges previously canonical IDs independently of device order during acco
   }
   expect(await planInboxChallengeTrackMigration([a,b,c])).toEqual([])
 })
+
+it('honors a server-pinned canonical ID even when a deterministic ID exists', async () => {
+  const { tracks } = await fixtures()
+  const pinned = canonicalChallengeTrack(tracks[0]!)
+  const other = { ...canonicalChallengeTrack(tracks[1]!), id: await canonicalInboxTrackId(tracks[1]!) }
+  const merges = await planInboxChallengeTrackMigration([other, pinned, tracks[2]!], undefined, 'account', new Set([pinned.id]))
+  expect(merges.map(merge => [merge.duplicate.id, merge.canonical.id])).toEqual([[other.id, pinned.id], [tracks[2]!.id, pinned.id]])
+})

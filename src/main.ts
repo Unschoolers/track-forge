@@ -142,9 +142,9 @@ const raceControls = new RaceInputController(
 )
 const cloudProgress = createNativeCloudProgress(storage)
 let canApplyPersonalSync = () => false
-const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async owner => {
+const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async (owner, pinned) => {
   if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin || track.inboxCourse)) {
-    await reconcileRestoredInboxTracks(inboxMigration, await localSigner(), owner)
+    await reconcileRestoredInboxTracks(inboxMigration, await localSigner(), owner, pinned)
   }
 }, receivedGhosts, async (merges, owner) => {
   if (trackStore.isInRecoveryMode()) throw new Error('Track recovery mode prevents migration.')

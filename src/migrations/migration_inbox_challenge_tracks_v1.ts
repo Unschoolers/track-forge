@@ -21,26 +21,28 @@ function oldestFirst(left: Track, right: Track): number {
 
 /** Only known inbox-created copies are eligible for physical retirement.
  * A separately imported marketplace/file copy or intentional fork is preserved. */
-export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string): Promise<readonly ChallengeTrackMerge[]> {
+export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
   const ordered = [...tracks].sort(oldestFirst)
   const originals = ordered.filter(track => track.origin !== 'imported')
   const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
   const merges: ChallengeTrackMerge[] = []
   // Prefer the deterministic ID, then lexical ID, independently of device clocks.
   const canonicalRows = ordered.filter(track => track.inboxCourse).sort((a, b) =>
+    Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
     Number(b.id.startsWith('inbox-course-')) - Number(a.id.startsWith('inbox-course-')) || a.id.localeCompare(b.id))
   for (const track of canonicalRows) {
     const course = await verifiedChallengeCourse(track)
     if (!course) continue
     const canonical = syncOwner && signed.find(candidate => sameSignedChallengeCourse(course, candidate.course))?.track
-    if (canonical) merges.push({ canonical, duplicate: track })
+    if (canonical && !pinned.has(track.id)) merges.push({ canonical, duplicate: track })
     else signed.push({ track, course })
   }
   for (const track of ordered) {
     if (track.origin !== 'imported' || !track.inboxChallengeOrigin || !track.creatorChallenge) continue
     const course = await verifiedChallengeCourse(track)
     if (!course) continue
-    const canonical = originals.find(candidate => matchesLocalChallengeCourse(course, candidate, localSigner)) ??
+    const pinnedTarget = signed.find(candidate => pinned.has(candidate.track.id) && sameSignedChallengeCourse(course, candidate.course))?.track
+    const canonical = pinnedTarget ?? originals.find(candidate => matchesLocalChallengeCourse(course, candidate, localSigner)) ??
       signed.find(candidate => sameSignedChallengeCourse(course, candidate.course))?.track
     if (canonical) merges.push({ canonical, duplicate: track })
     else signed.push({ track, course })
@@ -66,9 +68,9 @@ export async function migrateInboxChallengeTracksV1(
 }
 
 /** Cloud restoration may introduce old-format rows after the one-time startup pass. */
-export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string, syncOwner?: string): Promise<readonly ChallengeTrackMerge[]> {
+export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string, syncOwner?: string, pinned: ReadonlySet<string> = new Set()): Promise<readonly ChallengeTrackMerge[]> {
   if (!repository.list().some(track => track.inboxChallengeOrigin || (syncOwner && track.inboxCourse))) return []
-  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner, syncOwner)
+  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner, syncOwner, pinned)
   if (merges.length || repository.list().some(track => track.inboxChallengeOrigin)) await repository.consolidate(merges, syncOwner)
   return merges
 }

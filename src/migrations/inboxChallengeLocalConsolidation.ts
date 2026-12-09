@@ -9,7 +9,7 @@ import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerK
 import type { InboxChallengeMigrationPort } from './migration_inbox_challenge_tracks_v1'
 
 interface Dependencies {
-  readonly tracks: { list(): readonly Track[]; consolidateInboxTracks(rewrites: readonly Track[], retired: readonly Track[]): Promise<boolean> }
+  readonly tracks: { list(): readonly Track[]; consolidateInboxTracks(rewrites: readonly Track[], retired: readonly Track[], snapshots?: readonly Track[]): Promise<boolean> }
   readonly ghosts: { consolidateTrack(from: Track, to: Track): boolean }
   readonly scores: { consolidateTrack(from: TrackId, to: TrackId): boolean }
   readonly received: ReceivedChallengeGhostStore
@@ -80,6 +80,6 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
       }
     }
     const rewrites = verified.filter(track => !targets.has(track.id)).map(canonicalChallengeTrack)
-    requireWrite(await deps.tracks.consolidateInboxTracks(rewrites, merges.map(merge => merge.duplicate)), 'track rows')
+    requireWrite(await deps.tracks.consolidateInboxTracks(rewrites, merges.map(merge => merge.duplicate), [...verified, ...merges.map(merge => merge.canonical)]), 'track rows')
   } }
 }

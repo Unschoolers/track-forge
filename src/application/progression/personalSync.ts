@@ -54,7 +54,7 @@ export class PersonalSync {
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
-    private readonly reconcileInboxTracks?: (owner: string) => Promise<unknown>,
+    private readonly reconcileInboxTracks?: (owner: string, pinned: ReadonlySet<string>) => Promise<unknown>,
     private readonly receivedGhosts?: ReceivedChallengeGhostStore,
     private readonly consolidateRetiredTracks?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) {}
 
@@ -134,6 +134,8 @@ export class PersonalSync {
     const downloadPersonal = cloud.downloadPersonal.bind(cloud)
     const uploadPersonal = cloud.uploadPersonal.bind(cloud)
     const remoteRetirements: PersonalSyncRetirement[] = []
+    const protectedLegacyKeys = new Set<string>()
+    const pinned = new Set<string>()
     const listLatest = async (kind: PersonalSyncKind) => {
       const remote: PersonalSyncItem[] = []
       let cursor: string | undefined
@@ -143,7 +145,10 @@ export class PersonalSync {
         const page = await listPersonal(kind, cursor, signal)
         check()
         remote.push(...page.items)
-        if (kind === 'track') remoteRetirements.push(...page.retirements ?? [])
+        if (kind === 'track') {
+          remoteRetirements.push(...page.retirements ?? [])
+          for (const row of page.retirements ?? []) pinned.add(row.retirement.canonicalId)
+        }
         cursor = page.cursor
         if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
         if (cursor) cursors.add(cursor)
@@ -206,13 +211,15 @@ export class PersonalSync {
       if (track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner) {
         throw new Error('Private challenge belongs to another account.')
       }
+      if (track.inboxChallengeOrigin) protectedLegacyKeys.add(item.key)
       const existing = this.tracks.find(track.id)
       if (await restoreRetiredSource(track, item)) return true
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
       const decision = await trackMergeDecision(existing, track, {
-        localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key), recoverMissing,
+        localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key),
+        recoverMissing: recoverMissing || (pinned.has(item.key) && !!readAccountInboxRetirements(this.storage, owner)[item.key]),
       })
       check()
       if (decision === 'acknowledge') {
@@ -254,7 +261,8 @@ export class PersonalSync {
       for (const item of candidates) {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
-        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key)) continue
+        const mustInspect = kind === 'track' && (pinned.has(item.key) || this.tracks.find(asTrackId(item.key))?.inboxCourse)
+        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !mustInspect) continue
         const value = await downloadPersonal(kind, item.id, signal)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
@@ -282,7 +290,7 @@ export class PersonalSync {
       for (const [itemKey, initialValue] of entries) {
         emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
         check()
-        if (conflicted.has(itemKey)) continue
+        if (conflicted.has(itemKey) || (kind === 'track' && protectedLegacyKeys.has(itemKey))) continue
         // Recheck editable tracks at the write boundary. Records and ghosts
         // are immutable snapshots of the merged local bank for this pass;
         // later local records stay in that bank for the next pass.
@@ -333,7 +341,7 @@ export class PersonalSync {
       if (kind === 'track') {
         check()
         await restoreRetiredTracks()
-        await this.reconcileInboxTracks?.(owner)
+        await this.reconcileInboxTracks?.(owner, pinned)
         check()
       }
       if (recoverMissing) continue // Explicit recovery never pushes local data.

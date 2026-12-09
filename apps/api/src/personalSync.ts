@@ -88,6 +88,16 @@ function validateSyncWrite(current: SyncDocument | null, previous: SyncRow | und
   }
 }
 
+/** A legacy challenge's signed replay must survive until the operator archives
+ * the complete snapshot. Even a legacy APK cannot replace it in place. */
+function protectLegacyChallenge(current: SyncDocument | null, maximum: number): void {
+  if (!current) return
+  const content: unknown = JSON.parse(decodeContent(current.payload, maximum))
+  if (content && typeof content === 'object' && Object.hasOwn(content, 'inboxChallengeOrigin')) {
+    throw new HttpError(409, 'Legacy challenge is preserved until database migration.')
+  }
+}
+
 async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
   const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container } = store
   const body = await readSaveBody(request, maximum)
@@ -99,6 +109,7 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
   const previous = current ?? await latestLegacy(key)
   validateSyncWrite(current, previous, body.baseHash, hash)
+  if (kind === 'track') protectLegacyChallenge(current, maximum)
   const etag = current?._etag
   if (current && !etag) throw new Error('Current sync document has no ETag.')
   const sequence = (current?.sequence ?? 0) + 1
