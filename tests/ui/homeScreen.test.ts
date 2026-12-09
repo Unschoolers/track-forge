@@ -7,6 +7,7 @@ import { createStarterTrack } from '@/domain/track/starterTrack'
 import type { AppSnapshot } from '@/application/appState'
 import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progression/quests'
 import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { menuRacer, racerArtwork } from '@/presentation/racerArtwork'
 import { createCup } from '@/application/race/circuitCup'
 import { applySessionTitleArtwork } from '@/ui/components/titlePresentation'
 
@@ -172,4 +173,18 @@ it('offers direct placement only when a racer is equipped and edits the real hom
   expect(placeRacer).not.toHaveBeenCalled()
   screen.querySelector<HTMLButtonElement>('[data-action="avatar-done"]')?.click()
   expect(placeRacer).toHaveBeenCalledWith(expect.objectContaining({ scale: expect.closeTo(.65) }))
+})
+
+it('offers placement for an equipped racer even when driving a different car', () => {
+  const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), placeRacer: vi.fn(() => true) }
+  const quests = { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:podium-racer'],
+    equippedOutfits: { blue: 'blue:podium-racer' } }
+  const screen = createHomeScreen({ ...state, preferences: { ...state.preferences, car: 'green' }, quests }, actions)
+  expect(menuRacer('green', quests)).toEqual({ car: 'blue', artwork: racerArtwork('blue') })
+  expect(screen.querySelector<HTMLImageElement>('.home-racer-avatar')?.getAttribute('src')).toBe(racerArtwork('blue'))
+  expect(screen.querySelector('[data-action="place-racer"]')).not.toBeNull()
+  const both = { ...quests, ownedOutfits: [...quests.ownedOutfits, 'green:podium-racer'],
+    equippedOutfits: { ...quests.equippedOutfits, green: 'green:podium-racer' } }
+  expect(menuRacer('green', both)).toEqual({ car: 'green', artwork: racerArtwork('green') })
+  expect(menuRacer('green', { ...quests, ownedOutfits: [] })).toBeUndefined()
 })
