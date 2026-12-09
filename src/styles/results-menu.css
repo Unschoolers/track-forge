@@ -452,3 +452,35 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .results-modal.ghost-reply-results { background: #080d16; }
 }
+
+/* Reactions are artwork, not additional optical lenses. The dock shares one glass surface. */
+.nearby-reactions { display: grid; gap: .5rem; margin-block: .5rem; }
+.nearby-reaction-dock { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: .2rem; padding: .25rem; }
+@media (max-width: 380px) {
+  .nearby-reaction-dock { grid-template-columns: repeat(3, minmax(44px, 1fr)); }
+}
+#app .nearby-reaction-dock .button {
+  min-width: 44px; min-height: 44px; padding: .15rem; font-size: clamp(1rem, 5vw, 1.65rem);
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+.nearby-reaction-stage { position: relative; display: grid; pointer-events: none; overflow: hidden; }
+.nearby-reaction-stage[data-layout='host'] { min-height: 4rem; place-items: center; }
+.nearby-reaction-stage[data-layout='guest'] { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(4rem, auto)); min-height: 8rem; }
+.nearby-reaction-pop { display: grid; justify-items: center; align-content: center; min-width: 0; animation: nearby-reaction-pop 3s both; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='0'] { grid-area: 1 / 1; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='1'] { grid-area: 2 / 3; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='2'] { grid-area: 1 / 4; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='3'] { grid-area: 2 / 1; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='4'] { grid-area: 1 / 2; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='5'] { grid-area: 2 / 4; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='6'] { grid-area: 1 / 3; }
+.nearby-reaction-stage[data-layout='guest'] .nearby-reaction-pop[data-slot='7'] { grid-area: 2 / 2; }
+.nearby-reaction-emoji { font-size: clamp(1.5rem, 8vw, 2.6rem); line-height: 1.1; }
+.nearby-reaction-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; color: var(--menu-ink); }
+@keyframes nearby-reaction-pop {
+  0% { opacity: 0; transform: translateY(10px) scale(.65); }
+  12% { opacity: 1; transform: translateY(-3px) scale(1.12); }
+  24%, 85% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-8px) scale(.9); }
+}
+@media (prefers-reduced-motion: reduce) { .nearby-reaction-pop { animation: none; } }

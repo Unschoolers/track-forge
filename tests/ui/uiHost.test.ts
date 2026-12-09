@@ -3,6 +3,8 @@ import { advanceQuests, claimQuestReward, newQuestLedger } from '@/domain/progre
 
 import { describe, expect, it, vi } from 'vitest'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
+import type { Phase } from '@/application/multiplayer/nearbyRaceContracts'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import * as trackExport from '@/infrastructure/export/trackExport'
 import type { Preferences } from '@/application/ports/storage'
@@ -211,9 +213,13 @@ describe('DomUiHost', () => {
     host.destroy()
   })
   it('exports matching frame and network diagnostics from multiplayer results, not a preparing rematch', async () => {
-    let phase = 'racing'
+    let phase: Phase = 'racing'
     const network = { version: 2, race: { round: 3 } }
     const nearby = {
+      reactions: new NearbyReactions({
+        state: () => ({ phase, role: 'guest', slot: 1, round: 3 }),
+        finished: () => true, endpoints: () => ['host'], now: () => 0, send: () => undefined,
+      }),
       snapshot: () => ({ phase, role: 'guest', track: track.name }),
       standings: () => [], subscribe: () => () => undefined,
       diagnostics: vi.fn(async () => network),

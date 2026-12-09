@@ -3,6 +3,7 @@ import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { NearbyConnectionModes } from '@/infrastructure/multiplayer/selectNearbyConnection'
 import { MAX_PLAYERS } from '@/application/multiplayer/controlProtocol'
 import type { RaceResult } from '@/application/race/raceSession'
+import { createNearbyReactionView } from '@/ui/components/nearbyReactionView'
 import { createFinishCelebration, medalForFinish } from '@/ui/components/finishMedal'
 import { CAR_SPECS } from '@/domain/config'
 import { populateNearbyLobby } from '@/ui/components/nearbyLobbyPanel'
@@ -320,8 +321,14 @@ export function createNearbyRaceResults(
   const selectTrack = race
     && !firstSnapshot.cup ? button('SELECT TRACK', 'nearby-next-track', actions.selectTrack, 'button')
     : null
+  const reactions = createNearbyReactionView(nearby.reactions, firstSnapshot.role === 'host', slot => {
+    const racer = nearby.standings().find(entry => entry.slot === slot)
+    return nearbyRacerLabel(racer ?? { slot, local: false })
+  })
   function update() {
     const snapshot = nearby.snapshot()
+    if (snapshot.phase !== 'racing') reactions.clear()
+    reactions.refresh()
     const standings = nearby.standings()
     const finish = nearbyFinishState(standings, result.outcome)
     updateResultHeadline(title, dialog, finish, snapshot)
@@ -331,11 +338,12 @@ export function createNearbyRaceResults(
     updateNearbyScoreboard(list, standings)
   }
   update()
-  frame.body.append(celebration, list, cupScores, status, nextTrack, createDiagnosticsControl(actions.downloadDiagnostics))
+  frame.body.append(celebration, list, cupScores, reactions.element, status, nextTrack, createDiagnosticsControl(actions.downloadDiagnostics))
   if (race) frame.footer.append(race)
   if (selectTrack) frame.footer.append(selectTrack)
   frame.footer.append(button('LEAVE', 'nearby-leave-room', actions.leave, 'button button-danger'))
-  return { element: frame.overlay, cleanup: nearby.subscribe(update) }
+  const unsubscribe = nearby.subscribe(update)
+  return { element: frame.overlay, cleanup: () => { unsubscribe(); reactions.cleanup() } }
 }
 
 type NearbyFinishState = {
