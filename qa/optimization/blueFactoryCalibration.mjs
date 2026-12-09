@@ -4,6 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const out = resolve('qa/results/blue-calibration')
+const variant = process.env.BLUE_VARIANT ?? 'both'
+if (!['street', 'ice', 'both'].includes(variant)) throw new Error('Invalid BLUE_VARIANT')
 const surfaces = ['street', 'dirt', 'ice', 'grass']
 const cars = ['red', 'blue', 'green', 'yellow']
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null },
@@ -40,9 +42,11 @@ function trialPhysics(base, pavementBrakeMultiplier, iceGrip, iceBrakeMultiplier
   }
 }
 
-function streetEligible(row, stock) {
-  return row.stoppingRank >= 2 && row.stoppingRank <= 3 &&
-    row.stoppingDistance !== null && row.stoppingDistance < stock.stoppingDistance &&
+function streetEligible(row, stock, green, yellow) {
+  // Preserve the existing handling-identity contract: Yellow must stop
+  // at least 13% shorter than Blue, and Green at least 6% shorter.
+  return row.stoppingDistance !== null && row.stoppingDistance < stock.stoppingDistance &&
+    yellow < row.stoppingDistance * 0.87 && green < row.stoppingDistance * 0.94 &&
     row.brakeTurnSlip !== null && stock.brakeTurnSlip !== null &&
     row.brakeTurnSlip <= stock.brakeTurnSlip + 0.1
 }
@@ -71,9 +75,10 @@ try {
   const oldIceBrake = base.car.iceBrakeMultiplier ?? 1
   const oldIceGrip = base.terrain.ice.grip
   const oldPavementBrake = base.car.pavementBrakeMultiplier ?? 1
-  const street = [1.08, 1.12, 1.16, 1.20, 1.24].map(multiplier => {
+  const street = [1.01, 1.02, 1.03, 1.04, 1.05, 1.06].map(multiplier => {
     const row = measure('street', trialPhysics(base, multiplier, oldIceGrip, oldIceBrake))
-    return { pavementBrakeMultiplier: multiplier, ...row, eligible: streetEligible(row, stock.street) }
+    return { pavementBrakeMultiplier: multiplier, ...row, eligible: streetEligible(row, stock.street, factory.street.green.braking.high.distance,
+      factory.street.yellow.braking.high.distance) }
   })
   const ice = [1.03, 1.06, 1.09, 1.12, 1.15, 1.18].flatMap(grip =>
     // A separate service-brake scale compensates for changed grip. Search
@@ -83,8 +88,8 @@ try {
       const row = measure('ice', trialPhysics(base, oldPavementBrake, grip, iceBrakeMultiplier))
       return { iceGrip: grip, iceBrakeMultiplier, ...row, eligible: iceEligible(row, stock.ice) }
     }))
-  const streetWinner = street.find(row => row.eligible)
-  const iceWinner = ice.filter(row => row.eligible).sort((a, b) =>
+  const streetWinner = variant === 'ice' ? undefined : street.filter(row => row.eligible).at(-1)
+  const iceWinner = variant === 'street' ? undefined : ice.filter(row => row.eligible).sort((a, b) =>
     a.iceGrip - b.iceGrip || Math.abs(a.stoppingDistance - stock.ice.stoppingDistance) -
       Math.abs(b.stoppingDistance - stock.ice.stoppingDistance))[0]
   const candidate = {
@@ -102,12 +107,12 @@ try {
         throw new Error('Candidate changed unrelated terrain: ' + surface)
     }
   }
-  const report = { stock, street, ice, candidate, after,
+  const report = { variant, stock, street, ice, candidate, after,
     selected: { street: Boolean(streetWinner), ice: Boolean(iceWinner) },
     caveat: 'Fixed-entry coasting turn radius is a proxy, not sustained corner speed. No automatic promotion.' }
   await mkdir(out, { recursive: true })
   await writeFile(resolve(out, 'selection.json'), JSON.stringify(report, null, 2) + '\n')
-  console.log('BLUE_CALIBRATION ' + JSON.stringify({ stock, candidate, after, selected: report.selected }))
+  console.log('BLUE_CALIBRATION ' + JSON.stringify({ variant, stock, candidate, after, selected: report.selected }))
   console.table(street)
   console.table(ice)
 } finally {
