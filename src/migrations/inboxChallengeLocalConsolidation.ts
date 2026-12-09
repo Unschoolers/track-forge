@@ -5,7 +5,7 @@ import type { CircuitCup, CupProgress } from '@/application/race/circuitCup'
 import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore } from '@/application/ports/storage'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import type { Track, TrackId } from '@/domain/model'
-import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readInboxRetirements, readAccountInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, saveInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import type { InboxChallengeMigrationPort } from './migration_inbox_challenge_tracks_v1'
 
 interface Dependencies {
@@ -71,13 +71,7 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
       requireWrite(deps.cups.save(remapCupProgress(deps.cups.load(), map)), 'cup lineup')
       const entries = await Promise.all(merges.map(async ({ duplicate, canonical }) =>
         [duplicate.id, await createInboxRetirement(duplicate, canonical, syncOwner)] as const))
-      const legacyAliases = entries.filter(([id]) => !merges.find(merge => merge.duplicate.id === id)?.duplicate.inboxCourse)
-      const aliases = { ...readInboxRetirements(deps.storage), ...Object.fromEntries(legacyAliases) }
-      requireWrite(deps.storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify(aliases)), 'retirement journal')
-      if (syncOwner) {
-        const account = { ...readAccountInboxRetirements(deps.storage, syncOwner), ...Object.fromEntries(entries.filter(([, row]) => row.owner === syncOwner)) }
-        requireWrite(deps.storage.set(inboxRetirementsForOwnerKey(syncOwner), JSON.stringify(account)), 'account retirement journal')
-      }
+      saveInboxRetirements(deps.storage, entries)
     }
     const rewrites = verified.filter(track => !targets.has(track.id)).map(canonicalChallengeTrack)
     requireWrite(await deps.tracks.consolidateInboxTracks(rewrites, merges.map(merge => merge.duplicate), [...verified, ...merges.map(merge => merge.canonical)]), 'track rows')

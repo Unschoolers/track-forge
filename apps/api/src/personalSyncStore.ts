@@ -1,6 +1,6 @@
 import type { Container } from '@azure/cosmos'
 import { digest, isDigest } from './trackBackup.js'
-import type { CompressedContent } from './compressedContent.js'
+import { encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
 import type { InboxRetirementProof } from './publicationValidation.js'
 import { isNotFoundError, withCosmosRetry } from './cosmosErrors.js'
 
@@ -70,3 +70,15 @@ export function createSyncStore(container: Container, userId: string, kind: Kind
 }
 export type SyncStore = ReturnType<typeof createSyncStore>
 
+
+/** Shared current-row format for ordinary saves and migration destinations. */
+export function currentSyncDocument(store: Pick<SyncStore, 'kind' | 'partitionField' | 'partition' | 'userId' | 'maximum'>,
+  key: string, content: string, hash: string, previous?: SyncRow) {
+  const sequence = (previous?.schemaVersion === 2 ? previous.sequence ?? 0 : 0) + 1
+  if (!Number.isSafeInteger(sequence)) throw new Error('Invalid sync sequence.')
+  const document = { id: currentId(store.kind, key), [store.partitionField]: store.partition, userId: store.userId,
+    kind: 'personal-sync' as const, key, hash, schemaVersion: 2, sequence, versionId: versionId(store.kind, key, hash, sequence),
+    createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(content, store.maximum) }
+  ensureDocumentFits(document)
+  return document
+}

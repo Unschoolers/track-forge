@@ -1,11 +1,11 @@
-import { createSyncStore, currentId, versionId, projection, metadata, newer, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
+import { createSyncStore, currentSyncDocument, projection, metadata, newer, kinds, type Kind, type SyncStore, type SyncRow, type SyncDocument } from './personalSyncStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
 import { allowedOrigin, HttpError, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isPreconditionFailedError } from './cosmosErrors.js'
-import { decodeContent, encodeContent, ensureDocumentFits } from './compressedContent.js'
+import { decodeContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
 import { recoverInboxRetirementArchive } from './migrations/inboxChallengeTracksV1.js'
 
@@ -106,11 +106,10 @@ async function protectPreviousTrack(store: SyncStore, current: SyncDocument | nu
 }
 
 async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
-  const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container } = store
+  const { maximum, kind, readCurrent, latestLegacy, userId, partition, container } = store
   const body = await readSaveBody(request, maximum)
   const key = body.key
   const hash = digest(body.content)
-  const id = currentId(kind, key)
   const current = await readCurrent(key)
   if (current?.retirement) throw new HttpError(409, 'Track ID retired; synchronize using an updated game.')
   if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
@@ -119,14 +118,9 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   await protectPreviousTrack(store, current, previous, hash)
   const etag = current?._etag
   if (current && !etag) throw new Error('Current sync document has no ETag.')
-  const sequence = (current?.sequence ?? 0) + 1
-  if (!Number.isSafeInteger(sequence)) throw new Error('Invalid sync sequence.')
-  const document = { id, [partitionField]: partition, userId, kind: 'personal-sync' as const, key, hash,
-    schemaVersion: 2, sequence, versionId: versionId(kind, key, hash, sequence),
-    createdAt: Math.max(Date.now(), (previous?.createdAt ?? 0) + 1), payload: encodeContent(body.content, maximum) }
-  ensureDocumentFits(document)
+  const document = currentSyncDocument(store, key, body.content, hash, previous)
   try {
-    if (etag) await container.item(id, partition).replace(document, { accessCondition: { type: 'IfMatch', condition: etag } })
+    if (etag) await container.item(document.id, partition).replace(document, { accessCondition: { type: 'IfMatch', condition: etag } })
     else await container.items.create(document)
   } catch (error) {
     if (!isConflictError(error) && !isPreconditionFailedError(error)) throw error

@@ -1,6 +1,5 @@
-import { encodeContent, ensureDocumentFits } from '../compressedContent.js'
 import type { Container } from '@azure/cosmos'
-import { currentId, versionId, createSyncStore, metadata, newer, projection, type SyncRow } from '../personalSyncStore.js'
+import { currentId, versionId, createSyncStore, currentSyncDocument, metadata, newer, projection, type SyncRow } from '../personalSyncStore.js'
 import { buildInboxMigrationDestination, classifyInboxMigrationTrack } from '../publicationValidation.js'
 import { digest, isDigest } from '../trackBackup.js'
 import { HttpError } from '../http.js'
@@ -112,10 +111,10 @@ export function assertApprovedPlan(plan: OperatorPlan, approved: string | undefi
   if (!isDigest(approved) || planDigest(plan) !== approved) throw new Error('Migration plan changed; generate and approve a new dry run.')
 }
 
-function operatorStore(container: Container, owner: string): RetirementStore {
+function operatorStore(container: Container, owner: string) {
   const store = createSyncStore(container, owner, 'track')
-  return { ...store, currentId: key => currentId('track', key), versionId: (key, hash, sequence) => versionId('track', key, hash, sequence),
-    latest: async key => {
+  return { ...store, currentId: (key: string) => currentId('track', key), versionId: (key: string, hash: string, sequence: number) => versionId('track', key, hash, sequence),
+    latest: async (key: string) => {
       const current = await store.readCurrent(key)
       if (current) return current
       const info = await store.latestLegacy(key)
@@ -136,16 +135,15 @@ export async function requireActiveAccount(players: Container, owner: string): P
   } catch (error) { if (!isNotFoundError(error)) throw error }
 }
 
-async function scanAccount(container: Container, owner: string) {
-  const store = createSyncStore(container, owner, 'track')
-  const page = await withCosmosRetry(() => container.items.query<SyncRow>({
+async function scanAccount(store: ReturnType<typeof operatorStore>) {
+  const page = await withCosmosRetry(() => store.container.items.query<SyncRow>({
     query: 'SELECT TOP 2001 ' + projection + store.filter,
     parameters: store.scope,
   }, { partitionKey: store.partition, maxItemCount: 100 }).fetchAll())
   if (page.resources.length > MAX_ACCOUNT_ROWS) throw new Error('Account exceeds bounded migration scan; use a reviewed large-account migration.')
   const latest = new Map<string, SyncRow>()
   for (const row of page.resources) {
-    metadata(row, owner, 'track')
+    metadata(row, store.userId, 'track')
     if (newer(row, latest.get(row.key))) latest.set(row.key, row)
   }
   return { latest, rows: page.resources }
@@ -194,15 +192,12 @@ async function prepareDestination(store: RetirementStore, sourceKey: string, sou
   return content
 }
 
-async function createDestination(store: RetirementStore, operation: DestinationOperation): Promise<void> {
+async function createDestination(store: ReturnType<typeof operatorStore>, operation: DestinationOperation): Promise<void> {
   const content = await prepareDestination(store, operation.sourceKey, operation.sourceHash, operation.targetKey)
   if (digest(content) !== operation.targetHash) throw new HttpError(409, 'Migration destination changed.')
   const key = operation.targetKey
   const hash = operation.targetHash
-  const document = { id: store.currentId(key), trackId: store.partition, userId: store.userId, kind: 'personal-sync',
-    key, hash, schemaVersion: 2, sequence: 1, versionId: store.versionId(key, hash, 1),
-    createdAt: Date.now(), payload: encodeContent(content, store.maximum) }
-  ensureDocumentFits(document)
+  const document = currentSyncDocument(store, key, content, hash)
   // Create only, never replace an existing destination. Original sources remain intact.
   await withCosmosRetry(() => store.container.items.create(document))
   const committed = await store.latest(key)
@@ -213,7 +208,7 @@ async function createDestination(store: RetirementStore, operation: DestinationO
 export async function planInboxMigration(tracks: Container, players: Container, owner: string): Promise<OperatorPlan> {
   await requireActiveAccount(players, owner)
   const store = operatorStore(tracks, owner)
-  const { latest, rows } = await scanAccount(tracks, owner)
+  const { latest, rows } = await scanAccount(store)
   const fences = [...latest.values()].filter(row => row.retirement)
   const pins = new Set(fences.map(row => row.retirement!.canonicalId))
   const candidates = await classifyAccount(store, latest)

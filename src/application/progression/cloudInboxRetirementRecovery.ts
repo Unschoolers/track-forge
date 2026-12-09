@@ -1,7 +1,7 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
-import { createInboxRetirement, flattenInboxRetirements, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 
@@ -66,8 +66,7 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
     deps.check()
     const after = readAccountInboxRetirements(deps.storage, deps.owner)
     const previous = after[row.key]
-    after[row.key] = { ...expected, ghostKeys: { ...(previous?.canonicalId === target.id ? previous.ghostKeys : {}), ...expected.ghostKeys } }
-    const journal = flattenInboxRetirements(after)
-    if (!deps.storage.set(inboxRetirementsForOwnerKey(deps.owner), JSON.stringify(journal))) throw new Error('Could not persist cloud retirement.')
+    saveInboxRetirements(deps.storage, [[row.key, { ...expected,
+      ghostKeys: { ...(previous?.canonicalId === target.id ? previous.ghostKeys : {}), ...expected.ghostKeys } }]])
   }
 }

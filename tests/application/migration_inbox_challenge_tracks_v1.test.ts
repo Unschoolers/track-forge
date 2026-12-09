@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
-import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, readInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, saveInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { restoreLastChallenge } from '@/application/race/restoreLastChallenge'
@@ -98,7 +98,7 @@ it('consolidates real score and ghost banks before deleting the source track row
   const retire = vi.fn(async (rewrites: readonly Track[], retired: readonly Track[]) => {
     expect(scores.forTrack(first.id).map(score => score.time)).toEqual([5, 8])
     expect(ghosts.load(first, { car: 'blue', laps: 1 })?.time).toBe(5)
-    expect(readInboxRetirements(storage)[second.id]?.canonicalId).toBe(first.id)
+    expect(readAccountInboxRetirements(storage, 'account')[second.id]?.canonicalId).toBe(first.id)
     saved = [...saved.filter(track => ![...rewrites, ...retired].some(row => row.id === track.id)), ...rewrites]
     return true
   })
@@ -202,4 +202,18 @@ it('releases a provisional reverse alias before applying a server-pinned retirem
   expect(readAccountInboxRetirements(storage, 'account')[a.id]).toBeUndefined()
   storage.set(inboxRetirementsForOwnerKey('account'), JSON.stringify({ [b.id]: remote }))
   expect(readAccountInboxRetirements(storage, 'account')[b.id]?.canonicalId).toBe(a.id)
+})
+
+it('stores new retirements once per owner while preserving legacy journals', async () => {
+  const { tracks } = await fixtures()
+  const [a,b] = tracks
+  const storage = memoryStorage()
+  const local = await createInboxRetirement(a!, b!)
+  const other = { ...local, owner: 'other' }
+  storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ previous: local }))
+  saveInboxRetirements(storage, [[a!.id, local], [a!.id, other]])
+  expect(readAccountInboxRetirements(storage, 'account')[a!.id]).toEqual(local)
+  expect(readAccountInboxRetirements(storage, 'other')[a!.id]).toEqual(other)
+  expect(readAccountInboxRetirements(storage, 'account').previous).toEqual(local)
+  expect(JSON.parse(storage.get(INBOX_RETIREMENTS_KEY)!)).toEqual({ previous: local })
 })

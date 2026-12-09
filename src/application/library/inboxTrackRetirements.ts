@@ -24,11 +24,15 @@ export function validRetirement(value: unknown): value is InboxTrackRetirement {
     Object.entries(row.ghostKeys).every(([key, target]) => !!key && key.length <= 512 && typeof target === 'string' && target.length <= 512)
 }
 
-export function readInboxRetirements(storage: KeyValueStore): Record<string, InboxTrackRetirement> {
-  const raw: unknown = JSON.parse(storage.get(INBOX_RETIREMENTS_KEY) ?? '{}')
+function readJournal(storage: KeyValueStore, key: string, owner?: string): Record<string, InboxTrackRetirement> {
+  const raw: unknown = JSON.parse(storage.get(key) ?? '{}')
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      Object.values(raw).some(value => !validRetirement(value))) throw new Error('Invalid track retirement journal.')
+      Object.values(raw).some(row => !validRetirement(row) || (owner !== undefined && row.owner !== owner))) throw new Error('Invalid track retirement journal.')
   return raw as Record<string, InboxTrackRetirement>
+}
+
+export function readInboxRetirements(storage: KeyValueStore): Record<string, InboxTrackRetirement> {
+  return readJournal(storage, INBOX_RETIREMENTS_KEY)
 }
 
 export async function createInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement> {
@@ -51,15 +55,22 @@ export function inboxRetirementsForOwnerKey(owner: string): string {
 }
 
 function readAccountJournal(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
-  const raw: unknown = JSON.parse(storage.get(inboxRetirementsForOwnerKey(owner)) ?? '{}')
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      Object.values(raw).some(row => !validRetirement(row) || row.owner !== owner)) throw new Error('Invalid account retirement journal.')
-  return raw as Record<string, InboxTrackRetirement>
+  return readJournal(storage, inboxRetirementsForOwnerKey(owner), owner)
 }
 
 export function readAccountInboxRetirements(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
   const legacy = Object.entries(readInboxRetirements(storage)).filter(([, row]) => row.owner === owner)
   return flattenInboxRetirements({ ...Object.fromEntries(legacy), ...readAccountJournal(storage, owner) })
+}
+
+/** One owner-scoped journal for new aliases; the legacy journal remains readable. */
+export function saveInboxRetirements(storage: KeyValueStore, entries: readonly (readonly [string, InboxTrackRetirement])[]): void {
+  for (const owner of new Set(entries.map(([, row]) => row.owner))) {
+    const rows = { ...readAccountInboxRetirements(storage, owner), ...Object.fromEntries(entries.filter(([, row]) => row.owner === owner)) }
+    if (!storage.set(inboxRetirementsForOwnerKey(owner), JSON.stringify(flattenInboxRetirements(rows)))) {
+      throw new Error('Could not persist track retirement journal.')
+    }
+  }
 }
 
 /** A verified cloud destination supersedes a provisional device alias for the
