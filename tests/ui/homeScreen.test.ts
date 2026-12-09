@@ -180,11 +180,13 @@ it('offers placement for an equipped racer even when driving a different car', (
   const quests = { ledger: newQuestLedger(0), error: null, ownedOutfits: ['blue:podium-racer'],
     equippedOutfits: { blue: 'blue:podium-racer' } }
   const screen = createHomeScreen({ ...state, preferences: { ...state.preferences, car: 'green' }, quests }, actions)
-  expect(menuRacer('green', quests)).toEqual({ car: 'blue', artwork: racerArtwork('blue') })
+  expect(menuRacer(quests)).toEqual({ car: 'blue', artwork: racerArtwork('blue') })
   expect(screen.querySelector<HTMLImageElement>('.home-racer-avatar')?.getAttribute('src')).toBe(racerArtwork('blue'))
   expect(screen.querySelector('[data-action="place-racer"]')).not.toBeNull()
   const both = { ...quests, ownedOutfits: [...quests.ownedOutfits, 'green:podium-racer'],
     equippedOutfits: { ...quests.equippedOutfits, green: 'green:podium-racer' } }
-  expect(menuRacer('green', both)).toEqual({ car: 'green', artwork: racerArtwork('green') })
-  expect(menuRacer('green', { ...quests, ownedOutfits: [] })).toBeUndefined()
+  expect(menuRacer(both)).toEqual({ car: 'blue', artwork: racerArtwork('blue') })
+  const otherCar = createHomeScreen({ ...state, preferences: { ...state.preferences, car: 'red' }, quests }, actions)
+  expect(otherCar.querySelector<HTMLImageElement>('.home-racer-avatar')?.getAttribute('src')).toBe(racerArtwork('blue'))
+  expect(menuRacer({ ...quests, ownedOutfits: [] })).toBeUndefined()
 })
