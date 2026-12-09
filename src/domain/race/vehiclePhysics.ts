@@ -249,7 +249,7 @@ function buildDynamicsParameters(
     ...((boost?.active || speedAssist?.accelerationMultiplier !== undefined) ? {
       accelerationMultiplier: (boost?.active ? boost.rules.accelerationMultiplier : 1) * (speedAssist?.accelerationMultiplier ?? 1),
     } : {}),
-    safetySpeed: Math.min(motion.physicsSpeedLimit, car.max),
+    safetySpeed: Math.min(motion.physicsSpeedLimit, context.surface === 'street' ? car.max : car.looseSafetySpeed ?? car.max),
     engineAcceleration: car.accel * surface.accel * terrain.accel,
     maxSteerAngle: car.steer * tuning.steering.maximumAngleScale,
     ...(car.lowSpeedSteerAngle === undefined ? {} : { lowSpeedSteerAngle: car.lowSpeedSteerAngle }),
