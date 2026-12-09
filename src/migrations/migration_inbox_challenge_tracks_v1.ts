@@ -55,8 +55,15 @@ export async function migrateInboxChallengeTracksV1(
   storage: KeyValueStore, repository: InboxChallengeMigrationPort, localSigner?: string,
 ): Promise<number> {
   if (storage.get(INBOX_CHALLENGE_MIGRATION_MARKER) === '1') return 0
-  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner)
-  await repository.consolidate(merges)
+  const merges = await reconcileRestoredInboxTracks(repository, localSigner)
   if (!storage.set(INBOX_CHALLENGE_MIGRATION_MARKER, '1')) throw new Error('Could not commit inbox challenge migration marker.')
   return merges.length
+}
+
+/** Cloud restoration may introduce old-format rows after the one-time startup pass. */
+export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string): Promise<readonly ChallengeTrackMerge[]> {
+  if (!repository.list().some(track => track.inboxChallengeOrigin)) return []
+  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner)
+  await repository.consolidate(merges)
+  return merges
 }

@@ -269,6 +269,7 @@ export class RaceGameCoordinator {
       })
       return
     }
+    if (track.inboxChallengeOrigin && this.state.overlay.type !== 'race-setup') return
     const validation = validateTrack(
       track,
       this.dependencies.geometry.get(track).path.totalLength,

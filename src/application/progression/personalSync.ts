@@ -4,6 +4,8 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
+import { readInboxRetirements } from '@/migrations/inboxChallengeLocalConsolidation'
+import { courseIdentity } from '@/application/race/raceRecords'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -48,7 +50,8 @@ export class PersonalSync {
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
-    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean) {}
+    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
+    private readonly reconcileInboxTracks?: () => Promise<unknown>) {}
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
@@ -157,15 +160,29 @@ export class PersonalSync {
         }
       }
     }
+    const activeRetirements = () => Object.entries(readInboxRetirements(this.storage)).filter(([id, retirement]) => {
+      const target = this.tracks.find(retirement.canonicalId)
+      return retirement.owner === owner && !this.tracks.find(asTrackId(id)) && !!target && courseIdentity(target) === retirement.course
+    })
     const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
       const track = await decodePrivateTrack(decoded, item.key)
       check()
       const existing = this.tracks.find(track.id)
+      // A completed local retirement must also survive explicit recovery.
+      // The source is still downloaded and validated; unknown revisions are not discarded.
+      const retired = activeRetirements().find(([id]) => id === track.id)?.[1]
+      if (retired && track.inboxChallengeOrigin?.owner === owner && courseIdentity(track) === retired.course) {
+        baseline.set(item.key, item.hash)
+        return true
+      }
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
       if (localHash === item.hash) baseline.set(item.key, item.hash)
-      else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
+      else if (existing?.inboxCourse && track.inboxChallengeOrigin && courseIdentity(existing) === courseIdentity(track)) {
+        // A migrated read-only row deliberately has a different private payload.
+        baseline.set(item.key, item.hash)
+      } else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
         // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
       } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
         conflicts++
@@ -206,10 +223,12 @@ export class PersonalSync {
         if (kind === 'track') {
           if (!await mergeTrack(item, decoded, conflicted)) continue
         } else if (kind === 'score') {
-          if (!await this.scores.mergeCloudScores(asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
+          const retired = activeRetirements().find(([id]) => id === item.key)?.[1]
+          if (!await this.scores.mergeCloudScores(retired?.canonicalId ?? asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
           downloaded++
         } else {
-          if (!this.ghosts.mergeCloudRun(item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
+          const retiredKey = activeRetirements().map(([, retirement]) => retirement.ghostKeys[item.key]).find(key => !!key)
+          if (!this.ghosts.mergeCloudRun(retiredKey ?? item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
           downloaded++
         }
         seen.add(item.id)
@@ -270,6 +289,11 @@ export class PersonalSync {
       reconcilePending(kind, latest)
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
+      if (kind === 'track' && this.reconcileInboxTracks) {
+        check()
+        await this.reconcileInboxTracks()
+        check()
+      }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()

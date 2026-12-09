@@ -4,7 +4,9 @@ import { courseIdentity } from '@/application/race/raceRecords'
 import type { CircuitCup, CupProgress } from '@/application/race/circuitCup'
 import type { CupStore, KeyValueStore, LastRaceStore, PreferencesStore } from '@/application/ports/storage'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
-import type { Track, TrackId } from '@/domain/model'
+import { ghostRaceKey } from '@/application/race/ghostReplay'
+import { CAR_IDS, type Track, type TrackId } from '@/domain/model'
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { InboxChallengeMigrationPort } from './migration_inbox_challenge_tracks_v1'
 
 export const INBOX_RETIREMENTS_KEY = 'trackforge-inbox-track-retirements-v1'
@@ -20,11 +22,36 @@ interface Dependencies {
   readonly storage: KeyValueStore
 }
 
-export function readInboxRetirements(storage: KeyValueStore): Record<string, string> {
+export interface InboxTrackRetirement {
+  readonly owner: string
+  readonly canonicalId: TrackId
+  readonly course: string
+  readonly ghostKeys: Readonly<Record<string, string>>
+}
+
+function validRetirement(value: unknown): value is InboxTrackRetirement {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const row = value as Partial<InboxTrackRetirement>
+  return typeof row.owner === 'string' && !!row.owner && typeof row.canonicalId === 'string' && !!row.canonicalId &&
+    typeof row.course === 'string' && !!row.course && !!row.ghostKeys && typeof row.ghostKeys === 'object' &&
+    !Array.isArray(row.ghostKeys) && Object.values(row.ghostKeys).every(key => typeof key === 'string' && key.length <= 512)
+}
+
+export function readInboxRetirements(storage: KeyValueStore): Record<string, InboxTrackRetirement> {
   const raw: unknown = JSON.parse(storage.get(INBOX_RETIREMENTS_KEY) ?? '{}')
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      Object.values(raw).some(value => typeof value !== 'string' || !value)) throw new Error('Invalid track retirement journal.')
-  return raw as Record<string, string>
+      Object.values(raw).some(value => !validRetirement(value))) throw new Error('Invalid track retirement journal.')
+  return raw as Record<string, InboxTrackRetirement>
+}
+
+function retirement(source: Track, target: Track): InboxTrackRetirement {
+  const owner = source.inboxChallengeOrigin?.owner
+  if (!owner) throw new Error('Retirement has no challenge owner.')
+  const keys: Record<string, string> = {}
+  for (const car of CAR_IDS) for (const laps of RACE_LAP_COUNTS) {
+    keys[ghostRaceKey(source, { car, laps })] = ghostRaceKey(target, { car, laps })
+  }
+  return { owner, canonicalId: target.id, course: courseIdentity(target), ghostKeys: keys }
 }
 
 function requireWrite(ok: boolean, name: string): void {
@@ -75,7 +102,7 @@ export function localInboxConsolidation(deps: Dependencies): InboxChallengeMigra
         requireWrite(deps.lastRace.save({ ...last, trackId: replacement.id }), 'last race')
       }
       requireWrite(deps.cups.save(remapCupProgress(deps.cups.load(), map)), 'cup lineup')
-      const aliases = { ...readInboxRetirements(deps.storage), ...Object.fromEntries(merges.map(({ duplicate, canonical }) => [duplicate.id, canonical.id])) }
+      const aliases = { ...readInboxRetirements(deps.storage), ...Object.fromEntries(merges.map(({ duplicate, canonical }) => [duplicate.id, retirement(duplicate, canonical)])) }
       requireWrite(deps.storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify(aliases)), 'retirement journal')
     }
     const rewrites = verified.filter(track => !targets.has(track.id)).map(canonicalChallengeTrack)
