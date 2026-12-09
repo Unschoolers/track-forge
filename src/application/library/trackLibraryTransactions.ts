@@ -12,7 +12,7 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import type { TrackLibraryService, TrackMutationResult } from './trackLibraryService'
 import { parseSharedTrackImport } from './trackImport'
-import { canonicalChallengeTrack, findCanonicalChallengeTrack, selectReceivedChallenge } from './canonicalChallengeTrack'
+import { canonicalChallengeTrack, canonicalInboxTrackId, findCanonicalChallengeTrack, selectReceivedChallenge } from './canonicalChallengeTrack'
 import type { ReceivedChallengeGhostStore } from './receivedChallengeGhosts'
 import type { IncomingTrackImportError } from './incomingTrackImport'
 
@@ -208,7 +208,9 @@ export class TrackLibraryTransactions {
     const signer = await this.dependencies.localSigner?.()
     const existing = await findCanonicalChallengeTrack(source, this.dependencies.trackStore.list(), signer)
     if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
-    const result = existing ? { ok: true as const, track: existing } : await this.dependencies.library.importShared(canonicalChallengeTrack(source))
+    const canonicalId = existing ? undefined : await canonicalInboxTrackId(source)
+    if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
+    const result = existing ? { ok: true as const, track: existing } : await this.dependencies.library.importShared(canonicalChallengeTrack(source), undefined, canonicalId)
     if (!result.ok) return result
     if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
     await store.put({ owner: origin.owner, trackId: result.track.id, messageId: origin.id, content })

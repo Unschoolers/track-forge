@@ -1,6 +1,6 @@
-import type { Track } from '@/domain/model'
+import { asTrackId, type Track, type TrackId } from '@/domain/model'
 import type { InboxChallengeOrigin } from '@/domain/progression/inboxChallengeOrigin'
-import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from './challengeCourseIdentity'
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from './challengeCourseIdentity'
 
 /** The signed original remains available for provenance; the selected replay is session-only. */
 export function canonicalChallengeTrack(track: Track): Track {
@@ -33,4 +33,12 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   delete selected.inboxCourse
   return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
+}
+
+/** Stable identity for newly imported signed courses across devices. Existing
+ * library IDs are preserved until their records can be migrated safely. */
+export async function canonicalInboxTrackId(source: Track): Promise<TrackId> {
+  const course = await verifiedChallengeCourse(source)
+  if (!course) throw new Error('Challenge course signature is invalid.')
+  return asTrackId('inbox-course-' + await signedCourseFingerprint(course))
 }

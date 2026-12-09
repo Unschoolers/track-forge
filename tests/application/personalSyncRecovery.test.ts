@@ -1,4 +1,9 @@
 import { expect, it, vi } from 'vitest'
+import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
+import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
+import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { createInboxRetirement, INBOX_RETIREMENTS_KEY } from '@/application/library/inboxTrackRetirements'
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { personalHash, type CloudProgressPort, type PersonalSyncItem, type PersonalSyncKind, type PersonalSyncPage } from '@/application/progression/cloudProgress'
 import type { ScoreEntry } from '@/application/ports/storage'
@@ -65,8 +70,9 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   } as unknown as CloudProgressPort
   const scores = { forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
   const ghosts = { cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
-  const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true)
-  return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values,
+  const received: ReceivedChallengeGhostStore = { put: vi.fn(async () => undefined), list: async () => [] }
+  const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
+  return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track }, addTrack: (track: Track) => { additional.push(track) } }
 }
@@ -242,4 +248,44 @@ it('continues safe sync after one item is rejected as too large without acknowle
   const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
   expect(manifest.pendingWrites.track[oversizedId]).toBeUndefined()
   expect(manifest.seen).toHaveLength(3)
+})
+
+async function legacyChallengeForRecovery(): Promise<Track> {
+  const keys = await createTrackSigningKey()
+  const content = await serializeSignedTrack({ ...base, creatorChallenge: { car: 'blue', laps: 1, time: 5, frames: [
+    { t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null },
+    { t: 5, x: 1, y: 1, angle: 0, z: 0, structureRunId: null },
+  ] } }, async () => keys)
+  const parsed = await parseSharedTrackImport(content)
+  if (!parsed.ok || !parsed.signedSource) throw new Error('Expected signed challenge')
+  return { ...parsed.track, id, origin: 'imported', signedSource: parsed.signedSource,
+    inboxChallengeOrigin: { owner: 'player', id: '1796688000000:' + 'a'.repeat(64) } }
+}
+
+it('preserves an exact legacy replay before acknowledging a matching canonical row', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(canonicalChallengeTrack(legacy))
+  await f.put(JSON.stringify(legacy))
+  await f.reopen().sync(true, true)
+  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: id, messageId: legacy.inboxChallengeOrigin!.id, content: legacy.signedSource })
+  expect(f.tracks.save).not.toHaveBeenCalled()
+})
+
+it('restores the replay of a retired row without resurrecting its track', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const f = fixture(canonical)
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: await createInboxRetirement(legacy, canonical) }))
+  await f.put(JSON.stringify(legacy))
+  await f.reopen().sync(true, true)
+  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: canonical.id, messageId: legacy.inboxChallengeOrigin!.id, content: legacy.signedSource })
+  expect(f.tracks.find(id)).toBeUndefined()
+})
+
+it('does not upload another account’s legacy private challenge', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(legacy)
+  f.changeOwner('other')
+  await f.reopen().sync(true)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
 })

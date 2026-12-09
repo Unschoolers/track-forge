@@ -6,7 +6,7 @@ import { readInboxRetirements } from '@/application/library/inboxTrackRetirement
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { courseIdentity } from '@/application/race/raceRecords'
-import { findCanonicalChallengeTrack, canonicalChallengeTrack, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
+import { findCanonicalChallengeTrack, canonicalChallengeTrack, canonicalInboxTrackId, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { INBOX_CHALLENGE_MIGRATION_MARKER, migrateInboxChallengeTracksV1, planInboxChallengeTrackMigration } from '@/migrations/migration_inbox_challenge_tracks_v1'
@@ -139,4 +139,14 @@ it('selects different exact ghosts without changing the canonical track', async 
   expect(selected.signedSource).toBe(incoming.signedSource)
   expect(canonical.creatorChallenge).toBeUndefined()
   expect(canonical.inboxChallengeOrigin).toBeUndefined()
+})
+
+it('assigns the same canonical ID across devices and distinct IDs to changed layouts', async () => {
+  const { tracks } = await fixtures()
+  const ids = await Promise.all(tracks.map(canonicalInboxTrackId))
+  expect(new Set(ids).size).toBe(1)
+  expect(ids[0]).toMatch(/^inbox-course-[a-f0-9]{64}$/)
+  const keys = await createTrackSigningKey()
+  const changed = await imported(await serializeSignedTrack({ ...original, start: { ratio: 0.2, reversed: false }, creatorChallenge: ghost }, async () => keys), 'd', 40)
+  expect(await canonicalInboxTrackId(changed)).not.toBe(ids[0])
 })

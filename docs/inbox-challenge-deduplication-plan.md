@@ -40,3 +40,7 @@ Opening successive private inbox challenges creates Chapo (2), Chapo (3), and si
 - No production migration or deletion has been performed. Do not merge this draft as a completed cloud cleanup. Validate interrupted local writes, actual IndexedDB transactions, and two-device/clean-install recovery before release.
 
 This document describes the intended complete contract and the implemented subset; it is not a production cleanup report.
+
+## Release-safety follow-up
+
+Newly imported inbox courses use a deterministic ID derived from the verified signed course fingerprint and a stable initial race revision. Existing IDs are not rewritten merely because a new ID format exists. Sync preserves the exact legacy replay before acknowledging an equivalent canonical row or a verified retirement alias; a failed cache write prevents acknowledgement. Legacy private challenge rows are excluded from another account's uploads. Existing independently created canonical IDs, cloud archive retrieval/commit, historical deletion, and persistent exact-message rematches remain release gates.

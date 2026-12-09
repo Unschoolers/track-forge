@@ -146,7 +146,7 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin)) {
     await reconcileRestoredInboxTracks(inboxMigration, await localSigner())
   }
-}) : undefined
+}, receivedGhosts) : undefined
 const controller = new AppController({
   nearby,
   cupStore,

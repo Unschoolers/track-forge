@@ -6,6 +6,7 @@ import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/do
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { readInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { challengeCourseLayout, hashCourseLayout, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -51,7 +52,8 @@ export class PersonalSync {
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
-    private readonly reconcileInboxTracks?: () => Promise<unknown>) {}
+    private readonly reconcileInboxTracks?: () => Promise<unknown>,
+    private readonly receivedGhosts?: ReceivedChallengeGhostStore) {}
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
@@ -89,10 +91,10 @@ export class PersonalSync {
     return pending
   }
 
-  private localSyncEntries(kind: PersonalSyncKind): [string, unknown][] {
+  private localSyncEntries(kind: PersonalSyncKind, owner: string): [string, unknown][] {
     const allTracks = this.tracks.list()
     switch (kind) {
-      case 'track': return allTracks.filter(track => !isSeededTrack(track)).map(track => [track.id, track])
+      case 'track': return allTracks.filter(track => !isSeededTrack(track) && (!track.inboxChallengeOrigin || track.inboxChallengeOrigin.owner === owner)).map(track => [track.id, track])
       case 'score': return [...new Set([...allTracks.map(track => track.id), ...OFFICIAL_COURSES.map(({ track }) => track.id)])]
         .map(id => [id, this.scores.forTrack(id)] as [string, unknown]).filter(([, value]) => Array.isArray(value) && value.length > 0)
       case 'ghost': return Object.entries(this.ghosts.cloudRuns())
@@ -173,6 +175,9 @@ export class PersonalSync {
     const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
       const track = await decodePrivateTrack(decoded, item.key)
       check()
+      if (track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner) {
+        throw new Error('Private challenge belongs to another account.')
+      }
       const existing = this.tracks.find(track.id)
       // A completed local retirement must also survive explicit recovery.
       // The source is still downloaded and validated; unknown revisions are not discarded.
@@ -180,6 +185,8 @@ export class PersonalSync {
       if (retired && track.inboxChallengeOrigin?.owner === owner) {
         const identity = await verifiedChallengeCourse(track)
         if (identity && await signedCourseFingerprint(identity) === retired.fingerprint) {
+          check()
+          await restoreReceivedGhost(this.receivedGhosts, track, retired.canonicalId)
           check()
           baseline.set(item.key, item.hash)
           return true
@@ -192,7 +199,13 @@ export class PersonalSync {
         localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key), recoverMissing,
       })
       check()
-      if (decision === 'acknowledge') baseline.set(item.key, item.hash)
+      if (decision === 'acknowledge') {
+        if (existing?.inboxCourse && track.inboxChallengeOrigin) {
+          await restoreReceivedGhost(this.receivedGhosts, track, existing.id)
+          check()
+        }
+        baseline.set(item.key, item.hash)
+      }
       if (decision === 'conflict') {
         conflicts++
         conflicted.add(item.key)
@@ -248,7 +261,7 @@ export class PersonalSync {
       }
     }
     const uploadLocal = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
-      const entries = this.localSyncEntries(kind)
+      const entries = this.localSyncEntries(kind, owner)
       let pushed = 0
       for (const [itemKey, initialValue] of entries) {
         emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
@@ -371,9 +384,20 @@ async function trackMergeDecision(existing: Track | undefined, remote: Track, ha
   Promise<'acknowledge' | 'keep' | 'conflict' | 'deleted' | 'restore'> {
   const { localHash, remoteHash, baselineHash, recoverMissing } = hashes
   if (localHash === remoteHash) return 'acknowledge'
-  if (existing?.inboxCourse && remote.inboxChallengeOrigin && await sameImportedCourse(existing, remote)) return 'acknowledge'
+  if (existing?.inboxCourse && (remote.inboxCourse || remote.inboxChallengeOrigin) && await sameImportedCourse(existing, remote)) return 'acknowledge'
   if (existing && !recoverMissing && remoteHash === baselineHash) return 'keep'
   if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baselineHash)) return 'conflict'
   if (!existing && baselineHash !== undefined && !recoverMissing) return 'deleted'
   return 'restore'
+}
+
+/** Acknowledging a legacy source without keeping its replay loses the exact
+ * challenge on another device. Persist it before committing the sync checkpoint. */
+async function restoreReceivedGhost(store: ReceivedChallengeGhostStore | undefined, track: Track, canonicalId: Track['id']): Promise<void> {
+  const origin = track.inboxChallengeOrigin
+  const content = track.signedChallengeSource ?? track.signedSource
+  if (!store || !origin || !content || !await verifiedChallengeCourse(track)) {
+    throw new Error('Could not preserve received challenge during synchronization.')
+  }
+  await store.put({ owner: origin.owner, trackId: canonicalId, messageId: origin.id, content })
 }
