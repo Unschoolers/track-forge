@@ -172,6 +172,7 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
               [key, key === attribute ? 10 : key === donor ? 3 : 4])) }
           }),
           { name: 'weak-brakes', allocation: { speed: 5, acceleration: 5, handling: 5, braking: 1, offroad: 5 } },
+          { name: 'weak-brakes-allocated', allocation: { speed: 9, acceleration: 5, handling: 5, braking: 1, offroad: 5 } },
           { name: 'speed-loose', allocation: { speed: 10, acceleration: 3, handling: 1, braking: 1, offroad: 10 } },
         ]
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
@@ -180,6 +181,21 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
             playerTuning: { revision: 'garage-v4', allocation: build.allocation } }
           return { task: variant, result: await pool.submit(variant) }
         })))
+        const brakeBuilds = combined.filter(({ task }) =>
+          ['garage-braking', 'garage-weak-brakes', 'garage-weak-brakes-allocated'].includes(task.playerPerturbation.attribute))
+        const previousRevision = await Promise.all(brakeBuilds.map(async ({ task }) => {
+          const variant = { ...task, candidateId: task.candidateId + '-v3',
+            playerTuning: { ...task.playerTuning, revision: 'garage-v3' } }
+          return { task: variant, result: await pool.submit(variant) }
+        }))
+        summary.brakeRevisionComparison = brakeBuilds.map((record, index) => ({
+          build: record.task.playerPerturbation.attribute,
+          group: record.task.group,
+          allocation: record.task.playerTuning.allocation,
+          v3: toRun(previousRevision[index]),
+          v4: toRun(record),
+        }))
+        records.push(...previousRevision)
         const garage = await tunePlayerPilots({ pool, baselines: [...stock, ...combined], trials })
         records.push(...combined, ...garage.records)
         summary.garageBuilds = garage.builds
