@@ -439,14 +439,14 @@
 }
 .ghost-reply-results .results-finish-time strong { font-size: clamp(2.2rem, 10vw, 3.6rem); }
 .results-ghost-gap { margin: 0; color: #a6e4c7; font: 750 1rem/1.4 var(--menu-control-font); font-variant-numeric: tabular-nums; }
+.results-ghost-gap-behind { color: var(--menu-muted); }
 .ghost-reply-results .results-ghost-target,
 .ghost-reply-results .results-ghost-gap { text-align: center; }
 .ghost-reply-heading { margin: 1.4rem 0 .15rem; font: 750 1.15rem/1.3 var(--menu-control-font); }
 #app .ghost-reply-results .ghost-reaction-picker .button { font-size: 1.5rem; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
 .ghost-reply-status { margin: .2rem 0; font-size: .85rem; line-height: 1.4; }
-.ghost-reply-rules > summary, .ghost-reply-more > summary { min-height: 44px; }
+.ghost-reply-rules > summary { min-height: 44px; }
 .ghost-reply-confirmation { color: #a6e4c7; font-weight: 700; margin: 0; text-align: center; }
-.ghost-reply-more .results-secondary { margin-block: .35rem; }
 .results-modal.ghost-reply-results .results-footer { grid-template-columns: minmax(0, 1fr); }
 .ghost-reply-step .results-footer > .button { min-height: 48px; width: 100%; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
