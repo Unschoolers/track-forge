@@ -31,9 +31,18 @@ export function canEquipOutfit(car: CarId, id: unknown, owned: readonly string[]
   return !isRetiredParticipationOutfit(id) && outfitCar(id) === car && (id === defaultOutfit(car) || (typeof id === 'string' && owned.includes(id)))
 }
 
+/** The account has one avatar. Canonical order resolves legacy multi-equipped saves only. */
+export function equippedAvatar(selection: OutfitSelection | undefined, owned: readonly string[]): { car: CarId; outfitId: string } | undefined {
+  for (const car of CAR_IDS) {
+    const outfitId = selection?.[car]
+    if (outfitId !== defaultOutfit(car) && canEquipOutfit(car, outfitId, owned)) return { car, outfitId }
+  }
+  return undefined
+}
+
 export function equippedOutfit(selection: OutfitSelection | undefined, car: CarId, owned: readonly string[]): string {
-  const selected = selection?.[car]
-  return canEquipOutfit(car, selected, owned) ? selected : defaultOutfit(car)
+  const avatar = equippedAvatar(selection, owned)
+  return avatar?.car === car ? avatar.outfitId : defaultOutfit(car)
 }
 
 export function availableOutfits(car: CarId, owned: readonly string[]): string[] {
@@ -41,5 +50,6 @@ export function availableOutfits(car: CarId, owned: readonly string[]): string[]
 }
 
 export function defaultOutfitSelections(selection: OutfitSelection | undefined, owned: readonly string[]): Record<CarId, string> {
-  return Object.fromEntries(CAR_IDS.map(car => [car, equippedOutfit(selection, car, owned)])) as Record<CarId, string>
+  const avatar = equippedAvatar(selection, owned)
+  return Object.fromEntries(CAR_IDS.map(car => [car, avatar?.car === car ? avatar.outfitId : defaultOutfit(car)])) as Record<CarId, string>
 }
