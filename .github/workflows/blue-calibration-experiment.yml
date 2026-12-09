@@ -1,0 +1,65 @@
+name: Blue all-rounder calibration (experiment)
+on:
+  push:
+    branches: ['experiment/blue-all-rounder']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Physical candidate screen
+        id: screen
+        run: |
+          node qa/optimization/blueFactoryCalibration.mjs
+          node --input-type=module -e "import fs from 'node:fs'; const r = JSON.parse(fs.readFileSync('qa/results/blue-calibration/selection.json')); fs.appendFileSync(process.env.GITHUB_OUTPUT, 'selected=' + (r.selected.street || r.selected.ice) + '\\n');"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: blue-physical-screen
+          path: qa/results/blue-calibration/
+          if-no-files-found: error
+      - name: Capture matched stock AI reference
+        if: steps.screen.outputs.selected == 'true'
+        run: npm run qa:optimize -- --baseline-only --workers 2 --seeds 1,4331 --scenarios pine-hairpins,desert-reverse,figure-eight-replay,kids-room,meadow-loop --no-telemetry --out qa/results/blue-reference
+      - name: Apply selected physical candidate to ephemeral CI checkout only
+        if: steps.screen.outputs.selected == 'true'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('qa/results/blue-calibration/selection.json').read_text())
+          candidate = report['candidate']
+          path = Path('src/domain/race/vehiclePhysicsConfig.ts')
+          source = path.read_text()
+          before = '    brakingTractionScale: 1,\n    iceBrakeMultiplier: 1.7824,'
+          after = f"    brakingTractionScale: 1,\n    pavementBrakeMultiplier: {candidate['pavementBrakeMultiplier']},\n    iceBrakeMultiplier: {candidate['iceBrakeMultiplier']},"
+          terrain = '    dirt: DEFAULT_TERRAIN,\n    ice: DEFAULT_TERRAIN,\n    grass: DEFAULT_TERRAIN,'
+          replacement = f"    dirt: DEFAULT_TERRAIN,\n    ice: {{ ...DEFAULT_TERRAIN, grip: {candidate['iceGrip']} }},\n    grass: DEFAULT_TERRAIN,"
+          if source.count(before) != 1 or source.count(terrain) != 1:
+              raise ValueError('Blue stock configuration changed; refresh the experiment')
+          path.write_text(source.replace(before, after).replace(terrain, replacement))
+          PY
+          git diff -- src/domain/race/vehiclePhysicsConfig.ts
+      - name: Check existing physical contracts on candidate
+        if: steps.screen.outputs.selected == 'true'
+        run: npx --no-install vitest run tests/domain/vehicleDynamics.test.ts tests/domain/vehiclePhysics.test.ts tests/domain/vehiclePhysicsConfig.test.ts tests/domain/carHandlingIdentity.test.ts tests/domain/carSpeedIdentity.test.ts tests/domain/garagePhysicsLab.test.ts --maxWorkers=2
+      - name: Compare candidate AI pace and optimize Hard driving policy
+        if: steps.screen.outputs.selected == 'true'
+        run: npm run qa:optimize -- --workers 2 --trials 4 --seeds 1,4331 --scenarios pine-hairpins,desert-reverse,figure-eight-replay,kids-room,meadow-loop --reference qa/results/blue-reference/baseline-results.json --gameplay-improvement --no-telemetry --out qa/results/blue-candidate
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && steps.screen.outputs.selected == 'true'
+        with:
+          name: blue-ai-validation
+          path: |
+            qa/results/blue-reference/
+            qa/results/blue-candidate/
+          if-no-files-found: warn
