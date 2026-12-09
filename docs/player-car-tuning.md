@@ -118,7 +118,16 @@ Handling still owns underlying grip. Longitudinal braking and all other
 attribute mappings are unchanged in this phase. The v1–v3 snapshots retain
 their former behavior and budget; existing preferences need no migration.
 
-The increment is provisional. Compare the weak-brakes and maximum-braking
-builds using the AI & Physics Lab balance study, including holdouts and
-recoveries, and verify touch driving feel before promotion. Rollback is to
-keep issuing v3 snapshots; retain v4 decoding for any recorded races.
+The increment is provisional. Complete the fixed-point mapping in the next
+phase before final AI & Physics Lab calibration, including matched allocations,
+holdouts, recoveries and touch driving feel. This slice can integrate without
+promoting a production build. The braking display still reports longitudinal
+traction only; update comparative indices with the final mapping.
+
+New clients read v3 and v4 scores, ghosts and last-race snapshots. The active
+revision is separate from supported revisions and their physics mappings. A
+rollback must change only the emitted revision to v3, retaining v4 decoding
+and physics. Do not revert to a binary that predates the v4 decoder: older
+clients reject v4 metadata, and rewriting a record bank can discard those
+records. Before production promotion, verify mixed-version cloud sync and
+coordinate compatible client upgrades; no metadata may be relabeled as v3.
