@@ -41,7 +41,7 @@ export function createHomeScreen(
   const trackArt = element('div', 'home-artwork')
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
-  const racer = menuRacer(state.preferences.car, state.quests)
+  const racer = menuRacer(state.quests)
   if (racer) {
     const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
     media.append(image)
