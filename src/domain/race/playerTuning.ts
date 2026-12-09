@@ -4,15 +4,17 @@ import type { PlayerPhysicsOverride } from '@/domain/race/vehiclePhysics'
 import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, LEGACY_PLAYER_BUILDS, PLAYER_FACTORY_POINTS, LEGACY_PLAYER_STAT_BUDGET, PLAYER_STAT_BUDGET, PLAYER_ATTRIBUTES, PLAYER_STAT_MIN, PLAYER_STAT_MAX,
   type PlayerStatAllocation, type PlayerAttribute } from '@/domain/race/playerStatAllocation'
 
-export const PLAYER_TUNING_REVISION = 'garage-v4'
 const NEUTRAL_TUNING_REVISION = 'garage-v3'
+const BRAKE_STABILITY_TUNING_REVISION = 'garage-v4'
+// Snapshot support is independent of which revision new races issue.
+export const PLAYER_TUNING_REVISION = BRAKE_STABILITY_TUNING_REVISION
 /** Fixed brake-control increment; provisional until the player lab is reviewed. */
 export const BRAKE_STABILITY_PER_POINT = 0.12
 const PREVIOUS_TUNING_REVISION = 'garage-v2'
 const LEGACY_TUNING_REVISION = 'garage-v1'
 export const PLAYER_MAX_STAT_CHANGE = 0.15
 export interface PlayerTuning {
-  readonly revision: typeof PLAYER_TUNING_REVISION | typeof NEUTRAL_TUNING_REVISION | typeof LEGACY_TUNING_REVISION | typeof PREVIOUS_TUNING_REVISION
+  readonly revision: typeof BRAKE_STABILITY_TUNING_REVISION | typeof NEUTRAL_TUNING_REVISION | typeof LEGACY_TUNING_REVISION | typeof PREVIOUS_TUNING_REVISION
   readonly allocation: PlayerStatAllocation
 }
 
@@ -24,8 +26,8 @@ const LEGACY_POINT_SCALE: Readonly<Record<PlayerAttribute, number>> = Object.fre
 export function createPlayerTuning(value: unknown): PlayerTuning {
   if (!value || typeof value !== 'object') throw new TypeError('Invalid player tuning')
   const record = value as Record<string, unknown>
-  if (record.revision !== PLAYER_TUNING_REVISION && record.revision !== NEUTRAL_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION && record.revision !== PREVIOUS_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
-  const neutralBudget = record.revision === PLAYER_TUNING_REVISION || record.revision === NEUTRAL_TUNING_REVISION
+  if (record.revision !== BRAKE_STABILITY_TUNING_REVISION && record.revision !== NEUTRAL_TUNING_REVISION && record.revision !== LEGACY_TUNING_REVISION && record.revision !== PREVIOUS_TUNING_REVISION) throw new Error('Unknown garage tuning revision')
+  const neutralBudget = record.revision === BRAKE_STABILITY_TUNING_REVISION || record.revision === NEUTRAL_TUNING_REVISION
   const budget = neutralBudget ? PLAYER_STAT_BUDGET : LEGACY_PLAYER_STAT_BUDGET
   const allocation = createPlayerStatAllocation(record.allocation, budget)
   if (!neutralBudget &&
@@ -87,7 +89,7 @@ export function resolvePlayerTuning(carId: CarId, tuning: PlayerTuning): PlayerP
   const terrain = VEHICLE_TERRAIN_PHYSICS_SPECS[carId]
   const chassis = { ...car, max: car.max * factor('speed'), accel: car.accel * factor('acceleration'),
     grip: car.grip * factor('handling'), brakingTractionScale: car.brakingTractionScale * factor('braking'),
-    ...(revision === PLAYER_TUNING_REVISION && allocation.braking !== PLAYER_FACTORY_POINTS ? {
+    ...(revision === BRAKE_STABILITY_TUNING_REVISION && allocation.braking !== PLAYER_FACTORY_POINTS ? {
       brakeStabilityScale: 1 + (allocation.braking - PLAYER_FACTORY_POINTS) * BRAKE_STABILITY_PER_POINT,
     } : {}) }
   const loose = (surface: LooseSurface) => {
