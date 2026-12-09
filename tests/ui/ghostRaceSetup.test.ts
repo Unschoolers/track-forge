@@ -324,7 +324,8 @@ describe('Ghost Race setup', () => {
       const modal = createResultsModal(run, available)
       const buttons = modal.querySelectorAll<HTMLButtonElement>('.results-footer .button-primary')
       expect(buttons).toHaveLength(1)
-      expect(modal.querySelector('[data-action="retry-race"]')).not.toBeNull()
+      expect(modal.querySelector('[data-action="retry-race"]')).toBeNull()
+  expect(home).toHaveBeenCalledOnce()
       return buttons[0]?.dataset.action
     }
     expect(primary(result)).toBe('race-best-ghost')
@@ -393,7 +394,7 @@ describe('Ghost Race setup', () => {
 
 })
 
-it('requires a reaction on the winning direct reply before revealing next steps', async () => {
+it('requires a reaction and returns Home only after confirmed delivery', async () => {
   const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
     playerPlace: 1, playerTime: 61, newRecord: false, standings: [], highScores: [], ghostTime: 62 }
   const action: import('@/ui/components/ghostChallengeReply').GhostReplyAction = {
@@ -401,14 +402,16 @@ it('requires a reaction on the winning direct reply before revealing next steps'
     async send() { this.status = 'sent' },
   }
   const send = vi.spyOn(action, 'send')
-  const actions = { retry() {}, edit() {}, home() {}, replyChallengeResult: action }
+  const home = vi.fn()
+  const actions = { retry() {}, edit() {}, home, friendChallenge: true, replyChallengeResult: action }
   const modal = createResultsModal(result, actions)
   expect(modal.querySelectorAll('[data-reaction]')).toHaveLength(6)
-  expect(modal.querySelector('[data-action="retry-race"], [data-action="results-home"]')).toBeNull()
+  expect(modal.querySelector('.modal-footer [data-action="retry-race"], .modal-footer [data-action="results-home"]')).toBeNull()
   const reply = modal.querySelector<HTMLButtonElement>('[data-action="share-challenge-result"]')!
   expect(reply.disabled).toBe(true)
   reply.click()
   expect(send).not.toHaveBeenCalled()
+  expect(home).not.toHaveBeenCalled()
   const skull = modal.querySelector<HTMLButtonElement>('[data-reaction="skull"]')!
   skull.click()
   expect(action.reaction).toBe('skull')
@@ -446,9 +449,24 @@ it('keeps the reaction step open on delivery failure and allows retry with the s
   expect(reaction.disabled).toBe(true)
   expect(action.reaction).toBe('smile')
   expect(send.disabled).toBe(false)
-  expect(modal.querySelector('[data-action="results-home"]')).toBeNull()
+  expect(modal.querySelector('.modal-footer [data-action="results-home"]')).toBeNull()
   send.click()
   await vi.waitFor(() => expect(modal.textContent).toContain('Winning ghost sent!'))
+})
+
+it.each([62, 63])('offers only retry and Home after a tied or lost friend challenge (%s)', playerTime => {
+  const result: RaceResult = { outcome: 'finished', trackId: track.id, trackName: track.name,
+    playerPlace: 2, playerTime, newRecord: false, standings: [], highScores: [], ghostTime: 62 }
+  const retry = vi.fn(), home = vi.fn()
+  const modal = createResultsModal(result, { friendChallenge: true, retry, home, edit: vi.fn(),
+    garage: vi.fn(), raceBestGhost: vi.fn(), challengeFriend: vi.fn(), changeTrack: vi.fn() })
+  const buttons = Array.from(modal.querySelectorAll<HTMLButtonElement>('button'))
+  expect(buttons.map(button => button.dataset.action)).toEqual(['retry-race', 'results-home'])
+  expect(modal.textContent).toContain(playerTime === 62 ? 'Target time matched' : '00:01.000 behind')
+  buttons[0]?.click()
+  buttons[1]?.click()
+  expect(retry).toHaveBeenCalledOnce()
+  expect(home).toHaveBeenCalledOnce()
 })
 
 it('shows read-only friend challenge settings and keeps garage and start available', () => {
