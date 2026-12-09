@@ -105,6 +105,15 @@ def report(db):
         table(db, """SELECT attribute, surface, mean_saved, brake_point_saved,
                      fraction_of_brake_point, measured, brake_measured
                      FROM brake_overlap ORDER BY surface, attribute"""),
+        "## Largest relative point-effect disparities (review candidates)",
+        "Ranked by the spread in percentage points of the respective sweep controls, "
+        "within each metric and surface. This is not an overall car ranking.",
+        table(db, f"""SELECT attribute, surface, metric, weakest_relative_benefit,
+                     strongest_relative_benefit,
+                     strongest_relative_benefit - weakest_relative_benefit AS spread_pct_points
+                     FROM fleet_point_spread WHERE {PRIMARY} AND cars_measured = 4
+                     AND weakest_relative_benefit IS NOT NULL
+                     ORDER BY spread_pct_points DESC, attribute, surface, metric LIMIT 12"""),
         "## Review priorities",
         "Investigate surface-scope deviations first. For each metric, inspect the per-car "
         "point curves and the fleet spread to find the chassis receiving unusually weak or "
@@ -142,7 +151,8 @@ def compare_revisions(db, baseline, folder):
     """).fetchone()[0]
     if mismatch:
         raise ValueError(f"Unmatched garage allocations: {mismatch}")
-    db.read_parquet(str(baseline / "curves.parquet")).create_view("baseline_curves")
+    db.execute("CREATE TEMP TABLE baseline_curves AS SELECT * FROM read_parquet(?)",
+               [str(baseline / "curves.parquet")])
     db.execute("""
         CREATE TABLE revision_changes AS
         SELECT n.car, n.surface, n.attribute, n.points, n.metric,
