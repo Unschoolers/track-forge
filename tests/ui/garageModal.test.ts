@@ -65,6 +65,26 @@ describe('garage modal', () => {
     expect(raceAgain).toHaveBeenCalledOnce()
   })
 
+  it('saves and retries a paused race in one action, but never retries after a failed save', () => {
+    const save = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValue(true)
+    const raceAgain = vi.fn()
+    const modal = createGarageModal(undefined, 'blue', { close: vi.fn(), save, raceAgain }, null, undefined, false, undefined, 'pause')
+    const control = (action: string) => modal.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!
+    const retry = control('garage-race-again')
+    expect(retry.textContent).toBe('Retry')
+    control('garage-minus-braking').click()
+    control('garage-plus-speed').click()
+    expect(retry.textContent).toBe('Save & retry')
+    expect(retry.disabled).toBe(false)
+    retry.click()
+    expect(raceAgain).not.toHaveBeenCalled()
+    expect(retry.textContent).toBe('Save & retry')
+    retry.click()
+    expect(save).toHaveBeenLastCalledWith({ ...DEFAULT_PLAYER_BUILDS, blue: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 6, braking: 4 } }, 'blue')
+    expect(raceAgain).toHaveBeenCalledOnce()
+    expect(retry.textContent).toBe('Retry')
+  })
+
   it('saves neon immediately without a Done button', () => {
     const neon = vi.fn(() => true)
     const ledger = newQuestLedger(Date.UTC(2026, 10, 23))
