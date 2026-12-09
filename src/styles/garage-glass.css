@@ -274,3 +274,10 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   #app .garage-modal .modal-card, #app .garage-modal .garage-paint-panel { background: #101d29; }
 }
+
+/* Conversion actions use the existing shared glass button and surface material. */
+.garage-modal button.paint-collection-item { font: inherit; min-width: 0; cursor: pointer; }
+.garage-modal button.paint-collection-item[aria-pressed="true"] { outline: 2px solid var(--paint-swatch); outline-offset: -2px; }
+.garage-modal .paint-convert-panel { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .6rem; margin-top: .5rem; }
+.garage-modal .paint-convert-panel > :is(p, strong) { grid-column: 1 / -1; margin: 0; }
+.garage-modal .paint-convert-panel > button:only-of-type { grid-column: 1 / -1; }

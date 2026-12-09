@@ -12,7 +12,7 @@ import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard
 import { SessionUnavailable } from './deviceSession'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import type { PaintChoice } from '@/domain/progression/carPaint'
+import type { PaintChoice, PaintColor } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
 import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
@@ -295,6 +295,9 @@ export class CloudProgressClient implements CloudProgressPort {
   claim(claim: QuestClaim) { return this.request('claim', claim) }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
+  }
+  async convertPaint(car: CarId, color: PaintColor) {
+    return this.request('paint-convert', { car, color, expectedRevision: this.revision() })
   }
   acknowledgeRacerCard(week: number) { return this.request('card-reveal', { week }) }
   async equipOutfit(car: CarId, outfitId: string, revealWeek?: number) {

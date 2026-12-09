@@ -17,7 +17,7 @@ import type { CupBoard, CupEntryModeration, CupLeaderboard, CupRankResponse, Cup
 import type { DeviceSessionDiagnostics } from './deviceSession'
 import type { CloudHttpDiagnostics } from './cloudHttp'
 import { decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
-import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintChoice } from '@/domain/progression/carPaint'
+import { decodePaintGarage, decodePaintInventory, paintTotal, type PaintColor, type PaintChoice } from '@/domain/progression/carPaint'
 import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from '@/domain/progression/outfits'
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
@@ -231,6 +231,7 @@ export interface CloudProgressPort {
   snapshot(): CloudAccount | undefined
   claim(claim: QuestClaim): Promise<CloudAccount>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
+  convertPaint?(car: CarId, color: PaintColor): Promise<CloudAccount>
   signOut(): Promise<void>
 }
 
@@ -264,9 +265,9 @@ export async function decodeAccountResponse(response: Response, action: string, 
 }
 
 function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
-  if (raw === undefined) return undefined
+  if (raw === undefined && action !== 'paint-convert') return undefined
   const transaction = decodePaintTransaction(raw)
-  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : undefined
+  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : undefined
   if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
   return transaction
 }

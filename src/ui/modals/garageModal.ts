@@ -36,7 +36,7 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 }
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
-  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
+  actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
   notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch = false): HTMLElement {
   const frame = createModalFrame('Garage', '', requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
@@ -288,7 +288,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     if (activeTab === 'collection' && paintSnapshot) {
       collectionPanel.replaceChildren(paintSnapshot.unavailable
         ? element('p', 'modal-subtitle', paintSnapshot.error ?? 'Cloud inventory unavailable.')
-        : createPaintCollection(paintSnapshot.ledger))
+        : createPaintCollection(paintSnapshot.ledger, paintSnapshot.readOnly ? undefined : actions.convert))
       const toolbar = element('nav', 'garage-collection-toolbar')
       toolbar.setAttribute('aria-label', 'Paint collection navigation')
       toolbar.append(createMenuAction('‹ Appearance', 'garage-collection-back', () => { setTab('paint'); collectionTab.focus() }))
