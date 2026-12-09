@@ -1,3 +1,6 @@
+import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
+import { CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE } from '@/domain/progression/trackChallenge'
+import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { expect, it, vi } from 'vitest'
 import { CloudProgressClient } from '@/application/progression/cloudProgress'
 import { newQuestLedger } from '@/domain/progression/quests'
@@ -671,4 +674,13 @@ it('uses a separate claim-only route for automatic names and preserves conflict 
   await expect(client.ensurePlayerName('Taken')).rejects.toMatchObject({ status: 409 })
   transport.mockResolvedValueOnce(new Response('', { status: 409 }))
   await expect(client.reservePlayerName('Taken')).rejects.toMatchObject({ status: 409 })
+})
+
+it.each([CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE])('retains the server quota error through authenticated challenge delivery', async message => {
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ userId: 'player', progress: null, trackChallengesAllowed: true }))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  transport.mockResolvedValueOnce(Response.json({ error: message }, { status: 429 }))
+  await expect(client.sendTrackChallenge('b4311ce9-984a-4f0a-9158-1e7b91a0b307', '{}', COMMUNITY_POLICY_VERSION)
+    .catch(challengeDeliveryMessage)).resolves.toBe(message)
 })

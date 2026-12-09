@@ -10,6 +10,7 @@ import { decodeRewardIntegrity, type RewardIntegrity, type WeeklyRewardSubmissio
 import type { CarId, DifficultyId } from '@/domain/model'
 import { decodeCupLeaderboard, decodeCupRankResponse, CUP_RANKING, type CupBoard, type CupEntryModeration, type CupLeaderboard, type CupRankResponse, type CupSubmission } from '@/domain/race/cupLeaderboard'
 import { SessionUnavailable } from './deviceSession'
+import { isChallengeRoute, readChallengeRejection } from './challengeDeliveryError'
 import { CloudHttpError, CloudHttpTransport, type CloudHttpOptions } from './cloudHttp'
 import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type PaintTransaction } from '@/domain/progression/paintTransaction'
 import type { PaintChoice } from '@/domain/progression/carPaint'
@@ -804,7 +805,8 @@ export class CloudProgressClient implements CloudProgressPort {
     try {
       const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
-        decode, [signal, this.accountAbort.signal], path === 'initialize' ? async response => {
+        decode, [signal, this.accountAbort.signal], isChallengeRoute(path) ? readChallengeRejection : path === 'initialize' ? async response => {
+          if (response.status !== 403) return undefined
           // Only this documented authorization error has a specialized message.
           const failure: unknown = await response.json().catch(() => undefined)
           return object(failure) && failure.error === 'Legacy import is not authorized for this account.'
@@ -840,7 +842,7 @@ export class CloudProgressClient implements CloudProgressPort {
     // Ranked session conflicts belong to the proof protocol, not inventory.
     // Preserve typed HTTP and decoding failures so callers can distinguish
     // a retryable claim conflict from a malformed server response.
-    if (preserveProtocolError(path)) throw error
+    if (preserveProtocolError(path) || isChallengeRoute(path)) throw error
     if (error.category === 'conflict') {
       this.lastInventoryReadAt = null
       throw new Error('Cloud inventory or snapshot changed (409). Refresh before retrying.', { cause: error })
