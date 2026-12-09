@@ -24,6 +24,7 @@ interface CupResultsPorts {
   openTrackShare(track: Track, challenge: CreatorGhostChallenge): void
   downloadNearbyDiagnostics(nearby: NearbyRace, includeRacePerformance: boolean): Promise<boolean>
   exportRaceDiagnostics(): Promise<void>
+  showNotice?(message: string): void
 }
 
 function updateCupFinishButton(finish: HTMLButtonElement | null, publishing: AppSnapshot['cupPublishing'], archived: boolean, wrongAccount: boolean, expired: boolean): void {
@@ -210,7 +211,11 @@ export class CupResultsPresenter {
       this.ports.setCleanup(results.cleanup)
       return results.element
     }
+    const { track, setup } = this.runtime.raceSession.snapshot()
+    const friendChallenge = Boolean(track && setup?.mode === 'ghost' && this.inboxReply.matches(track))
     const modal = createResultsModal(result, {
+      friendChallenge,
+      onChallengeSent: () => this.completeFriendChallenge(result),
       retry: () => this.controller.dispatch({ type: 'restart-race' }),
       exportRace: this.runtime.raceSession.diagnosticsReport ? () => { void this.ports.exportRaceDiagnostics() } : undefined,
       diagnosticsOpened: () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }),
@@ -254,4 +259,13 @@ export class CupResultsPresenter {
     }
     return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
   }
+
+  private completeFriendChallenge(result: NonNullable<ReturnType<UiRuntime['raceSession']['snapshot']>['result']>): void {
+    // A late delivery must not navigate away from a new race or another destination.
+    if (!this.ports.isMounted() || this.controller.snapshot().overlay.type !== 'results' ||
+        this.runtime.raceSession.snapshot().result !== result) return
+    this.controller.dispatch({ type: 'go-home' })
+    this.ports.showNotice?.('Challenge sent successfully!')
+  }
+
 }

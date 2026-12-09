@@ -423,6 +423,32 @@
   padding: .35rem;
 }
 .ghost-reaction-picker .button { min-height: 44px; min-width: 0; padding: .25rem; font-size: 1.25rem; }
-.ghost-reaction-picker:has([aria-pressed="true"]) [aria-pressed="false"] { opacity: .65; }
-.ghost-reaction-picker [aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
+.ghost-reaction-picker:has([aria-pressed="true"]) [aria-pressed="false"] { opacity: .8; }
+.ghost-reaction-picker [aria-pressed="true"] { outline: 2px solid var(--menu-accent); outline-offset: -3px; }
 @media (min-width: 380px) { .ghost-reaction-picker { grid-template-columns: repeat(6, minmax(44px, 1fr)); } }
+
+/* Ghost reply: static artwork stays behind the readable, content-only hero. */
+.results-modal.ghost-reply-results {
+  background-image: linear-gradient(180deg, #080d16f2 0%, #080d16b8 48%, #080d16eb 100%), var(--session-artwork-image, none);
+}
+.ghost-reply-results .results-finish-time {
+  text-align: center;
+  background: transparent;
+  border: 0;
+  padding: .9rem .5rem .25rem;
+}
+.ghost-reply-results .results-finish-time strong { font-size: clamp(2.2rem, 10vw, 3.6rem); }
+.results-ghost-gap { margin: 0; color: #a6e4c7; font: 750 1rem/1.4 var(--menu-control-font); font-variant-numeric: tabular-nums; }
+.results-ghost-gap-behind { color: var(--menu-muted); }
+.ghost-reply-results .results-ghost-target,
+.ghost-reply-results .results-ghost-gap { text-align: center; }
+.ghost-reply-heading { margin: 1.4rem 0 .15rem; font: 750 1.15rem/1.3 var(--menu-control-font); }
+#app .ghost-reply-results .ghost-reaction-picker .button { font-size: 1.5rem; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.ghost-reply-status { margin: .2rem 0; font-size: .85rem; line-height: 1.4; }
+.ghost-reply-rules > summary { min-height: 44px; }
+.ghost-reply-confirmation { color: #a6e4c7; font-weight: 700; margin: 0; text-align: center; }
+.results-modal.ghost-reply-results .results-footer { grid-template-columns: minmax(0, 1fr); }
+.ghost-reply-step .results-footer > .button { min-height: 48px; width: 100%; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .results-modal.ghost-reply-results { background: #080d16; }
+}

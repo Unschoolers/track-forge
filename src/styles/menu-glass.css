@@ -128,6 +128,21 @@
 }
 #app .track-library-modal .track-library-toolbar[data-liquid-glass] .track-library-filter-button.active { text-shadow: none; }
 
+/* Disabled primary actions must remain readable on dark static artwork,
+   with or without a mounted optical lens. */
+#app [data-menu-material='static'] :is([data-menu-action-intent='primary'], .button-primary):disabled {
+  color: var(--menu-muted);
+  background: var(--menu-static-action-fill);
+  border-color: var(--menu-static-action-border);
+  box-shadow: var(--menu-static-action-rim);
+  opacity: .8;
+  filter: none;
+}
+#app [data-menu-material='static'] [data-liquid-glass][data-liquid-glass]:is([data-menu-action-intent='primary'], .button-primary):disabled {
+  --lg-tint: rgb(15 28 41 / 70%);
+  color: var(--menu-muted);
+  background: transparent;
+}
 /* Static menu typography and panel surfaces. */
 #app [data-menu-material='static'] :is(.button, .modal-close):not(:where(.track-card *, .cup-track-row *)) {
   font-family: var(--menu-control-font);
