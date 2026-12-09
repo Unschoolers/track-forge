@@ -1,7 +1,7 @@
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
-import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
+import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
 import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
@@ -41,9 +41,9 @@ export function createHomeScreen(
   const trackArt = element('div', 'home-artwork')
   trackArt.setAttribute('aria-hidden', 'true')
   media.append(trackArt)
-  const racer = equippedRacerArtwork(state.preferences.car, state.quests)
+  const racer = menuRacer(state.preferences.car, state.quests)
   if (racer) {
-    const image = createAvatarSticker(racer, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
+    const image = createAvatarSticker(racer.artwork, 'home-racer-avatar', state.preferences.avatarPlacements?.home)
     media.append(image)
     if (actions.placeRacer) {
       const place = attachAvatarPlacement(screen, media, image, state.preferences.avatarPlacements?.home,
@@ -58,7 +58,7 @@ export function createHomeScreen(
   title.append(element('span', 'home-brand-track', 'TRACK'), element('span', 'home-brand-accent', 'FORGE'))
   const brand = element('div', 'home-brand')
   brand.append(eyebrow, title)
-  const rank = equippedRacerRank(state.preferences.car, state.quests)
+  const rank = racer && equippedRacerRank(racer.car, state.quests)
   if (rank) brand.append(element('span', 'home-eyebrow', 'Racer card · World #' + rank))
   header.append(brand)
   appendHomeShortcuts(header, state, actions)
