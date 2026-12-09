@@ -63,9 +63,11 @@
   padding: .18rem .4rem;
   font: 700 .68rem/1.4 var(--menu-mono, monospace);
 }
-.racer-collection { display: grid; gap: .5rem; }
-.racer-collection details { padding-inline: .35rem; }
-.racer-collection summary { cursor: pointer; }
+.racer-collection { display: grid; gap: .65rem; }
+.racer-collection details { color: #c1cfdf; font-size: .75rem; }
+.racer-collection summary { cursor: pointer; min-height: 44px; align-content: center; }
+.racer-collection details ul { margin: 0 0 .5rem; padding-inline-start: 1.15rem; line-height: 1.5; }
+.racer-collection details li + li { margin-top: .35rem; }
 .racer-profile-icon { width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; object-position: center 12%; }
 
 .racer-reveal-card[data-rarity='Common'] { --foil-edge: #74b2eb; }
@@ -98,16 +100,26 @@
 .racer-collection-card {
   display: grid;
   align-content: start;
-  gap: .4rem;
-  padding: .55rem;
-  border-radius: .8rem;
-  border: 1px solid var(--collection-line, #74b2eb);
-  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--collection-line, #74b2eb), transparent 75%), #0b1223e8);
+  gap: .45rem;
+  padding: .7rem;
+  min-width: 0;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--collection-line, #74b2eb) 55%, #182232);
+  background: radial-gradient(ellipse at 50% 12%, color-mix(in srgb, var(--collection-line, #74b2eb) 20%, #131e2c), #101925 72%);
 }
 .racer-collection-card[data-rarity='Rare'] { --collection-line: #d4ecff; }
 .racer-collection-card[data-rarity='Super Rare'] { --collection-line: #d6a8ff; }
 .racer-collection-card[data-rarity='Legendary'] { --collection-line: #ffe096; }
-.racer-collection-art { width: 100%; height: 8.5rem; object-fit: contain; }
+.racer-collection-card[data-equipped='true'] { border-color: var(--collection-line, #74b2eb); outline: 1px solid var(--collection-line, #74b2eb); outline-offset: -3px; }
+.racer-collection-art { width: 100%; height: clamp(9rem, 31svh, 14rem); object-fit: contain; }
+.racer-collection-metadata { display: grid; gap: .15rem; text-align: center; }
+.racer-collection-rarity { color: var(--collection-line, #74b2eb); font-size: .75rem; font-weight: 750; }
+.racer-collection-rank { color: #f4f6fa; font-size: clamp(1.25rem, 4vw, 1.8rem); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.racer-collection-card:only-of-type { grid-column: 1 / -1; }
+@media (min-width: 540px) {
+  .racer-collection-card:only-of-type { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  .racer-collection-card:only-of-type .racer-collection-art { grid-row: span 3; }
+}
 .racer-reveal-stage { touch-action: pan-y; }
 @media (prefers-reduced-motion: no-preference) {
   .racer-reveal-card[data-revealed='true'][data-inspecting='true'] {
