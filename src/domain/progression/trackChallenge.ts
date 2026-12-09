@@ -1,6 +1,10 @@
 import { MAX_CREATOR_GHOST_SECONDS } from '../track/creatorGhostChallenge.js'
 import { normalizeDisplayName } from '../track/trackCreator.js'
 
+export const DAILY_TRACK_CHALLENGE_LIMIT = 20
+export const CHALLENGE_SEND_LIMIT_MESSAGE = `You've reached your daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} challenges. Try again after midnight UTC.`
+export const CHALLENGE_RECEIVE_LIMIT_MESSAGE = `This friend has reached their daily limit of ${DAILY_TRACK_CHALLENGE_LIMIT} received challenges. Try again after midnight UTC.`
+
 export const RACE_REACTIONS = { kiss: '😘', smile: '😀', cry: '😭', angry: '😡', skull: '💀', peace: '✌️' } as const
 export type RaceReaction = keyof typeof RACE_REACTIONS
 export function isRaceReaction(value: unknown): value is RaceReaction {

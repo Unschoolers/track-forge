@@ -1,3 +1,4 @@
+import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
@@ -54,7 +55,7 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
     } catch (error) {
       if (current()) {
         console.error('Track challenge delivery failed', error)
-        status.textContent = 'Could not send challenge. Refresh your friends or try again.'
+        status.textContent = challengeDeliveryMessage(error)
       }
     } finally {
       busy = false
