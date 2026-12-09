@@ -57,7 +57,7 @@ class GarageAnalysisTest(unittest.TestCase):
             db.execute('CREATE TABLE garage_raw AS SELECT item.* FROM (SELECT unnest("rows") AS item FROM garage_input)')
             db.execute("""
                 CREATE TABLE curves AS
-                SELECT 'blue' car, 'street' surface, 'factory' attribute, 5 points,
+                SELECT 'blue' AS car, 'street' AS surface, 'factory' AS attribute, 5 AS points,
                        metric, value FROM (VALUES ('max_speed', 101.0), ('time_to_150', NULL)) t(metric, value)
             """)
             db.sql("""
