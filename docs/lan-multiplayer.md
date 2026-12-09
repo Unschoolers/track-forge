@@ -90,3 +90,9 @@ boundary. Keep the one-outstanding-payload window per peer and stream, and
 native adaptive rate limits for degraded peers (15 Hz down to 1 Hz). Progress
 pacing and reliable control messages are unchanged. Compare accepted pose rate,
 sequence gaps and native congestion counters in matched host/guest captures.
+
+## Post-race reactions
+
+Nearby and LAN share the existing reliable control channel for the six preset race reactions. Any racer with a recorded terminal result can send one every two seconds until the round changes. The host verifies the sender's assigned slot, round, finished state, sequence and cooldown, then broadcasts to every connected peer; guests trust only host relays. Unknown reaction IDs, stale rounds and replayed sequences are rejected. Older wire-v6 peers ignore the additive control message; update all devices for full reaction visibility. Delivery failures are recorded but never block a rematch or alter standings.
+
+The results screen uses one shared Liquid Glass reaction dock. Host reactions appear in a bounded sequential display; guests see simultaneous, non-interactive popups with sender names in distinct positions. Effects last three seconds, respect reduced motion, and are disposed when leaving results or starting another round. No persistent data, custom messages, backend or additional renderer. Rollback is an ordinary revert of the additive control and UI changes.
