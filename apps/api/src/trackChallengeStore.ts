@@ -1,6 +1,6 @@
 import type { ItemDefinition } from '@azure/cosmos'
 import { INBOX_RETENTION_MS, inboxId } from '../../../src/domain/progression/inbox.js'
-import { decodeTrackChallengeEvent, type TrackChallengeEvent, type RaceReaction } from '../../../src/domain/progression/trackChallenge.js'
+import { DAILY_TRACK_CHALLENGE_LIMIT, CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE, decodeTrackChallengeEvent, type TrackChallengeEvent, type RaceReaction } from '../../../src/domain/progression/trackChallenge.js'
 import type { CommunityReportReason } from '../../../src/domain/community/publicContentPolicy.js'
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -15,7 +15,6 @@ import { digest, isDigest, MAX_TRACK_BYTES } from './trackBackup.js'
 import { assertWinningChallengeReply, prepareTrackChallenge } from './trackChallengeContent.js'
 
 const DAY = 86_400_000
-const DAILY_LIMIT = 5
 const QUOTA_TTL = 2 * DAY / 1000
 type Owned = { id: string; userId: string; kind: string; createdAt: number; ttl: number }
 type Quota = { id: string; userId: string; kind: 'track-challenge-quota'; day: number; count: number; ttl: number; _etag?: string }
@@ -42,7 +41,7 @@ function retryable(error: unknown): boolean {
 function validateQuota(quota: Quota, userId: string, day: number): void {
   if (quota.kind !== 'track-challenge-quota' || quota.userId !== userId ||
       !quota._etag || !Number.isSafeInteger(quota.day) || quota.day > day ||
-      !Number.isInteger(quota.count) || quota.count < 0 || quota.count > DAILY_LIMIT)
+      !Number.isInteger(quota.count) || quota.count < 0 || quota.count > DAILY_TRACK_CHALLENGE_LIMIT)
     throw new Error('Invalid challenge quota.')
 }
 
@@ -62,8 +61,8 @@ async function commitWithQuota<T extends Owned>(config: ApiConfig, document: T, 
     const quota = await read<Quota>(config, document.userId, quotaId)
     if (quota) validateQuota(quota, document.userId, day)
     const count = quota?.day === day ? quota.count : 0
-    if (count >= DAILY_LIMIT) throw new HttpError(429, direction === 'send'
-      ? 'Daily challenge limit reached. Try tomorrow.' : 'This player cannot receive more challenges today.')
+    if (count >= DAILY_TRACK_CHALLENGE_LIMIT) throw new HttpError(429, direction === 'send'
+      ? CHALLENGE_SEND_LIMIT_MESSAGE : CHALLENGE_RECEIVE_LIMIT_MESSAGE)
     const next: Quota = { id: quotaId, userId: document.userId, kind: 'track-challenge-quota', day, count: count + 1, ttl: QUOTA_TTL }
     const update = quota?._etag ? { operationType: 'Replace' as const, id: quotaId, ifMatch: quota._etag, resourceBody: next }
       : { operationType: 'Create' as const, resourceBody: next }
@@ -147,9 +146,10 @@ function validatedProjection(row: ChallengeProjection): TrackChallengeEvent {
 
 /** Never fetch compressed track bytes on inbox reads. */
 export async function listTrackChallengeEvents(config: ApiConfig, recipient: string, now: number) {
-  // Five incoming messages/day, 90 days retention => at most 455 live rows.
+  // Include both partial UTC days in the retention window.
+  const maximum = DAILY_TRACK_CHALLENGE_LIMIT * (Math.ceil(INBOX_RETENTION_MS / DAY) + 1)
   const rows = await withCosmosRetry(() => cosmosContainer(config, 'inbox').items.query<ChallengeProjection>({
-    query: 'SELECT TOP 500 c.id,c.sourceId,c.createdAt,c.expiresAt,c.event FROM c WHERE c.kind = "track-challenge" AND c.expiresAt > @now',
+    query: `SELECT TOP ${maximum} c.id,c.sourceId,c.createdAt,c.expiresAt,c.event FROM c WHERE c.kind = "track-challenge" AND c.expiresAt > @now`,
     parameters: [{ name: '@now', value: now }],
   }, { partitionKey: recipient }).fetchAll())
   if (rows.resources.length === 0) return []

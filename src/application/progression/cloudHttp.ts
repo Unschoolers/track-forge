@@ -180,7 +180,7 @@ export class CloudHttpTransport {
     const status = response.status
     if (!response.ok) {
       const retryAt = retryAfter(response.headers.get('Retry-After'), this.now())
-      const cause = readError && status === 403 ? await readError(response) : undefined
+      const cause = await readError?.(response)
       // Don't wait for an unneeded error body, but release its resources.
       if (response.body && !response.bodyUsed) void response.body.cancel().catch(() => undefined)
       throw new CloudHttpError(category(status), status, retryAt, cause ? { cause } : undefined)

@@ -1,3 +1,4 @@
+import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
 import { beatsGhost, matchesChallengeSettings } from '@/domain/track/creatorGhostChallenge'
 import type { RaceResult } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
@@ -10,6 +11,7 @@ import { button, createUiSurface, element } from '@/ui/dom'
 export interface GhostReplyAction {
   reaction: RaceReaction | undefined
   status: 'ready' | 'sending' | 'sent' | 'failed'
+  errorMessage?: string
   send(): Promise<void>
 }
 
@@ -47,6 +49,7 @@ export class InboxGhostReply {
           action.status = 'sent'
         } catch (error) {
           console.error('Challenge reply failed', error)
+          action.errorMessage = challengeDeliveryMessage(error)
           action.status = 'failed'
         }
       },
@@ -87,7 +90,7 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
     }
     send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
     label.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
-    status.textContent = action.status === 'failed' ? 'Could not send. Tap to retry.' :
+    status.textContent = action.status === 'failed' ? (action.errorMessage ?? 'Could not send. Tap to retry.') :
       action.status === 'sent' ? 'Your winning ghost was sent.' : action.status === 'sending' ? 'Sending your ghost…' :
       'Choose a reaction to send your winning ghost. Sending accepts the community rules.'
   }
