@@ -1,4 +1,4 @@
-import { REACTION_COOLDOWN_MS, REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
+import { REACTION_VISIBLE_MS, type NearbyReactions, type ReceivedReaction } from '@/application/multiplayer/nearbyReactions'
 import { RACE_REACTIONS, isRaceReaction } from '@/domain/progression/trackChallenge'
 import { button, createUiSurface, element } from '@/ui/dom'
 
@@ -22,8 +22,11 @@ export function createNearbyReactionView(
   let cooldown: ReturnType<typeof setTimeout> | undefined
 
   function refresh(): void {
+    clearTimeout(cooldown)
     const enabled = reactions.canSend()
     for (const control of controls) control.disabled = !enabled
+    const remaining = reactions.cooldownRemaining()
+    if (remaining > 0) cooldown = setTimeout(refresh, Math.ceil(remaining))
   }
 
   for (const [id, emoji] of Object.entries(RACE_REACTIONS)) {
@@ -31,8 +34,6 @@ export function createNearbyReactionView(
     const control = button(emoji, 'nearby-reaction-' + id, () => {
       if (!reactions.send(id)) return
       refresh()
-      clearTimeout(cooldown)
-      cooldown = setTimeout(refresh, REACTION_COOLDOWN_MS)
     })
     control.setAttribute('aria-label', 'Send ' + id + ' reaction')
     dock.append(control)
