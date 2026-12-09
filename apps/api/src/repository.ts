@@ -67,7 +67,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -198,7 +198,7 @@ function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, 
       .map(color => `${car}:${color}`));
     if (unlocks.length === 1 && amounts.every(amount => amount <= 0)) command = { type: 'paint-purchase', sourceId: `unlock:${unlocks[0]}` };
   }
-  if (!command || amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0))
+  if (!command || (command.type !== 'paint-conversion' && amounts.some(amount => command?.type === 'paint-purchase' ? amount > 0 : amount < 0)))
     throw new Error('Unclassified inventory change.');
   return command;
 }
@@ -234,7 +234,7 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
 
 async function commitInventoryChange(config: ApiConfig, current: StoredProgress, document: PlayerProgress, delta: PaintTransaction['delta'],
   { economy, now }: { economy: EconomyCommand | undefined; now: number }): Promise<{ progress: PlayerProgress; transaction: PaintTransaction } | undefined> {
-  // Only explicit reward receipts and permanent paint unlocks may change balances.
+  // Only explicit reward/exchange receipts and permanent paint unlocks may change balances.
   const command = classifyInventoryChange(current, document, delta, economy);
   const transaction = entry(current, document, now, command);
   document.paintSequence = transaction.sequence;

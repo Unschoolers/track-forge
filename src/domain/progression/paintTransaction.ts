@@ -1,6 +1,7 @@
-import { PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
+import { isCarId } from '../carId.js'
+import { PAINT_CONVERSION_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
 
-const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift'] as const
+const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion'] as const
 export type PaintTransactionType = typeof PAINT_TRANSACTION_TYPES[number]
 
 function isTransactionType(value: unknown): value is PaintTransactionType {
@@ -41,7 +42,7 @@ function decodePaintDelta(raw: unknown, type: PaintTransaction['type']): PaintTr
   const delta: Partial<Record<PaintColor, number>> = {}
   for (const [color, amount] of Object.entries(raw)) {
     if (!isPaintColor(color) || typeof amount !== 'number' || !Number.isSafeInteger(amount) || !amount ||
-        (type === 'paint-purchase' ? amount > 0 : amount < 0)) return null
+        (type !== 'paint-conversion' && (type === 'paint-purchase' ? amount > 0 : amount < 0))) return null
     delta[color] = amount
   }
   if (type !== 'opening-balance' && !Object.keys(delta).length) return null
@@ -59,11 +60,20 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.sourceId !== 'string' || !v.sourceId ||
       !isTransactionType(v.type)) return null
   const delta = decodePaintDelta(v.delta, v.type)
-  if (!delta) return null
+  if (!delta || (v.type === 'paint-conversion' && !validPaintConversion(v.sourceId, delta))) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
     timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
 
+
+/** A conversion receipt binds the selected color and pre-mutation revision. */
+export function validPaintConversion(sourceId: string, delta: PaintTransaction['delta']): boolean {
+  const [prefix, car, color, revision, ...extra] = sourceId.split(':')
+  if (prefix !== 'convert' || !isCarId(car) || !isPaintColor(color) || !revision ||
+      !/^[1-9][0-9]*$/.test(revision) || !Number.isSafeInteger(Number(revision)) || extra.length) return false
+  const target = nextPaintRarity(car, color)
+  return !!target && Object.keys(delta).length === 2 && delta[color] === -PAINT_CONVERSION_COST && delta[target] === 1
+}
 
 export interface PaintHistoryPage {
   readonly items: readonly PaintTransaction[]

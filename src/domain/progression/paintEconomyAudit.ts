@@ -2,9 +2,9 @@ import { CAR_IDS, isCarId } from '../carId.js'
 import { CAR_PALETTE, createPaintInventory, featuredPaintCar, isPaintColor, PAINT_IDS, paintDropRate, paintUnlockCost, type PaintInventory } from './carPaint.js'
 import { periodIds, QUEST_REWARDS, rewardCans, type QuestReward } from './quests.js'
 import { announcementId } from './inbox.js'
-import type { PaintTransaction } from './paintTransaction.js'
+import { validPaintConversion, type PaintTransaction } from './paintTransaction.js'
 
-export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount'
+export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount'
 export interface PaintEconomyTotals {
   readonly transactions: number
   readonly openings: number
@@ -61,6 +61,10 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     if (!validGiftSource(tx.sourceId)) issues.push('gift-source')
     const { total, negative } = rewardDelta(tx)
     if (total < 1 || total > 100 || negative) issues.push('gift-amount')
+    return issues
+  }
+  if (tx.type === 'paint-conversion') {
+    if (!validPaintConversion(tx.sourceId, tx.delta)) issues.push('conversion-amount')
     return issues
   }
   if (tx.type === 'quest-reward') {
@@ -122,7 +126,8 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
       accumulatePaintDelta(spent, tx, -1)
       continue
     }
-    if (tx.type === 'inbox-gift') continue // Gifts are audited in the wallet, not included in quest drop statistics.
+    // Gifts and exchanges reconcile the wallet but are not quest drops or unlock purchases.
+    if (tx.type === 'inbox-gift' || tx.type === 'paint-conversion') continue
     claims++
     accumulatePaintDelta(earned, tx, 1)
     const source = questSource(tx)

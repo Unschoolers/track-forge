@@ -68,6 +68,21 @@ export function paintDropRate(car: CarId, paint: PaintColor, featured: CarId): n
 
 export type PaintInventory = Readonly<Record<PaintColor, number>>
 
+export const PAINT_CONVERSION_COST = 100
+
+/** Only the immediately higher rarity in this car's exclusive palette. */
+export function nextPaintRarity(car: CarId, color: PaintColor): PaintColor | undefined {
+  const palette: readonly PaintColor[] = CAR_PALETTE[car]
+  const index = palette.indexOf(color)
+  return index < 0 ? undefined : palette[index + 1]
+}
+
+export function convertPaintCans(inventory: PaintInventory, car: CarId, color: PaintColor): PaintInventory | null {
+  const target = nextPaintRarity(car, color)
+  if (!target || inventory[color] < PAINT_CONVERSION_COST) return null
+  return { ...inventory, [color]: inventory[color] - PAINT_CONVERSION_COST, [target]: inventory[target] + 1 }
+}
+
 export function createPaintInventory(count = 0): PaintInventory {
   const inventory = Object.fromEntries(PAINT_IDS.map(color => [color, count])) as Record<PaintColor, number>
   return inventory
