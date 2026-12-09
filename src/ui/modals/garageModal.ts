@@ -259,6 +259,11 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       equippedAvatar(paintSnapshot.equippedOutfits, paintSnapshot.ownedOutfits ?? [])?.outfitId !== outfitId)
   }
 
+  function avatarInspectAction(reward: Extract<RewardReveal, { kind: 'avatar' }>): string {
+    return reward.artwork === 'podium' ? 'garage-reveal-avatar-' + reward.car :
+      'garage-reveal-seasonal-' + reward.outfitId
+  }
+
   function openAvatarReward(reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string): void {
     if (!paintSnapshot?.ownedOutfits?.includes(reward.outfitId) || selected !== reward.car) return
     const reveal = createRewardReveal(reward, () => {
@@ -529,8 +534,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       !paintSnapshot.ownedOutfits?.includes(id) && Boolean(snapshot?.ownedOutfits?.includes(id))
     const newAvatar = activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
       reward.outfitId.startsWith(selected + ':') && newlyOwned(reward.outfitId))
-    const revealAction = activeTab === 'outfits' && newlyOwned(podium) ? 'garage-reveal-avatar-' + selected :
-      newAvatar ? 'garage-reveal-seasonal-' + newAvatar.outfitId : undefined
+    const newPodium = activeTab === 'outfits' && newlyOwned(podium)
+    const reward = newPodium ? podiumAvatarReveal(selected, false) :
+      newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
     error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
@@ -542,11 +548,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       return
     }
     update()
-    if (revealAction) {
-      const reward = newAvatar && revealAction.startsWith('garage-reveal-seasonal-')
-        ? seasonalAvatarReveal(newAvatar, false) : podiumAvatarReveal(selected, false)
-      if (reward.kind === 'avatar') openAvatarReward(reward, revealAction)
-    }
+    if (reward?.kind === 'avatar') openAvatarReward(reward, avatarInspectAction(reward))
   })
   update()
   return frame.overlay
