@@ -77,6 +77,7 @@ import { RaceSun, raceSunConfig } from '@/phaser/rendering/raceSun'
 import { getTrackEnvironment } from '@/presentation/environments'
 import { normalizeTrackEnvironmentId } from '@/domain/track/trackEnvironment'
 import { SceneryRenderer } from '@/phaser/rendering/sceneryRenderer'
+import { createRoadsideTurnSignBatches, type TurnSignBatch } from '@/phaser/rendering/roadsideTurnSignRenderer'
 import { bindRacePointer, type RacePointerBinding } from '@/phaser/input/racePointer'
 
 const EMPTY_SCENERY = [] as const
@@ -111,6 +112,7 @@ export class RaceScene extends Phaser.Scene {
   private nativeParticles: NativeRaceParticles | undefined
   private desertParticles = false
   private lampGraphics: NightLampBatch[] = []
+  private turnSignGraphics: TurnSignBatch[] = []
   private bridgeGraphics: { graphics: Phaser.GameObjects.Graphics; bounds: WorldBounds; primitives: number }[] = []
   private staticGraphicsVisibilityBounds: WorldBounds | undefined
   private nightBeamRenderer: NightBeamRenderer | undefined
@@ -191,6 +193,7 @@ export class RaceScene extends Phaser.Scene {
     const hasRaceBitmap = this.createTerrainAndScenery(track, geometry, night, palette)
     if (!hasRaceBitmap) this.createBridgeLayers(geometry, night, track.environmentId)
     this.createLampLayers(geometry, night)
+    this.turnSignGraphics = createRoadsideTurnSignBatches(this, track, geometry, initialRace.reversed, night)
     this.createWeather(geometry, night)
     this.checkpointGraphics = this.add.graphics().setDepth(WORLD_RENDER_DEPTH.lamp)
     const checkpointRace = this.raceSession.snapshot().state
@@ -717,6 +720,10 @@ export class RaceScene extends Phaser.Scene {
     if (nextStaticWindow) {
       this.staticGraphicsVisibilityBounds = nextStaticWindow
       this.lampBatches = this.bridgeBatches = this.bridgePrimitives = 0
+      for (const { graphics, bounds } of this.turnSignGraphics) {
+        const visible = terrainChunkVisible(bounds, nextStaticWindow)
+        if (graphics.visible !== visible) graphics.setVisible(visible)
+      }
       for (const { graphics, bounds } of this.lampGraphics) {
         const visible = terrainChunkVisible(bounds, nextStaticWindow)
         if (graphics.visible !== visible) graphics.setVisible(visible)
@@ -825,6 +832,7 @@ export class RaceScene extends Phaser.Scene {
     this.roadVisibilityBounds = undefined
     this.staticGraphicsVisibilityBounds = undefined
     this.lampGraphics = []
+    this.turnSignGraphics = []
     this.bridgeGraphics = []
     this.groundRenderer = undefined
     this.environmentSceneryRenderer?.destroy()
