@@ -109,18 +109,7 @@ export function createResultsModal(
   }
   if (newTimeMedal) frame.body.append(element('p', 'race-finish-medal', `NEW ${newTimeMedal.toUpperCase()} TIME MEDAL`))
   if (result.ghostTime !== undefined) {
-    const target = element('p', 'modal-subtitle results-ghost-target', `Ghost target: ${formatRaceTime(result.ghostTime)}`)
-    frame.body.append(target)
-    if (result.playerTime !== null && result.outcome === 'finished') {
-      const delta = result.playerTime - result.ghostTime
-      if (isWinningGhostResult(result)) {
-        frame.body.append(element('p', 'results-ghost-gap', `${formatRaceTime(-delta)} faster`))
-      } else if (actions.friendChallenge || actions.replyChallengeResult) {
-        const tied = Math.abs(delta) < 0.0005
-        frame.body.append(element('p', 'results-ghost-gap results-ghost-gap-behind',
-          tied ? 'Target time matched' : `${formatRaceTime(delta)} behind`))
-      }
-    }
+    appendGhostComparison(frame, result, actions)
   } else if (!timeTrial) {
     frame.body.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
   }
@@ -228,6 +217,20 @@ export function createResultsModal(
   }
   appendRaceActions(frame, result, actions)
   return frame.overlay
+}
+
+/** Present the target and completed-run margin independently of other race details. */
+function appendGhostComparison(frame: ModalFrame, result: RaceResult, actions: ResultsActions): void {
+  if (result.ghostTime === undefined) return
+  frame.body.append(element('p', 'modal-subtitle results-ghost-target', `Ghost target: ${formatRaceTime(result.ghostTime)}`))
+  if (result.playerTime === null || result.outcome !== 'finished') return
+  const delta = result.playerTime - result.ghostTime
+  if (isWinningGhostResult(result)) {
+    frame.body.append(element('p', 'results-ghost-gap', `${formatRaceTime(-delta)} faster`))
+  } else if (actions.friendChallenge || actions.replyChallengeResult) {
+    frame.body.append(element('p', 'results-ghost-gap results-ghost-gap-behind',
+      Math.abs(delta) < 0.0005 ? 'Target time matched' : `${formatRaceTime(delta)} behind`))
+  }
 }
 
 function appendRankedStatus(frame: ModalFrame, actions: ResultsActions): void {
