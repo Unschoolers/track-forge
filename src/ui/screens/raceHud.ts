@@ -12,8 +12,6 @@ import { formatRaceTime } from '@/ui/format'
 import { bindRacePointer } from '@/phaser/input/racePointer'
 import { driftCue } from '@/ui/screens/driftCue'
 import { createRaceMinimap } from '@/ui/components/raceMinimap'
-import { upcomingRaceTurnCue } from '@/ui/components/raceTurnCue'
-import type { RoadPath } from '@/domain/track/pathBuilder'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import { RaceHudAnnouncements } from '@/ui/screens/raceHudAnnouncements'
 
@@ -61,11 +59,8 @@ export function createRaceHud(
   position.append(positionValue, positionLabel)
   if (raceSession.snapshot().setup?.previewSkin) position.append(element('span', 'label', 'ADMIN PREVIEW'))
   const minimap = createRaceMinimap()
-  const turnCue = element('div', 'race-turn-cue')
-  turnCue.setAttribute('role', 'img')
-  turnCue.hidden = true
   const leftHud = element('div', 'race-hud-left')
-  leftHud.append(position, minimap.element, turnCue)
+  leftHud.append(position, minimap.element)
 
   const lap = element('div', 'hud-card race-timing align-right')
   const lapValue = element('strong', 'hud-value', '1/3')
@@ -334,9 +329,6 @@ export function createRaceHud(
     }
     fpsAnimationFrame = window.requestAnimationFrame(sampleFps)
   }
-  let cuePath: RoadPath | undefined
-  let cueIndex = -1
-  let cueReversed = false
   const announce = (announcement: NonNullable<ReturnType<RaceHudAnnouncements['update']>>): void => {
     setAttributeIfChanged(raceBanner, 'data-kind', announcement.kind)
     // Fresh children restart the one-shot motion even for quick consecutive passes.
@@ -423,20 +415,6 @@ export function createRaceHud(
     setTextIfChanged(checkpointAnnouncement, '')
     setTextIfChanged(checkpointTimer, '')
   }
-  const updateTurnCue = (snapshot: RaceSessionSnapshot, player: RaceVehicle | undefined): void => {
-    const path = snapshot.state?.path
-    const index = player?.pathIndex ?? -1
-    const reversed = snapshot.state?.reversed ?? false
-    if (path === cuePath && index === cueIndex && reversed === cueReversed) return
-    cuePath = path
-    cueIndex = index
-    cueReversed = reversed
-    const cue = path && player ? upcomingRaceTurnCue(path, index, reversed) : null
-    setHiddenIfChanged(turnCue, !cue)
-    setTextIfChanged(turnCue, cue?.direction === 'left' ? '↰' : cue?.direction === 'right' ? '↱' : '')
-    if (cue) setAttributeIfChanged(turnCue, 'aria-label', `Turn ${cue.direction} ahead`)
-    else if (turnCue.hasAttribute('aria-label')) turnCue.removeAttribute('aria-label')
-  }
   const updateBoost = (snapshot: RaceSessionSnapshot, player: RaceVehicle | undefined): void => {
     const boostPractice = String(snapshot.setup?.mode) === 'boost-practice'
     const boostSnapshot = player?.driftBoost
@@ -505,7 +483,6 @@ export function createRaceHud(
     updateCheckpointWarning(snapshot)
     const player = snapshot.state?.vehicles.find(vehicle => vehicle.player)
     minimap.update(snapshot, snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : [])
-    updateTurnCue(snapshot, player)
     updateBoost(snapshot, player)
     updateDriftCue(snapshot, player)
     const now = performance.now()
