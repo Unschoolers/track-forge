@@ -16,6 +16,8 @@ const safeReasons = new Set([
   'Track already retired to another destination.', 'Tracks are not proven duplicates.',
   'Missing private migration ETag.', 'Private migration changed; retry synchronization.',
   'Retired track archive not found.', 'Invalid retired track archive.', 'Retirement archive verification failed.',
+  'Invalid track retirement journal.', 'Incompatible track retirement chain.', 'Track retirement cycle.',
+  'Invalid cloud scores.', 'Invalid cloud ghost.', 'Could not merge cloud scores.', 'Could not merge cloud ghost.',
   'Invalid historical duplicate.', 'Archived history changed; source retained.',
   'Historical snapshot changed; source retained.', 'Historical duplicate still exists after deletion.',
 ])

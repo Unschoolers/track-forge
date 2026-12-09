@@ -224,3 +224,24 @@ it('will not create a retirement proof for identical geometry signed by an unrel
   const other = await imported(await serializeSignedTrack({ ...original, creatorChallenge: ghost }, async () => unrelatedKeys), 'd', 40)
   await expect(createInboxRetirement(tracks[0]!, canonicalChallengeTrack(other))).rejects.toThrow('unverified course')
 })
+
+it('reuses a marketplace original for a received challenge instead of creating another copy', async () => {
+  const { tracks } = await fixtures()
+  const marketplace = { ...tracks[0]!, shortCode: 'KRV04' }
+  const { inboxChallengeOrigin: _origin, ...download } = marketplace
+  void _origin
+  const canonical = canonicalChallengeTrack(tracks[1]!)
+  expect((await findCanonicalChallengeTrack(tracks[2]!, [canonical, download]))?.id).toBe(download.id)
+  expect(await createInboxRetirement(canonical, download, 'account')).toMatchObject({ canonicalId: download.id })
+  await expect(createInboxRetirement(download, canonical, 'account')).rejects.toThrow('unverified course')
+})
+
+it('retires unmarked signed copies only in an explicitly scoped account and preserves the owned original', async () => {
+  const { tracks } = await fixtures()
+  const { inboxChallengeOrigin: _origin, ...download } = tracks[0]!
+  void _origin
+  await expect(createInboxRetirement(download, original)).rejects.toThrow('unverified course')
+  expect(await createInboxRetirement(download, original, 'account')).toMatchObject({ owner: 'account', canonicalId: original.id })
+  await expect(createInboxRetirement(tracks[1]!, original, 'other')).rejects.toThrow('unverified course')
+  await expect(createInboxRetirement(download, { ...original, id: asTrackId('fork') }, 'account')).rejects.toThrow('unverified course')
+})

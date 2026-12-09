@@ -1,13 +1,11 @@
 import type { DatabaseMigration, MigrationPlan } from './migrationContract.js'
 import { getConfig } from '../config.js'
 import { cosmosContainer } from '../cloudCosmos.js'
-import { decodeContent } from '../compressedContent.js'
-import { digest } from '../trackBackup.js'
-import { createSyncStore, metadata, newer, projection, type SyncRow } from '../personalSyncStore.js'
-import { inspectPrivateTrack, type PrivateTrackInspection } from '../publicationValidation.js'
+import { createSyncStore } from '../personalSyncStore.js'
+import { resolvePrivateRetirements, type PrivateTrackInspection } from '../publicationValidation.js'
 import { discoverNextMigrationAccount, requireActiveAccount } from './migrationAccounts.js'
 import { HttpError } from '../http.js'
-import { withCosmosRetry } from '../cosmosErrors.js'
+import { scanTrackLibrary } from './trackLibraryScan.js'
 
 function groupBy(rows: readonly PrivateTrackInspection[], key: 'signedFingerprint' | 'layoutHash') {
   const groups = new Map<string, PrivateTrackInspection[]>()
@@ -51,31 +49,11 @@ export const trackLibraryAudit: DatabaseMigration = {
       return { next: owner, operations: 0, counts: { skippedAccounts: 1 }, payload: null }
     }
     phase('scan-private-tracks')
-    const store = createSyncStore(tracks, owner, 'track')
-    const page = await withCosmosRetry(() => tracks.items.query<SyncRow>({
-      query: 'SELECT TOP 2001 ' + projection + store.filter, parameters: store.scope,
-    }, { partitionKey: store.partition, maxItemCount: 100 }).fetchAll())
-    if (page.resources.length > 2000) throw new Error('Account exceeds bounded migration scan; use a reviewed large-account migration.')
-    const latest = new Map<string, SyncRow>()
-    for (const row of page.resources) {
-      metadata(row, owner, 'track')
-      if (newer(row, latest.get(row.key))) latest.set(row.key, row)
-    }
-    phase('verify-signed-courses')
-    const active = [...latest.values()].filter(row => !row.retirement)
-    const retired = [...latest.values()].filter(row => row.retirement)
-    const inspected: PrivateTrackInspection[] = []
-    for (const row of active) {
-      const snapshot = await store.read(row.id)
-      if (!snapshot || snapshot.hash !== row.hash || snapshot.key !== row.key) throw new Error('Private migration snapshot changed.')
-      const content = decodeContent(snapshot.payload, store.maximum)
-      if (digest(content) !== row.hash) throw new Error('Corrupted private migration snapshot.')
-      const result = await inspectPrivateTrack(content, row.key, owner)
-      if (result) inspected.push(result)
-    }
+    const { latest, active, retired, inspected, physicalTrackRows } = await scanTrackLibrary(createSyncStore(tracks, owner, 'track'))
+    const aliases = await resolvePrivateRetirements(Object.fromEntries(retired.map(row => [row.key, row.retirement])))
     return { next: owner, operations: 0, payload: null, counts: {
-      accounts: 1, physicalTrackRows: page.resources.length, activeTracks: active.length, retiredTrackIds: retired.length,
-      missingRetirementTargets: retired.filter(row => !latest.has(row.retirement!.canonicalId) || latest.get(row.retirement!.canonicalId)?.retirement).length,
+      accounts: 1, physicalTrackRows, activeTracks: active.length, retiredTrackIds: retired.length,
+      missingRetirementTargets: Object.values(aliases).filter(proof => !latest.has(proof.canonicalId) || latest.get(proof.canonicalId)?.retirement).length,
       invalidTracks: active.length - inspected.length, ...summarizeTrackLibrary(inspected),
     } }
   },
