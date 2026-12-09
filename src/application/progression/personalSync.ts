@@ -284,13 +284,15 @@ export class PersonalSync {
         checkpoint()
       }
     }
+    const skipUpload = (kind: PersonalSyncKind, key: string, conflicted: ReadonlySet<string>) =>
+      conflicted.has(key) || (kind === 'track' && protectedLegacyKeys.has(key))
     const uploadLocal = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const entries = this.localSyncEntries(kind, owner)
       let pushed = 0
       for (const [itemKey, initialValue] of entries) {
         emit(.5 + .5 * pushed++ / entries.length, 'Synchronizing ' + label + ' · ' + pushed + '/' + entries.length)
         check()
-        if (conflicted.has(itemKey) || (kind === 'track' && protectedLegacyKeys.has(itemKey))) continue
+        if (skipUpload(kind, itemKey, conflicted)) continue
         // Recheck editable tracks at the write boundary. Records and ghosts
         // are immutable snapshots of the merged local bank for this pass;
         // later local records stay in that bank for the next pass.

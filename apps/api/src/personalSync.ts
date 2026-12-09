@@ -98,8 +98,15 @@ function protectLegacyChallenge(current: SyncDocument | null, maximum: number): 
   }
 }
 
+async function protectPreviousTrack(store: SyncStore, current: SyncDocument | null, previous: SyncRow | undefined, hash: string): Promise<void> {
+  if (store.kind !== 'track' || !previous || previous.hash === hash) return
+  const source = current ?? await store.read(previous.id)
+  if (!source) throw new HttpError(409, 'Previous cloud track changed; synchronize again.')
+  protectLegacyChallenge(source, store.maximum)
+}
+
 async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
-  const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container, read } = store
+  const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container } = store
   const body = await readSaveBody(request, maximum)
   const key = body.key
   const hash = digest(body.content)
@@ -109,7 +116,7 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
   const previous = current ?? await latestLegacy(key)
   validateSyncWrite(current, previous, body.baseHash, hash)
-  if (kind === 'track' && previous && previous.hash !== hash) protectLegacyChallenge(current ?? await read(previous.id), maximum)
+  await protectPreviousTrack(store, current, previous, hash)
   const etag = current?._etag
   if (current && !etag) throw new Error('Current sync document has no ETag.')
   const sequence = (current?.sequence ?? 0) + 1

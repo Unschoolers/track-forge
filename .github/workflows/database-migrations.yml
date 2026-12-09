@@ -31,6 +31,6 @@ jobs:
       - name: Run selected migration mode
         env:
           MIGRATION_FUNCTION_KEY: ${{ secrets.MIGRATION_FUNCTION_KEY }}
-          MIGRATION_API_URL: ${{ vars.MIGRATION_API_URL }}
+          MIGRATION_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
           MIGRATION_APPLY: ${{ inputs.apply }}
         run: node apps/api/scripts/migrate-inbox-challenges.mjs

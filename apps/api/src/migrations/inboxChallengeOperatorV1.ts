@@ -41,13 +41,18 @@ export interface OperatorPlan {
 
 /** Stable destination selection. Do not retire an already referenced target;
  * conflicting existing fences require a separate reviewed repair. */
-export function planCandidateGroups(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>) {
+function groupCandidates(candidates: readonly MigrationCandidate[]) {
   const groups = new Map<string, MigrationCandidate[]>()
   for (const candidate of candidates) {
     const group = groups.get(candidate.fingerprint) ?? []
     group.push(candidate)
     groups.set(candidate.fingerprint, group)
   }
+  return groups
+}
+
+export function planCandidateGroups(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>) {
+  const groups = groupCandidates(candidates)
   const requests: RetirementRequest[] = []
   let deferredGroups = 0
   for (const [fingerprint, group] of groups) {
@@ -64,12 +69,7 @@ export function planCandidateGroups(candidates: readonly MigrationCandidate[], p
 }
 
 export function planMissingDestinations(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>, occupied: ReadonlySet<string>) {
-  const groups = new Map<string, MigrationCandidate[]>()
-  for (const candidate of candidates) {
-    const group = groups.get(candidate.fingerprint) ?? []
-    group.push(candidate)
-    groups.set(candidate.fingerprint, group)
-  }
+  const groups = groupCandidates(candidates)
   const results: { source: MigrationCandidate; targetKey: string; pendingRetirements: number }[] = []
   for (const [fingerprint, group] of groups) {
     if (group.some(row => row.canonical && row.current) || group.every(row => row.canonical && group.length === 1) || group.some(row => pinned.has(row.key))) continue
