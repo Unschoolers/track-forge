@@ -1,7 +1,7 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
-import { createInboxRetirement, flattenInboxRetirements, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, flattenInboxRetirements, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 
@@ -36,7 +36,6 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
   if (!remote.length) return
   const raw = Object.fromEntries(remote.map(row => [row.key, row.retirement]))
   const flattened = flattenInboxRetirements(raw)
-  const local = readAccountInboxRetirements(deps.storage, deps.owner)
   for (const row of remote) {
     deps.check()
     const proof = flattened[row.key]!
@@ -55,6 +54,7 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
     const expected = await createInboxRetirement(source, target, deps.owner)
     if (!sameProof(expected, proof)) throw new Error('Track retirement proof does not match the signed archive.')
     deps.check()
+    releasePinnedInboxDestination(deps.storage, expected)
     const stale = deps.tracks.find(asTrackId(row.key))
     if (stale) {
       if (!deps.consolidate || !await matchesTarget(stale, target)) throw new Error('Local retired track changed; source retained.')
@@ -65,9 +65,9 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
     if (source.inboxChallengeOrigin) await deps.restoreGhost(source, target.id)
     deps.check()
     const after = readAccountInboxRetirements(deps.storage, deps.owner)
-    const previous = after[row.key] ?? local[row.key]
-    local[row.key] = { ...expected, ghostKeys: { ...(previous?.canonicalId === target.id ? previous.ghostKeys : {}), ...expected.ghostKeys } }
-    const journal = flattenInboxRetirements({ ...after, ...local })
+    const previous = after[row.key]
+    after[row.key] = { ...expected, ghostKeys: { ...(previous?.canonicalId === target.id ? previous.ghostKeys : {}), ...expected.ghostKeys } }
+    const journal = flattenInboxRetirements(after)
     if (!deps.storage.set(inboxRetirementsForOwnerKey(deps.owner), JSON.stringify(journal))) throw new Error('Could not persist cloud retirement.')
   }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
-import { readInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, readInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { restoreLastChallenge } from '@/application/race/restoreLastChallenge'
@@ -187,4 +187,19 @@ it('honors a server-pinned canonical ID even when a deterministic ID exists', as
   const other = { ...canonicalChallengeTrack(tracks[1]!), id: await canonicalInboxTrackId(tracks[1]!) }
   const merges = await planInboxChallengeTrackMigration([other, pinned, tracks[2]!], undefined, 'account', new Set([pinned.id]))
   expect(merges.map(merge => [merge.duplicate.id, merge.canonical.id])).toEqual([[other.id, pinned.id], [tracks[2]!.id, pinned.id]])
+})
+
+it('releases a provisional reverse alias before applying a server-pinned retirement', async () => {
+  const { tracks } = await fixtures()
+  const a = canonicalChallengeTrack(tracks[0]!)
+  const b = canonicalChallengeTrack(tracks[1]!)
+  const storage = memoryStorage()
+  const local = await createInboxRetirement(a, b, 'account')
+  const remote = await createInboxRetirement(b, a, 'account')
+  storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [a.id]: local }))
+  storage.set(inboxRetirementsForOwnerKey('account'), JSON.stringify({ [a.id]: local }))
+  releasePinnedInboxDestination(storage, remote)
+  expect(readAccountInboxRetirements(storage, 'account')[a.id]).toBeUndefined()
+  storage.set(inboxRetirementsForOwnerKey('account'), JSON.stringify({ [b.id]: remote }))
+  expect(readAccountInboxRetirements(storage, 'account')[b.id]?.canonicalId).toBe(a.id)
 })

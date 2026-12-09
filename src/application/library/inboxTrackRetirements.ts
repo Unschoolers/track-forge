@@ -50,17 +50,36 @@ export function inboxRetirementsForOwnerKey(owner: string): string {
   return INBOX_RETIREMENTS_KEY + ':' + owner
 }
 
-export function readAccountInboxRetirements(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
-  const legacy = Object.entries(readInboxRetirements(storage)).filter(([, row]) => row.owner === owner)
+function readAccountJournal(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
   const raw: unknown = JSON.parse(storage.get(inboxRetirementsForOwnerKey(owner)) ?? '{}')
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
       Object.values(raw).some(row => !validRetirement(row) || row.owner !== owner)) throw new Error('Invalid account retirement journal.')
-  return flattenInboxRetirements({ ...Object.fromEntries(legacy), ...raw })
+  return raw as Record<string, InboxTrackRetirement>
+}
+
+export function readAccountInboxRetirements(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
+  const legacy = Object.entries(readInboxRetirements(storage)).filter(([, row]) => row.owner === owner)
+  return flattenInboxRetirements({ ...Object.fromEntries(legacy), ...readAccountJournal(storage, owner) })
+}
+
+/** A verified cloud destination supersedes a provisional device alias for the
+ * same course. Clear the reverse edge before consolidating to avoid a cycle. */
+export function releasePinnedInboxDestination(storage: KeyValueStore, proof: InboxTrackRetirement): void {
+  const key = proof.canonicalId
+  const legacy = readInboxRetirements(storage)
+  const account = readAccountJournal(storage, proof.owner)
+  for (const [journal, storageKey] of [[legacy, INBOX_RETIREMENTS_KEY], [account, inboxRetirementsForOwnerKey(proof.owner)]] as const) {
+    const old = Object.hasOwn(journal, key) ? journal[key] : undefined
+    if (!old || old.owner !== proof.owner) continue
+    if (old.fingerprint !== proof.fingerprint || old.layoutHash !== proof.layoutHash) throw new Error('Pinned track identity differs from local retirement.')
+    delete journal[key]
+    if (!storage.set(storageKey, JSON.stringify(journal))) throw new Error('Could not release provisional track retirement.')
+  }
 }
 
 /** Resolve old aliases when a previously canonical row is itself retired. */
 export function flattenInboxRetirements(rows: Record<string, InboxTrackRetirement>): Record<string, InboxTrackRetirement> {
-  const result: Record<string, InboxTrackRetirement> = {}
+  const result: Record<string, InboxTrackRetirement> = Object.create(null) as Record<string, InboxTrackRetirement>
   for (const [id, row] of Object.entries(rows)) {
     let resolved = row
     const seen = new Set([id])

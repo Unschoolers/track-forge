@@ -255,14 +255,19 @@ export class PersonalSync {
       }
       return true
     }
+    const mustInspectRemote = async (kind: PersonalSyncKind, item: PersonalSyncItem): Promise<boolean> => {
+      if (kind === 'track') return pinned.has(item.key) || !!this.tracks.find(asTrackId(item.key))?.inboxCourse
+      const aliases = await activeRetirements()
+      if (kind === 'score') return aliases.has(item.key)
+      return [...aliases.values()].some(alias => Object.hasOwn(alias.ghostKeys, item.key))
+    }
     const mergeRemote = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const candidates = [...latest.values()]
       let checked = 0
       for (const item of candidates) {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
-        const mustInspect = kind === 'track' && (pinned.has(item.key) || this.tracks.find(asTrackId(item.key))?.inboxCourse)
-        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !mustInspect) continue
+        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !await mustInspectRemote(kind, item)) continue
         const value = await downloadPersonal(kind, item.id, signal)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')

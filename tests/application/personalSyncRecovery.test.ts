@@ -289,3 +289,13 @@ it('does not upload another account’s legacy private challenge', async () => {
   await f.reopen().sync(true)
   expect(f.uploadPersonal).not.toHaveBeenCalled()
 })
+
+it('preserves the cloud legacy snapshot during normal sync after local canonicalization', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(canonicalChallengeTrack(legacy))
+  await f.put(JSON.stringify(legacy))
+  await f.reopen().sync(true)
+  await f.reopen().sync(true)
+  expect(f.received.put).toHaveBeenCalled()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})

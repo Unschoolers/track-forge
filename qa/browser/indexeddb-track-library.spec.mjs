@@ -193,3 +193,32 @@ test('rejects stale writes and deletes across repository instances without losin
     afterBatchSecond: 'Queued first edit', afterBatchUnrelated: 'Starter Circuit',
   })
 })
+
+test('keeps the retired source when the migration destination changes in another repository', async ({ page }) => {
+  await storagePage(page)
+  const result = await page.evaluate(async () => {
+    const { IndexedDbTrackRepository } = await import('/src/infrastructure/storage/indexedDbTrackRepository.ts')
+    const { createStarterTrack } = await import('/src/domain/track/starterTrack.ts')
+    const { createTrackSigningKey, serializeSignedTrack } = await import('/src/application/library/trackSignature.ts')
+    const { parseSharedTrackImport } = await import('/src/application/library/trackImport.ts')
+    const { canonicalChallengeTrack } = await import('/src/application/library/canonicalChallengeTrack.ts')
+    const keys = await createTrackSigningKey()
+    const original = { ...createStarterTrack('qa-course', 1), origin: 'local' }
+    const frames = [{ t: 0, x: 0, y: 0, angle: 0, z: 0, structureRunId: null }, { t: 5, x: 1, y: 1, angle: 0, z: 0, structureRunId: null }]
+    const content = await serializeSignedTrack({ ...original, creatorChallenge: { car: 'blue', laps: 1, time: 5, frames } }, async () => keys)
+    const parsed = await parseSharedTrackImport(content)
+    if (!parsed.ok) throw new Error('Signed fixture rejected')
+    const legacy = { ...parsed.track, id: 'qa-legacy', origin: 'imported', signedSource: parsed.signedSource,
+      inboxChallengeOrigin: { owner: 'qa-account', id: '1796688000000:' + 'a'.repeat(64) } }
+    const target = { ...canonicalChallengeTrack(legacy), id: 'qa-target' }
+    const repo = await IndexedDbTrackRepository.open()
+    if (!await repo.saveMany([legacy, target])) throw new Error('Migration fixtures not saved')
+    const stale = await IndexedDbTrackRepository.open()
+    const current = await IndexedDbTrackRepository.open()
+    const removed = await current.remove(target.id)
+    const migrated = await stale.consolidateInboxTracks([], [legacy], [target])
+    const reopened = await IndexedDbTrackRepository.open()
+    return { removed, migrated, sourcePresent: !!reopened.find(legacy.id), targetPresent: !!reopened.find(target.id) }
+  })
+  expect(result).toEqual({ removed: true, migrated: false, sourcePresent: true, targetPresent: false })
+})
