@@ -205,7 +205,7 @@ Race Setup opened from the Creator workshop or Discover retains its typed entry 
 
 ### Post-race friend challenges
 
-Eligible completed solo races on shareable tracks expose a secondary Challenge a Friend action. It passes the actual completed-run ghost to the existing signed track sharing flow, not an unrelated best ghost. Built-in tracks, unsigned imported originals, Cup, Nearby, Feature Lab and Boost Practice do not expose this action. Creator-ghost reply races expose Send back my time only after beating the target. Inbox-origin replies use a compact optional preset reaction group and direct delivery to the original challenger; file and Nearby imports retain explicit portable sharing. Challenges are casual, not verified leaderboard entries.
+Eligible completed solo races on shareable tracks expose a secondary Challenge a Friend action. It passes the actual completed-run ghost to the existing signed track sharing flow, not an unrelated best ghost. Built-in tracks, unsigned imported originals, Cup, Nearby, Feature Lab and Boost Practice do not expose this action. Creator-ghost reply races expose Send back my time only after beating the target. Inbox-origin winning replies first present the finish time, winning margin, required preset reaction group, collapsed community rules and one Send action. Confirmed delivery restores ordinary results with a confirmation, Race again, Home and a collapsed More actions disclosure. Failed delivery keeps the selected reaction and permits retry. Dark static artwork and shared Liquid Glass controls preserve readability; file and Nearby imports retain explicit portable sharing. Challenges are casual, not verified leaderboard entries.
 
 ### Garage workbench
 
