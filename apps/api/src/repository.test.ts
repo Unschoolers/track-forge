@@ -298,3 +298,32 @@ it('converts atomically, deduplicates retries and rejects stale exchanges', asyn
   expect(stored?.revision).toBe(2)
   expect((await inspectPaintWallet(config, '111'))?.matches).toBe(true)
 })
+
+it('returns the exact conversion receipt when a competing request commits between receipt and progress reads', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  const command = decodePaintConversion({ car: 'blue', color: 'cyan', expectedRevision: 1 })
+  const economy = { type: 'paint-conversion', sourceId: 'convert:blue:cyan:1' } as const
+  const exchange = () => changeProgressWithReceipt(config, '111', current => exchangePaint(current, command), economy, now)
+  const originalItem = fake.item
+  let intercepted = false
+  let winner: Awaited<ReturnType<typeof exchange>> | undefined
+  const spy = vi.spyOn(fake, 'item').mockImplementation((id, userId) => {
+    const item = originalItem(id, userId)
+    if (id !== 'paint:' + economy.sourceId || intercepted) return item
+    intercepted = true
+    return { ...item, read: async () => {
+      try { return await item.read() }
+      catch (error) {
+        winner = await exchange()
+        throw error
+      }
+    } }
+  })
+  try {
+    const retry = await exchange()
+    expect(winner?.transaction).toBeDefined()
+    expect(retry.transaction).toEqual(winner?.transaction)
+    expect(retry.progress.revision).toBe(2)
+    expect(retry.progress.ledger.inventory).toMatchObject({ cyan: 0, turquoise: 101 })
+  } finally { spy.mockRestore() }
+})
