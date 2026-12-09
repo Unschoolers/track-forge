@@ -25,6 +25,11 @@ export async function planInboxChallengeTrackMigration(tracks: readonly Track[],
   const ordered = [...tracks].sort(oldestFirst)
   const originals = ordered.filter(track => track.origin !== 'imported')
   const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
+  for (const track of ordered) {
+    if (!track.inboxCourse) continue
+    const course = await verifiedChallengeCourse(track)
+    if (course) signed.push({ track, course })
+  }
   const merges: ChallengeTrackMerge[] = []
   for (const track of ordered) {
     if (track.origin !== 'imported' || !track.inboxChallengeOrigin || !track.creatorChallenge) continue
@@ -51,7 +56,7 @@ export async function migrateInboxChallengeTracksV1(
 ): Promise<number> {
   if (storage.get(INBOX_CHALLENGE_MIGRATION_MARKER) === '1') return 0
   const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner)
-  if (merges.length) await repository.consolidate(merges)
+  await repository.consolidate(merges)
   if (!storage.set(INBOX_CHALLENGE_MIGRATION_MARKER, '1')) throw new Error('Could not commit inbox challenge migration marker.')
   return merges.length
 }
