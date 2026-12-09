@@ -216,13 +216,13 @@ export class IndexedDbTrackRepository implements TrackStore {
   async consolidateInboxTracks(rewrites: readonly Track[], retired: readonly Track[], snapshots: readonly Track[] = []): Promise<boolean> {
     if (this.recoveryMode) return false
     const valid = rewrites.map(track => decodeTrack(track, this.decodeAt))
-    if (valid.some(track => !track?.inboxCourse) || retired.some(track => !track.inboxChallengeOrigin && !track.inboxCourse)) return false
+    if (valid.some(track => !track?.inboxCourse) || retired.some(track => track.origin !== 'imported' || !track.signedSource)) return false
     const updates = valid.filter(track => track !== undefined)
     const ids = [...updates.map(track => track.id), ...retired.map(track => track.id)]
     if (new Set(ids).size !== ids.length || ids.some(id => this.protectedKeys.has(id))) return false
     if (!ids.length) return true
     const expected = ids.map(id => ({ id, baseline: this.tracks.get(id) }))
-    if (expected.some(item => !item.baseline?.inboxChallengeOrigin && !item.baseline?.inboxCourse)) return false
+    if (expected.some(item => item.baseline?.origin !== 'imported' || !item.baseline.signedSource)) return false
     for (const snapshot of [...retired, ...snapshots]) {
       if (!sameTrack(snapshot, this.tracks.get(snapshot.id), this.decodeAt) || !this.tracks.has(snapshot.id)) return false
       if (!expected.some(item => item.id === snapshot.id)) expected.push({ id: snapshot.id, baseline: snapshot })

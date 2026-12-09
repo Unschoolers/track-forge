@@ -36,9 +36,12 @@ export function readInboxRetirements(storage: KeyValueStore): Record<string, Inb
 }
 
 export async function proveInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement | undefined> {
-  const owner = source.inboxChallengeOrigin?.owner ?? (source.inboxCourse ? canonicalOwner : undefined)
+  const owner = source.inboxChallengeOrigin?.owner ?? canonicalOwner
+  if (!owner || source.origin !== 'imported' || source.id === target.id ||
+      (canonicalOwner && owner !== canonicalOwner) ||
+      (source.shortCode && source.shortCode !== target.shortCode)) return undefined
   const identity = await matchingChallengeCourse(source, target)
-  if (!owner || !identity || source.id === target.id) return undefined
+  if (!identity) return undefined
   const keys: Record<string, string> = {}
   for (const car of CAR_IDS) for (const laps of RACE_LAP_COUNTS) {
     keys[ghostRaceKey(source, { car, laps })] = ghostRaceKey(target, { car, laps })

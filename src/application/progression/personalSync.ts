@@ -153,6 +153,7 @@ export class PersonalSync {
         if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
         if (cursor) cursors.add(cursor)
       } while (cursor)
+      if (kind === 'track') for (const row of remoteRetirements) pinned.delete(row.key)
       // Only the authoritative latest version per key participates in sync.
       const latest = new Map<string, PersonalSyncItem>()
       for (const item of remote) {
@@ -187,7 +188,7 @@ export class PersonalSync {
       const active = new Map<string, InboxTrackRetirement>()
       for (const [id, retirement] of Object.entries(readAccountInboxRetirements(this.storage, owner))) {
         if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
-        if (remoteRetirements.some(row => row.retirement.canonicalId === id || row.key === retirement.canonicalId)) continue
+        if (pinned.has(id) || remoteRetirements.some(row => row.key === retirement.canonicalId)) continue
         const target = this.tracks.find(retirement.canonicalId)
         const layout = target && challengeCourseLayout(target)
         if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
@@ -196,7 +197,7 @@ export class PersonalSync {
     }
     const restoreRetiredSource = async (track: Track, item: PersonalSyncItem): Promise<boolean> => {
       const retired = (await activeRetirements()).get(track.id)
-      if (!retired || (!track.inboxCourse && track.inboxChallengeOrigin?.owner !== owner)) return false
+      if (!retired || track.origin !== 'imported' || (track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner)) return false
       const identity = await verifiedChallengeCourse(track)
       if (!identity || await signedCourseFingerprint(identity) !== retired.fingerprint) return false
       check()
@@ -389,6 +390,7 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
     if (track.origin !== 'imported') throw new Error('Invalid signed track provenance.')
     const restored: Track = { ...validated.track, id: track.id, name: track.name, origin: 'imported',
       createdAt: track.createdAt, updatedAt: track.updatedAt,
+      ...(track.shortCode ? { shortCode: track.shortCode } : {}),
       ...(track.raceRevision !== undefined ? { raceRevision: track.raceRevision } : {}),
       ...(validated.signedSource ? { signedSource: validated.signedSource } : {}),
       ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}),

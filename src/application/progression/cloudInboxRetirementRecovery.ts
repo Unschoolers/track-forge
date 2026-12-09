@@ -2,7 +2,6 @@ import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
 import { proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { matchingChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 
 interface RecoveryDependencies {
@@ -48,7 +47,7 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
     releasePinnedInboxDestination(deps.storage, expected)
     const stale = deps.tracks.find(asTrackId(row.key))
     if (stale) {
-      if (!deps.consolidate || !await matchingChallengeCourse(stale, target)) throw new Error('Local retired track changed; source retained.')
+      if (!deps.consolidate || !await proveInboxRetirement(stale, target, deps.owner)) throw new Error('Local retired track changed; source retained.')
       deps.check()
       await deps.consolidate([{ canonical: target, duplicate: stale }], deps.owner)
       deps.check()
