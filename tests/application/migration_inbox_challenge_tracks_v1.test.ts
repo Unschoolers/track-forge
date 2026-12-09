@@ -167,3 +167,16 @@ it('reopens the exact signed challenge after restart without choosing a differen
   await expect(restoreLastChallenge(race, canonical, { ...store, list: async () => [rows[0]!] })).rejects.toThrow('evicted')
   await expect(restoreLastChallenge({ ...race, setup: { ...race.setup, car: 'blue' } }, canonical, store)).rejects.toThrow('conditions changed')
 })
+
+it('converges previously canonical IDs independently of device order during account sync', async () => {
+  const { tracks } = await fixtures()
+  const a = canonicalChallengeTrack(tracks[0]!)
+  const b = canonicalChallengeTrack(tracks[1]!)
+  const c = { ...canonicalChallengeTrack(tracks[2]!), id: await canonicalInboxTrackId(tracks[2]!) }
+  for (const rows of [[a,b,c], [c,b,a]]) {
+    const merges = await planInboxChallengeTrackMigration(rows, undefined, 'account')
+    expect(merges.map(merge => merge.canonical.id)).toEqual([c.id, c.id])
+    expect(new Set(merges.map(merge => merge.duplicate.id))).toEqual(new Set([a.id,b.id]))
+  }
+  expect(await planInboxChallengeTrackMigration([a,b,c])).toEqual([])
+})

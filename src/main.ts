@@ -142,9 +142,9 @@ const raceControls = new RaceInputController(
 )
 const cloudProgress = createNativeCloudProgress(storage)
 let canApplyPersonalSync = () => false
-const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async () => {
-  if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin)) {
-    await reconcileRestoredInboxTracks(inboxMigration, await localSigner())
+const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async owner => {
+  if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin || track.inboxCourse)) {
+    await reconcileRestoredInboxTracks(inboxMigration, await localSigner(), owner)
   }
 }, receivedGhosts) : undefined
 const controller = new AppController({

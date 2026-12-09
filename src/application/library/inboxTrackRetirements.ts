@@ -14,7 +14,7 @@ export interface InboxTrackRetirement {
   readonly ghostKeys: Readonly<Record<string, string>>
 }
 
-function validRetirement(value: unknown): value is InboxTrackRetirement {
+export function validRetirement(value: unknown): value is InboxTrackRetirement {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const row = value as Partial<InboxTrackRetirement>
   return typeof row.owner === 'string' && !!row.owner && typeof row.canonicalId === 'string' && !!row.canonicalId &&
@@ -30,8 +30,8 @@ export function readInboxRetirements(storage: KeyValueStore): Record<string, Inb
   return raw as Record<string, InboxTrackRetirement>
 }
 
-export async function createInboxRetirement(source: Track, target: Track): Promise<InboxTrackRetirement> {
-  const owner = source.inboxChallengeOrigin?.owner
+export async function createInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement> {
+  const owner = source.inboxChallengeOrigin?.owner ?? (source.inboxCourse ? canonicalOwner : undefined)
   if (!owner) throw new Error('Retirement has no challenge owner.')
   const keys: Record<string, string> = {}
   for (const car of CAR_IDS) for (const laps of RACE_LAP_COUNTS) {
@@ -43,3 +43,35 @@ export async function createInboxRetirement(source: Track, target: Track): Promi
   return { owner, canonicalId: target.id, fingerprint: await signedCourseFingerprint(identity), layoutHash: await hashCourseLayout(layout), ghostKeys: keys }
 }
 
+
+/** Canonical rows have no private owner field. Scope their aliases to the sync account. */
+export function inboxRetirementsForOwnerKey(owner: string): string {
+  return INBOX_RETIREMENTS_KEY + ':' + owner
+}
+
+export function readAccountInboxRetirements(storage: KeyValueStore, owner: string): Record<string, InboxTrackRetirement> {
+  const legacy = Object.entries(readInboxRetirements(storage)).filter(([, row]) => row.owner === owner)
+  const raw: unknown = JSON.parse(storage.get(inboxRetirementsForOwnerKey(owner)) ?? '{}')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+      Object.values(raw).some(row => !validRetirement(row) || row.owner !== owner)) throw new Error('Invalid account retirement journal.')
+  return flattenInboxRetirements({ ...Object.fromEntries(legacy), ...raw })
+}
+
+/** Resolve old aliases when a previously canonical row is itself retired. */
+export function flattenInboxRetirements(rows: Record<string, InboxTrackRetirement>): Record<string, InboxTrackRetirement> {
+  const result: Record<string, InboxTrackRetirement> = {}
+  for (const [id, row] of Object.entries(rows)) {
+    let resolved = row
+    const seen = new Set([id])
+    while (Object.hasOwn(rows, resolved.canonicalId)) {
+      if (seen.has(resolved.canonicalId)) throw new Error('Track retirement cycle.')
+      seen.add(resolved.canonicalId)
+      const next = rows[resolved.canonicalId]!
+      if (next.owner !== row.owner || next.layoutHash !== row.layoutHash || next.fingerprint !== row.fingerprint) throw new Error('Incompatible track retirement chain.')
+      const ghostKeys = Object.fromEntries(Object.entries(resolved.ghostKeys).map(([source, target]) => [source, next.ghostKeys[target] ?? target]))
+      resolved = { ...resolved, canonicalId: next.canonicalId, ghostKeys }
+    }
+    result[id] = resolved
+  }
+  return result
+}

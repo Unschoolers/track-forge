@@ -21,16 +21,21 @@ function oldestFirst(left: Track, right: Track): number {
 
 /** Only known inbox-created copies are eligible for physical retirement.
  * A separately imported marketplace/file copy or intentional fork is preserved. */
-export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string): Promise<readonly ChallengeTrackMerge[]> {
+export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string, syncOwner?: string): Promise<readonly ChallengeTrackMerge[]> {
   const ordered = [...tracks].sort(oldestFirst)
   const originals = ordered.filter(track => track.origin !== 'imported')
   const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
-  for (const track of ordered) {
-    if (!track.inboxCourse) continue
-    const course = await verifiedChallengeCourse(track)
-    if (course) signed.push({ track, course })
-  }
   const merges: ChallengeTrackMerge[] = []
+  // Prefer the deterministic ID, then lexical ID, independently of device clocks.
+  const canonicalRows = ordered.filter(track => track.inboxCourse).sort((a, b) =>
+    Number(b.id.startsWith('inbox-course-')) - Number(a.id.startsWith('inbox-course-')) || a.id.localeCompare(b.id))
+  for (const track of canonicalRows) {
+    const course = await verifiedChallengeCourse(track)
+    if (!course) continue
+    const canonical = syncOwner && signed.find(candidate => sameSignedChallengeCourse(course, candidate.course))?.track
+    if (canonical) merges.push({ canonical, duplicate: track })
+    else signed.push({ track, course })
+  }
   for (const track of ordered) {
     if (track.origin !== 'imported' || !track.inboxChallengeOrigin || !track.creatorChallenge) continue
     const course = await verifiedChallengeCourse(track)
@@ -47,7 +52,7 @@ export interface InboxChallengeMigrationPort {
   readonly list: () => readonly Track[]
   /** Durably transfer exact challenge payloads, personal records and references,
    * record retirement aliases, then delete source rows. Must be idempotent. */
-  consolidate(merges: readonly ChallengeTrackMerge[]): Promise<void>
+  consolidate(merges: readonly ChallengeTrackMerge[], syncOwner?: string): Promise<void>
 }
 
 /** Startup entry point. A failed transaction or marker write is retryable. */
@@ -61,9 +66,9 @@ export async function migrateInboxChallengeTracksV1(
 }
 
 /** Cloud restoration may introduce old-format rows after the one-time startup pass. */
-export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string): Promise<readonly ChallengeTrackMerge[]> {
-  if (!repository.list().some(track => track.inboxChallengeOrigin)) return []
-  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner)
-  await repository.consolidate(merges)
+export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string, syncOwner?: string): Promise<readonly ChallengeTrackMerge[]> {
+  if (!repository.list().some(track => track.inboxChallengeOrigin || (syncOwner && track.inboxCourse))) return []
+  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner, syncOwner)
+  if (merges.length || repository.list().some(track => track.inboxChallengeOrigin)) await repository.consolidate(merges, syncOwner)
   return merges
 }

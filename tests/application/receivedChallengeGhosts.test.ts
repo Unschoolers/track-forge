@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_RECEIVED_GHOSTS_PER_TRACK, receivedGhostEvictions, type ReceivedChallengeGhost } from '@/application/library/receivedChallengeGhosts'
+import { MAX_RECEIVED_GHOSTS_PER_TRACK, mergeReceivedGhostCollections, receivedGhostEvictions, type ReceivedChallengeGhost } from '@/application/library/receivedChallengeGhosts'
 import { asTrackId } from '@/domain/model'
 
 function ghost(index: number): ReceivedChallengeGhost {
@@ -22,4 +22,15 @@ describe('received challenge ghost retention', () => {
     expect(() => receivedGhostEvictions(full, { ...ghost(10), owner: 'other' })).toThrow('ownership')
     expect(() => receivedGhostEvictions(full, { ...ghost(2), content: 'changed' })).toThrow('payload changed')
   })
+})
+
+it('merges previously independent caches without mixing accounts and protects the rematch', () => {
+  const source = { ...ghost(0), trackId: asTrackId('old') }
+  const target = ghost(1).trackId
+  const rows = [...full, source, { ...ghost(10), trackId: source.trackId }, { ...source, owner: 'account-b' }]
+  const merged = mergeReceivedGhostCollections(rows, target, source.messageId)
+  expect(merged.filter(row => row.owner === source.owner)).toHaveLength(MAX_RECEIVED_GHOSTS_PER_TRACK)
+  expect(merged.filter(row => row.owner === 'account-b')).toEqual([{ ...source, owner: 'account-b', trackId: target }])
+  expect(merged.some(row => row.owner === source.owner && row.messageId === source.messageId)).toBe(true)
+  expect(merged.every(row => row.trackId === target)).toBe(true)
 })

@@ -4,7 +4,7 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { readInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { challengeCourseLayout, hashCourseLayout, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
@@ -52,7 +52,7 @@ export class PersonalSync {
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
-    private readonly reconcileInboxTracks?: () => Promise<unknown>,
+    private readonly reconcileInboxTracks?: (owner: string) => Promise<unknown>,
     private readonly receivedGhosts?: ReceivedChallengeGhostStore) {}
 
   enable(owner: string): void {
@@ -164,7 +164,7 @@ export class PersonalSync {
     }
     const activeRetirements = async (): Promise<Map<string, InboxTrackRetirement>> => {
       const active = new Map<string, InboxTrackRetirement>()
-      for (const [id, retirement] of Object.entries(readInboxRetirements(this.storage))) {
+      for (const [id, retirement] of Object.entries(readAccountInboxRetirements(this.storage, owner))) {
         if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
         const target = this.tracks.find(retirement.canonicalId)
         const layout = target && challengeCourseLayout(target)
@@ -182,11 +182,11 @@ export class PersonalSync {
       // A completed local retirement must also survive explicit recovery.
       // The source is still downloaded and validated; unknown revisions are not discarded.
       const retired = (await activeRetirements()).get(track.id)
-      if (retired && track.inboxChallengeOrigin?.owner === owner) {
+      if (retired && (track.inboxCourse || track.inboxChallengeOrigin?.owner === owner)) {
         const identity = await verifiedChallengeCourse(track)
         if (identity && await signedCourseFingerprint(identity) === retired.fingerprint) {
           check()
-          await restoreReceivedGhost(this.receivedGhosts, track, retired.canonicalId)
+          if (track.inboxChallengeOrigin) await restoreReceivedGhost(this.receivedGhosts, track, retired.canonicalId)
           check()
           baseline.set(item.key, item.hash)
           return true
@@ -316,7 +316,7 @@ export class PersonalSync {
       await mergeRemote(kind, latest, conflicted, emit, label)
       if (kind === 'track' && this.reconcileInboxTracks) {
         check()
-        await this.reconcileInboxTracks()
+        await this.reconcileInboxTracks(owner)
         check()
       }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
