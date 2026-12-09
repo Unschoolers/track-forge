@@ -30,6 +30,7 @@ export function selectReceivedChallenge(canonical: Track, source: Track, origin:
   if (!source.creatorChallenge || !source.signedSource) throw new Error('Challenge replay unavailable.')
   const selected = { ...canonical }
   delete selected.signedChallengeSource
-  return { ...selected, creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
+  delete selected.inboxCourse
+  return { ...selected, origin: 'imported', creatorChallenge: source.creatorChallenge, signedSource: source.signedSource,
     ...(source.signedChallengeSource ? { signedChallengeSource: source.signedChallengeSource } : {}), inboxChallengeOrigin: origin }
 }

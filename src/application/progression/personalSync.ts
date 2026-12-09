@@ -4,8 +4,8 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { readInboxRetirements } from '@/migrations/inboxChallengeLocalConsolidation'
-import { courseIdentity } from '@/application/race/raceRecords'
+import { readInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { challengeCourseLayout, hashCourseLayout, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -160,26 +160,36 @@ export class PersonalSync {
         }
       }
     }
-    const activeRetirements = () => Object.entries(readInboxRetirements(this.storage)).filter(([id, retirement]) => {
-      const target = this.tracks.find(retirement.canonicalId)
-      return retirement.owner === owner && !this.tracks.find(asTrackId(id)) && !!target && courseIdentity(target) === retirement.course
-    })
+    const activeRetirements = async (): Promise<Map<string, InboxTrackRetirement>> => {
+      const active = new Map<string, InboxTrackRetirement>()
+      for (const [id, retirement] of Object.entries(readInboxRetirements(this.storage))) {
+        if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
+        const target = this.tracks.find(retirement.canonicalId)
+        const layout = target && challengeCourseLayout(target)
+        if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
+      }
+      return active
+    }
     const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
       const track = await decodePrivateTrack(decoded, item.key)
       check()
       const existing = this.tracks.find(track.id)
       // A completed local retirement must also survive explicit recovery.
       // The source is still downloaded and validated; unknown revisions are not discarded.
-      const retired = activeRetirements().find(([id]) => id === track.id)?.[1]
-      if (retired && track.inboxChallengeOrigin?.owner === owner && courseIdentity(track) === retired.course) {
-        baseline.set(item.key, item.hash)
-        return true
+      const retired = (await activeRetirements()).get(track.id)
+      if (retired && track.inboxChallengeOrigin?.owner === owner) {
+        const identity = await verifiedChallengeCourse(track)
+        if (identity && await signedCourseFingerprint(identity) === retired.fingerprint) {
+          check()
+          baseline.set(item.key, item.hash)
+          return true
+        }
       }
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
       if (localHash === item.hash) baseline.set(item.key, item.hash)
-      else if (existing?.inboxCourse && track.inboxChallengeOrigin && courseIdentity(existing) === courseIdentity(track)) {
+      else if (existing?.inboxCourse && track.inboxChallengeOrigin && await sameImportedCourse(existing, track)) {
         // A migrated read-only row deliberately has a different private payload.
         baseline.set(item.key, item.hash)
       } else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
@@ -223,11 +233,13 @@ export class PersonalSync {
         if (kind === 'track') {
           if (!await mergeTrack(item, decoded, conflicted)) continue
         } else if (kind === 'score') {
-          const retired = activeRetirements().find(([id]) => id === item.key)?.[1]
+          const retired = (await activeRetirements()).get(item.key)
+          check()
           if (!await this.scores.mergeCloudScores(retired?.canonicalId ?? asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
           downloaded++
         } else {
-          const retiredKey = activeRetirements().map(([, retirement]) => retirement.ghostKeys[item.key]).find(key => !!key)
+          const retiredKey = [...(await activeRetirements()).values()].map(retirement => retirement.ghostKeys[item.key]).find(key => !!key)
+          check()
           if (!this.ghosts.mergeCloudRun(retiredKey ?? item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
           downloaded++
         }
@@ -339,4 +351,10 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
     return track.inboxCourse ? canonicalChallengeTrack(restored) : restored
   }
   return track
+}
+
+async function sameImportedCourse(left: Track, right: Track): Promise<boolean> {
+  const a = await verifiedChallengeCourse(left)
+  const b = await verifiedChallengeCourse(right)
+  return !!a && !!b && sameSignedChallengeCourse(a, b)
 }

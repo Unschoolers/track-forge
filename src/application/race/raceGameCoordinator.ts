@@ -21,6 +21,7 @@ import { raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
 
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
+  readonly challengeOwner?: () => string | undefined
   readonly lastRaceStore: LastRaceStore | undefined
   readonly trackStore: Pick<TrackStore, 'find'>
   readonly geometry: TrackGeometryService
@@ -269,7 +270,10 @@ export class RaceGameCoordinator {
       })
       return
     }
-    if (track.inboxChallengeOrigin && this.state.overlay.type !== 'race-setup') return
+    if (track.inboxChallengeOrigin && (this.state.overlay.type !== 'race-setup' || this.dependencies.challengeOwner?.() !== track.inboxChallengeOrigin.owner)) {
+      this.dependencies.update({ ...this.state, notice: 'Reopen the challenge from its original inbox account.' })
+      return
+    }
     const validation = validateTrack(
       track,
       this.dependencies.geometry.get(track).path.totalLength,

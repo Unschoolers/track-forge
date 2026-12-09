@@ -27,6 +27,7 @@ export async function verifiedChallengeCourse(track: Track): Promise<AuthoredCou
   if (!source) return undefined
   const parsed = await parseSharedTrackImport(track.signedChallengeSource ?? source)
   if (!parsed.ok || parsed.signedSource !== source) return undefined
+  if (track.inboxChallengeOrigin && (!track.creatorChallenge || JSON.stringify(parsed.track.creatorChallenge) !== JSON.stringify(track.creatorChallenge))) return undefined
   const layout = challengeCourseLayout(parsed.track)
   if (!layout || layout !== challengeCourseLayout(track)) return undefined
   const envelope = object(JSON.parse(source) as unknown)
@@ -46,4 +47,13 @@ export function matchesLocalChallengeCourse(course: AuthoredCourse, track: Track
   return Boolean(localSigner && localSigner === course.signer && track.origin !== 'imported' &&
     track.id === course.authoredId && course.creatorId === track.creator?.id &&
     challengeCourseLayout(track) === course.layout)
+}
+
+export async function hashCourseLayout(layout: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(layout))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function signedCourseFingerprint(course: AuthoredCourse): Promise<string> {
+  return hashCourseLayout(JSON.stringify([course.signer, course.authoredId, course.layout]))
 }

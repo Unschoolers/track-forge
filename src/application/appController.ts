@@ -180,6 +180,7 @@ export class AppController {
     })
     this.race = new RaceGameCoordinator({
       raceSession: dependencies.raceSession,
+      challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
       lastRaceStore: dependencies.lastRaceStore,
       trackStore: dependencies.trackStore,
       geometry: dependencies.geometry,
