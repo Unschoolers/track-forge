@@ -12,7 +12,7 @@ import { getVehicleBitmap, vehicleBitmapUrl, VINTAGE_BITMAP_URL } from '@/presen
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import { getCarPaint, PAINT_COLORS, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import type { QuestSnapshot } from '@/application/progression/questService'
-import { availableOutfits, defaultOutfit, equippedOutfit, podiumOutfit } from '@/domain/progression/outfits'
+import { availableOutfits, defaultOutfit, equippedAvatar, equippedOutfit, podiumOutfit } from '@/domain/progression/outfits'
 import { createPaintHistory } from '@/ui/components/paintHistory'
 import type { PaintHistoryPage } from '@/domain/progression/paintTransaction'
 import { createPaintCollection } from '@/ui/components/paintCollection'
@@ -402,6 +402,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       const podium = podiumOutfit(selected)
       const unlocked = owned.includes(podium)
       const current = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned)
+      const hasAvatar = Boolean(equippedAvatar(paintSnapshot?.equippedOutfits, owned))
       const card = createUiSurface('section', 'garage-racer-card', 'artwork')
       card.dataset.car = selected
       card.dataset.locked = String(!unlocked)
@@ -460,7 +461,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       appendCardCollection()
       function appendOtherOutfits(): void {
       for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && !groups.has(id))) {
-        const equipped = current === outfitId
+        const equipped = outfitId === defaultOutfit(selected) ? !hasAvatar : current === outfitId
         const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]
         if (label === undefined) throw new Error(`Invalid outfit ID: ${outfitId}`)
         const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
