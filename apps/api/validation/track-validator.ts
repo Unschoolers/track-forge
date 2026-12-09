@@ -1,5 +1,5 @@
 import { decodeTrack } from '@/domain/track/trackCodec'
-import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { createInboxRetirement } from '@/application/library/inboxTrackRetirements'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
@@ -45,4 +45,14 @@ export async function verifyInboxRetirement(source: string, target: string, owne
     return undefined
   }
   return createInboxRetirement(from, to, owner)
+}
+
+/** Classify only verified inbox courses, never by a player-supplied name or flag alone. */
+export async function classifyInboxMigrationTrack(content: string, key: string, owner: string) {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== key || track.origin !== 'imported') return undefined
+  if (!track.inboxCourse && track.inboxChallengeOrigin?.owner !== owner) return undefined
+  const identity = await verifiedChallengeCourse(track)
+  if (!identity) return undefined
+  return { fingerprint: await signedCourseFingerprint(identity), canonical: track.inboxCourse === true && !track.inboxChallengeOrigin }
 }
