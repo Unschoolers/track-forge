@@ -107,7 +107,12 @@ export function createResultsModal(
   }
   if (newTimeMedal) frame.body.append(element('p', 'race-finish-medal', `NEW ${newTimeMedal.toUpperCase()} TIME MEDAL`))
   if (result.ghostTime !== undefined) {
-    frame.body.append(element('p', 'modal-subtitle', `Ghost target: ${formatRaceTime(result.ghostTime)}`))
+    const target = element('p', 'modal-subtitle results-ghost-target', `Ghost target: ${formatRaceTime(result.ghostTime)}`)
+    frame.body.append(target)
+    if (result.playerTime !== null && isWinningGhostResult(result)) {
+      const gap = element('p', 'results-ghost-gap', `${formatRaceTime(result.ghostTime - result.playerTime)} faster`)
+      frame.body.append(gap)
+    }
   } else if (!timeTrial) {
     frame.body.append(element('h3', 'results-heading', 'STANDINGS'), createStandings(result.standings, result.rivalsFinishing, playerName))
   }
@@ -244,16 +249,18 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
     frame.header.prepend(back)
   }
   frame.footer.classList.add('results-footer')
+  if (isWinningGhostResult(result) && actions.replyChallengeResult) {
+    appendDirectGhostReply(frame, actions, actions.replyChallengeResult)
+    return
+  }
   const primary = element('div', 'results-primary-actions')
   const completed = isCompletedRace(result)
   const won = isWinningGhostResult(result)
-  const reply = won && actions.replyChallengeResult ? createGhostReplyControls(actions.replyChallengeResult) : undefined
   const shareChallengeResult = won ? actions.shareChallengeResult : undefined
-  if (reply) frame.body.append(reply.reactions, reply.status, reply.rules)
-  const nextAction = nextRaceAction(result, Boolean(reply || shareChallengeResult), Boolean(actions.raceBestGhost))
+  const nextAction = nextRaceAction(result, Boolean(shareChallengeResult), Boolean(actions.raceBestGhost))
   const emphasis = (action: NextRaceAction): string => action === nextAction ? 'button button-primary' : 'button'
   const retry = button('RETRY', 'retry-race', actions.retry, emphasis('retry'))
-  const share = reply?.send ?? (shareChallengeResult
+  const share = (shareChallengeResult
     ? button('SEND BACK MY TIME', 'share-challenge-result', shareChallengeResult, emphasis('share')) : undefined)
   const ghost = actions.raceBestGhost
     ? button('RACE GHOST', 'race-best-ghost', actions.raceBestGhost, emphasis('ghost')) : undefined
@@ -267,6 +274,39 @@ function appendRaceActions(frame: ModalFrame, result: RaceResult, actions: Resul
   }
   // All navigation stays fixed even when the results body needs to scroll.
   frame.footer.append(primary, secondary)
+}
+
+/** The direct reply is a focused task, not another action in the results dock. */
+function appendDirectGhostReply(frame: ModalFrame, actions: ResultsActions, action: GhostReplyAction): void {
+  const original = Array.from(frame.body.childNodes)
+  const next = (): void => {
+    frame.overlay.classList.remove('ghost-reply-step')
+    frame.body.replaceChildren(...original)
+    const confirmation = element('p', 'ghost-reply-confirmation', 'Winning ghost sent!')
+    confirmation.setAttribute('role', 'status')
+    frame.body.prepend(confirmation)
+    const primary = element('div', 'results-primary-actions')
+    const retry = button('Race again', 'retry-race', actions.retry, 'button button-primary')
+    primary.append(retry, button('Home', 'results-home', actions.home))
+    const more = element('details', 'results-history ghost-reply-more')
+    const secondary = element('div', 'results-secondary')
+    if (actions.raceBestGhost) secondary.append(button('Race ghost', 'race-best-ghost', actions.raceBestGhost))
+    if (actions.garage) secondary.append(button('Garage', 'results-garage', actions.garage))
+    secondary.append(button('Edit track', 'edit-race-track', actions.edit))
+    more.append(element('summary', 'results-history-toggle', 'More actions'), secondary)
+    frame.body.append(more)
+    frame.footer.replaceChildren(primary)
+    if (frame.overlay.isConnected) retry.focus()
+  }
+  frame.overlay.classList.add('ghost-reply-results')
+  if (action.status === 'sent') { next(); return }
+  frame.overlay.classList.add('ghost-reply-step')
+  const controls = createGhostReplyControls(action, next)
+  const hero = original.filter(node => node instanceof HTMLElement &&
+    node.matches('.results-finish-time, .results-ghost-target, .results-ghost-gap'))
+  frame.body.replaceChildren(...hero, element('h3', 'ghost-reply-heading', 'Choose your reaction'),
+    controls.reactions, controls.status, controls.rules)
+  frame.footer.replaceChildren(controls.send)
 }
 
 function arrangeRaceActions(
