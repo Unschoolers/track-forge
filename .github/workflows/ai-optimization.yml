@@ -6,6 +6,9 @@ on:
       - 'qa/lanes/garagePhysics*.ts'
       - 'qa/lanes/balancePlayerProbes.ts'
       - 'qa/optimization/garagePhysics.mjs'
+      - 'qa/optimization/analyze_garage.py'
+      - 'qa/optimization/garage-analysis.sql'
+      - 'qa/optimization/test_garage_analysis.py'
       - 'tests/domain/garagePhysicsLab.test.ts'
       - '.github/workflows/ai-optimization.yml'
   workflow_dispatch:
@@ -178,6 +181,15 @@ jobs:
         run: npx --no-install vitest run tests/domain/garagePhysicsLab.test.ts --maxWorkers=2
       - name: Run deterministic garage physics matrix
         run: npm run qa:garage
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Analyze physical measurements with DuckDB
+        run: |
+          python3 -m pip install --quiet 'duckdb>=1.4,<2'
+          python3 -m unittest discover -s qa/optimization -p test_garage_analysis.py
+          python3 qa/optimization/analyze_garage.py qa/results/garage-physics
+          cat qa/results/garage-physics/analysis.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
