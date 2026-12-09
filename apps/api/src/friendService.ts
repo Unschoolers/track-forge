@@ -1,6 +1,3 @@
-import { CAR_IDS } from '../../../src/domain/carId.js'
-import { RACER_CARD_RARITIES, awardOutfit, racerCardOutfit } from '../../../src/domain/progression/racerCards.js'
-import { equippedOutfit, podiumOutfit } from '../../../src/domain/progression/outfits.js'
 import type { Friend, FriendAction, FriendAvatar, FriendRequestEvent } from '../../../src/domain/progression/friends.js'
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { cosmosContainer } from './cloudCosmos.js'
@@ -11,6 +8,7 @@ import { HttpError } from './http.js'
 import { registeredPlayerName, resolveChallengeRecipient } from './playerNames.js'
 import { cosmosPublicContentSafety, creatorSafetyKey } from './publicContentSafety.js'
 import { readProgress } from './repository.js'
+import { selectCupAvatar } from './cupLeaderboardAvatars.js'
 import { cosmosTrackMarketplace, TrackMarketplace } from './trackMarketplace.js'
 
 const DAY = 86_400_000
@@ -99,13 +97,7 @@ async function activeDay(config: ApiConfig, peer: string): Promise<number | unde
 async function earnedAvatar(config: ApiConfig, peer: string): Promise<FriendAvatar | undefined> {
   const progress = await readProgress(config, peer)
   if (!progress) return undefined
-  for (const car of CAR_IDS) {
-    const outfit = equippedOutfit(progress.equippedOutfits, car, progress.ownedOutfits)
-    if (outfit === podiumOutfit(car)) return { car, rarity: 'Common' }
-    const rarity = RACER_CARD_RARITIES.find(tier => racerCardOutfit(car, tier) === outfit)
-    if (rarity && progress.racerCards?.some(card => card.revealed && awardOutfit(card) === outfit)) return { car, rarity }
-  }
-  return undefined
+  return selectCupAvatar(progress)
 }
 async function visibleName(config: ApiConfig, owner: string, edge: Edge): Promise<string | null> {
   return await available(config, owner, edge.peer) ? registeredPlayerName(config, edge.peer) : null

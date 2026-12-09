@@ -1,4 +1,4 @@
-import { equippedRacerArtwork } from '@/presentation/racerArtwork'
+import { menuRacer } from '@/presentation/racerArtwork'
 import { createNativeCloudProgress } from '@/infrastructure/auth/nativeCloudProgress'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider } from '@/application/updates/updateProvider'
@@ -306,8 +306,7 @@ export function syncStartupCloud(signal: AbortSignal, report: (fraction: number,
   return controller.syncStartupCloud(signal, report)
 }
 export function startupRacerArtwork(): string | undefined {
-  const state = controller.snapshot()
-  return equippedRacerArtwork(state.preferences.car, cloudProgress?.snapshot()?.progress)
+  return menuRacer(cloudProgress?.snapshot()?.progress)?.artwork
 }
 export function startupAvatarPlacement() {
   return controller.snapshot().preferences.avatarPlacements?.home

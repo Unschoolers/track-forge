@@ -11,7 +11,7 @@ import { RACER_CARD_RARITIES, racerCardRarity, racerCardOutfit } from '@/domain/
 import { VEHICLE_SKINS } from '@/domain/progression/vehicleSkins'
 import { WEEKLY_EVENTS, compileWeeklyEvents, weeklyCalendar } from '@/domain/race/weeklyEvents'
 import { createFeatureLabPanel } from '@/ui/admin/featureLabPanel'
-import { racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
+import { menuRacer, racerArtwork, racerPortrait } from '@/presentation/racerArtwork'
 
 it('covers every seasonal skin and racer rarity in the actual lab UI', () => {
   const catalog = featureLabCatalog()
@@ -222,4 +222,23 @@ it('previews non-podium Cup finishers without granting podium rewards', () => {
       control('racer-reveal-flip').click()
     }
   }
+})
+
+it('matches every seasonal card preview to the account-wide equipped avatar without changing ownership', () => {
+  const panel = createFeatureLabPanel([])
+  const cards = featureLabCatalog().cards
+  const ownedOutfits = Object.freeze(cards.map(card => card.id))
+  for (const card of cards) {
+    const trigger = [...panel.querySelectorAll<HTMLButtonElement>('[data-action^="lab-reveal-"]')]
+      .find(button => button.dataset.action === 'lab-reveal-' + card.id)
+    const image = trigger?.closest('.racer-collection-card')?.querySelector('.racer-collection-art')
+    if (!image) throw new Error('Missing card artwork preview: ' + card.id)
+    const equippedOutfits = Object.freeze({ [card.car]: card.id })
+    const progress = Object.freeze({ ownedOutfits, equippedOutfits })
+    expect(menuRacer(progress)).toEqual({ car: card.car, artwork: image.getAttribute('src') })
+    expect(menuRacer({ ...progress, ownedOutfits: [] })).toBeUndefined()
+    expect(menuRacer({ ...progress, equippedOutfits: {} })).toBeUndefined()
+    expect(progress.equippedOutfits).toEqual({ [card.car]: card.id })
+  }
+  expect(ownedOutfits).toEqual(cards.map(card => card.id))
 })
