@@ -147,12 +147,27 @@
 [data-graphics-quality='low'] .garage-modal :is(.garage-car-tabs, .garage-mode-tabs, .garage-stat-panel, .garage-paint-panel) { background: #162332; }
 
 .garage-layout--racers { grid-template-columns: minmax(0, 1fr); }
-.garage-racer-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .85fr); gap: .5rem; align-items: center; border-radius: 1rem; background: radial-gradient(ellipse at 30% 55%, color-mix(in srgb, var(--garage-accent) 24%, transparent), transparent 72%); }
-.garage-racer-art { max-height: clamp(13rem, 43vh, 24rem); }
-.garage-racer-details { display: grid; gap: .55rem; align-content: center; }
-.garage-racer-details h3, .garage-racer-details p { margin: 0; }
-.garage-racer-details p { font-size: .82rem; }
-.garage-racer-rarity { color: var(--garage-accent); font-size: .68rem; font-weight: 800; letter-spacing: .08em; }
+.modal-overlay.garage-modal[data-garage-view='outfits'] { background: #0a1018; }
+#app .garage-modal[data-garage-view='outfits'] .modal-card { background: #0d151f; }
+.garage-racer-collection { display: grid; gap: .85rem; width: min(100%, 56rem); min-width: 0; justify-self: center; }
+.garage-racer-heading { display: grid; gap: .2rem; padding-block: .25rem; }
+.garage-racer-heading h3 { font: italic 800 clamp(1.35rem, 4vw, 2rem)/1.1 'Track Forge Title', system-ui, sans-serif; }
+.garage-racer-heading :is(h3, p), .garage-racer-section-title { margin: 0; }
+.garage-racer-section-title { color: #e6ebf3; font-size: .9rem; font-weight: 700; }
+.garage-racer-status { color: #c1cfdf; font-size: .75rem; line-height: 1.4; }
+.garage-racer-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; align-items: center; padding: .75rem; border-radius: 1rem; background: radial-gradient(ellipse at 25% 45%, color-mix(in srgb, var(--garage-accent) 24%, #121b29), #121b29 75%); }
+.garage-racer-card[data-compact='true'] { grid-template-columns: minmax(0, .45fr) minmax(0, 1fr); }
+.garage-racer-art { max-height: clamp(10rem, 33svh, 18rem); object-position: center; }
+.garage-racer-card[data-compact='true'] .garage-racer-art { max-height: 9rem; }
+.garage-racer-details { display: grid; gap: .45rem; align-content: center; min-width: 0; }
+.garage-racer-details :is(h3, p) { margin: 0; }
+.garage-racer-details h3 { font-size: clamp(1rem, 3.6vw, 1.3rem); }
+.garage-racer-rarity { color: #e8cd94; font-size: .7rem; font-weight: 750; }
+.garage-racer-card[data-equipped='true'] .garage-racer-status,
+.racer-collection-card[data-equipped='true'] .garage-racer-status { color: #b8e9d7; font-weight: 700; }
+#app .garage-modal .garage-racer-collection .tf-menu-action { min-height: 44px; min-width: 0; white-space: normal; font-size: .85rem; padding-inline: .65rem; }
+#app .garage-modal .garage-racer-collection .racer-reveal-actions .tf-menu-action--primary,
+#app .garage-modal .garage-racer-collection > .tf-menu-action--primary { min-height: 48px; }
 /* Use the width of a short landscape display for work, not oversized artwork.
  * The header keeps navigation and the close action visible; the body alone scrolls. */
 @media (min-width: 520px) and (orientation: landscape) {

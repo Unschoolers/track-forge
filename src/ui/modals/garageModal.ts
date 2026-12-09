@@ -122,7 +122,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   paintPanel.setAttribute('aria-label', 'Car paint')
   const paintContent = element('div')
   paintPanel.append(paintContent)
-  const outfitPanel = createUiSurface('section', 'garage-paint-panel')
+  const outfitPanel = createUiSurface('section', 'garage-racer-collection', 'artwork')
   outfitPanel.setAttribute('aria-label', 'Racer outfits')
   outfitPanel.hidden = true
   const layout = element('div', 'garage-layout')
@@ -255,7 +255,13 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   }
   function canEquipAvatar(outfitId: string): boolean {
     return Boolean(actions.outfit && paintSnapshot?.ownedOutfits?.includes(outfitId) &&
-      !paintSnapshot.readOnly && !paintSnapshot.unavailable && paintSnapshot.equippedOutfits?.[selected] !== outfitId)
+      !paintSnapshot.readOnly && !paintSnapshot.unavailable &&
+      equippedAvatar(paintSnapshot.equippedOutfits, paintSnapshot.ownedOutfits ?? [])?.outfitId !== outfitId)
+  }
+
+  function avatarInspectAction(reward: Extract<RewardReveal, { kind: 'avatar' }>): string {
+    return reward.artwork === 'podium' ? 'garage-reveal-avatar-' + reward.car :
+      'garage-reveal-seasonal-' + reward.outfitId
   }
 
   function openAvatarReward(reward: Extract<RewardReveal, { kind: 'avatar' }>, triggerAction: string): void {
@@ -388,10 +394,10 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
           outfitPanel.querySelector<HTMLButtonElement>('[data-action="' + trigger.dataset.action + '"]')?.focus()
           if (!award.revealed) actions.revealCard?.(award.week)
         }
-        const canEquip = actions.outfit && !paintSnapshot?.readOnly &&
-          paintSnapshot?.equippedOutfits?.[award.car] !== id
+        const canEquip = actions.outfit && !paintSnapshot?.readOnly && !paintSnapshot?.unavailable &&
+          equippedOutfit(paintSnapshot?.equippedOutfits, award.car, paintSnapshot?.ownedOutfits ?? []) !== id
         const reveal = createRacerReveal(award.car, finish, award, canEquip ? () => {
-          actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
+          if (!paintSnapshot?.readOnly && !paintSnapshot?.unavailable) actions.outfit?.(award.car, id, award.revealed ? undefined : award.week)
           update()
         } : undefined)
         outfitPanel.replaceChildren(reveal)
@@ -400,53 +406,74 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
 
       const owned = paintSnapshot?.ownedOutfits ?? []
       const podium = podiumOutfit(selected)
-      const unlocked = owned.includes(podium)
       const current = equippedOutfit(paintSnapshot?.equippedOutfits, selected, owned)
-      const hasAvatar = Boolean(equippedAvatar(paintSnapshot?.equippedOutfits, owned))
-      const card = createUiSurface('section', 'garage-racer-card', 'artwork')
-      card.dataset.car = selected
-      card.dataset.locked = String(!unlocked)
-      const portrait = element('img', 'garage-racer-art racer-preview')
-      portrait.src = racerArtwork(selected)
-      portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
-      portrait.draggable = false
-      const details = element('div', 'garage-racer-details')
-      details.append(element('span', 'garage-racer-rarity', 'PODIUM EXCLUSIVE'),
-        element('h3', '', spec.name + ' World Cup racer'),
-        element('p', '', unlocked ? 'Unlocked · Cosmetic only' : 'Finish in the worldwide top 3 of the Weekly World Cup.'))
-      const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : '🔒 Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
-      equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly)
-      equip.setAttribute('aria-pressed', String(current === podium))
-      details.append(equip)
-      const inspectAvatar = createMenuAction('Reveal avatar', 'garage-reveal-avatar-' + selected, () => {
-        const reward = podiumAvatarReveal(selected, false)
-        if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-avatar-' + selected)
-      })
-      if (unlocked) details.append(inspectAvatar)
-      card.append(portrait, details)
-      outfitPanel.replaceChildren(element('h3', 'setup-label', 'Racer collection · ' + CAR_IDS.filter(car => owned.includes(podiumOutfit(car))).length + '/4'), card)
+      const activeAvatar = equippedAvatar(paintSnapshot?.equippedOutfits, owned)
+      const hasAvatar = Boolean(activeAvatar)
+      function createPodiumCard(): HTMLElement {
+        const unlocked = owned.includes(podium)
+        const card = createUiSurface('section', 'garage-racer-card', 'artwork')
+        card.dataset.car = selected
+        card.dataset.locked = String(!unlocked)
+        card.dataset.equipped = String(current === podium)
+        card.dataset.compact = String(groups.size > 0)
+        const portrait = element('img', 'garage-racer-art racer-preview')
+        portrait.src = racerArtwork(selected)
+        portrait.alt = spec.name + (unlocked ? ' podium racer' : ' locked podium racer preview')
+        portrait.draggable = false
+        const details = element('div', 'garage-racer-details')
+        details.append(element('span', 'garage-racer-rarity', 'Legendary · Podium exclusive'),
+          element('h3', '', spec.name + ' podium avatar'),
+          element('p', 'garage-racer-status', current === podium ? '✓ Equipped' : unlocked ? 'Owned' : 'Worldwide Weekly Cup top 3'))
+        const equip = createMenuAction(current === podium ? 'Equipped' : unlocked ? 'Equip racer' : '🔒 Locked', 'garage-outfit-' + podium, () => actions.outfit?.(selected, podium))
+        equip.disabled = !unlocked || current === podium || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
+        equip.setAttribute('aria-pressed', String(current === podium))
+        if (current !== podium) details.append(equip)
+        const inspectAvatar = createMenuAction('View avatar', 'garage-reveal-avatar-' + selected, () => {
+          const reward = podiumAvatarReveal(selected, true)
+          if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-avatar-' + selected)
+        })
+        if (unlocked) details.append(inspectAvatar)
+        card.append(portrait, details)
+        return card
+      }
+      function renderCollectionHeader(): void {
+        const collectionHeader = element('header', 'garage-racer-heading')
+        const activeAward = awards.find(award => awardOutfit(award) === activeAvatar?.outfitId)
+        const activeSeasonal = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === activeAvatar?.outfitId)
+        const activeLabel = activeAward ? racerCardRarity(activeAward.rank, activeAward.entrants) + ' card' : activeSeasonal?.label ?? 'avatar'
+        collectionHeader.append(element('h3', '', spec.name + ' racer collection'),
+          element('p', 'garage-racer-status', activeAvatar ? 'Equipped: ' + CAR_SPECS[activeAvatar.car].name + ' ' + activeLabel : 'No avatar equipped'))
+        outfitPanel.replaceChildren(collectionHeader)
+      }
+      renderCollectionHeader()
       if (unopened[0]) {
         const next = unopened[0]
         const reveal = createMenuAction('Reveal new card · ' + unopened.length, 'garage-reveal-racer', () => openCard(next, reveal), 'primary')
-        outfitPanel.prepend(reveal)
+        outfitPanel.append(reveal)
       }
       function appendCardCollection(): void {
       if (groups.size) {
         const collection = createUiSurface('section', 'racer-collection', 'artwork')
-        collection.append(element('h3', 'setup-label', 'Season 1 cards'))
+        collection.append(element('h3', 'garage-racer-section-title', 'Season 1 · World Cup cards'))
         for (const [id, history] of groups) {
           history.sort((a, b) => a.rank - b.rank || b.week - a.week)
           const best = history[0]
           if (!best) continue
-          const label = racerCardRarity(best.rank, best.entrants) + ' · World #' + best.rank + (current === id ? ' · Equipped' : '')
-          const inspect = createMenuAction(label, 'garage-inspect-' + id, () => openCard(best, inspect))
+          const rarity = racerCardRarity(best.rank, best.entrants)
+          const inspect = createMenuAction(best.revealed ? 'View card' : 'Reveal card', 'garage-inspect-' + id, () => openCard(best, inspect))
+          inspect.setAttribute('aria-label', (best.revealed ? 'View ' : 'Reveal ') + rarity + ' card, World #' + best.rank)
           const tile = createUiSurface('article', 'racer-collection-card', 'artwork')
           const mini = element('img', 'racer-collection-art')
           mini.alt = ''
           mini.loading = 'lazy'
-          mini.src = racerArtwork(best.car, racerCardRarity(best.rank, best.entrants))
-          tile.dataset.rarity = racerCardRarity(best.rank, best.entrants)
-          tile.append(mini, inspect)
+          mini.src = racerArtwork(best.car, rarity)
+          tile.dataset.rarity = rarity
+          tile.dataset.equipped = String(current === id)
+          const metadata = element('div', 'racer-collection-metadata')
+          metadata.append(element('span', 'racer-collection-rarity', rarity),
+            element('strong', 'racer-collection-rank', 'World #' + best.rank),
+            element('span', 'garage-racer-status', current === id ? '✓ Equipped' : 'Collected'))
+          tile.append(mini, metadata, inspect)
           const log = element('details')
           log.append(element('summary', undefined, 'Cup history · ' + history.length))
           const list = element('ul')
@@ -459,19 +486,21 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       }
       }
       appendCardCollection()
+      outfitPanel.append(element('h3', 'garage-racer-section-title', 'Podium avatar'), createPodiumCard())
       function appendOtherOutfits(): void {
       for (const outfitId of availableOutfits(selected, owned).filter(id => id !== podium && !groups.has(id))) {
         const equipped = outfitId === defaultOutfit(selected) ? !hasAvatar : current === outfitId
-        const label = outfitId === defaultOutfit(selected) ? 'No avatar' : outfitId.split(':')[1]
-        if (label === undefined) throw new Error(`Invalid outfit ID: ${outfitId}`)
-        const action = createMenuAction(label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
-        action.disabled = equipped || !actions.outfit || Boolean(paintSnapshot?.readOnly)
-        action.setAttribute('aria-pressed', String(equipped))
-        outfitPanel.append(action)
         const avatar = paintSnapshot?.avatarRewards?.find(reward => reward.outfitId === outfitId)
+        const label = outfitId === defaultOutfit(selected) ? 'No avatar' : avatar?.label ?? outfitId.split(':')[1]
+        if (label === undefined) throw new Error(`Invalid outfit ID: ${outfitId}`)
+        const action = createMenuAction(outfitId === defaultOutfit(selected) ? 'Clear avatar' : label + (equipped ? ' · Equipped' : ' · Equip'), 'garage-outfit-' + outfitId, () => actions.outfit?.(selected, outfitId))
+        action.disabled = equipped || !actions.outfit || Boolean(paintSnapshot?.readOnly || paintSnapshot?.unavailable)
+        action.setAttribute('aria-pressed', String(equipped))
+        if (outfitId === defaultOutfit(selected)) action.hidden = !hasAvatar
+        outfitPanel.append(action)
         if (avatar) {
-          const inspect = createMenuAction('Reveal ' + avatar.label + ' · ' + avatar.rarity, 'garage-reveal-seasonal-' + outfitId, () => {
-            const reward = seasonalAvatarReveal(avatar, false)
+          const inspect = createMenuAction('View ' + avatar.label + ' · ' + avatar.rarity, 'garage-reveal-seasonal-' + outfitId, () => {
+            const reward = seasonalAvatarReveal(avatar, true)
             if (reward.kind === 'avatar') openAvatarReward(reward, 'garage-reveal-seasonal-' + outfitId)
           })
           outfitPanel.append(inspect)
@@ -505,8 +534,9 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       !paintSnapshot.ownedOutfits?.includes(id) && Boolean(snapshot?.ownedOutfits?.includes(id))
     const newAvatar = activeTab === 'outfits' && snapshot?.avatarRewards?.find(reward =>
       reward.outfitId.startsWith(selected + ':') && newlyOwned(reward.outfitId))
-    const revealAction = activeTab === 'outfits' && newlyOwned(podium) ? 'garage-reveal-avatar-' + selected :
-      newAvatar ? 'garage-reveal-seasonal-' + newAvatar.outfitId : undefined
+    const newPodium = activeTab === 'outfits' && newlyOwned(podium)
+    const reward = newPodium ? podiumAvatarReveal(selected, false) :
+      newAvatar ? seasonalAvatarReveal(newAvatar, false) : undefined
     paintSnapshot = snapshot
     error.textContent = nextNotice ?? ''
     error.hidden = !nextNotice || nextNotice === 'Garage builds saved.'
@@ -518,7 +548,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
       return
     }
     update()
-    if (revealAction) Array.from(outfitPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.dataset.action === revealAction)?.click()
+    if (reward?.kind === 'avatar') openAvatarReward(reward, avatarInspectAction(reward))
   })
   update()
   return frame.overlay
