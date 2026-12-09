@@ -210,6 +210,12 @@ function validFinish(message: ControlRecord): boolean {
       Number.isFinite(message.time) && message.time > 0 && message.time < 86_400))
 }
 
+function validReaction(message: ControlRecord): boolean {
+  return Object.keys(message).length === 5 && message.round !== undefined &&
+    isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
+    isIntegerInRange(message.sequence, 1, 65_535) && isRaceReaction(message.reaction)
+}
+
 function validLeft(message: ControlRecord): boolean {
   return isIntegerInRange(message.slot, 1, MAX_PLAYERS - 1)
 }
@@ -239,8 +245,7 @@ function isControl(value: unknown): value is Control {
     case 'armed': return true
     case 'start': return validStart(message)
     case 'finish': return validFinish(message)
-    case 'reaction': return message.round !== undefined && isIntegerInRange(message.slot, 0, MAX_PLAYERS - 1) &&
-      isIntegerInRange(message.sequence, 1, 65_535) && isRaceReaction(message.reaction)
+    case 'reaction': return validReaction(message)
     case 'left': return validLeft(message)
     default: return false
   }
