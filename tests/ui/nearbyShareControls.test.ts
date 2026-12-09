@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
+import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import { NearbyRace, type NearbyTransport } from '@/application/multiplayer/nearbyRace'
 import type { RaceResult } from '@/application/race/raceSession'
 import { asTrackId } from '@/domain/model'
@@ -189,6 +190,10 @@ describe('Nearby sharing and rematch controls', () => {
 
   it('renders each peer name with its car and falls back only for unnamed racers', () => {
     const nearby = {
+      reactions: new NearbyReactions({
+        state: () => ({ phase: 'racing', role: 'guest', slot: 1, round: 0 }),
+        finished: () => true, endpoints: () => ['host'], now: () => 0, send: () => undefined,
+      }),
       snapshot: () => ({ role: 'guest', canRematch: false, error: null }),
       standings: () => [
         { slot: 0, car: 'blue', identity: { icon: 'star', color: 'cyan' }, name: 'JulienQC', local: false, time: 40, left: false },
