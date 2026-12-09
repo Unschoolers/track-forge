@@ -1,4 +1,4 @@
-# Canonical tracks and bounded friend ghosts — proposed repair
+# Canonical tracks and bounded friend ghosts — implementation and rollout
 
 ## Incident
 
@@ -30,4 +30,13 @@ Opening successive private inbox challenges creates Chapo (2), Chapo (3), and si
 - Local deletion and cloud retirement survive stale sync, fresh install and explicit recovery; no duplicate resurrection. Published/ranked/inbox data is unchanged.
 - Read-only import protection remains; an owned original remains editable. Race conditions remain locked for selected friend challenges only.
 
-This document is a design proposal, not an implemented migration or a production cleanup report.
+## Implementation status (draft PR #825)
+
+- New challenge opens select a verified canonical course; the received replay is stored separately, with ten records per account/course and exact message routing.
+- Startup runs migration v1 with the durable local retirement journal. It physically deletes proven legacy duplicate rows after moving scores, personal ghosts, favorites, cup references and compatible last-race references. Recovery mode skips this migration. Failure leaves the completion marker unset.
+- Private sync reconciles legacy imported tracks after restore and remaps compatible remote record keys via the local journal. This is not yet a complete cross-device convergence protocol: separately created canonical rows can still have different IDs.
+- The API implements an authenticated read-only retirement preview and a tested conditional archive/tombstone batch. The commit operation is not routed or called by clients. Historical Cosmos documents have not been removed. Before exposing the commit operation, finish archive retrieval, account-scoped alias propagation, canonical convergence, record preservation verification and bounded historical cleanup.
+- The session uses the exact chosen ghost and supports in-session rematch; the persistent Home Race Again shortcut is not stored for inbox races until it can resolve the exact account/message on restart.
+- No production migration or deletion has been performed. Do not merge this draft as a completed cloud cleanup. Validate interrupted local writes, actual IndexedDB transactions, and two-device/clean-install recovery before release.
+
+This document describes the intended complete contract and the implemented subset; it is not a production cleanup report.
