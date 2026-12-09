@@ -49,3 +49,22 @@ ice roads. This increases the cost of leaving the road without an immediate
 velocity clamp or a track-specific rule. Check matched AI optimization
 baselines, lane recoveries and corner-cutting behavior before promotion.
 Rollback is the single base constant in `vehiclePhysicsConfig.ts`.
+
+### Garage integration calibration (PR #840)
+
+With base resistance 12, run 48409528257 screened 2,688 stock AI trials.
+The combined candidate had zero ineligible matched comparisons (168),
+including the two Desert Reverse Blue recovery regressions. The fleet
+mean gain was only 0.0345 s, so the lap-benefit-only optimizer rejected it.
+Apply the measured joint candidate for verification: Blue hardSteerGain
+2.58, Red hardLookAheadSamples 12, Green hardEdgeAvoidanceScale 0.1,
+Yellow hardSteerGain 2.7. This is not a production promotion.
+
+The approved gameplay objective is more off-road slowdown, not faster AI.
+Before using the existing gameplay-improvement classification, compare
+actual player probes on the reference and candidate: all four grass terminal
+speed observations must decrease and asphalt probes must remain identical.
+Do not relax recovery, finish, timing-review or matched-physics gates.
+This probe measures controlled grass behavior, not a track-specific shortcut.
+The separate player garage study completed with five rejected holdouts and
+one manual-review build; do not infer balanced point weights from that run.
