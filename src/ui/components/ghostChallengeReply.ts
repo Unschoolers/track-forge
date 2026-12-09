@@ -63,7 +63,9 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
   const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace' }
   const status = element('p', 'modal-subtitle ghost-reply-status')
   status.setAttribute('role', 'status')
-  const send = button('SEND BACK MY TIME', 'share-challenge-result', () => { void submit() }, 'button button-primary')
+  const send = button('', 'share-challenge-result', () => { void submit() }, 'button button-primary')
+  const label = element('span', 'ghost-reply-send-label')
+  send.append(label)
   for (const [id, emoji] of Object.entries(RACE_REACTIONS)) {
     if (!isRaceReaction(id)) continue
     const choice = button(emoji, 'ghost-reaction-' + id, () => {
@@ -84,7 +86,7 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
       choice.disabled = action.status !== 'ready'
     }
     send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
-    send.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
+    label.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
     status.textContent = action.status === 'failed' ? 'Could not send. Tap to retry.' :
       action.status === 'sent' ? 'Your winning ghost was sent.' : action.status === 'sending' ? 'Sending your ghost…' :
       'Choose a reaction to send your winning ghost. Sending accepts the community rules.'
