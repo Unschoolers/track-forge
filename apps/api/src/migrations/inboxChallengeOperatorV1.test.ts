@@ -1,45 +1,46 @@
 import type { Container } from '@azure/cosmos'
 import { expect, it, vi } from 'vitest'
-import { assertApprovedPlan, discoverNextMigrationAccount, planCandidateGroups, planMissingDestinations, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
+import { assertApprovedPlan, discoverNextMigrationAccount, planCandidateGroups, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
 
 const fingerprint = 'a'.repeat(64)
 const canonical = 'inbox-course-' + fingerprint
+const planGroups = (rows: readonly MigrationCandidate[], pinned = new Set<string>(), occupied = new Set(rows.map(item => item.key))) => planCandidateGroups(rows, pinned, occupied)
 function row(key: string, ready = true, current = true): MigrationCandidate {
   return { key, canonical: ready, current, fingerprint, hash: 'b'.repeat(64) }
 }
 
 it('selects a deterministic current canonical destination and ignores other authored courses', () => {
   const candidates = [row('legacy', false), row('previous'), row(canonical), { ...row('different'), fingerprint: 'c'.repeat(64) }]
-  const result = planCandidateGroups(candidates, new Set())
+  const result = planGroups(candidates)
   expect(result.requests.map(request => [request.sourceKey, request.targetKey])).toEqual([['legacy', canonical], ['previous', canonical]])
-  expect(planCandidateGroups([...candidates].reverse(), new Set())).toEqual(result)
+  expect(planGroups([...candidates].reverse())).toEqual(result)
 })
 
-it('preserves referenced destinations and refuses conflicting fences or legacy-only groups', () => {
-  expect(planCandidateGroups([row('legacy', false), row('previous'), row(canonical)], new Set(['previous'])).requests
+it('preserves referenced destinations and refuses conflicting fences', () => {
+  expect(planGroups([row('legacy', false), row('previous'), row(canonical)], new Set(['previous'])).requests
     .every(request => request.targetKey === 'previous')).toBe(true)
-  expect(planCandidateGroups([row('previous'), row(canonical)], new Set(['previous', canonical]))).toEqual({ requests: [], deferredGroups: 1 })
-  expect(planCandidateGroups([row('legacy', false), row('not-current', true, false)], new Set())).toEqual({ requests: [], deferredGroups: 1 })
+  expect(planGroups([row('previous'), row(canonical)], new Set(['previous', canonical]))).toEqual({ requests: [], missing: [], deferredGroups: 1 })
+  expect(planGroups([row('legacy', false), row('not-current', true, false)]).requests).toEqual([])
 })
 
 it('rejects a changed cohort, snapshot or cleanup plan before execution', () => {
-  const plan: OperatorPlan = { version: 1, accounts: ['111'], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
+  const plan: OperatorPlan = { version: 1, owner: '111', destinations: [], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
   const approved = planDigest(plan)
   expect(() => assertApprovedPlan(plan, approved)).not.toThrow()
   expect(() => assertApprovedPlan(plan, undefined)).toThrow('plan changed')
-  expect(() => assertApprovedPlan({ ...plan, accounts: ['222'] }, approved)).toThrow('plan changed')
-  expect(() => assertApprovedPlan({ ...plan, history: [{ owner: '111', history: { key: 'legacy', id: 'c'.repeat(64), hash: 'b'.repeat(64), etag: 'changed' } }] }, approved)).toThrow('plan changed')
+  expect(() => assertApprovedPlan({ ...plan, owner: '222' }, approved)).toThrow('plan changed')
+  expect(() => assertApprovedPlan({ ...plan, history: [{ key: 'legacy', id: 'c'.repeat(64), hash: 'b'.repeat(64), etag: 'changed' }] }, approved)).toThrow('plan changed')
 })
 
 it('plans a canonical destination even if every cloud row is legacy', () => {
   const candidates = [row('legacy-b', false), row('legacy-a', false, false)]
-  expect(planMissingDestinations(candidates, new Set(), new Set(candidates.map(item => item.key)))).toEqual([
+  expect(planGroups(candidates).missing).toEqual([
     { source: candidates[1], targetKey: canonical, pendingRetirements: 2 },
   ])
-  expect(planMissingDestinations([row('legacy', false), row('old-canonical', true, false)], new Set(), new Set(['legacy', 'old-canonical']))).toMatchObject([
+  expect(planGroups([row('legacy', false), row('old-canonical', true, false)]).missing).toMatchObject([
     { targetKey: 'old-canonical', pendingRetirements: 1 },
   ])
-  expect(planMissingDestinations(candidates, new Set(), new Set([canonical]))).toEqual([])
+  expect(planGroups(candidates, new Set(), new Set([canonical])).missing).toEqual([])
 })
 
 it('discovers all private account owners by ordered cursor without an input list', async () => {

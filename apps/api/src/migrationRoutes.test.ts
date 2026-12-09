@@ -14,7 +14,7 @@ vi.mock('./migrations/inboxChallengeOperatorV1.js', () => ({
   planInboxMigration: vi.fn(), requireActiveAccount: vi.fn(),
 }))
 const approved = 'a'.repeat(64)
-const plan = { version: 1 as const, accounts: ['111'], destinations: [], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
+const plan = { version: 1 as const, owner: '111', destinations: [], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
 const context = { error: vi.fn() } as unknown as InvocationContext
 const request = (body: unknown, origin?: string) => ({
   method: 'POST', headers: new Headers(origin ? { origin } : {}), text: async () => JSON.stringify(body),
@@ -41,6 +41,7 @@ it('automatically discovers the next account and never mutates on dry run', asyn
   expect(result.status).toBe(200)
   expect(result.jsonBody).toMatchObject({ done: false, next: '111', digest: approved, destinations: 0 })
   expect(discoverNextMigrationAccount).toHaveBeenCalledWith(expect.anything(), '110')
+  expect(planInboxMigration).toHaveBeenCalledWith(expect.anything(), expect.anything(), '111')
   expect(applyInboxMigration).not.toHaveBeenCalled()
 })
 

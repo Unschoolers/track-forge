@@ -37,9 +37,9 @@ export async function databaseMigrationHandler(request: HttpRequest, context: In
       if (input.mode === 'apply') throw new HttpError(409, 'Account deletion started; rerun the dry run.')
       return response(200, { done: false, next: owner, skipped: true })
     }
-    const plan = await planInboxMigration(tracks, players, [owner])
+    const plan = await planInboxMigration(tracks, players, owner)
     const digest = planDigest(plan)
-    const summary = { destinations: plan.destinations?.length ?? 0, pendingRetirements: plan.destinations?.reduce((sum, row) => sum + row.pendingRetirements, 0) ?? 0, retirements: plan.retirements.length, historicalDuplicates: plan.history.length + plan.retirements.filter(row => row.history).length,
+    const summary = { destinations: plan.destinations.length, pendingRetirements: plan.destinations.reduce((sum, row) => sum + row.pendingRetirements, 0), retirements: plan.retirements.length, historicalDuplicates: plan.history.length + plan.retirements.filter(row => row.history).length,
       deferredGroups: plan.deferredGroups, retainedHistoricalRows: plan.retainedHistoricalRows }
     if (input.mode === 'dry-run') return response(200, { done: false, next: owner, digest, ...summary })
     if (digest !== input.digest) throw new HttpError(409, 'Migration plan changed; rerun the dry run.')

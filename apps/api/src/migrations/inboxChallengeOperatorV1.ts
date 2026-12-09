@@ -20,21 +20,19 @@ export interface MigrationCandidate {
   readonly current: boolean
 }
 interface DestinationOperation {
-  readonly owner: string
   readonly sourceKey: string
   readonly sourceHash: string
   readonly targetKey: string
   readonly targetHash: string
   readonly pendingRetirements: number
 }
-interface RetirementOperation { readonly owner: string; readonly request: RetirementRequest; readonly history?: ArchivedHistoryDuplicate }
-interface HistoryOperation { readonly owner: string; readonly history: ArchivedHistoryDuplicate }
+interface RetirementOperation { readonly request: RetirementRequest; readonly history?: ArchivedHistoryDuplicate }
 export interface OperatorPlan {
   readonly version: 1
-  readonly accounts: readonly string[]
-  readonly destinations?: readonly DestinationOperation[]
+  readonly owner: string
+  readonly destinations: readonly DestinationOperation[]
   readonly retirements: readonly RetirementOperation[]
-  readonly history: readonly HistoryOperation[]
+  readonly history: readonly ArchivedHistoryDuplicate[]
   readonly deferredGroups: number
   readonly retainedHistoricalRows: number
 }
@@ -51,36 +49,38 @@ function groupCandidates(candidates: readonly MigrationCandidate[]) {
   return groups
 }
 
-export function planCandidateGroups(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>) {
-  const groups = groupCandidates(candidates)
+/** Select each group's destination once. Creation and retirement are separate
+ * passes so an original is never retired before its destination is durable. */
+export function planCandidateGroups(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>, occupied: ReadonlySet<string>) {
   const requests: RetirementRequest[] = []
+  const missing: { source: MigrationCandidate; targetKey: string; pendingRetirements: number }[] = []
   let deferredGroups = 0
-  for (const [fingerprint, group] of groups) {
-    if (group.length < 2) continue
+  for (const [fingerprint, group] of groupCandidates(candidates)) {
     const targets = group.filter(row => row.canonical && row.current)
     const pins = group.filter(row => pinned.has(row.key))
     const target = selectDestination(targets, pins, fingerprint)
-    if (!target) { deferredGroups++; continue }
-    for (const source of group.filter(row => row.key !== target.key).sort((a, b) => a.key.localeCompare(b.key))) {
-      requests.push({ sourceKey: source.key, sourceHash: source.hash, targetKey: target.key, targetHash: target.hash })
+    if (target) {
+      for (const source of group) {
+        if (source.key !== target.key) requests.push({ sourceKey: source.key, sourceHash: source.hash, targetKey: target.key, targetHash: target.hash })
+      }
+      continue
     }
+    if (group.length === 1 && group[0]!.canonical) continue
+    const destination = missingDestination(group, fingerprint, pins, occupied)
+    if (destination) missing.push(destination)
+    else deferredGroups++
   }
-  return { requests: requests.sort((a, b) => a.sourceKey.localeCompare(b.sourceKey)), deferredGroups }
+  return { requests: requests.sort((a, b) => a.sourceKey.localeCompare(b.sourceKey)),
+    missing: missing.sort((a, b) => a.targetKey.localeCompare(b.targetKey)), deferredGroups }
 }
 
-export function planMissingDestinations(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>, occupied: ReadonlySet<string>) {
-  const groups = groupCandidates(candidates)
-  const results: { source: MigrationCandidate; targetKey: string; pendingRetirements: number }[] = []
-  for (const [fingerprint, group] of groups) {
-    if (group.some(row => row.canonical && row.current) || group.every(row => row.canonical && group.length === 1) || group.some(row => pinned.has(row.key))) continue
-    const ordered = [...group].sort((a, b) => a.key.localeCompare(b.key))
-    const legacyCanonical = ordered.find(row => row.canonical)
-    const source = legacyCanonical ?? ordered[0]!
-    const targetKey = legacyCanonical?.key ?? 'inbox-course-' + fingerprint
-    if (!legacyCanonical && occupied.has(targetKey)) continue
-    results.push({ source, targetKey, pendingRetirements: group.length - Number(!!legacyCanonical) })
-  }
-  return results.sort((a, b) => a.targetKey.localeCompare(b.targetKey))
+function missingDestination(group: readonly MigrationCandidate[], fingerprint: string, pins: readonly MigrationCandidate[], occupied: ReadonlySet<string>) {
+  if (pins.length) return undefined
+  const ordered = [...group].sort((a, b) => a.key.localeCompare(b.key))
+  const legacyCanonical = ordered.find(row => row.canonical)
+  const targetKey = legacyCanonical?.key ?? 'inbox-course-' + fingerprint
+  if (!legacyCanonical && occupied.has(targetKey)) return undefined
+  return { source: legacyCanonical ?? ordered[0]!, targetKey, pendingRetirements: group.length - Number(!!legacyCanonical) }
 }
 
 function selectDestination(targets: readonly MigrationCandidate[], pins: readonly MigrationCandidate[], fingerprint: string) {
@@ -164,22 +164,22 @@ async function classifyAccount(store: RetirementStore, latest: ReadonlyMap<strin
 }
 
 async function planExistingHistory(store: RetirementStore, latest: ReadonlyMap<string, SyncRow>) {
-  const history: HistoryOperation[] = []
+  const history: ArchivedHistoryDuplicate[] = []
   for (const row of latest.values()) {
     if (!row.retirement) continue
     const archive = await recoverInboxRetirementArchive(store, row.key)
     const duplicate = await previewArchivedHistoryDuplicate(store, row.key, archive.hash)
-    if (duplicate) history.push({ owner: store.userId, history: duplicate })
+    if (duplicate) history.push(duplicate)
   }
-  return history.sort((a, b) => a.history.key.localeCompare(b.history.key))
+  return history.sort((a, b) => a.key.localeCompare(b.key))
 }
 
-async function planRetirements(store: RetirementStore, requests: readonly RetirementRequest[], remaining: number) {
+async function planRetirements(store: RetirementStore, requests: readonly RetirementRequest[]) {
   const operations: RetirementOperation[] = []
-  for (const request of requests.slice(0, remaining)) {
+  for (const request of requests.slice(0, MAX_RETIREMENTS)) {
     await previewInboxTrackRetirement(store, request)
     const history = await previewArchivedHistoryDuplicate(store, request.sourceKey, request.sourceHash)
-    operations.push({ owner: store.userId, request, ...(history ? { history } : {}) })
+    operations.push({ request, ...(history ? { history } : {}) })
   }
   return operations
 }
@@ -209,69 +209,55 @@ async function createDestination(store: RetirementStore, operation: DestinationO
   if (!committed || committed.hash !== hash || verifiedContent(committed, store.maximum) !== content) throw new Error('Migration destination verification failed.')
 }
 
-/** Bounded metadata scan and signature verification only. No write methods
- * are called, and the plan itself never leaves the CI process. */
-export async function planInboxMigration(tracks: Container, players: Container, accounts: readonly string[]): Promise<OperatorPlan> {
-  const retirements: RetirementOperation[] = []
+/** Read-only plan for one account; the workflow owns account enumeration. */
+export async function planInboxMigration(tracks: Container, players: Container, owner: string): Promise<OperatorPlan> {
+  await requireActiveAccount(players, owner)
+  const store = operatorStore(tracks, owner)
+  const { latest, rows } = await scanAccount(tracks, owner)
+  const fences = [...latest.values()].filter(row => row.retirement)
+  const pins = new Set(fences.map(row => row.retirement!.canonicalId))
+  const candidates = await classifyAccount(store, latest)
+  const { requests, missing, deferredGroups } = planCandidateGroups(candidates, pins, new Set(latest.keys()))
   const destinations: DestinationOperation[] = []
-  const history: HistoryOperation[] = []
-  let deferredGroups = 0
-  let retainedHistoricalRows = 0
-  const scope = [...new Set(accounts)].sort()
-  for (const owner of scope) {
-    await requireActiveAccount(players, owner)
-    const store = operatorStore(tracks, owner)
-    const { latest, rows } = await scanAccount(tracks, owner)
-    const pins = new Set([...latest.values()].flatMap(row => row.retirement ? [row.retirement.canonicalId] : []))
-    const candidates = await classifyAccount(store, latest)
-    const planned = planCandidateGroups(candidates, pins)
-    const missing = planMissingDestinations(candidates, pins, new Set(latest.keys()))
-    deferredGroups += Math.max(0, planned.deferredGroups - missing.filter(item => item.pendingRetirements + Number(item.source.key === item.targetKey) >= 2).length)
-    for (const { source, targetKey, pendingRetirements } of missing.slice(0, Math.max(0, MAX_RETIREMENTS - destinations.length))) {
-      const content = await prepareDestination(store, source.key, source.hash, targetKey)
-      destinations.push({ owner, sourceKey: source.key, sourceHash: source.hash, targetKey, targetHash: digest(content), pendingRetirements })
-    }
-    const remaining = Math.max(0, MAX_RETIREMENTS - retirements.length)
-    const selected = await planRetirements(store, planned.requests, remaining)
-    retirements.push(...selected)
-    const existing = await planExistingHistory(store, latest)
-    history.push(...existing.slice(0, Math.max(0, MAX_RETIREMENTS - history.length)))
-    const retiredKeys = new Set([...selected.map(row => row.request.sourceKey), ...pinsOfSources(latest)])
-    const removable = new Set([...selected.flatMap(row => row.history ? [row.history.id] : []), ...existing.map(row => row.history.id)])
-    retainedHistoricalRows += rows.filter(row => row.schemaVersion === undefined && retiredKeys.has(row.key) && !removable.has(row.id)).length
+  for (const { source, targetKey, pendingRetirements } of missing.slice(0, MAX_RETIREMENTS)) {
+    const content = await prepareDestination(store, source.key, source.hash, targetKey)
+    destinations.push({ sourceKey: source.key, sourceHash: source.hash, targetKey, targetHash: digest(content), pendingRetirements })
   }
-  return { version: 1, accounts: scope, destinations, retirements, history, deferredGroups, retainedHistoricalRows }
-}
-
-function pinsOfSources(latest: ReadonlyMap<string, SyncRow>): string[] {
-  return [...latest.values()].filter(row => row.retirement).map(row => row.key)
+  const retirements = await planRetirements(store, requests)
+  const existing = await planExistingHistory(store, latest)
+  const history = existing.slice(0, MAX_RETIREMENTS)
+  const retiredKeys = new Set([...retirements.map(row => row.request.sourceKey), ...fences.map(row => row.key)])
+  const removable = new Set([...retirements.flatMap(row => row.history ? [row.history.id] : []), ...existing.map(row => row.id)])
+  const retainedHistoricalRows = rows.filter(row => row.schemaVersion === undefined && retiredKeys.has(row.key) && !removable.has(row.id)).length
+  return { version: 1, owner, destinations, retirements, history, deferredGroups, retainedHistoricalRows }
 }
 
 /** Apply only the recomputed, approved plan. A changed source or destination
  * fails closed. Original personal score/ghost containers are never modified. */
 export async function applyInboxMigration(tracks: Container, players: Container, plan: OperatorPlan, approved: string) {
   assertApprovedPlan(plan, approved)
+  const store = operatorStore(tracks, plan.owner)
+  const check = () => requireActiveAccount(players, plan.owner)
   let retired = 0, deleted = 0, created = 0
-  for (const operation of plan.destinations ?? []) {
-    await requireActiveAccount(players, operation.owner)
-    await createDestination(operatorStore(tracks, operation.owner), operation)
+  for (const operation of plan.destinations) {
+    await check()
+    await createDestination(store, operation)
     created++
   }
   for (const operation of plan.retirements) {
-    await requireActiveAccount(players, operation.owner)
-    const store = operatorStore(tracks, operation.owner)
+    await check()
     await commitInboxTrackRetirement(store, operation.request)
     const archive = await recoverInboxRetirementArchive(store, operation.request.sourceKey)
     if (archive.hash !== operation.request.sourceHash || archive.retirement.canonicalId !== operation.request.targetKey) throw new Error('Retirement archive verification failed.')
     retired++
     if (operation.history) {
-      await requireActiveAccount(players, operation.owner)
+      await check()
       if (await deleteArchivedHistoryDuplicate(store, operation.history)) deleted++
     }
   }
   for (const operation of plan.history) {
-    await requireActiveAccount(players, operation.owner)
-    if (await deleteArchivedHistoryDuplicate(operatorStore(tracks, operation.owner), operation.history)) deleted++
+    await check()
+    if (await deleteArchivedHistoryDuplicate(store, operation)) deleted++
   }
   return { retired, deleted, created }
 }
