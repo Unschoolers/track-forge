@@ -1,6 +1,13 @@
 name: AI & Physics Lab
 
 on:
+  pull_request:
+    paths:
+      - 'qa/lanes/garagePhysics*.ts'
+      - 'qa/lanes/balancePlayerProbes.ts'
+      - 'qa/optimization/garagePhysics.mjs'
+      - 'tests/domain/garagePhysicsLab.test.ts'
+      - '.github/workflows/ai-optimization.yml'
   workflow_dispatch:
     inputs:
       study:
@@ -12,6 +19,7 @@ on:
           - jumps
           - passing
           - balance
+          - garage
           - lanes
           - physics
           - reliability
@@ -134,7 +142,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  player-stat-calibration:
+  stock-balance:
     if: inputs.study == 'balance' || inputs.study == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -145,13 +153,36 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - name: Measure stock AI pace and player parameter sensitivity
-        run: npm run qa:optimize -- --focus balance --player-laps --tune-player-pilot --trials 6 --workers 2 --seeds 1,4331 --out qa/results/player-stat-calibration
+      - name: Measure stock AI pace
+        run: npm run qa:optimize -- --focus balance --workers 2 --seeds 1,4331 --out qa/results/stock-balance
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: player-stat-calibration-${{ github.sha }}
-          path: qa/results/player-stat-calibration/
+          name: stock-balance-${{ github.sha }}
+          path: qa/results/stock-balance/
+          if-no-files-found: error
+          retention-days: 14
+
+  garage-physics:
+    if: github.event_name == 'pull_request' || inputs.study == 'garage' || inputs.study == 'balance' || inputs.study == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Verify garage probe contracts
+        run: npx --no-install vitest run tests/domain/garagePhysicsLab.test.ts --maxWorkers=2
+      - name: Run deterministic garage physics matrix
+        run: npm run qa:garage
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: garage-physics-${{ github.sha }}
+          path: qa/results/garage-physics/
           if-no-files-found: error
           retention-days: 14
 
