@@ -1,5 +1,5 @@
 import { EventBus } from '@/application/eventBus'
-import type { RaceReaction } from '@/domain/progression/trackChallenge'
+import { isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
 import type { Control } from './controlProtocol'
 import type { Phase } from './nearbyRaceContracts'
 
@@ -33,14 +33,18 @@ export class NearbyReactions {
       .sort((a, b) => a.receivedAt - b.receivedAt)
   }
 
+  cooldownRemaining(): number {
+    return Math.max(0, REACTION_COOLDOWN_MS - (this.ports.now() - this.lastSent))
+  }
+
   canSend(): boolean {
-    const { phase, slot } = this.ports.state()
-    return phase === 'racing' && this.ports.finished(slot) &&
-      this.ports.endpoints().length > 0 && this.ports.now() - this.lastSent >= REACTION_COOLDOWN_MS
+    const { phase, slot, role } = this.ports.state()
+    return phase === 'racing' && role !== null && this.ports.finished(slot) &&
+      this.sequence < 65_535 && this.ports.endpoints().length > 0 && this.cooldownRemaining() === 0
   }
 
   send(reaction: RaceReaction): boolean {
-    if (!this.canSend() || this.sequence >= 65_535) return false
+    if (!isRaceReaction(reaction) || !this.canSend()) return false
     const { slot, round, role } = this.ports.state()
     this.lastSent = this.ports.now()
     const message: NearbyReaction = { type: 'reaction', slot, round, sequence: ++this.sequence, reaction }
