@@ -159,3 +159,7 @@ their points. Garage labels show configured values in simulation units and
 coefficients instead of a Blue-car index. Off-road displays the mean
 configured maximum speed over dirt, grass and ice. Existing Liquid Glass
 layout remains unchanged. Values require AI Lab balance and device checks.
+
+## Pause → garage → retry
+
+Ordinary solo races expose Return to Garage from the pause menu. The existing Garage opens on the current race car; closing it returns to pause without changing the running session's frozen tuning. Retry starts a new attempt with the same course, car, laps, difficulty, weather, lighting and grid, applying the saved build. Save & retry saves edited builds first and only restarts after successful persistence. No abandoned result, record or reward is created by the interrupted run. Ranked, Cup, Nearby, locked friend/creator challenges, weekly ghost, Boost Practice and Feature Lab runs do not expose this entry. Existing post-results garage behavior remains unchanged. The shared Garage and pause material are reused; no live-canvas refraction is added.
