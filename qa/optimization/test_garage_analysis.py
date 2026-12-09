@@ -1,8 +1,11 @@
 """Fast SQL contract tests without running the simulation."""
+import json
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import duckdb
+from analyze_garage import compare_revisions
 
 
 class GarageAnalysisTest(unittest.TestCase):
@@ -39,6 +42,32 @@ class GarageAnalysisTest(unittest.TestCase):
                 SELECT value FROM curves
                 WHERE metric = 'high_stop_distance' AND points = 1
             """).fetchone(), (None,))
+
+
+    def test_revision_comparison_reports_changes_and_missing_values(self):
+        with TemporaryDirectory() as temp, duckdb.connect() as db:
+            folder = Path(temp)
+            row = {"car": "blue", "surface": "street", "attribute": "factory",
+                   "points": 5, "allocation": {"speed": 5}}
+            metadata = {"schemaVersion": 2, "physicsHz": 60, "minSlipSampleSpeed": 10,
+                        "experimentsPerRow": 8, "revision": "baseline", "rows": [row]}
+            source = folder / "summary.json"
+            source.write_text(json.dumps(metadata))
+            db.execute("CREATE TABLE garage_input AS SELECT * FROM read_json_auto(?)", [str(source)])
+            db.execute('CREATE TABLE garage_raw AS SELECT item.* FROM (SELECT unnest("rows") AS item FROM garage_input)')
+            db.execute("""
+                CREATE TABLE curves AS
+                SELECT 'blue' car, 'street' surface, 'factory' attribute, 5 points,
+                       metric, value FROM (VALUES ('max_speed', 101.0), ('time_to_150', NULL)) t(metric, value)
+            """)
+            db.sql("""
+                SELECT * REPLACE (CASE WHEN metric = 'max_speed' THEN 100.0 ELSE 3.0 END AS value)
+                FROM curves
+            """).write_parquet(str(folder / "curves.parquet"))
+            compare_revisions(db, folder, folder)
+            self.assertEqual(db.execute("""
+                SELECT metric, status, delta FROM revision_changes ORDER BY metric
+            """).fetchall(), [('max_speed', 'changed', 1.0), ('time_to_150', 'no_longer_measured', None)])
 
 
 if __name__ == "__main__":
