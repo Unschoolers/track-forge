@@ -14,7 +14,7 @@ export interface RetirementSnapshot {
   readonly retirement?: InboxRetirementProof
   readonly retiredSourceHash?: string
 }
-interface Store {
+export interface RetirementStore {
   readonly container: Container
   readonly partition: string
   readonly userId: string
@@ -33,17 +33,17 @@ export function parseRetirementRequest(body: Record<string, unknown>): Retiremen
   return { sourceKey, targetKey, sourceHash, targetHash }
 }
 
-function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
+export function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== row.hash) throw new Error('Corrupted private migration snapshot.')
   return content
 }
 
-function archiveId(key: string, hash: string): string {
+export function archiveId(key: string, hash: string): string {
   return digest(JSON.stringify(['inbox-track-migration-backup-v1', key, hash]))
 }
 
-async function prepare(store: Store, request: RetirementRequest) {
+async function prepare(store: RetirementStore, request: RetirementRequest) {
   const [source, target] = await Promise.all([store.latest(request.sourceKey), store.latest(request.targetKey)])
   if (!source || !target || target.retirement || source.userId !== store.userId || target.userId !== store.userId ||
       target.hash !== request.targetHash || source.key !== request.sourceKey || target.key !== request.targetKey) {
@@ -61,14 +61,14 @@ async function prepare(store: Store, request: RetirementRequest) {
   return { source, target, proof, alreadyRetired: false as const }
 }
 
-export async function previewInboxTrackRetirement(store: Store, request: RetirementRequest) {
+export async function previewInboxTrackRetirement(store: RetirementStore, request: RetirementRequest) {
   const { proof, alreadyRetired } = await prepare(store, request)
   return { ...request, retirement: proof, alreadyRetired }
 }
 
 /** Archive the authoritative legacy payload and atomically install the retirement fence.
  * Archive is separate from the active library and is kept for migration rollback. */
-export async function commitInboxTrackRetirement(store: Store, request: RetirementRequest) {
+export async function commitInboxTrackRetirement(store: RetirementStore, request: RetirementRequest) {
   const { source, target, proof, alreadyRetired } = await prepare(store, request)
   if (alreadyRetired) return proof
   if (!target._etag || !source._etag) throw new Error('Missing private migration ETag.')
@@ -105,7 +105,7 @@ export async function commitInboxTrackRetirement(store: Store, request: Retireme
   return proof
 }
 
-interface RetirementArchive {
+export interface RetirementArchive {
   readonly kind: 'personal-sync-migration-backup'
   readonly id: string
   readonly trackId: string
@@ -117,7 +117,7 @@ interface RetirementArchive {
 }
 
 /** Point-read only the archive referenced by this authenticated account's tombstone. */
-export async function recoverInboxRetirementArchive(store: Pick<Store, 'container' | 'partition' | 'userId' | 'maximum' | 'latest'>, key: string) {
+export async function recoverInboxRetirementArchive(store: Pick<RetirementStore, 'container' | 'partition' | 'userId' | 'maximum' | 'latest'>, key: string) {
   if (!key || key.length > 512) throw new HttpError(400, 'Invalid retired track key.')
   const source = await store.latest(key)
   const proof = source?.retirement

@@ -367,6 +367,17 @@ export class CloudProgressClient implements CloudProgressPort {
       }, signal)
   }
 
+  cleanInboxRetirementHistory(key: string, after?: string, signal?: AbortSignal) {
+    return this.personalRequest('track', { action: 'inbox-retirement-history' },
+      { method: 'POST', body: JSON.stringify({ key, ...(after ? { after } : {}) }), headers: { 'Content-Type': 'application/json' } }, async response => {
+        const value: unknown = await response.json()
+        if (!object(value) || typeof value.removed !== 'number' || !Number.isInteger(value.removed) || value.removed < 0 ||
+            typeof value.retained !== 'number' || !Number.isInteger(value.retained) || value.retained < 0 ||
+            value.removed + value.retained > 5 || (value.cursor !== undefined && !isDigest(value.cursor))) throw new Error('Invalid retirement history result.')
+        return { removed: value.removed, retained: value.retained, ...(typeof value.cursor === 'string' ? { cursor: value.cursor } : {}) }
+      }, signal)
+  }
+
   async downloadRetiredTrack(key: string, signal?: AbortSignal) {
     return this.personalRequest('track', { action: 'inbox-retirement-archive', key }, { method: 'GET' }, async (response, owner) => {
       const value: unknown = await response.json()

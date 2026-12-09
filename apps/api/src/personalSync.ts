@@ -1,3 +1,4 @@
+import { cleanInboxRetirementHistory, parseHistoryCleanupRequest } from './migrations/inboxChallengeHistoryV1.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
@@ -187,8 +188,8 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
 }
 
 
-async function inboxRetirement(store: SyncStore, request: HttpRequest, origin: string | undefined, commit: boolean) {
-  const input = parseRetirementRequest(await readBody(request))
+async function inboxRetirement(store: SyncStore, request: HttpRequest, origin: string | undefined, action: string) {
+  const body = await readBody(request)
   const migrationStore = {
     container: store.container, partition: store.partition, userId: store.userId, maximum: store.maximum,
     currentId: (key: string) => currentId('track', key),
@@ -200,7 +201,9 @@ async function inboxRetirement(store: SyncStore, request: HttpRequest, origin: s
       return legacy ? store.read(legacy.id) : null
     },
   }
-  const result = commit ? await commitInboxTrackRetirement(migrationStore, input) : await previewInboxTrackRetirement(migrationStore, input)
+  if (action === 'inbox-retirement-history') return response(200, await cleanInboxRetirementHistory(migrationStore, parseHistoryCleanupRequest(body)), origin)
+  const input = parseRetirementRequest(body)
+  const result = action === 'inbox-retirement-commit' ? await commitInboxTrackRetirement(migrationStore, input) : await previewInboxTrackRetirement(migrationStore, input)
   return response(200, result, origin)
 }
 
@@ -226,7 +229,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const action = request.query.get('action')
-    if (kind === 'track' && (action === 'inbox-retirement-preview' || action === 'inbox-retirement-commit')) return await inboxRetirement(store, request, origin, action === 'inbox-retirement-commit')
+    if (kind === 'track' && action && ['inbox-retirement-preview', 'inbox-retirement-commit', 'inbox-retirement-history'].includes(action)) return await inboxRetirement(store, request, origin, action)
     if (action !== null) throw new HttpError(400, 'Unknown private sync action.')
     return await saveItem(store, request, origin)
   } catch (error) {

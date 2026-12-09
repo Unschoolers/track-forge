@@ -218,6 +218,7 @@ export interface CloudProgressPort {
   downloadRetiredTrack?(key: string, signal?: AbortSignal): Promise<PersonalSyncRetirement & { content: string }>
   previewInboxRetirement?(request: InboxRetirementRequest, signal?: AbortSignal): Promise<InboxTrackRetirement>
   commitInboxRetirement?(request: InboxRetirementRequest, signal?: AbortSignal): Promise<InboxTrackRetirement>
+  cleanInboxRetirementHistory?(key: string, after?: string, signal?: AbortSignal): Promise<{ removed: number; retained: number; cursor?: string }>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
