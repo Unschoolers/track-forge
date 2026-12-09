@@ -264,7 +264,8 @@ export const CAR_PHYSICS_SPECS = {
     cornerStiffness: 8.6,
     brakeForce: 132_000,
     brakingTractionScale: 1,
-    iceBrakeMultiplier: 1.7824,
+    // Offset additional ice corner grip to retain the existing stopping target.
+    iceBrakeMultiplier: 1.635229357798165,
     lateralStability: 1.2,
     recovery: 1.5,
   },
@@ -359,7 +360,7 @@ export const VEHICLE_TERRAIN_PHYSICS_SPECS = {
   blue: {
     street: DEFAULT_TERRAIN,
     dirt: DEFAULT_TERRAIN,
-    ice: DEFAULT_TERRAIN,
+    ice: { ...DEFAULT_TERRAIN, grip: 1.09 },
     grass: DEFAULT_TERRAIN,
   },
   red: {

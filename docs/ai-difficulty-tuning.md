@@ -101,3 +101,9 @@ corrected that ordering. Preserve it on every new benchmark, not just one car.
 When an AI change is proposed, the PR must report **Hard first**: finish
 times, recoveries, performance and difficulty ordering, followed by Normal
 and Easy. If Hard regresses, fix it before declaring the change complete.
+
+## Blue ice handling — December 9, 2026
+
+The owner approved promoting the isolated ice-grip candidate for Blue. Ice terrain grip increases from 1 to 1.09; the ice service-brake multiplier is compensated from 1.7824 to 1.635229357798165 to preserve its existing stopping target. Asphalt braking, engine, and other cars are unchanged. The Garage Physics Lab measured high-speed coasting turn radius 179.429 → 170.825 units, mean corner slip 0.901° → 0.791°, and unchanged straight speed, acceleration and ice stopping distance (239.495 units in the lab). All 62 focused physical contracts passed.
+
+The experimental combined AI recalibration (including Red and Blue driver-policy candidates) was rejected: eight of 120 matched comparisons reported new Blue recovery events in Meadow Loop traffic. This does not establish whether the physical change alone caused those events. No experimental AI policy is promoted here; the standard matched-physics and race safety checks remain mandatory. Do not relax recovery gates. Evidence: [experiment run 48427719277](https://github.com/Unschoolers/track-forge/actions/runs/48427719277).
