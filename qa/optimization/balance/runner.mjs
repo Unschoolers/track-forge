@@ -178,27 +178,33 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
           const variant = { ...task, candidateId: task.candidateId + '-garage-' + build.name,
             playerPerturbation: { attribute: 'garage-' + build.name, delta: 1 },
-            playerTuning: { revision: 'garage-v4', allocation: build.allocation } }
+            playerTuning: { revision: 'garage-v5', allocation: build.allocation } }
           return { task: variant, result: await pool.submit(variant) }
         })))
         const brakeBuilds = combined.filter(({ task }) =>
           ['garage-braking', 'garage-weak-brakes', 'garage-weak-brakes-allocated'].includes(task.playerPerturbation.attribute))
-        const previousRevision = await Promise.all(brakeBuilds.map(async ({ task }) => {
-          const variant = { ...task, candidateId: task.candidateId + '-v3',
-            playerTuning: { ...task.playerTuning, revision: 'garage-v3' } }
+        const compareRevision = revision => Promise.all(brakeBuilds.map(async ({ task }) => {
+          const variant = { ...task, candidateId: task.candidateId + '-' + revision,
+            playerTuning: { ...task.playerTuning, revision } }
           return { task: variant, result: await pool.submit(variant) }
         }))
+        const [previousRevision, brakeRevision] = await Promise.all(['garage-v3', 'garage-v4'].map(compareRevision))
         summary.brakeRevisionComparison = brakeBuilds.map((record, index) => ({
           build: record.task.playerPerturbation.attribute,
           group: record.task.group,
           allocation: record.task.playerTuning.allocation,
           v3: toRun(previousRevision[index]),
-          v4: toRun(record),
+          v4: toRun(brakeRevision[index]),
+          v5: toRun(record),
         }))
-        records.push(...previousRevision)
+        records.push(...previousRevision, ...brakeRevision)
         const garage = await tunePlayerPilots({ pool, baselines: [...stock, ...combined], trials })
         records.push(...combined, ...garage.records)
         summary.garageBuilds = garage.builds
+        const garageLap = record => ({ ...toRun(record), group: record.task.group,
+          build: record.task.playerPerturbation.attribute, allocation: record.task.playerTuning?.allocation ?? null })
+        summary.garageFixedPilotLaps = [...stock, ...combined].map(garageLap)
+        summary.garageSelectedPilotLaps = garage.selectedRecords.map(garageLap)
         console.log('GARAGE_BUILD_VALIDATION ' + JSON.stringify(garage.builds.map(build => ({
           car: build.car, build: build.perturbation.attribute, selected: build.selected?.id ?? 'stock',
           holdout: build.holdout.decision, errors: build.errors,
