@@ -17,10 +17,11 @@ export interface InboxTrackRetirement {
 export function validRetirement(value: unknown): value is InboxTrackRetirement {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const row = value as Partial<InboxTrackRetirement>
-  return typeof row.owner === 'string' && !!row.owner && typeof row.canonicalId === 'string' && !!row.canonicalId &&
+  return typeof row.owner === 'string' && !!row.owner.trim() && row.owner.length <= 256 && typeof row.canonicalId === 'string' && !!row.canonicalId && row.canonicalId.length <= 512 &&
     typeof row.fingerprint === 'string' && /^[a-f0-9]{64}$/.test(row.fingerprint) &&
     typeof row.layoutHash === 'string' && /^[a-f0-9]{64}$/.test(row.layoutHash) && !!row.ghostKeys && typeof row.ghostKeys === 'object' &&
-    !Array.isArray(row.ghostKeys) && Object.values(row.ghostKeys).every(key => typeof key === 'string' && key.length <= 512)
+    !Array.isArray(row.ghostKeys) && Object.entries(row.ghostKeys).length <= CAR_IDS.length * RACE_LAP_COUNTS.length * 10 &&
+    Object.entries(row.ghostKeys).every(([key, target]) => !!key && key.length <= 512 && typeof target === 'string' && target.length <= 512)
 }
 
 export function readInboxRetirements(storage: KeyValueStore): Record<string, InboxTrackRetirement> {

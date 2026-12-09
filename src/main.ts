@@ -146,7 +146,10 @@ const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, tr
   if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin || track.inboxCourse)) {
     await reconcileRestoredInboxTracks(inboxMigration, await localSigner(), owner)
   }
-}, receivedGhosts) : undefined
+}, receivedGhosts, async (merges, owner) => {
+  if (trackStore.isInRecoveryMode()) throw new Error('Track recovery mode prevents migration.')
+  await inboxMigration.consolidate(merges, owner)
+}) : undefined
 const controller = new AppController({
   nearby,
   cupStore,

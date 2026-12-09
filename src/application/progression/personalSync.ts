@@ -1,4 +1,6 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
+import type { PersonalSyncRetirement } from './cloudProgressWire'
+import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
@@ -53,7 +55,8 @@ export class PersonalSync {
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
     private readonly reconcileInboxTracks?: (owner: string) => Promise<unknown>,
-    private readonly receivedGhosts?: ReceivedChallengeGhostStore) {}
+    private readonly receivedGhosts?: ReceivedChallengeGhostStore,
+    private readonly consolidateRetiredTracks?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) {}
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
@@ -130,6 +133,7 @@ export class PersonalSync {
     const listPersonal = cloud.listPersonal.bind(cloud)
     const downloadPersonal = cloud.downloadPersonal.bind(cloud)
     const uploadPersonal = cloud.uploadPersonal.bind(cloud)
+    const remoteRetirements: PersonalSyncRetirement[] = []
     const listLatest = async (kind: PersonalSyncKind) => {
       const remote: PersonalSyncItem[] = []
       let cursor: string | undefined
@@ -139,6 +143,7 @@ export class PersonalSync {
         const page = await listPersonal(kind, cursor, signal)
         check()
         remote.push(...page.items)
+        if (kind === 'track') remoteRetirements.push(...page.retirements ?? [])
         cursor = page.cursor
         if (cursor && cursors.has(cursor)) throw new Error('Repeated cloud sync cursor.')
         if (cursor) cursors.add(cursor)
@@ -150,6 +155,17 @@ export class PersonalSync {
         if (!previous || item.createdAt > previous.createdAt || (item.createdAt === previous.createdAt && item.id > previous.id)) latest.set(item.key, item)
       }
       return latest
+    }
+    const restoreRetiredTracks = async () => {
+      if (!remoteRetirements.length) return
+      const download = cloud.downloadRetiredTrack?.bind(cloud)
+      if (!download) throw new Error('Cloud retirement recovery unavailable.')
+      await recoverCloudInboxRetirements({
+        owner, storage: this.storage, tracks: this.tracks, decode: decodePrivateTrack,
+        download: key => download(key, signal), check,
+        restoreGhost: (track, id) => restoreReceivedGhost(this.receivedGhosts, track, id),
+        ...(this.consolidateRetiredTracks ? { consolidate: this.consolidateRetiredTracks } : {}),
+      }, remoteRetirements)
     }
     const reconcilePending = (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>): void => {
       // Reconcile the authoritative latest version before considering another write.
@@ -166,6 +182,7 @@ export class PersonalSync {
       const active = new Map<string, InboxTrackRetirement>()
       for (const [id, retirement] of Object.entries(readAccountInboxRetirements(this.storage, owner))) {
         if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
+        if (remoteRetirements.some(row => row.retirement.canonicalId === id || row.key === retirement.canonicalId)) continue
         const target = this.tracks.find(retirement.canonicalId)
         const layout = target && challengeCourseLayout(target)
         if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
@@ -314,9 +331,10 @@ export class PersonalSync {
       reconcilePending(kind, latest)
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
-      if (kind === 'track' && this.reconcileInboxTracks) {
+      if (kind === 'track') {
         check()
-        await this.reconcileInboxTracks(owner)
+        await restoreRetiredTracks()
+        await this.reconcileInboxTracks?.(owner)
         check()
       }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
