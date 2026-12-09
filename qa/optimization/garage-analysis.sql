@@ -38,9 +38,10 @@ INSERT INTO metric_definitions VALUES
 
 CREATE TABLE curves AS
 WITH long_values AS (
-    UNPIVOT INCLUDE NULLS measurements
-    ON COLUMNS(* EXCLUDE (car, surface, attribute, points, allocation))
-    INTO NAME metric VALUE value
+    SELECT car, surface, attribute, points, metric, value
+    FROM measurements UNPIVOT INCLUDE NULLS (
+        value FOR metric IN (COLUMNS(* EXCLUDE (car, surface, attribute, points, allocation)))
+    )
 ), sweep AS (
     SELECT *, lag(value) OVER w AS previous_value,
         lag(points) OVER w AS previous_point,
