@@ -3,6 +3,7 @@ import type { QuestLedger } from '@/domain/progression/quests'
 import { saveJsonFile } from '@/infrastructure/export/trackExport'
 import { button, createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
+import { hasCloudSyncFailure, hasPendingCloudSync } from '@/ui/components/cloudSyncStatus'
 
 function accountIcon(): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
@@ -75,11 +76,12 @@ function accountStatus(account: CloudAccount | undefined, client: CloudProgressP
   const connected = Boolean(account)
   const connection = client.connectionDiagnostics?.()
   const reconnect = client.requiresReconnect?.() ?? false
-  const failed = Boolean(error || info?.lastError)
+  const failed = hasCloudSyncFailure(info, connection, error)
   const setup = needsSyncSetup(account, syncAvailable, info)
   const scheduled = isSyncScheduled(info)
   if (busy || info?.busy) return connected && !busy ? 'Connected · Syncing data…' : 'Synchronizing…'
   if (!account) return disconnectedStatus(connection, failed, reconnect)
+  if (reconnect) return 'Connected · Reconnect required'
   return connectedStatus(account, info, failed, setup, scheduled)
 }
 
@@ -111,7 +113,7 @@ function connectedStatus(account: CloudAccount, info: CloudSyncInfo | undefined,
   if (!account.progress) return 'Connected · Setup required'
   if (setup) return 'Connected · Sync not enabled'
   if (scheduled) return 'Connected · Sync scheduled'
-  if (info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending || info?.startupFollowupPending) return 'Connected · Pending sync'
+  if (hasPendingCloudSync(info)) return 'Connected · Pending sync'
   return info?.lastSuccess != null ? 'Connected · Synced' : 'Connected'
 }
 
@@ -310,9 +312,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
   function renderAccountActions(info: CloudSyncInfo | undefined): void {
     if (!menuOpen) return
     const connected = Boolean(account)
-    const failed = Boolean(error || info?.lastError)
-    const reconnect = client.requiresReconnect?.() ?? false
     const connection = client.connectionDiagnostics?.()
+    const failed = hasCloudSyncFailure(info, connection, error)
+    const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
     const restorePending = !connected && connection?.restorePending === true
     const setup = needsSyncSetup(account, Boolean(syncDevice), info)
@@ -330,9 +332,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const connected = Boolean(account)
     const syncing = busy || Boolean(info?.busy)
     controlsDisabled = syncing
-    const failed = Boolean(error || info?.lastError)
-    const reconnect = client.requiresReconnect?.() ?? false
     const connection = client.connectionDiagnostics?.()
+    const failed = hasCloudSyncFailure(info, connection, error)
+    const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
     const status = accountStatus(account, client, info, error, busy, Boolean(syncDevice))
     root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnect, serverUnavailable))
