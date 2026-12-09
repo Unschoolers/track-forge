@@ -29,6 +29,10 @@ The executable contains the web assets from the current `dist/` at the moment Ru
 
 Only explicit release builds compile, validate, stage and upload the standalone PE. PRs and main pushes still compile and run native tests, but do not package the game. An existing release is supplemented idempotently if either file is missing. No signing credentials are exposed to the Windows job.
 
+### Build performance
+
+Resolve the Rust dependency graph before restoring the cache, and run both test and build with `--locked` against that same resolution. Debug verification and manual release builds have distinct cache keys. This prevents an exact hit on an immutable debug-only or outdated dependency cache from causing repeated release compilation. Cargo timing reports are retained for seven days as `windows-cargo-timings-*` artifacts. Compare cold and warm Windows jobs independently, including cache transfer, native tests, release compilation and artifact upload; retain the existing release checks and embedded assets. The lockfile is currently resolved per job rather than committed, so reproducibility across dependency updates remains a separate follow-up.
+
 ### Manual acceptance before considering desktop release production-ready
 
 1. On a clean Windows 10/11 x64 machine with WebView2, launch the downloaded `TrackForge.exe` directly (not an installer).
