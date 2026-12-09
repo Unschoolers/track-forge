@@ -158,3 +158,12 @@ it('returns at most 25 distinct latest keys, including when a legacy key spans C
   vi.mocked(gameUser).mockRejectedValueOnce(new HttpError(401, 'Google sign-in required.'))
   expect((await f.list()).status).toBe(401)
 })
+
+it.each(['inbox-retirement-preview', 'inbox-retirement-commit', 'inbox-retirement-history'])('rejects client migration action %s without a database write', async action => {
+  const f = fixture()
+  const result = await personalSyncHandler(request('POST', { kind: 'track', action }, { sourceKey: 'old' }), context)
+  expect(result.status).toBe(400)
+  expect(f.create).not.toHaveBeenCalled()
+  expect(f.replace).not.toHaveBeenCalled()
+  expect(f.query).not.toHaveBeenCalled()
+})

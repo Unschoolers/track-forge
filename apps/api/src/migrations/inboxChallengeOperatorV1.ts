@@ -71,7 +71,8 @@ function operatorStore(container: Container, owner: string): RetirementStore {
       const current = await store.readCurrent(key)
       if (current) return current
       const info = await store.latestLegacy(key)
-      const row = info && await store.read(info.id)
+      if (!info) return null
+      const row = await store.read(info.id)
       if (!row) return null
       metadata(row, owner, 'track')
       if (row.key !== key || row.hash !== info.hash || row.id !== info.id) throw new Error('Private migration snapshot changed.')

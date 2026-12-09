@@ -44,3 +44,18 @@ This document describes the intended complete contract and the implemented subse
 ## Release-safety follow-up
 
 Newly imported inbox courses use a deterministic ID derived from the verified signed course fingerprint and a stable initial race revision. Existing IDs are not rewritten merely because a new ID format exists. Sync preserves the exact legacy replay before acknowledging an equivalent canonical row or a verified retirement alias; a failed cache write prevents acknowledgement. Legacy private challenge rows are excluded from another account's uploads. Existing independently created canonical IDs, cloud archive retrieval/commit, historical deletion, and persistent exact-message rematches remain release gates.
+
+## Operator-controlled cloud rollout (PR #826)
+
+Cloud mutations are not exposed by the player-facing API. Local IndexedDB migration still runs on launch; private sync only reads and verifies server retirement metadata/archives and remaps local records. The operator migration is versioned in `apps/api/src/migrations/inboxChallengeOperatorV1.ts`; run it through **Actions → Database migrations** on main after compatible API and game releases have been validated.
+
+Provision two GitHub environments before using the workflow:
+- `database-migrations-plan`: main-only branch restriction, dedicated Azure federated identity with Cosmos data read access to tracks and players.
+- `database-migrations-apply`: main-only, required human reviewer, no self-approval, separate federated identity with track container data writes/deletes and players reads only. Do not reuse broad deployment identities.
+- Both environments need AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID variables and the same MIGRATION_ACCOUNT_IDS secret (JSON array of 1–10 Google account subjects). Do not put account identifiers in dispatch input, logs or artifacts. Use a pilot cohort first; enumerate remaining accounts through approved operational tooling.
+
+Run with apply unchecked for a strictly read-only dry run. To apply, dispatch with apply checked, review the plan job summary, then approve the protected apply job. Both jobs check out the same main SHA; the apply job recomputes the exact plan digest and stops if it differs. The workflow is never invoked by PRs, deployment or game startup. No new feature flag.
+
+The migration scans at most 2,000 metadata rows per selected account, retires at most 20 keys per pass and deletes at most 20 previously archived exact duplicates plus the approved historical counterparts of newly retired keys. It requires a verified, already-current immutable inbox canonical destination; preserves existing retirement targets; skips unresolved legacy-only groups. Unique history (different payload hashes) is intentionally retained until a separate replay/revision-aware migration proves it redundant. Score/ghost containers are untouched; the client reads verified aliases to remap their keys. The active duplicate source becomes a small tombstone; a separate archive retains the exact signed payload. A byte-identical legacy document is physically deleted only after the archive is verified, with its approved ETag. No blanket delete or TTL. A pending account deletion blocks migration. Interrupted runs are safely replanned; partial completion requires a new dry run and approval.
+
+Do not apply until CI, real device recovery and protected environment/RBAC setup have been verified. This workflow is not proof that production was migrated.

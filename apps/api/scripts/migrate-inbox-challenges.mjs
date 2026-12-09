@@ -22,6 +22,10 @@ try {
     deferredGroups: plan.deferredGroups, retainedHistoricalRows: plan.retainedHistoricalRows, digest }
   console.log(JSON.stringify({ mode, ...summary }))
   if (mode === '--plan' && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'digest=' + digest + '\n')
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, '### Inbox challenge migration (' + mode + ')\n\n' +
+      Object.entries(summary).map(([key, value]) => '- **' + key + '**: ' + value).join('\n') + '\n')
+  }
   if (mode === '--apply') console.log(JSON.stringify(await applyInboxMigration(tracks, players, plan, process.env.APPROVED_PLAN_DIGEST ?? '')))
 } catch (error) {
   // SDK exceptions can include private document addresses. Do not print them.
