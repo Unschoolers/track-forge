@@ -1,3 +1,5 @@
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
+import { restoreLastChallenge } from './restoreLastChallenge'
 import { friendChallengeSetup } from './friendChallengeSetup'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
 import type { Track } from '@/domain/model'
@@ -22,6 +24,10 @@ import { raceSetupFromPreferences, withFreshStartGrid } from './raceSetup'
 interface RaceGameDependencies {
   readonly raceSession: RaceSessionPort
   readonly challengeOwner?: () => string | undefined
+  readonly challengeEpoch?: () => number | undefined
+  readonly receivedGhosts?: ReceivedChallengeGhostStore
+  readonly localSigner?: () => Promise<string>
+  readonly isDestroyed?: () => boolean
   readonly lastRaceStore: LastRaceStore | undefined
   readonly trackStore: Pick<TrackStore, 'find'>
   readonly geometry: TrackGeometryService
@@ -40,6 +46,7 @@ interface RaceGameDependencies {
 /** Orchestrates solo starts, race lifecycle, last-race persistence and terminal presentation. */
 export class RaceGameCoordinator {
   private lastQuestRunId: number | undefined
+  private restoringChallenge = false
 
   constructor(private readonly dependencies: RaceGameDependencies) {}
 
@@ -141,18 +148,9 @@ export class RaceGameCoordinator {
           this.dependencies.update({ ...this.state, mode: 'home', raceAgainTrackName: undefined, overlay: { type: 'track-library', purpose: 'race' }, ...this.dependencies.librarySnapshot(), notice: 'Last race is no longer available. Choose a track.' })
           break
         }
-        this.dependencies.raceSession.start(saved.track, withFreshStartGrid(saved.race.setup, Math.random))
-        this.rememberRace()
-        this.dependencies.update({
-          ...this.state,
-          currentTrack: saved.track,
-          editor: createEditorState(saved.track.points, saved.track.trees, saved.track.start, saved.track.terrain, saved.track),
-          mode: 'race',
-          paused: false,
-          cup: null,
-          overlay: { type: 'none' },
-          notice: null,
-        })
+        if (saved.race.challenge) {
+          void this.resumeSavedChallenge(saved)
+        } else this.startSavedRace(saved)
         break
       }
       default:
@@ -243,11 +241,38 @@ export class RaceGameCoordinator {
     return true
   }
 
+  private startSavedRace(saved: { race: LastRace; track: Track }): void {
+    this.dependencies.raceSession.start(saved.track, withFreshStartGrid(saved.race.setup, Math.random))
+    this.rememberRace()
+    this.dependencies.update({ ...this.state, currentTrack: saved.track,
+      editor: createEditorState(saved.track.points, saved.track.trees, saved.track.start, saved.track.terrain, saved.track),
+      mode: 'race', paused: false, cup: null, overlay: { type: 'none' }, notice: null })
+  }
+
+  private async resumeSavedChallenge(saved: { race: LastRace; track: Track }): Promise<void> {
+    if (this.restoringChallenge || this.state.mode !== 'home' || this.state.overlay.type !== 'none') return
+    this.restoringChallenge = true
+    const state = this.state
+    const epoch = this.dependencies.challengeEpoch?.()
+    const current = () => !this.dependencies.isDestroyed?.() && this.state === state &&
+      this.dependencies.challengeEpoch?.() === epoch && this.dependencies.challengeOwner?.() === saved.race.challenge?.owner
+    try {
+      const track = await restoreLastChallenge(saved.race, saved.track, this.dependencies.receivedGhosts, this.dependencies.localSigner)
+      if (!current()) return
+      this.startSavedRace({ race: saved.race, track })
+    } catch (error) {
+      console.error('Saved challenge could not be reopened.', error)
+      if (current()) this.dependencies.update({ ...this.state, raceAgainTrackName: undefined, notice: 'Challenge unavailable. Reopen it from your inbox.' })
+    } finally {
+      this.restoringChallenge = false
+    }
+  }
+
   rememberRace(): void {
     if (!this.dependencies.lastRaceStore) return
     const { track, setup } = this.dependencies.raceSession.snapshot()
-    if (!track || !setup || setup.previewSkin || track.inboxChallengeOrigin) return
-    this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
+    if (!track || !setup || setup.previewSkin) return
+    this.dependencies.lastRaceStore?.save({ trackId: track.id, course: courseIdentity(track), ...(track.inboxChallengeOrigin ? { challenge: track.inboxChallengeOrigin } : {}), setup: { ...setup, mode: setup.mode ?? 'normal', lighting: setup.lighting ?? track.lighting } })
   }
 
   resolveLastRace(): { race: LastRace; track: Track } | null {
@@ -255,6 +280,7 @@ export class RaceGameCoordinator {
     if (!race) return null
     const track = this.dependencies.trackStore.find(race.trackId) ?? OFFICIAL_COURSES.find((entry) => entry.track.id === race.trackId)?.track
     if (!track || courseIdentity(track) !== race.course || !validateTrack(track, this.dependencies.geometry.get(track).path.totalLength).ready) return null
+    if (race.challenge) return this.dependencies.receivedGhosts && this.dependencies.challengeOwner?.() === race.challenge.owner ? { race, track } : null
     if (race.setup.mode === 'ghost' && this.dependencies.raceSession.ghostTime?.(track, race.setup) == null) return null
     return { race, track }
   }

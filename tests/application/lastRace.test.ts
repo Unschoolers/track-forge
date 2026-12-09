@@ -73,3 +73,17 @@ describe('last race storage', () => {
     expect(store.load()).toBeNull()
   })
 })
+
+it('persists only valid account-bound ghost message references', () => {
+  const data = new Map<string, string>()
+  const store = new BrowserLastRaceRepository({ get: key => data.get(key) ?? null, set: (key, value) => { data.set(key, value); return true }, remove: key => data.delete(key) })
+  const race = { trackId: asTrackId('canonical'), course: 'v3:123',
+    setup: { car: 'blue' as const, difficulty: 'normal' as const, laps: 1, mode: 'ghost' as const, lighting: 'day' as const },
+    challenge: { owner: 'player', id: '1796688000000:' + 'a'.repeat(64) } }
+  expect(store.save(race)).toBe(true)
+  expect(store.load()).toEqual(race)
+  expect(store.save({ ...race, challenge: { ...race.challenge, id: 'invalid' } })).toBe(true)
+  expect(store.load()).toBeNull()
+  expect(store.save({ ...race, setup: { ...race.setup, mode: 'normal' } })).toBe(true)
+  expect(store.load()).toBeNull()
+})

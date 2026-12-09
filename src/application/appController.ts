@@ -181,6 +181,10 @@ export class AppController {
     this.race = new RaceGameCoordinator({
       raceSession: dependencies.raceSession,
       challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
+      challengeEpoch: () => dependencies.cloudProgress?.accountEpoch?.(),
+      ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
+      ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
+      isDestroyed: () => this.destroyed,
       lastRaceStore: dependencies.lastRaceStore,
       trackStore: dependencies.trackStore,
       geometry: dependencies.geometry,

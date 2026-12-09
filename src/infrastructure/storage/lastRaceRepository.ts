@@ -1,3 +1,4 @@
+import { inboxId } from '@/domain/progression/inboxChallengeOrigin'
 import { isRaceLapCount } from '@/domain/race/raceLaps'
 import { isWeatherId } from '@/domain/race/weather'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
@@ -65,7 +66,11 @@ export class BrowserLastRaceRepository implements LastRaceStore {
       if (version === 1 && setup.handling !== 'arcade') return null
       const decoded = decodeSavedSetup(setup)
       if (!decoded) return null
-      return { trackId: asTrackId(item.trackId), course: item.course, setup: decoded }
+      const challenge = item.challenge
+      if (challenge !== undefined && (!object(challenge) || !inboxId(challenge.id) ||
+        typeof challenge.owner !== 'string' || !challenge.owner.trim() || challenge.owner.length > 256 || decoded.mode !== 'ghost')) return null
+      return { trackId: asTrackId(item.trackId), course: item.course, setup: decoded,
+        ...(object(challenge) && inboxId(challenge.id) && typeof challenge.owner === 'string' ? { challenge: { id: challenge.id, owner: challenge.owner } } : {}) }
     } catch { return null }
   }
 

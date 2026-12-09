@@ -78,6 +78,7 @@ export interface PreferencesStore {
 export interface LastRace {
   readonly trackId: TrackId
   readonly course: string
+  readonly challenge?: import('@/domain/progression/inboxChallengeOrigin').InboxChallengeOrigin
   readonly setup: RaceSetup
 }
 

@@ -5,6 +5,8 @@ import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsoli
 import { readInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+import { restoreLastChallenge } from '@/application/race/restoreLastChallenge'
+import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { findCanonicalChallengeTrack, canonicalChallengeTrack, canonicalInboxTrackId, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
 import { asTrackId, type Track } from '@/domain/model'
@@ -149,4 +151,19 @@ it('assigns the same canonical ID across devices and distinct IDs to changed lay
   const keys = await createTrackSigningKey()
   const changed = await imported(await serializeSignedTrack({ ...original, start: { ratio: 0.2, reversed: false }, creatorChallenge: ghost }, async () => keys), 'd', 40)
   expect(await canonicalInboxTrackId(changed)).not.toBe(ids[0])
+})
+
+it('reopens the exact signed challenge after restart without choosing a different ghost', async () => {
+  const { tracks } = await fixtures()
+  const canonical = canonicalChallengeTrack(tracks[0]!)
+  const source = tracks[1]!
+  const selected = selectReceivedChallenge(canonical, source, source.inboxChallengeOrigin!)
+  const race = { trackId: canonical.id, course: courseIdentity(canonical), setup: friendChallengeSetup(selected)!, challenge: source.inboxChallengeOrigin! }
+  const rows = tracks.map(track => ({ owner: track.inboxChallengeOrigin!.owner, messageId: track.inboxChallengeOrigin!.id,
+    trackId: canonical.id, content: (track.signedChallengeSource ?? track.signedSource)! }))
+  const store = { list: async () => rows, put: async () => undefined }
+  expect((await restoreLastChallenge(race, canonical, store)).creatorChallenge?.car).toBe('red')
+  await expect(restoreLastChallenge({ ...race, challenge: { ...race.challenge, owner: 'other' } }, canonical, store)).rejects.toThrow('evicted')
+  await expect(restoreLastChallenge(race, canonical, { ...store, list: async () => [rows[0]!] })).rejects.toThrow('evicted')
+  await expect(restoreLastChallenge({ ...race, setup: { ...race.setup, car: 'blue' } }, canonical, store)).rejects.toThrow('conditions changed')
 })
