@@ -118,12 +118,12 @@ interface PlacementContext {
   readonly available: (position: Vector2) => boolean
 }
 
-function placeSign(context: PlacementContext, run: TurnRun, kind: TurnSignKind): RoadsideTurnSign | undefined {
+function placeSign(context: PlacementContext, run: TurnRun, kind: TurnSignKind, previousEnd: number): RoadsideTurnSign | undefined {
   const { path, points, available } = context
   const side = Math.sign(run.angle)
   for (const lead of APPROACH_SAMPLES) {
     const index = run.start - lead
-    if (!path.closed && index < 0) continue
+    if (index <= previousEnd || (!path.closed && index < 0)) continue
     if (lead >= points.length) continue
     const origin = sample(points, index, path.closed)
     if (origin.structure !== 'surface') continue
@@ -160,7 +160,9 @@ export function buildRoadsideTurnSigns(
     const next = runs[i + 1]
     const chicane = next && next.start - run.end <= 8 && Math.sign(next.angle) !== Math.sign(run.angle) &&
       turnKind(run.angle) !== 'hairpin' && turnKind(next.angle) !== 'hairpin'
-    const sign = placeSign(context, run, chicane ? 'chicane' : turnKind(run.angle))
+    // Do not advertise this bend from before a different, earlier bend.
+    const previousEnd = runs[i - 1]?.end ?? (path.closed ? runs[runs.length - 1]!.end - points.length : -1)
+    const sign = placeSign(context, run, chicane ? 'chicane' : turnKind(run.angle), previousEnd)
     if (sign) {
       signs.push(sign)
       if (chicane) i++
