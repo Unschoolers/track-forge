@@ -26,6 +26,7 @@ import { DEFAULT_TERRAIN_BRUSH_RADIUS } from '@/domain/config'
 import { TrackLibraryService } from '@/application/library/trackLibraryService'
 import { TrackLibraryFlow } from '@/application/library/trackLibraryFlow'
 import { TrackLibraryTransactions } from '@/application/library/trackLibraryTransactions'
+import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import type { IncomingTrackImportError } from '@/application/library/incomingTrackImport'
 import { asTrackId, type TrackId } from '@/domain/model'
 import { EventBus, type Unsubscribe } from '@/application/eventBus'
@@ -47,6 +48,8 @@ export interface AppControllerDependencies {
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly cloudRewardQueue?: CloudRewardQueue
   readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
+  readonly receivedGhosts?: ReceivedChallengeGhostStore
+  readonly localSigner?: () => Promise<string>
   readonly trackStore: TrackStore
   readonly scoreStore: ScoreStore
   readonly preferencesStore: PreferencesStore
@@ -100,6 +103,8 @@ export class AppController {
     })
     this.transactions = new TrackLibraryTransactions({
       library,
+      ...(dependencies.receivedGhosts ? { receivedGhosts: dependencies.receivedGhosts } : {}),
+      ...(dependencies.localSigner ? { localSigner: dependencies.localSigner } : {}),
       trackStore: dependencies.trackStore,
       preferencesStore: dependencies.preferencesStore,
       geometry: dependencies.geometry,
@@ -175,6 +180,7 @@ export class AppController {
     })
     this.race = new RaceGameCoordinator({
       raceSession: dependencies.raceSession,
+      challengeOwner: () => dependencies.cloudProgress?.snapshot()?.userId,
       lastRaceStore: dependencies.lastRaceStore,
       trackStore: dependencies.trackStore,
       geometry: dependencies.geometry,
@@ -416,7 +422,10 @@ export class AppController {
   }
 
   private update(state: AppSnapshot): void {
-    const normalizedEditor = normalizeEditorPresentation(this.state, state)
+    const origin = state.currentTrack?.inboxChallengeOrigin
+    const canonical = origin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
+      ? this.dependencies.trackStore.find(state.currentTrack!.id) : undefined
+    const normalizedEditor = normalizeEditorPresentation(this.state, canonical ? { ...state, currentTrack: canonical } : state)
     const enteringHome = this.state.mode !== 'home' && normalizedEditor.mode === 'home'
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'

@@ -188,6 +188,26 @@ export class BrowserGhostRepository implements GhostStore {
     return this.write({ ...runs, [key]: value })
   }
 
+  /** Re-key compatible personal runs atomically; never evict unrelated records. */
+  consolidateTrack(from: Track, to: Track): boolean {
+    if (from.id === to.id) return true
+    const all = this.all()
+    if (all.migrationPending) return false
+    const runs = { ...all.runs }
+    for (const car of CAR_IDS) {
+      for (const laps of RACE_LAP_COUNTS) {
+        const setup = { car, laps }
+        const source = ghostRaceKey(from, setup)
+        const target = ghostRaceKey(to, setup)
+        const run = runs[source]
+        if (!run) continue
+        if (!runs[target] || run.time < runs[target].time) runs[target] = run
+        delete runs[source]
+      }
+    }
+    return this.write(runs)
+  }
+
   availableSetups(track: Track): readonly GhostSetup[] {
     // Validate/read the bank once, not once for each button in the menu.
     const { runs } = this.all()

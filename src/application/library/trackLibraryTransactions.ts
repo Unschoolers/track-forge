@@ -12,6 +12,8 @@ import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
 import type { TrackLibraryService, TrackMutationResult } from './trackLibraryService'
 import { parseSharedTrackImport } from './trackImport'
+import { canonicalChallengeTrack, findCanonicalChallengeTrack, selectReceivedChallenge } from './canonicalChallengeTrack'
+import type { ReceivedChallengeGhostStore } from './receivedChallengeGhosts'
 import type { IncomingTrackImportError } from './incomingTrackImport'
 
 export interface MarketplaceRaceCandidate {
@@ -23,6 +25,8 @@ export interface MarketplaceRaceCandidate {
 
 interface TrackLibraryTransactionsDependencies {
   readonly library: TrackLibraryService
+  readonly receivedGhosts?: ReceivedChallengeGhostStore
+  readonly localSigner?: () => Promise<string>
   readonly trackStore: TrackStore
   readonly preferencesStore: PreferencesStore
   readonly geometry: TrackGeometryService
@@ -186,11 +190,30 @@ export class TrackLibraryTransactions {
       if (this.dependencies.isDestroyed()) return { ok: false, message: 'Track import was canceled.' }
       if (!isCurrent()) return { ok: false, message: 'Account or marketplace view changed. Retry the download.' }
       if (inboxOrigin && !track.creatorChallenge) return { ok: false, message: 'A saved challenge ghost is required.' }
-      if (race) return await this.prepareMarketplaceRace(inboxOrigin ? { ...track, inboxChallengeOrigin: inboxOrigin } : track, trustedShortCode)
+      if (inboxOrigin) return await this.prepareInboxRace(track, content, inboxOrigin, isCurrent)
+      if (race) return await this.prepareMarketplaceRace(track, trustedShortCode)
       return await this.dependencies.library.importShared(track, trustedShortCode)
     } finally {
       finishPersistence()
     }
+  }
+
+  private async prepareInboxRace(source: Track, content: string, origin: InboxChallengeOrigin, isCurrent: () => boolean): Promise<TrackMutationResult> {
+    const store = this.dependencies.receivedGhosts
+    if (!store) return { ok: false, message: 'Received ghost storage is unavailable.' }
+    if (!source.signedSource || !source.creatorChallenge) return { ok: false, message: 'A signed challenge is required.' }
+    const path = this.dependencies.geometry.get(source).path
+    const validation = validateTrack(source, path.totalLength, path)
+    if (!validation.ready) return { ok: false, message: validation.message }
+    const signer = await this.dependencies.localSigner?.()
+    const existing = await findCanonicalChallengeTrack(source, this.dependencies.trackStore.list(), signer)
+    if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
+    const result = existing ? { ok: true as const, track: existing } : await this.dependencies.library.importShared(canonicalChallengeTrack(source))
+    if (!result.ok) return result
+    if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
+    await store.put({ owner: origin.owner, trackId: result.track.id, messageId: origin.id, content })
+    if (!isCurrent()) return { ok: false, message: 'Inbox account or screen changed.' }
+    return { ok: true, track: selectReceivedChallenge(result.track, source, origin) }
   }
 
   private prepareMarketplaceRace(track: Track, shortCode?: string): Persistence<TrackMutationResult> {

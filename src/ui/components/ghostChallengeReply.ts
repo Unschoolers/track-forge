@@ -18,7 +18,7 @@ export class InboxGhostReply {
   private readonly actions = new WeakMap<RaceResult, GhostReplyAction>()
 
   matches(track: Track): boolean {
-    return track.origin === 'imported' && !!track.inboxChallengeOrigin && !!track.signedSource && !!track.creatorChallenge
+    return !!track.inboxChallengeOrigin && !!track.signedSource && !!track.creatorChallenge
   }
 
   action(track: Track, ghost: CreatorGhostChallenge, result: RaceResult, cloud: CloudProgressPort | undefined): GhostReplyAction | undefined {

@@ -1,22 +1,24 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
-import { allowedOrigin, HttpError, response } from './http.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmosRetry } from './cosmosErrors.js'
 import { decodeContent, encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
+import type { InboxRetirementProof } from './publicationValidation.js'
+import { commitInboxTrackRetirement, parseRetirementRequest, previewInboxTrackRetirement } from './migrations/inboxChallengeTracksV1.js'
 
 const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records', 'leaderboardId', 500_000],
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
 type Kind = keyof typeof kinds
 interface SyncMetadata { id: string; key: string; hash: string; createdAt: number }
 type SyncRow = SyncMetadata & { userId: string; kind: 'personal-sync'; schemaVersion?: number;
-  versionId?: string; sequence?: number }
+  versionId?: string; sequence?: number; retirement?: InboxRetirementProof }
 type SyncDocument = SyncRow & { payload: CompressedContent; _etag?: string }
 const currentId = (kind: Kind, key: string) => digest(JSON.stringify(['personal-sync-current', kind, key]))
 const versionId = (kind: Kind, key: string, hash: string, sequence: number) => digest(JSON.stringify([kind, key, hash, sequence]))
-const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence'
+const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement'
 
 function metadata(row: SyncRow, userId: string, kind: Kind): SyncMetadata {
   if (row.userId !== userId || row.kind !== 'personal-sync' || !isDigest(row.id) || !isDigest(row.hash) ||
@@ -104,7 +106,7 @@ async function getItem(store: SyncStore, id: string, origin: string | undefined)
     const match = result.resources[0]
     if (match) row = await read(match.id)
   }
-  if (!row) throw new HttpError(404, 'Sync item not found.')
+  if (!row || row.retirement) throw new HttpError(404, 'Sync item not found.')
   const info = metadata(row, userId, kind)
   if (info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
   const content = decodeContent(row.payload, maximum)
@@ -127,9 +129,11 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
     const page = await iterator.fetchNext()
     more = foldSyncPage(page.resources, latest, userId, kind)
   } while (!more && iterator.hasMoreResults())
-  const items = [...latest.values()].map(row => metadata(row, userId, kind))
-  const last = items.at(-1)
-  return response(200, { items, ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
+  const rows = [...latest.values()]
+  const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
+  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement }] : [])
+  const last = rows.at(-1)
+  return response(200, { items, ...(retirements.length ? { retirements } : {}), ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
 }
 
 function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind']): boolean {
@@ -158,6 +162,7 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   const hash = digest(body.content)
   const id = currentId(kind, key)
   const current = await readCurrent(key)
+  if (current?.retirement) throw new HttpError(409, 'Track ID retired; synchronize using an updated game.')
   if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
   const previous = current ?? await latestLegacy(key)
   validateSyncWrite(current, previous, body.baseHash, hash)
@@ -182,6 +187,23 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
 }
 
 
+async function inboxRetirement(store: SyncStore, request: HttpRequest, origin: string | undefined, commit: boolean) {
+  const input = parseRetirementRequest(await readBody(request))
+  const migrationStore = {
+    container: store.container, partition: store.partition, userId: store.userId, maximum: store.maximum,
+    currentId: (key: string) => currentId('track', key),
+    versionId: (key: string, hash: string, sequence: number) => versionId('track', key, hash, sequence),
+    latest: async (key: string) => {
+      const current = await store.readCurrent(key)
+      if (current) return current
+      const legacy = await store.latestLegacy(key)
+      return legacy ? store.read(legacy.id) : null
+    },
+  }
+  const result = commit ? await commitInboxTrackRetirement(migrationStore, input) : await previewInboxTrackRetirement(migrationStore, input)
+  return response(200, result, origin)
+}
+
 export async function personalSyncHandler(request: HttpRequest, context: InvocationContext) {
   let origin: string | undefined
   try {
@@ -199,6 +221,9 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       return await (id ? getItem(store, id, origin) : listItems(store, request.query.get('cursor'), origin))
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
+    const action = request.query.get('action')
+    if (kind === 'track' && action === 'inbox-retirement-preview') return await inboxRetirement(store, request, origin, false)
+    if (action !== null) throw new HttpError(400, 'Unknown private sync action.')
     return await saveItem(store, request, origin)
   } catch (error) {
     if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)

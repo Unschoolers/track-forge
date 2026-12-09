@@ -212,6 +212,37 @@ export class IndexedDbTrackRepository implements TrackStore {
     }, () => readOnlyCollision ? 'read_only_track' : conflict ? 'track_conflict' : null)
   }
 
+  /** Dedicated migration-only rewrite. Normal save still rejects imported row updates. */
+  async consolidateInboxTracks(rewrites: readonly Track[], retired: readonly Track[]): Promise<boolean> {
+    if (this.recoveryMode) return false
+    const valid = rewrites.map(track => decodeTrack(track, this.decodeAt))
+    if (valid.some(track => !track?.inboxCourse) || retired.some(track => !track.inboxChallengeOrigin)) return false
+    const updates = valid.filter(track => track !== undefined)
+    const ids = [...updates.map(track => track.id), ...retired.map(track => track.id)]
+    if (new Set(ids).size !== ids.length || ids.some(id => this.protectedKeys.has(id))) return false
+    if (!ids.length) return true
+    const expected = ids.map(id => ({ id, baseline: this.tracks.get(id) }))
+    if (expected.some(item => !item.baseline?.inboxChallengeOrigin)) return false
+    return this.write(store => {
+      let pending = expected.length
+      for (const { id, baseline } of expected) {
+        const request = store.get(id)
+        request.onsuccess = () => {
+          if (!sameTrack(request.result, baseline, this.decodeAt)) {
+            store.transaction.abort()
+            return
+          }
+          if (--pending !== 0) return
+          for (const track of updates) store.put(track)
+          for (const track of retired) store.delete(track.id)
+        }
+      }
+    }, () => {
+      for (const track of updates) this.tracks.set(track.id, track)
+      for (const track of retired) this.tracks.delete(track.id)
+    })
+  }
+
   remove(id: TrackId): Promise<boolean> {
     if (this.protectedKeys.has(id)) {
       this.failure = 'undecodable_track_protected'

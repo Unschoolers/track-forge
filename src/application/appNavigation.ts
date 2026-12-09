@@ -41,7 +41,8 @@ export class AppNavigation {
           ...this.state,
           mode: 'home',
           raceAgainTrackName: this.dependencies.race.resolveLastRace()?.track.name,
-          currentTrack: this.state.cup ? this.dependencies.cupFlow.previousTrack : this.state.currentTrack,
+          currentTrack: this.state.cup ? this.dependencies.cupFlow.previousTrack : this.state.currentTrack?.inboxChallengeOrigin
+            ? this.dependencies.library.select(this.state.currentTrack.id) ?? null : this.state.currentTrack,
           cup: null,
           paused: false,
           overlay: { type: 'none' },

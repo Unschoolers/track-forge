@@ -1,0 +1,59 @@
+import type { Track } from '@/domain/model'
+import { decodeTrack } from '@/domain/track/trackCodec'
+import { parseSharedTrackImport } from './trackImport'
+
+export interface AuthoredCourse {
+  readonly signer: string
+  readonly authoredId: string
+  readonly creatorId: string | undefined
+  readonly layout: string
+}
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+/** Exact normalized authored content, not a display name or a score hash. */
+export function challengeCourseLayout(track: Track): string | undefined {
+  const normalized = decodeTrack(track, 0)
+  if (!normalized) return undefined
+  const { points, routeKind, trees, terrain, start, recoveryCheckpoints, autoCheckpoints, lighting, environmentId, scenery } = normalized
+  return JSON.stringify([points, routeKind, trees, terrain, start, recoveryCheckpoints ?? [], autoCheckpoints ?? null, lighting, environmentId, scenery])
+}
+
+/** Verify both the signed original and any reply before using authored identity. */
+export async function verifiedChallengeCourse(track: Track): Promise<AuthoredCourse | undefined> {
+  const source = track.signedSource
+  if (!source) return undefined
+  const parsed = await parseSharedTrackImport(track.signedChallengeSource ?? source)
+  if (!parsed.ok || parsed.signedSource !== source) return undefined
+  if (track.inboxChallengeOrigin && (!track.creatorChallenge || JSON.stringify(parsed.track.creatorChallenge) !== JSON.stringify(track.creatorChallenge))) return undefined
+  const layout = challengeCourseLayout(parsed.track)
+  if (!layout || layout !== challengeCourseLayout(track)) return undefined
+  const envelope = object(JSON.parse(source) as unknown)
+  const authored = object(envelope?.track)
+  const signature = object(envelope?.signature)
+  if (typeof authored?.id !== 'string' || !authored.id.trim() || typeof signature?.publicKey !== 'string') return undefined
+  return { signer: signature.publicKey, authoredId: authored.id, creatorId: parsed.track.creator?.id, layout }
+}
+
+export function sameSignedChallengeCourse(left: AuthoredCourse, right: AuthoredCourse): boolean {
+  return left.signer === right.signer && left.authoredId === right.authoredId && left.layout === right.layout
+}
+
+/** Local ownership must be independently established by the installation's signing key.
+ * Creator credit alone is not an authorization or ownership proof. */
+export function matchesLocalChallengeCourse(course: AuthoredCourse, track: Track, localSigner: string | undefined): boolean {
+  return Boolean(localSigner && localSigner === course.signer && track.origin !== 'imported' &&
+    track.id === course.authoredId && course.creatorId === track.creator?.id &&
+    challengeCourseLayout(track) === course.layout)
+}
+
+export async function hashCourseLayout(layout: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(layout))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function signedCourseFingerprint(course: AuthoredCourse): Promise<string> {
+  return hashCourseLayout(JSON.stringify([course.signer, course.authoredId, course.layout]))
+}

@@ -1,0 +1,69 @@
+/**
+ * One-time release migration. Keep destructive work out of normal library reads.
+ * The caller must supply a durable transaction/journal implementation that
+ * moves all dependent records before retiring a track. Never use ordinary
+ * library delete here: it deletes scores instead of consolidating them.
+ */
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import type { KeyValueStore } from '@/application/ports/storage'
+import type { Track } from '@/domain/model'
+
+export const INBOX_CHALLENGE_MIGRATION_MARKER = 'trackforge-inbox-challenge-tracks-v1'
+
+export interface ChallengeTrackMerge {
+  readonly canonical: Track
+  readonly duplicate: Track
+}
+
+function oldestFirst(left: Track, right: Track): number {
+  return left.createdAt - right.createdAt || left.id.localeCompare(right.id)
+}
+
+/** Only known inbox-created copies are eligible for physical retirement.
+ * A separately imported marketplace/file copy or intentional fork is preserved. */
+export async function planInboxChallengeTrackMigration(tracks: readonly Track[], localSigner?: string): Promise<readonly ChallengeTrackMerge[]> {
+  const ordered = [...tracks].sort(oldestFirst)
+  const originals = ordered.filter(track => track.origin !== 'imported')
+  const signed: { track: Track; course: NonNullable<Awaited<ReturnType<typeof verifiedChallengeCourse>>> }[] = []
+  for (const track of ordered) {
+    if (!track.inboxCourse) continue
+    const course = await verifiedChallengeCourse(track)
+    if (course) signed.push({ track, course })
+  }
+  const merges: ChallengeTrackMerge[] = []
+  for (const track of ordered) {
+    if (track.origin !== 'imported' || !track.inboxChallengeOrigin || !track.creatorChallenge) continue
+    const course = await verifiedChallengeCourse(track)
+    if (!course) continue
+    const canonical = originals.find(candidate => matchesLocalChallengeCourse(course, candidate, localSigner)) ??
+      signed.find(candidate => sameSignedChallengeCourse(course, candidate.course))?.track
+    if (canonical) merges.push({ canonical, duplicate: track })
+    else signed.push({ track, course })
+  }
+  return merges
+}
+
+export interface InboxChallengeMigrationPort {
+  readonly list: () => readonly Track[]
+  /** Durably transfer exact challenge payloads, personal records and references,
+   * record retirement aliases, then delete source rows. Must be idempotent. */
+  consolidate(merges: readonly ChallengeTrackMerge[]): Promise<void>
+}
+
+/** Startup entry point. A failed transaction or marker write is retryable. */
+export async function migrateInboxChallengeTracksV1(
+  storage: KeyValueStore, repository: InboxChallengeMigrationPort, localSigner?: string,
+): Promise<number> {
+  if (storage.get(INBOX_CHALLENGE_MIGRATION_MARKER) === '1') return 0
+  const merges = await reconcileRestoredInboxTracks(repository, localSigner)
+  if (!storage.set(INBOX_CHALLENGE_MIGRATION_MARKER, '1')) throw new Error('Could not commit inbox challenge migration marker.')
+  return merges.length
+}
+
+/** Cloud restoration may introduce old-format rows after the one-time startup pass. */
+export async function reconcileRestoredInboxTracks(repository: InboxChallengeMigrationPort, localSigner?: string): Promise<readonly ChallengeTrackMerge[]> {
+  if (!repository.list().some(track => track.inboxChallengeOrigin)) return []
+  const merges = await planInboxChallengeTrackMigration(repository.list(), localSigner)
+  await repository.consolidate(merges)
+  return merges
+}

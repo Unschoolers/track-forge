@@ -112,6 +112,17 @@ export class BrowserScoreRepository implements ScoreStore {
     return this.write(all)
   }
 
+  /** Move scores in one storage write, deduplicating retries. */
+  consolidateTrack(from: TrackId, to: TrackId): boolean {
+    if (from === to) return true
+    const all = this.read()
+    const unique = new Map<string, ScoreEntry>()
+    for (const score of [...decodedScores(all[to]), ...decodedScores(all[from])]) unique.set(JSON.stringify(score), score)
+    all[to] = bestScores([...unique.values()])
+    delete all[from]
+    return this.write(all)
+  }
+
   removeTrack(trackId: TrackId): boolean {
     const all = this.read()
     delete all[trackId]

@@ -18,6 +18,8 @@ import { AppController } from '@/application/appController'
 import { SYSTEM_STARTER_TRACK_ID } from '@/domain/track/trackCreator'
 import { isUntouchedLegacyStarter } from '@/migrations/legacyStarterIdentity'
 // TEMPORARY one-time release migration: delete this import and startup call together.
+import { migrateInboxChallengeTracksV1, reconcileRestoredInboxTracks } from '@/migrations/migration_inbox_challenge_tracks_v1'
+import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
 import { migrateTrackCreatorCredits } from '@/migrations/migration_track_creator_v1'
 import { BrowserStorage } from '@/infrastructure/storage/browserStorage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
@@ -26,6 +28,8 @@ import { BrowserLastRaceRepository } from '@/infrastructure/storage/lastRaceRepo
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { CloudActivityQueue } from '@/application/progression/cloudActivityQueue'
+import { IndexedDbReceivedChallengeGhostRepository } from '@/infrastructure/storage/indexedDbReceivedChallengeGhostRepository'
+import { getTrackSigningKeys } from '@/infrastructure/storage/trackSigningKeyStore'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { IndexedDbTrackRepository } from '@/infrastructure/storage/indexedDbTrackRepository'
 import { TRACK_LIBRARY_RECOVERY_SESSION_KEY } from '@/infrastructure/storage/trackLibraryRecovery'
@@ -110,6 +114,20 @@ const feedback = new FeedbackRouter({
   ),
 })
 const ghostStore = new BrowserGhostRepository(storage)
+const receivedGhosts = await IndexedDbReceivedChallengeGhostRepository.open()
+const localSigner = async () => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', (await getTrackSigningKeys()).publicKey))))
+const cupStore = new BrowserCupRepository(storage)
+const inboxMigration = localInboxConsolidation({
+  tracks: trackStore, ghosts: ghostStore, scores: scoreStore, received: receivedGhosts,
+  preferences: initialPreferences, lastRace: lastRaceStore, cups: cupStore, storage,
+})
+if (!trackStore.isInRecoveryMode()) {
+  try {
+    await migrateInboxChallengeTracksV1(storage, inboxMigration, trackStore.list().some(track => track.inboxChallengeOrigin) ? await localSigner() : undefined)
+  } catch (error) {
+    console.error('Inbox challenge migration failed; source tracks retained for retry.', error)
+  }
+}
 const raceSession = new RaceSession({
   nearby,
   scoreStore,
@@ -124,14 +142,20 @@ const raceControls = new RaceInputController(
 )
 const cloudProgress = createNativeCloudProgress(storage)
 let canApplyPersonalSync = () => false
-const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync()) : undefined
+const personalSync = cloudProgress ? new PersonalSync(cloudProgress, storage, trackStore, scoreStore, ghostStore, () => canApplyPersonalSync(), async () => {
+  if (!trackStore.isInRecoveryMode() && trackStore.list().some(track => track.inboxChallengeOrigin)) {
+    await reconcileRestoredInboxTracks(inboxMigration, await localSigner())
+  }
+}) : undefined
 const controller = new AppController({
   nearby,
-  cupStore: new BrowserCupRepository(storage),
+  cupStore,
   isOnline: () => navigator.onLine,
   ...(cloudProgress ? { cloudProgress, cloudActivityQueue: new CloudActivityQueue(storage) } : {}),
   ...(personalSync ? { personalSync } : {}),
   trackStore,
+  receivedGhosts,
+  localSigner,
   scoreStore,
   lastRaceStore,
   preferencesStore: initialPreferences,

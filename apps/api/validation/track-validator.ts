@@ -1,3 +1,6 @@
+import { decodeTrack } from '@/domain/track/trackCodec'
+import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { createInboxRetirement } from '@/application/library/inboxTrackRetirements'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -24,4 +27,22 @@ export async function validateTrack(content: string) {
   return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
+}
+
+/** Verify the authoritative private snapshots, not the caller's assertion that two IDs match. */
+export async function verifyInboxRetirement(source: string, target: string, owner: string) {
+  const from = decodeTrack(JSON.parse(source) as unknown, 0)
+  const to = decodeTrack(JSON.parse(target) as unknown, 0)
+  if (!from || !to || from.id === to.id || from.inboxChallengeOrigin?.owner !== owner) return undefined
+  const identity = await verifiedChallengeCourse(from)
+  if (!identity) return undefined
+  if (to.inboxCourse) {
+    const canonical = await verifiedChallengeCourse(to)
+    if (!canonical || !sameSignedChallengeCourse(identity, canonical)) return undefined
+  } else if (!matchesLocalChallengeCourse(identity, to, identity.signer)) {
+    // Both rows are in the same authenticated account. The exact authored ID,
+    // creator credit and verified layout must match for an owned destination.
+    return undefined
+  }
+  return createInboxRetirement(from, to)
 }

@@ -4,6 +4,9 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
+import { readInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { challengeCourseLayout, hashCourseLayout, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { GhostRun } from '@/application/race/ghostReplay'
@@ -47,7 +50,8 @@ export class PersonalSync {
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore, private readonly scores: SyncScoreStore,
-    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean) {}
+    private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
+    private readonly reconcileInboxTracks?: () => Promise<unknown>) {}
 
   enable(owner: string): void {
     const account = this.cloud.snapshot()
@@ -156,26 +160,50 @@ export class PersonalSync {
         }
       }
     }
+    const activeRetirements = async (): Promise<Map<string, InboxTrackRetirement>> => {
+      const active = new Map<string, InboxTrackRetirement>()
+      for (const [id, retirement] of Object.entries(readInboxRetirements(this.storage))) {
+        if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
+        const target = this.tracks.find(retirement.canonicalId)
+        const layout = target && challengeCourseLayout(target)
+        if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
+      }
+      return active
+    }
     const mergeTrack = async (item: PersonalSyncItem, decoded: unknown, conflicted: Set<string>): Promise<boolean> => {
       const track = await decodePrivateTrack(decoded, item.key)
       check()
       const existing = this.tracks.find(track.id)
+      // A completed local retirement must also survive explicit recovery.
+      // The source is still downloaded and validated; unknown revisions are not discarded.
+      const retired = (await activeRetirements()).get(track.id)
+      if (retired && track.inboxChallengeOrigin?.owner === owner) {
+        const identity = await verifiedChallengeCourse(track)
+        if (identity && await signedCourseFingerprint(identity) === retired.fingerprint) {
+          check()
+          baseline.set(item.key, item.hash)
+          return true
+        }
+      }
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
-      if (localHash === item.hash) baseline.set(item.key, item.hash)
-      else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
-        // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
-      } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
+      const decision = await trackMergeDecision(existing, track, {
+        localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key), recoverMissing,
+      })
+      check()
+      if (decision === 'acknowledge') baseline.set(item.key, item.hash)
+      if (decision === 'conflict') {
         conflicts++
         conflicted.add(item.key)
         return false
-      } else if (!existing && baseline.has(item.key) && !recoverMissing) {
-        // A local deletion is not silently reversed on this device.
+      }
+      if (decision === 'deleted') {
         seen.add(item.id)
         checkpoint()
         return false
-      } else {
+      }
+      if (decision === 'restore') {
         // Hash the intended normalized save, never a subsequent local edit
         // that happens to be present when asynchronous storage commits.
         const normalized = decodeTrack(track, Date.now())
@@ -205,10 +233,14 @@ export class PersonalSync {
         if (kind === 'track') {
           if (!await mergeTrack(item, decoded, conflicted)) continue
         } else if (kind === 'score') {
-          if (!await this.scores.mergeCloudScores(asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
+          const retired = (await activeRetirements()).get(item.key)
+          check()
+          if (!await this.scores.mergeCloudScores(retired?.canonicalId ?? asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
           downloaded++
         } else {
-          if (!this.ghosts.mergeCloudRun(item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
+          const retiredKey = [...(await activeRetirements()).values()].map(retirement => retirement.ghostKeys[item.key]).find(key => !!key)
+          check()
+          if (!this.ghosts.mergeCloudRun(retiredKey ?? item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')
           downloaded++
         }
         seen.add(item.id)
@@ -269,6 +301,11 @@ export class PersonalSync {
       reconcilePending(kind, latest)
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
+      if (kind === 'track' && this.reconcileInboxTracks) {
+        check()
+        await this.reconcileInboxTracks()
+        check()
+      }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()
@@ -296,6 +333,7 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   const payload = { ...track }
   delete payload.signedSource
   delete payload.signedChallengeSource
+  delete payload.inboxCourse
   delete payload.inboxChallengeOrigin
   delete payload.creatorChallenge
   const content = source ?? JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(payload), track: payload })
@@ -304,12 +342,38 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   if (source) {
     // Preserve the signed original's geometry and local identity used by records.
     if (track.origin !== 'imported') throw new Error('Invalid signed track provenance.')
-    return { ...validated.track, id: track.id, name: track.name, origin: 'imported',
+    const restored: Track = { ...validated.track, id: track.id, name: track.name, origin: 'imported',
       createdAt: track.createdAt, updatedAt: track.updatedAt,
       ...(track.raceRevision !== undefined ? { raceRevision: track.raceRevision } : {}),
       ...(validated.signedSource ? { signedSource: validated.signedSource } : {}),
       ...(validated.signedChallengeSource ? { signedChallengeSource: validated.signedChallengeSource } : {}),
       ...(track.inboxChallengeOrigin ? { inboxChallengeOrigin: track.inboxChallengeOrigin } : {}) }
+    return track.inboxCourse ? canonicalChallengeTrack(restored) : restored
   }
   return track
+}
+
+async function sameImportedCourse(left: Track, right: Track): Promise<boolean> {
+  const a = await verifiedChallengeCourse(left)
+  const b = await verifiedChallengeCourse(right)
+  return !!a && !!b && sameSignedChallengeCourse(a, b)
+}
+
+interface TrackMergeHashes {
+  readonly localHash: string | undefined
+  readonly remoteHash: string
+  readonly baselineHash: string | undefined
+  readonly recoverMissing: boolean
+}
+
+/** Compare acknowledged state separately from I/O and retirement handling. */
+async function trackMergeDecision(existing: Track | undefined, remote: Track, hashes: TrackMergeHashes):
+  Promise<'acknowledge' | 'keep' | 'conflict' | 'deleted' | 'restore'> {
+  const { localHash, remoteHash, baselineHash, recoverMissing } = hashes
+  if (localHash === remoteHash) return 'acknowledge'
+  if (existing?.inboxCourse && remote.inboxChallengeOrigin && await sameImportedCourse(existing, remote)) return 'acknowledge'
+  if (existing && !recoverMissing && remoteHash === baselineHash) return 'keep'
+  if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baselineHash)) return 'conflict'
+  if (!existing && baselineHash !== undefined && !recoverMissing) return 'deleted'
+  return 'restore'
 }

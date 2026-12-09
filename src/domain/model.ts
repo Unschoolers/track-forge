@@ -83,6 +83,8 @@ export interface Track {
   /** Independently signed reply for the canonical source, never a nested wrapper. */
   readonly signedChallengeSource?: string
   /** Private inbox routing metadata; never part of a shared track file. */
+  /** Read-only circuit saved independently of received inbox ghosts. */
+  readonly inboxCourse?: true
   readonly inboxChallengeOrigin?: import('./progression/inboxChallengeOrigin.js').InboxChallengeOrigin
   readonly version: 8
   readonly points: readonly TrackPoint[]
