@@ -7,7 +7,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isPreconditionFailedError } from './cosmosErrors.js'
 import { decodeContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
-import { recoverInboxRetirementArchive } from './migrations/inboxChallengeTracksV1.js'
+import { recoverInboxRetirementArchive } from './inboxRetirementArchive.js'
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
   const raw = await request.text()

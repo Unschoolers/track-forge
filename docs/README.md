@@ -29,7 +29,8 @@ Start here for **current team/agent guidelines**. Older specs and plans under `d
 | [Vehicle artwork](vehicle-artwork.md) | Shared car silhouettes for race, flyover and selector; visual-only scope |
 | [Recovery and checkpoint authoring](recovery-and-checkpoints.md) | Last road-contact recovery, automatic editor markers, safety and rollback |
 | [Race replay exports](race-replays.md) | Hidden diagnostics trigger, all-car capture and export file contract |
-| [Inbox challenge migration and operator runbook](inbox-challenge-deduplication-plan.md) | Canonical courses, bounded ghosts, approved Cosmos migration |
+| [Inbox challenge migration](inbox-challenge-deduplication-plan.md) | Canonical courses, bounded ghosts, completed rollout and compatibility |
+| [Database migrations](database-migrations.md) | Reusable authenticated dry-run/apply workflow and migration retirement |
 | [Track library storage](track-library-storage.md) | IndexedDB migration, durable writes and rollback |
 | [Public track market](track-marketplace.md) | Publishing, creator ghosts, discovery and read-only downloads |
 | [Google Play account deletion](play-account-deletion.md) | In-game and public request flows, account-scoped cleanup and rollout |

@@ -3,6 +3,10 @@ name: Database migrations
 on:
   workflow_dispatch:
     inputs:
+      migration:
+        description: Reviewed migration ID (see docs/database-migrations.md)
+        type: string
+        required: true
       apply:
         description: Apply migration (unchecked = read-only dry run)
         type: boolean
@@ -43,9 +47,14 @@ jobs:
       - name: Run selected migration mode
         env:
           MIGRATION_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
+          MIGRATION_ID: ${{ inputs.migration }}
           MIGRATION_APPLY: ${{ inputs.apply }}
         run: |
           set -euo pipefail
+          if [[ ! "$MIGRATION_ID" =~ ^[a-z][a-z0-9-]{0,63}$ ]]; then
+            echo '::error::Invalid migration ID.'
+            exit 1
+          fi
           # Same scoped key retrieval as the existing backend readiness probes.
           # Keep the key in this step only, never in outputs, artifacts or URLs.
           key=$(az functionapp function keys list -g "$RESOURCE_GROUP" -n "$APP_NAME" --function-name trackForgeDatabaseMigration --query default -o tsv --only-show-errors)
@@ -54,11 +63,11 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$key"
-          endpoint="$MIGRATION_API_URL/api/trackforge/migrations/inbox-challenges-v1"
+          endpoint="$MIGRATION_API_URL/api/trackforge/migrations/$MIGRATION_ID"
           status=$(curl --silent --show-error --max-time 30 -X POST -H 'Content-Type: application/json' --data '{"mode":"dry-run"}' -o /dev/null -w '%{http_code}' "$endpoint")
           if [[ "$status" != 401 && "$status" != 403 ]]; then
             echo "::error::Migration endpoint must reject unauthenticated requests (HTTP $status)."
             exit 1
           fi
-          MIGRATION_FUNCTION_KEY="$key" node apps/api/scripts/migrate-inbox-challenges.mjs
+          MIGRATION_FUNCTION_KEY="$key" node apps/api/scripts/run-database-migration.mjs
           unset key
