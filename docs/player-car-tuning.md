@@ -106,3 +106,19 @@ represent the tuned chassis maximum, acceleration, grip and braking traction
 parameters respectively. Off-road averages the effective speed, acceleration
 and grip parameters on dirt and grass relative to stock Blue. They are not
 real-world units or measured lap performance.
+
+## Garage-v4: brake stability (phase one)
+
+New race snapshots add a fixed 0.12 brake-stability scale increment per
+braking point relative to neutral five. Brake pressure blends this scale
+into rear tire capacity and yaw recovery; a weak build retains more yaw
+and slip under braking. No random shake is injected. Straight undisturbed
+braking, coasting, stock vehicles and AI retain the existing behavior.
+Handling still owns underlying grip. Longitudinal braking and all other
+attribute mappings are unchanged in this phase. The v1–v3 snapshots retain
+their former behavior and budget; existing preferences need no migration.
+
+The increment is provisional. Compare the weak-brakes and maximum-braking
+builds using the AI & Physics Lab balance study, including holdouts and
+recoveries, and verify touch driving feel before promotion. Rollback is to
+keep issuing v3 snapshots; retain v4 decoding for any recorded races.
