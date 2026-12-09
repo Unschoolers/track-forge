@@ -3,7 +3,7 @@ import type { Container } from '@azure/cosmos'
 import { digest } from '../trackBackup.js'
 import { encodeContent, decodeContent } from '../compressedContent.js'
 import { verifyInboxRetirement } from '../publicationValidation.js'
-import { commitInboxTrackRetirement, previewInboxTrackRetirement, parseRetirementRequest, type RetirementSnapshot } from './inboxChallengeTracksV1.js'
+import { commitInboxTrackRetirement, previewInboxTrackRetirement, parseRetirementRequest, recoverInboxRetirementArchive, type RetirementSnapshot } from './inboxChallengeTracksV1.js'
 
 vi.mock('../publicationValidation.js', () => ({ verifyInboxRetirement: vi.fn() }))
 afterEach(() => vi.resetAllMocks())
@@ -72,4 +72,21 @@ it('rejects self retirement and invalid hashes', () => {
   const { input } = fixture()
   expect(() => parseRetirementRequest({ ...input, targetKey: input.sourceKey })).toThrow()
   expect(() => parseRetirementRequest({ ...input, sourceHash: 'invalid' })).toThrow()
+})
+
+it('recovers the exact archive by the authenticated tombstone and rejects corrupt or foreign archives', async () => {
+  const f = fixture()
+  f.rows.set(f.source.key, { ...f.source, retirement: f.proof, retiredSourceHash: f.source.hash })
+  const id = digest(JSON.stringify(['inbox-track-migration-backup-v1', f.source.key, f.source.hash]))
+  const archive = { id, trackId: f.store.partition, userId: 'owner', kind: 'personal-sync-migration-backup',
+    key: f.source.key, hash: f.source.hash, canonicalId: f.target.key, payload: f.source.payload }
+  const read = vi.fn(async () => ({ resource: archive }))
+  const item = vi.fn(() => ({ read }))
+  const store = { ...f.store, container: { item } as unknown as Container }
+  expect(await recoverInboxRetirementArchive(store, f.source.key)).toEqual({ key: f.source.key, hash: f.source.hash,
+    content: '{"ghost":"original"}', retirement: f.proof })
+  expect(item).toHaveBeenCalledWith(id, f.store.partition)
+  await expect(recoverInboxRetirementArchive({ ...store, userId: 'other' }, f.source.key)).rejects.toMatchObject({ status: 404 })
+  read.mockResolvedValueOnce({ resource: { ...archive, userId: 'other' } })
+  await expect(recoverInboxRetirementArchive(store, f.source.key)).rejects.toThrow('Invalid retired track archive')
 })

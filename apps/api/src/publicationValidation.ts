@@ -21,7 +21,11 @@ export interface InboxRetirementProof {
   readonly ghostKeys: Readonly<Record<string, string>>
 }
 
+export interface InboxMigrationClassification { readonly fingerprint: string; readonly canonical: boolean }
+
 interface ValidatorModule {
+  buildInboxMigrationDestination(content: string, sourceKey: string, targetKey: string, owner: string): Promise<string | undefined>
+  classifyInboxMigrationTrack(content: string, key: string, owner: string): Promise<InboxMigrationClassification | undefined>
   verifyInboxRetirement(source: string, target: string, owner: string): Promise<InboxRetirementProof | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
 }
@@ -37,4 +41,14 @@ export async function validatePublication(content: string) {
 export async function verifyInboxRetirement(source: string, target: string, owner: string) {
   const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
   return module.verifyInboxRetirement(source, target, owner)
+}
+
+export async function classifyInboxMigrationTrack(content: string, key: string, owner: string) {
+  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  return module.classifyInboxMigrationTrack(content, key, owner)
+}
+
+export async function buildInboxMigrationDestination(content: string, sourceKey: string, targetKey: string, owner: string) {
+  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  return module.buildInboxMigrationDestination(content, sourceKey, targetKey, owner)
 }

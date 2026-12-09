@@ -12,8 +12,9 @@ export interface RetirementSnapshot {
   readonly kind: 'personal-sync'; readonly schemaVersion?: number; readonly sequence?: number; readonly _etag?: string
   readonly payload: CompressedContent
   readonly retirement?: InboxRetirementProof
+  readonly retiredSourceHash?: string
 }
-interface Store {
+export interface RetirementStore {
   readonly container: Container
   readonly partition: string
   readonly userId: string
@@ -32,17 +33,17 @@ export function parseRetirementRequest(body: Record<string, unknown>): Retiremen
   return { sourceKey, targetKey, sourceHash, targetHash }
 }
 
-function verifiedContent(row: RetirementSnapshot, maximum: number): string {
+export function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== row.hash) throw new Error('Corrupted private migration snapshot.')
   return content
 }
 
-function archiveId(key: string, hash: string): string {
+export function archiveId(key: string, hash: string): string {
   return digest(JSON.stringify(['inbox-track-migration-backup-v1', key, hash]))
 }
 
-async function prepare(store: Store, request: RetirementRequest) {
+async function prepare(store: RetirementStore, request: RetirementRequest) {
   const [source, target] = await Promise.all([store.latest(request.sourceKey), store.latest(request.targetKey)])
   if (!source || !target || target.retirement || source.userId !== store.userId || target.userId !== store.userId ||
       target.hash !== request.targetHash || source.key !== request.sourceKey || target.key !== request.targetKey) {
@@ -60,14 +61,14 @@ async function prepare(store: Store, request: RetirementRequest) {
   return { source, target, proof, alreadyRetired: false as const }
 }
 
-export async function previewInboxTrackRetirement(store: Store, request: RetirementRequest) {
+export async function previewInboxTrackRetirement(store: RetirementStore, request: RetirementRequest) {
   const { proof, alreadyRetired } = await prepare(store, request)
   return { ...request, retirement: proof, alreadyRetired }
 }
 
 /** Archive the authoritative legacy payload and atomically install the retirement fence.
  * Archive is separate from the active library and is kept for migration rollback. */
-export async function commitInboxTrackRetirement(store: Store, request: RetirementRequest) {
+export async function commitInboxTrackRetirement(store: RetirementStore, request: RetirementRequest) {
   const { source, target, proof, alreadyRetired } = await prepare(store, request)
   if (alreadyRetired) return proof
   if (!target._etag || !source._etag) throw new Error('Missing private migration ETag.')
@@ -102,4 +103,31 @@ export async function commitInboxTrackRetirement(store: Store, request: Retireme
     throw error
   }
   return proof
+}
+
+export interface RetirementArchive {
+  readonly kind: 'personal-sync-migration-backup'
+  readonly id: string
+  readonly trackId: string
+  readonly userId: string
+  readonly key: string
+  readonly hash: string
+  readonly canonicalId: string
+  readonly payload: CompressedContent
+}
+
+/** Point-read only the archive referenced by this authenticated account's tombstone. */
+export async function recoverInboxRetirementArchive(store: Pick<RetirementStore, 'container' | 'partition' | 'userId' | 'maximum' | 'latest'>, key: string) {
+  if (!key || key.length > 512) throw new HttpError(400, 'Invalid retired track key.')
+  const source = await store.latest(key)
+  const proof = source?.retirement
+  const hash = source?.retiredSourceHash
+  if (!source || !proof || !hash || !isDigest(hash) || source.key !== key ||
+      source.userId !== store.userId || proof.owner !== store.userId) throw new HttpError(404, 'Retired track archive not found.')
+  const id = archiveId(key, hash)
+  const archive = (await withCosmosRetry(() => store.container.item(id, store.partition).read<RetirementArchive>())).resource
+  if (!archive || archive.kind !== 'personal-sync-migration-backup' || archive.id !== id ||
+      archive.trackId !== store.partition || archive.userId !== store.userId || archive.key !== key ||
+      archive.hash !== hash || archive.canonicalId !== proof.canonicalId) throw new Error('Invalid retired track archive.')
+  return { key, hash, content: verifiedContent(archive, store.maximum), retirement: proof }
 }

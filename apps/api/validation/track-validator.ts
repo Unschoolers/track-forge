@@ -1,6 +1,8 @@
+import { asTrackId } from '@/domain/model'
+import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
-import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
-import { createInboxRetirement } from '@/application/library/inboxTrackRetirements'
+import { signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { proveInboxRetirement } from '@/application/library/inboxTrackRetirements'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createCatalogPreview } from '@/domain/track/catalogPreview'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -33,16 +35,27 @@ export async function validateTrack(content: string) {
 export async function verifyInboxRetirement(source: string, target: string, owner: string) {
   const from = decodeTrack(JSON.parse(source) as unknown, 0)
   const to = decodeTrack(JSON.parse(target) as unknown, 0)
-  if (!from || !to || from.id === to.id || from.inboxChallengeOrigin?.owner !== owner) return undefined
-  const identity = await verifiedChallengeCourse(from)
+  if (!from || !to || (!from.inboxCourse && from.inboxChallengeOrigin?.owner !== owner)) return undefined
+  if (to.origin === 'imported' && !to.inboxCourse) return undefined
+  return proveInboxRetirement(from, to, owner)
+}
+
+/** Classify only verified inbox courses, never by a player-supplied name or flag alone. */
+export async function classifyInboxMigrationTrack(content: string, key: string, owner: string) {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  if (!track || track.id !== key || track.origin !== 'imported') return undefined
+  if (!track.inboxCourse && track.inboxChallengeOrigin?.owner !== owner) return undefined
+  const identity = await verifiedChallengeCourse(track)
   if (!identity) return undefined
-  if (to.inboxCourse) {
-    const canonical = await verifiedChallengeCourse(to)
-    if (!canonical || !sameSignedChallengeCourse(identity, canonical)) return undefined
-  } else if (!matchesLocalChallengeCourse(identity, to, identity.signer)) {
-    // Both rows are in the same authenticated account. The exact authored ID,
-    // creator credit and verified layout must match for an owned destination.
-    return undefined
-  }
-  return createInboxRetirement(from, to)
+  return { fingerprint: await signedCourseFingerprint(identity), canonical: track.inboxCourse === true && !track.inboxChallengeOrigin }
+}
+
+/** Generate a verified destination without rewriting the legacy source. */
+export async function buildInboxMigrationDestination(content: string, sourceKey: string, targetKey: string, owner: string): Promise<string | undefined> {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  const identity = await classifyInboxMigrationTrack(content, sourceKey, owner)
+  if (!track || !identity) return undefined
+  if (sourceKey === targetKey) return identity.canonical ? content : undefined
+  if (targetKey !== 'inbox-course-' + identity.fingerprint) return undefined
+  return JSON.stringify({ ...canonicalChallengeTrack(track), id: asTrackId(targetKey), raceRevision: 0 })
 }

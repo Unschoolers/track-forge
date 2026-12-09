@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
-import { readInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { createInboxRetirement, INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, releasePinnedInboxDestination, saveInboxRetirements } from '@/application/library/inboxTrackRetirements'
 import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+import { restoreLastChallenge } from '@/application/race/restoreLastChallenge'
+import { friendChallengeSetup } from '@/application/race/friendChallengeSetup'
 import { courseIdentity } from '@/application/race/raceRecords'
-import { findCanonicalChallengeTrack, canonicalChallengeTrack, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
+import { findCanonicalChallengeTrack, canonicalChallengeTrack, canonicalInboxTrackId, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { INBOX_CHALLENGE_MIGRATION_MARKER, migrateInboxChallengeTracksV1, planInboxChallengeTrackMigration } from '@/migrations/migration_inbox_challenge_tracks_v1'
@@ -96,7 +98,7 @@ it('consolidates real score and ghost banks before deleting the source track row
   const retire = vi.fn(async (rewrites: readonly Track[], retired: readonly Track[]) => {
     expect(scores.forTrack(first.id).map(score => score.time)).toEqual([5, 8])
     expect(ghosts.load(first, { car: 'blue', laps: 1 })?.time).toBe(5)
-    expect(readInboxRetirements(storage)[second.id]?.canonicalId).toBe(first.id)
+    expect(readAccountInboxRetirements(storage, 'account')[second.id]?.canonicalId).toBe(first.id)
     saved = [...saved.filter(track => ![...rewrites, ...retired].some(row => row.id === track.id)), ...rewrites]
     return true
   })
@@ -139,4 +141,86 @@ it('selects different exact ghosts without changing the canonical track', async 
   expect(selected.signedSource).toBe(incoming.signedSource)
   expect(canonical.creatorChallenge).toBeUndefined()
   expect(canonical.inboxChallengeOrigin).toBeUndefined()
+})
+
+it('assigns the same canonical ID across devices and distinct IDs to changed layouts', async () => {
+  const { tracks } = await fixtures()
+  const ids = await Promise.all(tracks.map(canonicalInboxTrackId))
+  expect(new Set(ids).size).toBe(1)
+  expect(ids[0]).toMatch(/^inbox-course-[a-f0-9]{64}$/)
+  const keys = await createTrackSigningKey()
+  const changed = await imported(await serializeSignedTrack({ ...original, start: { ratio: 0.2, reversed: false }, creatorChallenge: ghost }, async () => keys), 'd', 40)
+  expect(await canonicalInboxTrackId(changed)).not.toBe(ids[0])
+})
+
+it('reopens the exact signed challenge after restart without choosing a different ghost', async () => {
+  const { tracks } = await fixtures()
+  const canonical = canonicalChallengeTrack(tracks[0]!)
+  const source = tracks[1]!
+  const selected = selectReceivedChallenge(canonical, source, source.inboxChallengeOrigin!)
+  const race = { trackId: canonical.id, course: courseIdentity(canonical), setup: friendChallengeSetup(selected)!, challenge: source.inboxChallengeOrigin! }
+  const rows = tracks.map(track => ({ owner: track.inboxChallengeOrigin!.owner, messageId: track.inboxChallengeOrigin!.id,
+    trackId: canonical.id, content: (track.signedChallengeSource ?? track.signedSource)! }))
+  const store = { list: async () => rows, put: async () => undefined }
+  expect((await restoreLastChallenge(race, canonical, store)).creatorChallenge?.car).toBe('red')
+  await expect(restoreLastChallenge({ ...race, challenge: { ...race.challenge, owner: 'other' } }, canonical, store)).rejects.toThrow('evicted')
+  await expect(restoreLastChallenge(race, canonical, { ...store, list: async () => [rows[0]!] })).rejects.toThrow('evicted')
+  await expect(restoreLastChallenge({ ...race, setup: { ...race.setup, car: 'blue' } }, canonical, store)).rejects.toThrow('conditions changed')
+})
+
+it('converges previously canonical IDs independently of device order during account sync', async () => {
+  const { tracks } = await fixtures()
+  const a = canonicalChallengeTrack(tracks[0]!)
+  const b = canonicalChallengeTrack(tracks[1]!)
+  const c = { ...canonicalChallengeTrack(tracks[2]!), id: await canonicalInboxTrackId(tracks[2]!) }
+  for (const rows of [[a,b,c], [c,b,a]]) {
+    const merges = await planInboxChallengeTrackMigration(rows, undefined, 'account')
+    expect(merges.map(merge => merge.canonical.id)).toEqual([c.id, c.id])
+    expect(new Set(merges.map(merge => merge.duplicate.id))).toEqual(new Set([a.id,b.id]))
+  }
+  expect(await planInboxChallengeTrackMigration([a,b,c])).toEqual([])
+})
+
+it('honors a server-pinned canonical ID even when a deterministic ID exists', async () => {
+  const { tracks } = await fixtures()
+  const pinned = canonicalChallengeTrack(tracks[0]!)
+  const other = { ...canonicalChallengeTrack(tracks[1]!), id: await canonicalInboxTrackId(tracks[1]!) }
+  const merges = await planInboxChallengeTrackMigration([other, pinned, tracks[2]!], undefined, 'account', new Set([pinned.id]))
+  expect(merges.map(merge => [merge.duplicate.id, merge.canonical.id])).toEqual([[other.id, pinned.id], [tracks[2]!.id, pinned.id]])
+})
+
+it('releases a provisional reverse alias before applying a server-pinned retirement', async () => {
+  const { tracks } = await fixtures()
+  const a = canonicalChallengeTrack(tracks[0]!)
+  const b = canonicalChallengeTrack(tracks[1]!)
+  const storage = memoryStorage()
+  const local = await createInboxRetirement(a, b, 'account')
+  const remote = await createInboxRetirement(b, a, 'account')
+  storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [a.id]: local }))
+  storage.set(inboxRetirementsForOwnerKey('account'), JSON.stringify({ [a.id]: local }))
+  releasePinnedInboxDestination(storage, remote)
+  expect(readAccountInboxRetirements(storage, 'account')[a.id]).toBeUndefined()
+  storage.set(inboxRetirementsForOwnerKey('account'), JSON.stringify({ [b.id]: remote }))
+  expect(readAccountInboxRetirements(storage, 'account')[b.id]?.canonicalId).toBe(a.id)
+})
+
+it('stores new retirements once per owner while preserving legacy journals', async () => {
+  const { tracks } = await fixtures()
+  const [a,b] = tracks
+  const storage = memoryStorage()
+  const local = await createInboxRetirement(a!, b!)
+  const other = { ...local, owner: 'other' }
+  storage.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ previous: local }))
+  saveInboxRetirements(storage, [[a!.id, local], [a!.id, other]])
+  expect(readAccountInboxRetirements(storage, 'account')[a!.id]).toEqual(local)
+  expect(readAccountInboxRetirements(storage, 'other')[a!.id]).toEqual(other)
+  expect(readAccountInboxRetirements(storage, 'account').previous).toEqual(local)
+  expect(JSON.parse(storage.get(INBOX_RETIREMENTS_KEY)!)).toEqual({ previous: local })
+})
+
+it('will not create a retirement proof for identical geometry signed by an unrelated author', async () => {
+  const { tracks } = await fixtures()
+  const unrelatedKeys = await createTrackSigningKey()
+  const other = await imported(await serializeSignedTrack({ ...original, creatorChallenge: ghost }, async () => unrelatedKeys), 'd', 40)
+  await expect(createInboxRetirement(tracks[0]!, canonicalChallengeTrack(other))).rejects.toThrow('unverified course')
 })

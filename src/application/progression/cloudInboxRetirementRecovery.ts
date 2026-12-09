@@ -1,0 +1,63 @@
+import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
+import type { Track } from '@/domain/model'
+import { asTrackId } from '@/domain/model'
+import { proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { matchingChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import type { PersonalSyncRetirement } from './cloudProgressWire'
+
+interface RecoveryDependencies {
+  readonly owner: string
+  readonly storage: KeyValueStore
+  readonly tracks: Pick<TrackStore, 'find'>
+  readonly decode: (content: unknown, key: string) => Promise<Track>
+  readonly download: (key: string) => Promise<PersonalSyncRetirement & { content: string }>
+  readonly restoreGhost: (track: Track, id: Track['id']) => Promise<void>
+  readonly consolidate?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>
+  readonly check: () => void
+}
+
+export function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boolean {
+  return a.owner === b.owner && a.canonicalId === b.canonicalId && a.fingerprint === b.fingerprint &&
+    a.layoutHash === b.layoutHash && Object.keys(a.ghostKeys).length === Object.keys(b.ghostKeys).length &&
+    Object.entries(a.ghostKeys).every(([key, value]) => b.ghostKeys[key] === value)
+}
+
+/** Process authoritative aliases only after their destinations have been restored.
+ * Do not upload, delete or acknowledge anything when verification is incomplete. */
+export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, remote: readonly PersonalSyncRetirement[]): Promise<void> {
+  if (!remote.length) return
+  const raw = Object.fromEntries(remote.map(row => [row.key, row.retirement]))
+  const flattened = flattenInboxRetirements(raw)
+  for (const row of remote) {
+    deps.check()
+    const proof = flattened[row.key]!
+    const target = deps.tracks.find(proof.canonicalId)
+    if (!target) {
+      if (deps.tracks.find(asTrackId(row.key))) throw new Error('Retired track destination missing; source retained.')
+      continue // Respect intentionally deleted canonical tracks; archives remain recoverable.
+    }
+    const archive = await deps.download(row.key)
+    deps.check()
+    if (archive.key !== row.key || archive.sourceHash !== row.sourceHash || !sameProof(archive.retirement, row.retirement)) {
+      throw new Error('Track retirement changed; retry synchronization.')
+    }
+    const source = await deps.decode(JSON.parse(archive.content) as unknown, row.key)
+    const expected = await proveInboxRetirement(source, target, deps.owner)
+    if (!expected || !sameProof(expected, proof)) throw new Error('Track retirement proof does not match the signed archive.')
+    deps.check()
+    releasePinnedInboxDestination(deps.storage, expected)
+    const stale = deps.tracks.find(asTrackId(row.key))
+    if (stale) {
+      if (!deps.consolidate || !await matchingChallengeCourse(stale, target)) throw new Error('Local retired track changed; source retained.')
+      deps.check()
+      await deps.consolidate([{ canonical: target, duplicate: stale }], deps.owner)
+      deps.check()
+    }
+    if (source.inboxChallengeOrigin) await deps.restoreGhost(source, target.id)
+    deps.check()
+    const after = readAccountInboxRetirements(deps.storage, deps.owner)
+    const previous = after[row.key]
+    saveInboxRetirements(deps.storage, [[row.key, { ...expected,
+      ghostKeys: { ...(previous?.canonicalId === target.id ? previous.ghostKeys : {}), ...expected.ghostKeys } }]])
+  }
+}

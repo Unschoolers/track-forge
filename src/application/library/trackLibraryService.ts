@@ -84,20 +84,21 @@ export class TrackLibraryService {
       sameInboxChallengeOrigin(track.inboxChallengeOrigin, source.inboxChallengeOrigin))
   }
 
-  importShared(source: Track, trustedShortCode?: string): Persistence<TrackMutationResult> {
+  importShared(source: Track, trustedShortCode?: string, canonicalId?: TrackId): Persistence<TrackMutationResult> {
     // The read-only original gets a separate library entry and race records.
     const now = this.dependencies.now()
     const name = allocateUniqueTrackName(
       source.name,
       this.dependencies.trackStore.list().map(track => track.name),
     )
-    const id = this.dependencies.createId()
+    const id = canonicalId ?? this.dependencies.createId()
+    if (canonicalId && !source.inboxCourse) return { ok: false, message: 'Canonical identity requires an inbox course.' }
     if (this.dependencies.trackStore.find(id)) return { ok: false, message: 'Shared track could not be saved.' }
     const { shortCode: untrustedShortCode, ...course } = source
     void untrustedShortCode
     const track: Track = {
       ...course, ...(trustedShortCode ? { shortCode: trustedShortCode } : {}), id, name, origin: 'imported',
-      createdAt: now, updatedAt: now, raceRevision: now,
+      createdAt: now, updatedAt: now, raceRevision: canonicalId ? 0 : now,
     }
     return this.persist(track, 'Shared track could not be saved.')
   }
