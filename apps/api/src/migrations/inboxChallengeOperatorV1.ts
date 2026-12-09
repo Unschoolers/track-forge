@@ -98,7 +98,10 @@ export async function discoverNextMigrationAccount(tracks: Container, after = ''
   }, { maxItemCount: 1 })
   while (iterator.hasMoreResults()) {
     const page = await withCosmosRetry(() => iterator.fetchNext())
-    for (const owner of page.resources) {
+    // Cosmos SDK legacy fetchNext can expose undefined for empty pages
+    // (azure-sdk-for-js#39871). Exhaustion is determined by the iterator,
+    // not by an empty page: later pages may still contain accounts.
+    for (const owner of page.resources ?? []) {
       if (typeof owner !== 'string' || !/^\d{1,128}$/.test(owner) || owner <= after) throw new Error('Invalid migration account in discovery.')
       return owner
     }

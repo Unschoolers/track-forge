@@ -25,6 +25,7 @@ function numeric(value: unknown): number | undefined {
 }
 function reasonFor(message: string): string {
   if (safeReasons.has(message)) return message
+  if (/resources is not iterable|undefined is not iterable|cannot read properties of undefined \(reading 'length'\)/i.test(message)) return 'Unexpected empty or non-iterable SDK result.'
   if (/order.by.*index|index.*order.by|composite index/i.test(message)) return 'Cosmos query requires a compatible index.'
   if (/cross.partition.*(not supported|unsupported)|not supported.*cross.partition/i.test(message)) return 'Cosmos rejected a cross-partition query.'
   if (/query.*(syntax|unsupported|not supported)|syntax error/i.test(message)) return 'Cosmos rejected the query syntax or operation.'
@@ -35,8 +36,9 @@ export function migrationFailure(error: unknown, phase: string, invocationId: st
   const value = error && typeof error === 'object' ? error as Record<string, unknown> : {}
   const message = typeof value.message === 'string' ? value.message : ''
   const activityId = typeof value.activityId === 'string' && uuid.test(value.activityId) ? value.activityId : undefined
+  const errorType = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ErrorResponse', 'RestError', 'TimeoutError', 'AbortError'].find(name => name === value.name) ?? 'UnknownError'
   return {
-    phase, invocationId, elapsedMs, reason: reasonFor(message),
+    phase, invocationId, elapsedMs, errorType, reason: reasonFor(message),
     status: numeric(value.statusCode ?? value.code ?? value.status),
     substatus: numeric(value.substatus ?? value.subStatusCode ?? value.subStatus),
     ...(activityId ? { activityId } : {}),

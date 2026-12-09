@@ -93,3 +93,13 @@ it('identifies a failing inner planning phase', async () => {
   expect(result.jsonBody).toMatchObject({ diagnostic: { phase: 'verify-signed-courses', reason: 'Corrupted private migration snapshot.' } })
   expect(applyInboxMigration).not.toHaveBeenCalled()
 })
+
+it('distinguishes SDK iteration errors from HTTP database errors without exposing raw details', async () => {
+  vi.mocked(discoverNextMigrationAccount).mockRejectedValueOnce(new TypeError('page.resources is not iterable'))
+  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
+  expect(result.status).toBe(503)
+  expect(result.jsonBody).toMatchObject({ diagnostic: {
+    phase: 'discover-account', errorType: 'TypeError', reason: 'Unexpected empty or non-iterable SDK result.',
+  } })
+  expect(applyInboxMigration).not.toHaveBeenCalled()
+})
