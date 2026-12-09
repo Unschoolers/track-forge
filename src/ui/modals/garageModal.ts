@@ -37,7 +37,7 @@ export function refreshGarageModal(modal: HTMLElement, snapshot: QuestSnapshot |
 
 export function createGarageModal(initial: PlayerBuilds | undefined, initialCar: CarId,
   actions: { close: () => void; save: (builds: PlayerBuilds, car: CarId) => boolean | void; raceAgain?: () => void; paint?: (car: CarId, paint: PaintChoice) => void; convert?: (car: CarId, color: PaintColor) => void; outfit?: (car: CarId, outfitId: string, revealWeek?: number) => void; revealCard?: (week: number) => void; history?: (before?: number, signal?: AbortSignal) => Promise<PaintHistoryPage>; registerCleanup?: (cleanup: () => void) => void; neon?: (color: PaintColor | undefined) => boolean },
-  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch = false): HTMLElement {
+  notice: string | null = null, initialPaint?: QuestSnapshot, showCards = false, initialNeon?: PaintColor, rematch: boolean | 'pause' = false): HTMLElement {
   const frame = createModalFrame('Garage', '', requestBack, 'garage-modal', 'screen')
   let paintSnapshot = initialPaint
   let neonColor = initialNeon
@@ -138,10 +138,12 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   reset.setAttribute('aria-label', 'Reset selected car')
   const status = element('p', 'garage-save-status')
   status.setAttribute('role', 'status')
-  const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, 'primary')
-  const raceAgain = createMenuAction('Race again', 'garage-race-again', () => {
-    if (!CAR_IDS.some(changed)) actions.raceAgain?.()
-  })
+  const pauseRetry = rematch === 'pause'
+  const save = createMenuAction('Save', 'garage-save', () => { saveDraft() }, pauseRetry ? 'secondary' : 'primary')
+  const raceAgain = createMenuAction(pauseRetry ? 'Retry' : 'Race again', 'garage-race-again', () => {
+    if (CAR_IDS.some(changed) && (!pauseRetry || !saveDraft())) return
+    actions.raceAgain?.()
+  }, pauseRetry ? 'primary' : 'secondary')
   const confirmation = createUiSurface('section', 'garage-leave-confirmation')
   confirmation.hidden = true
   const keep = createMenuAction('Keep editing', 'garage-keep-editing', cancelBack)
@@ -534,7 +536,8 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     reset.hidden = save.hidden = activeTab !== 'performance'
     save.disabled = edits === 0
     raceAgain.hidden = !rematch || activeTab === 'collection' || activeTab === 'history'
-    raceAgain.disabled = edits > 0
+    raceAgain.disabled = !pauseRetry && edits > 0
+    if (pauseRetry) raceAgain.textContent = edits ? 'Save & retry' : 'Retry'
     status.textContent = edits ? 'Unsaved tuning changes' : activeTab === 'performance' ? 'All changes saved' :
       paintSnapshot?.error ?? (paintSnapshot?.readOnly || !paintSnapshot ? 'Cosmetics unavailable' : 'Cosmetics save automatically')
     modeTabs.hidden = !confirmation.hidden
