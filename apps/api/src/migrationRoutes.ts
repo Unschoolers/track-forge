@@ -1,15 +1,20 @@
 import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
-import { getConfig } from './config.js'
-import { cosmosContainer } from './cloudCosmos.js'
 import { HttpError, readBody, response } from './http.js'
 import { migrationFailure } from './migrations/migrationDiagnostics.js'
-import { isDigest } from './trackBackup.js'
-import { applyInboxMigration, discoverNextMigrationAccount, planDigest, planInboxMigration, requireActiveAccount } from './migrations/inboxChallengeOperatorV1.js'
+import { digest, isDigest } from './trackBackup.js'
+import { trackLibraryAudit } from './migrations/trackLibraryAudit.js'
+
+import type { DatabaseMigration } from './migrations/migrationContract.js'
+
+// Register only reviewed, pending migrations. Completed implementations are
+// removed from the deployment; their history remains in Git.
+const migrations: ReadonlyMap<string, DatabaseMigration> = new Map([['track-library-audit-v1', trackLibraryAudit]])
+const completed = new Set(['inbox-challenges-v1'])
 
 function parseMigrationInput(body: Record<string, unknown>) {
   const { mode, after, digest } = body
   if ((mode !== 'dry-run' && mode !== 'apply') ||
-      (after !== undefined && (typeof after !== 'string' || !/^\d{1,128}$/.test(after))) ||
+      (after !== undefined && (typeof after !== 'string' || !after || after.length > 512)) ||
       (mode === 'apply' ? !isDigest(digest) : digest !== undefined) ||
       Object.keys(body).some(key => !['mode', 'after', 'digest'].includes(key))) {
     throw new HttpError(400, 'Invalid migration request.')
@@ -17,9 +22,10 @@ function parseMigrationInput(body: Record<string, unknown>) {
   return { mode, after: typeof after === 'string' ? after : undefined, digest: typeof digest === 'string' ? digest : undefined }
 }
 
-/** Operator only: Azure Functions enforces function-key authentication.
- * No Google/player credential or arbitrary database operation is accepted. */
-export async function databaseMigrationHandler(request: HttpRequest, context: InvocationContext) {
+/** The registry is injectable for contract tests; the HTTP route uses only
+ * the static server-side registry, never code or queries supplied by callers. */
+export async function databaseMigrationHandler(request: HttpRequest, context: InvocationContext,
+  registry = migrations) {
   const started = Date.now()
   let phase = 'validate-request'
   const advance = (name: string) => { phase = name }
@@ -27,44 +33,33 @@ export async function databaseMigrationHandler(request: HttpRequest, context: In
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     if (request.headers.get('origin')) throw new HttpError(403, 'Browser invocation is not allowed.')
     const input = parseMigrationInput(await readBody(request, 1024))
-    advance('configure-cosmos')
-    const config = getConfig()
-    const tracks = cosmosContainer(config, 'tracks')
-    const players = cosmosContainer(config, 'players')
-    advance('discover-account')
-    const owner = await discoverNextMigrationAccount(tracks, input.after)
-    if (!owner) {
+    const id = request.params.migrationId
+    if (!id || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw new HttpError(400, 'Invalid migration ID.')
+    if (completed.has(id)) throw new HttpError(410, 'Migration completed and retired.')
+    const migration = registry.get(id)
+    if (!migration) throw new HttpError(404, 'Unknown database migration.')
+    advance('plan-batch')
+    const plan = await migration.plan(input.after, advance)
+    if (!plan) {
       if (input.mode === 'apply') throw new HttpError(409, 'Migration scope changed; rerun the dry run.')
       return response(200, { done: true })
     }
-    advance('check-account-deletion')
-    try { await requireActiveAccount(players, owner) }
-    catch (error) {
-      if (!(error instanceof HttpError) || error.status !== 410) throw error
-      if (input.mode === 'apply') throw new HttpError(409, 'Account deletion started; rerun the dry run.')
-      return response(200, { done: false, next: owner, skipped: true })
-    }
-    advance('plan-account')
-    const plan = await planInboxMigration(tracks, players, owner, advance)
     advance('validate-plan')
-    const digest = planDigest(plan)
-    const summary = { destinations: plan.destinations.length, pendingRetirements: plan.destinations.reduce((sum, row) => sum + row.pendingRetirements, 0), retirements: plan.retirements.length, historicalDuplicates: plan.history.length + plan.retirements.filter(row => row.history).length,
-      deferredGroups: plan.deferredGroups, retainedHistoricalRows: plan.retainedHistoricalRows }
-    if (input.mode === 'dry-run') return response(200, { done: false, next: owner, digest, ...summary })
-    if (digest !== input.digest) throw new HttpError(409, 'Migration plan changed; rerun the dry run.')
-    advance('apply-account')
-    const applied = await applyInboxMigration(tracks, players, plan, digest, advance)
-    return response(200, { done: false, next: owner, ...applied })
+    const approved = digest(JSON.stringify([id, input.after ?? null, plan]))
+    if (input.mode === 'dry-run') return response(200, { done: false, next: plan.next, digest: approved,
+      operations: plan.operations, counts: plan.counts })
+    if (approved !== input.digest || plan.operations === 0) throw new HttpError(409, 'Migration plan changed; rerun the dry run.')
+    advance('apply-batch')
+    const applied = await migration.apply(plan, advance)
+    return response(200, { done: false, next: plan.next, ...applied })
   } catch (error) {
     const diagnostic = migrationFailure(error, phase, context.invocationId, Date.now() - started)
     context.error('Database migration stopped', diagnostic)
-    return response(error instanceof HttpError ? error.status : 503, {
-      error: diagnostic.reason, diagnostic,
-    })
+    return response(error instanceof HttpError ? error.status : 503, { error: diagnostic.reason, diagnostic })
   }
 }
 
 export const databaseMigrationRoute: HttpFunctionOptions = {
-  methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/inbox-challenges-v1', handler: databaseMigrationHandler,
+  methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/{migrationId}', handler: databaseMigrationHandler,
 }
 app.http('trackForgeDatabaseMigration', databaseMigrationRoute)

@@ -69,3 +69,21 @@ it('requires full race readiness and a valid signed creator ghost for marketplac
   const signedPointRoute = await serializeSignedTrack({ ...pointRoute, creatorChallenge: pointGhost }, async () => keys)
   expect(await validatePublication(signedPointRoute)).toMatchObject({ valid: true, routeKind: 'point-to-point', creatorGhostVerified: true })
 })
+
+it('audits equivalent signed imports independently of replay and inbox marker', async () => {
+  const { inspectPrivateTrack } = await import(compiled)
+  const { parseSharedTrackImport } = await import('../../../src/application/library/trackImport.js')
+  const { createTrackSigningKey, serializeSignedTrack } = await import('../../../src/application/library/trackSignature.js')
+  const raw = await readFile(source('desertSandAi.trackforge.json'), 'utf8')
+  const parsed = await parseSharedTrackImport(raw)
+  if (!parsed.ok) throw new Error('Invalid track fixture.')
+  const keys = await createTrackSigningKey()
+  const signed = await serializeSignedTrack(parsed.track, async () => keys)
+  const verified = await parseSharedTrackImport(signed)
+  if (!verified.ok) throw new Error('Invalid signed fixture.')
+  const track = { ...verified.track, id: 'a', origin: 'imported', signedSource: signed }
+  const a = await inspectPrivateTrack(JSON.stringify({ ...track, inboxCourse: true }), 'a', '111')
+  const b = await inspectPrivateTrack(JSON.stringify({ ...track, id: 'b', name: 'Circuit (2)' }), 'b', '111')
+  expect(a).toMatchObject({ inbox: 'canonical', signedFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) })
+  expect(b).toMatchObject({ inbox: 'none', numbered: true, signedFingerprint: a?.signedFingerprint })
+})

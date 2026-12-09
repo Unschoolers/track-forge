@@ -76,6 +76,8 @@ it('runs migrations only from main using the existing deployment identity and a 
   expect(workflow).toContain('workflow_dispatch:')
   expect(workflow).not.toMatch(/^  (push|pull_request|schedule):/m)
   expect(workflow).toContain('default: false')
+  expect(workflow).toContain('MIGRATION_ID: ${{ inputs.migration }}')
+  expect(workflow).toContain('run-database-migration.mjs')
   expect(workflow).toContain("if: github.ref == 'refs/heads/main'")
   expect(workflow).toContain('environment: azure-prod')
   expect(workflow).toContain('group: trackforge-api-prod')

@@ -1,105 +1,86 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { databaseMigrationHandler, databaseMigrationRoute } from './migrationRoutes.js'
-import { getConfig } from './config.js'
-import { cosmosContainer } from './cloudCosmos.js'
-import { HttpError } from './http.js'
-import { applyInboxMigration, discoverNextMigrationAccount, planDigest, planInboxMigration, requireActiveAccount } from './migrations/inboxChallengeOperatorV1.js'
+import type { DatabaseMigration } from './migrations/migrationContract.js'
 
 vi.mock('@azure/functions', () => ({ app: { http: vi.fn() } }))
-vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
-vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
-vi.mock('./migrations/inboxChallengeOperatorV1.js', () => ({
-  applyInboxMigration: vi.fn(), discoverNextMigrationAccount: vi.fn(), planDigest: vi.fn(),
-  planInboxMigration: vi.fn(), requireActiveAccount: vi.fn(),
-}))
-const approved = 'a'.repeat(64)
-const plan = { version: 1 as const, owner: '111', destinations: [], retirements: [], history: [], deferredGroups: 0, retainedHistoricalRows: 0 }
 const context = { error: vi.fn(), invocationId: '11111111-1111-1111-1111-111111111111' } as unknown as InvocationContext
-const request = (body: unknown, origin?: string) => ({
-  method: 'POST', headers: new Headers(origin ? { origin } : {}), text: async () => JSON.stringify(body),
+const request = (body: unknown, id = 'test-migration', origin?: string) => ({
+  method: 'POST', params: { migrationId: id }, headers: new Headers(origin ? { origin } : {}),
+  text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
 
-beforeEach(() => {
-  vi.mocked(cosmosContainer).mockReturnValue({} as ReturnType<typeof cosmosContainer>)
-  vi.mocked(discoverNextMigrationAccount).mockResolvedValue('111')
-  vi.mocked(requireActiveAccount).mockResolvedValue(undefined)
-  vi.mocked(planInboxMigration).mockResolvedValue(plan)
-  vi.mocked(planDigest).mockReturnValue(approved)
-  vi.mocked(applyInboxMigration).mockResolvedValue({ retired: 0, deleted: 0, created: 0 })
-})
-afterEach(() => vi.resetAllMocks())
+function fixture() {
+  const plan = { next: '111', operations: 1, counts: { pending: 1 }, payload: { privateValue: 'private data' } }
+  const migration = {
+    plan: vi.fn<DatabaseMigration['plan']>().mockResolvedValue(plan),
+    apply: vi.fn<DatabaseMigration['apply']>().mockResolvedValue({ applied: 1, counts: { updated: 1 } }),
+  }
+  const registry = new Map<string, DatabaseMigration>([['test-migration', migration]])
+  const invoke = (body: unknown, id?: string, origin?: string) => databaseMigrationHandler(request(body, id, origin), context, registry)
+  return { plan, migration, invoke }
+}
 
-it('registers only a function-key authenticated POST route', () => {
-  expect(databaseMigrationRoute).toMatchObject({
-    methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/inbox-challenges-v1', handler: databaseMigrationHandler,
+it('registers a function-key authenticated POST route', () => {
+  expect(databaseMigrationRoute).toMatchObject({ methods: ['POST'], authLevel: 'function',
+    route: 'trackforge/migrations/{migrationId}', handler: databaseMigrationHandler })
+})
+
+it('refuses completed and unknown migration IDs without invoking a registered handler', async () => {
+  const f = fixture()
+  expect((await f.invoke({ mode: 'dry-run' }, 'inbox-challenges-v1')).status).toBe(410)
+  expect((await f.invoke({ mode: 'dry-run' }, 'unknown')).status).toBe(404)
+  expect(f.migration.plan).not.toHaveBeenCalled()
+  expect(f.migration.apply).not.toHaveBeenCalled()
+})
+
+it('plans without mutations or leaking the private plan, then applies only an exact recomputed digest', async () => {
+  const f = fixture()
+  const dry = await f.invoke({ mode: 'dry-run' })
+  expect(dry.status).toBe(200)
+  expect(dry.jsonBody).toMatchObject({ done: false, next: '111', operations: 1, counts: { pending: 1 } })
+  expect(JSON.stringify(dry.jsonBody)).not.toContain('private data')
+  expect(f.migration.apply).not.toHaveBeenCalled()
+  const digest = (dry.jsonBody as { digest: string }).digest
+  expect((await f.invoke({ mode: 'apply' })).status).toBe(400)
+  expect((await f.invoke({ mode: 'apply', digest: 'b'.repeat(64) })).status).toBe(409)
+  expect((await f.invoke({ mode: 'apply', digest, after: 'different-cursor' })).status).toBe(409)
+  expect(f.migration.apply).not.toHaveBeenCalled()
+  expect((await f.invoke({ mode: 'apply', digest })).jsonBody).toEqual({ done: false, next: '111', applied: 1, counts: { updated: 1 } })
+  expect(f.migration.apply).toHaveBeenCalledOnce()
+})
+
+it('rejects changed plan payloads and finishes only when the planner is exhausted', async () => {
+  const f = fixture()
+  const dry = await f.invoke({ mode: 'dry-run' })
+  const digest = (dry.jsonBody as { digest: string }).digest
+  f.migration.plan.mockResolvedValueOnce({ ...f.plan, payload: { privateValue: 'changed' } })
+  expect((await f.invoke({ mode: 'apply', digest })).status).toBe(409)
+  f.migration.plan.mockResolvedValue(undefined)
+  expect((await f.invoke({ mode: 'apply', digest })).status).toBe(409)
+  expect((await f.invoke({ mode: 'dry-run', after: '111' })).jsonBody).toEqual({ done: true })
+  expect(f.migration.apply).not.toHaveBeenCalled()
+})
+
+it('rejects browser requests and arbitrary database operations', async () => {
+  const f = fixture()
+  expect((await f.invoke({ mode: 'dry-run' }, undefined, 'https://example.com')).status).toBe(403)
+  expect((await f.invoke({ mode: 'dry-run', query: 'SELECT * FROM c' })).status).toBe(400)
+  expect(f.migration.plan).not.toHaveBeenCalled()
+})
+
+it('reports the failing phase and Cosmos status without exposing private details', async () => {
+  const f = fixture()
+  f.migration.plan.mockImplementationOnce(async (_after, phase) => {
+    phase('discover-account')
+    throw Object.assign(new Error('private account 123 replay content'), {
+      code: 400, substatus: 1004, activityId: '22222222-2222-2222-2222-222222222222',
+    })
   })
-})
-
-it('automatically discovers the next account and never mutates on dry run', async () => {
-  const result = await databaseMigrationHandler(request({ mode: 'dry-run', after: '110' }), context)
-  expect(result.status).toBe(200)
-  expect(result.jsonBody).toMatchObject({ done: false, next: '111', digest: approved, destinations: 0 })
-  expect(discoverNextMigrationAccount).toHaveBeenCalledWith(expect.anything(), '110')
-  expect(planInboxMigration).toHaveBeenCalledWith(expect.anything(), expect.anything(), '111', expect.any(Function))
-  expect(applyInboxMigration).not.toHaveBeenCalled()
-})
-
-it('requires an exact current plan digest to apply', async () => {
-  expect((await databaseMigrationHandler(request({ mode: 'apply' }), context)).status).toBe(400)
-  expect((await databaseMigrationHandler(request({ mode: 'apply', digest: 'b'.repeat(64) }), context)).status).toBe(409)
-  expect(applyInboxMigration).not.toHaveBeenCalled()
-  expect((await databaseMigrationHandler(request({ mode: 'apply', digest: approved }), context)).status).toBe(200)
-  expect(applyInboxMigration).toHaveBeenCalledOnce()
-})
-
-it('rejects browser invocation and arbitrary account lists before accessing Cosmos', async () => {
-  expect((await databaseMigrationHandler(request({ mode: 'dry-run' }, 'https://example.com'), context)).status).toBe(403)
-  expect((await databaseMigrationHandler(request({ mode: 'dry-run', accounts: ['111'] }), context)).status).toBe(400)
-  expect(getConfig).not.toHaveBeenCalled()
-})
-
-it('skips accounts being deleted and finishes when discovery is exhausted', async () => {
-  vi.mocked(requireActiveAccount).mockRejectedValueOnce(new HttpError(410, 'Deleting'))
-  expect((await databaseMigrationHandler(request({ mode: 'dry-run' }), context)).jsonBody).toEqual({ done: false, next: '111', skipped: true })
-  vi.mocked(discoverNextMigrationAccount).mockResolvedValueOnce(undefined)
-  expect((await databaseMigrationHandler(request({ mode: 'dry-run', after: '111' }), context)).jsonBody).toEqual({ done: true })
-  expect(planInboxMigration).not.toHaveBeenCalled()
-  expect(applyInboxMigration).not.toHaveBeenCalled()
-})
-
-it('reports the actual failing phase and Cosmos status without exposing private error details', async () => {
-  vi.mocked(discoverNextMigrationAccount).mockRejectedValueOnce(Object.assign(new Error('private account 123 replay content'), {
-    code: 400, substatus: 1004, activityId: '22222222-2222-2222-2222-222222222222',
-  }))
-  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
+  const result = await f.invoke({ mode: 'dry-run' })
   expect(result.status).toBe(503)
-  expect(result.jsonBody).toMatchObject({ diagnostic: {
-    phase: 'discover-account', status: 400, substatus: 1004, activityId: '22222222-2222-2222-2222-222222222222',
-    invocationId: context.invocationId, elapsedMs: expect.any(Number),
-  } })
+  expect(result.jsonBody).toMatchObject({ diagnostic: { phase: 'discover-account', status: 400, substatus: 1004,
+    activityId: '22222222-2222-2222-2222-222222222222', invocationId: context.invocationId } })
   expect(JSON.stringify(result.jsonBody)).not.toContain('private account')
-  expect(JSON.stringify(vi.mocked(context.error).mock.calls)).not.toContain('replay content')
-  expect(applyInboxMigration).not.toHaveBeenCalled()
-})
-
-it('identifies a failing inner planning phase', async () => {
-  vi.mocked(planInboxMigration).mockImplementationOnce(async (_tracks, _players, _owner, phase) => {
-    phase?.('verify-signed-courses')
-    throw new Error('Corrupted private migration snapshot.')
-  })
-  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
-  expect(result.status).toBe(503)
-  expect(result.jsonBody).toMatchObject({ diagnostic: { phase: 'verify-signed-courses', reason: 'Corrupted private migration snapshot.' } })
-  expect(applyInboxMigration).not.toHaveBeenCalled()
-})
-
-it('distinguishes SDK iteration errors from HTTP database errors without exposing raw details', async () => {
-  vi.mocked(discoverNextMigrationAccount).mockRejectedValueOnce(new TypeError('page.resources is not iterable'))
-  const result = await databaseMigrationHandler(request({ mode: 'dry-run' }), context)
-  expect(result.status).toBe(503)
-  expect(result.jsonBody).toMatchObject({ diagnostic: {
-    phase: 'discover-account', errorType: 'TypeError', reason: 'Unexpected empty or non-iterable SDK result.',
-  } })
-  expect(applyInboxMigration).not.toHaveBeenCalled()
+  expect(f.migration.apply).not.toHaveBeenCalled()
 })
