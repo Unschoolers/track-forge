@@ -20,6 +20,17 @@ describe('playable garage mapping', () => {
       }
     }
   })
+  it.each(CAR_IDS)('adds brake stability only to new %s builds and preserves v3 snapshots', car => {
+    const allocation = { ...DEFAULT_PLAYER_BUILDS[car], braking: 1 }
+    const old = resolvePlayerTuning(car, { revision: 'garage-v3', allocation })
+    const current = resolvePlayerTuning(car, { revision: PLAYER_TUNING_REVISION, allocation })
+    expect(old.car.brakeStabilityScale).toBeUndefined()
+    expect(current.car.brakeStabilityScale).toBeCloseTo(0.52)
+    expect(current.car.brakingTractionScale).toBe(old.car.brakingTractionScale)
+    const strong = resolvePlayerTuning(car, { revision: PLAYER_TUNING_REVISION,
+      allocation: { ...DEFAULT_PLAYER_BUILDS[car], braking: 10, speed: 1, acceleration: 4 } })
+    expect(strong.car.brakeStabilityScale).toBeCloseTo(1.6)
+  })
   it('preserves the truck advantage in effective dirt and grass parameters across legal builds', () => {
     const allocations: PlayerStatAllocation[] = []
     for (let speed = 1; speed <= 10; speed++) for (let acceleration = 1; acceleration <= 10; acceleration++)
