@@ -93,3 +93,34 @@ SELECT a.attribute, a.surface, a.metric, a.mean_benefit AS mean_saved,
 FROM marginal_effects a JOIN marginal_effects b
     ON a.surface = b.surface AND a.metric = b.metric AND b.attribute = 'braking'
 WHERE a.attribute IN ('handling', 'offroad') AND a.metric = 'high_stop_distance';
+
+-- Compare like-for-like car/surface measurements; no weighted composite score.
+CREATE TABLE factory_comparison AS
+SELECT c.car, c.surface, c.metric, c.value, d.unit,
+    CASE WHEN d.benefit_direction <> 0 AND c.value IS NOT NULL THEN
+        rank() OVER (PARTITION BY c.surface, c.metric
+            ORDER BY c.value * d.benefit_direction DESC NULLS LAST) END AS surface_rank,
+    min(c.value) OVER (PARTITION BY c.surface, c.metric) AS fleet_min,
+    max(c.value) OVER (PARTITION BY c.surface, c.metric) AS fleet_max
+FROM curves c JOIN metric_definitions d USING (metric)
+WHERE c.attribute = 'factory';
+
+CREATE TABLE car_point_effects AS
+SELECT car, attribute, surface, metric,
+    count(raw_delta) AS measured, count(*) AS comparisons,
+    avg(raw_delta) AS mean_delta, avg(benefit) AS mean_benefit,
+    avg(100 * benefit / nullif(abs(control_value), 0)) AS mean_benefit_pct_of_control,
+    max(value) FILTER (WHERE points = 10) AS point_10,
+    max(value) FILTER (WHERE points = 5) AS point_5,
+    max(previous_value) FILTER (WHERE points = 2) AS point_1
+FROM curves WHERE previous_point IS NOT NULL
+GROUP BY car, attribute, surface, metric;
+
+CREATE TABLE fleet_point_spread AS
+SELECT attribute, surface, metric, count(mean_benefit) AS cars_measured,
+    min(mean_benefit) AS weakest_mean_benefit,
+    max(mean_benefit) AS strongest_mean_benefit,
+    max(mean_benefit) - min(mean_benefit) AS absolute_spread,
+    min(mean_benefit_pct_of_control) AS weakest_relative_benefit,
+    max(mean_benefit_pct_of_control) AS strongest_relative_benefit
+FROM car_point_effects GROUP BY attribute, surface, metric;
