@@ -1,7 +1,8 @@
 import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
-import { createHomeScreen } from '@/ui/screens/homeScreen'
+import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
+import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import type { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
@@ -9,18 +10,51 @@ import type { InboxIndicator } from '@/ui/components/inboxIndicator'
 
 interface ScreenContext {
   controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>
-  runtime: Pick<UiRuntime, 'cloudProgress' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls'>
+  runtime: Pick<UiRuntime, 'cloudProgress' | 'cloudSyncInfo' | 'subscribeCloudSync' | 'nearby' | 'geometry' | 'raceSession' | 'raceControls'>
   unreadInbox: InboxIndicator['unread']
   availableUpdate: boolean
   editorDiagnosticsMemo: ReturnType<typeof createEditorDiagnosticsMemo>
   setCleanup(cleanup: () => void): void
 }
 
+function hasPendingSync(info: CloudSyncInfo | undefined): boolean {
+  return Boolean(info?.pendingActivities || info?.pendingRewards || info?.rewardIntegrity?.pending || info?.startupFollowupPending)
+}
+
+function homeSyncStatus(runtime: ScreenContext['runtime']): HomeSyncStatus {
+  const cloud = runtime.cloudProgress
+  if (!cloud) return 'none'
+  const account = cloud.snapshot()
+  const info = runtime.cloudSyncInfo?.()
+  const connection = cloud.connectionDiagnostics?.()
+  if (info?.busy) return account ? 'syncing' : 'connecting'
+  if (info?.lastError || connection?.lastAccountFailure) return 'error'
+  if (connection?.restorePending) return 'pending'
+  if (cloud.requiresReconnect?.()) return 'error'
+  if (hasPendingSync(info)) return 'pending'
+  return connectedSyncStatus(account, info)
+}
+
+// A connected account is not necessarily synchronized: setup, consent and a
+// completed sync are distinct from connection health and active work.
+function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncInfo | undefined): HomeSyncStatus {
+  if (!account) return 'none'
+  if (!account.progress || (account.trackBackupsAllowed && !info?.enabled)) return 'connected'
+  return info?.lastSuccess != null ? 'synced' : 'connected'
+}
+
+function bindHomeSyncStatus(screen: HTMLElement, context: ScreenContext): void {
+  const refresh = () => updateOptionsSyncBadge(screen, homeSyncStatus(context.runtime))
+  refresh()
+  const unsubscribe = context.runtime.subscribeCloudSync?.(refresh)
+  if (unsubscribe) context.setCleanup(unsubscribe)
+}
+
 export function createHostScreen(state: AppSnapshot, context: ScreenContext): HTMLElement {
   const home = () => context.controller.dispatch({ type: 'go-home' })
   const openLibrary = (purpose: 'edit' | 'race') => context.controller.dispatch({ type: 'open-track-library', purpose })
   if (state.mode === 'home') {
-    return createHomeScreen(state, {
+    const screen = createHomeScreen(state, {
           edit: () => openLibrary('edit'),
           race: () => openLibrary('race'),
           discover: context.runtime.cloudProgress ? () => context.controller.dispatch({ type: 'open-track-market' }) : undefined,
@@ -43,6 +77,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
             context.controller.dispatch({
               type: 'open-options',
               returnTo: 'home',
+              ...(homeSyncStatus(context.runtime) === 'error' ? { tab: 'profile' as const } : {}),
             }),
           updates: context.availableUpdate ? () =>
             context.controller.dispatch({
@@ -51,6 +86,8 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
               tab: 'updates',
             }) : undefined,
         })
+    bindHomeSyncStatus(screen, context)
+    return screen
   } else if (state.mode === 'editor') {
     const geometry = context.runtime.geometry.get({
       routeKind: state.editor.routeKind,

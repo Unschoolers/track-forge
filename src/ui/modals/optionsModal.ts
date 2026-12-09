@@ -49,7 +49,7 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 }
 
 interface OptionsNavigation {
-  readonly initialTab?: 'updates' | undefined
+  readonly initialTab?: 'updates' | 'profile' | undefined
   readonly availableUpdate?: UpdateInfo | null
   readonly cloudProgress?: CloudProgressPort | undefined
   readonly syncDevice?: ((recoverMissing?: boolean) => Promise<string>) | undefined

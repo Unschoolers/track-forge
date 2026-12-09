@@ -51,7 +51,7 @@
 }
 .home-header-actions .tf-menu-icon-action svg { width: 24px; height: 24px; }
 .home-cup-resume { display: grid; gap: .15rem; min-height: 48px; }
-.home-quest-badge {
+.home-quest-badge, .home-sync-badge {
   position: absolute;
   z-index: 3;
   top: -3px;
@@ -67,6 +67,16 @@
   font: 850 12px/1 system-ui, sans-serif;
   pointer-events: none;
 }
+.home-sync-badge[hidden] { display: none; }
+.home-sync-badge { background: var(--color-muted); color: var(--color-bg); }
+.home-sync-badge[data-status='error'] { background: var(--color-danger); }
+.home-sync-badge[data-status='synced'] { background: var(--color-good); }
+@media (prefers-reduced-motion: no-preference) {
+  .home-sync-badge[data-status='connecting'], .home-sync-badge[data-status='syncing'] {
+    animation: home-sync-spin 1s linear infinite;
+  }
+}
+@keyframes home-sync-spin { to { transform: rotate(360deg); } }
 .home-eyebrow {
   margin: 0 0 .5rem;
   color: #d5dce3;
