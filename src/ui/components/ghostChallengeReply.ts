@@ -36,7 +36,7 @@ export class InboxGhostReply {
     const action: GhostReplyAction = {
       reaction: undefined, status: 'ready',
       async send() {
-        if (action.status === 'sending' || action.status === 'sent') return
+        if (!action.reaction || action.status === 'sending' || action.status === 'sent') return
         if (action.status === 'ready') submittedReaction = action.reaction
         action.status = 'sending'
         try {
@@ -56,12 +56,12 @@ export class InboxGhostReply {
   }
 }
 
-export function createGhostReplyControls(action: GhostReplyAction) {
+export function createGhostReplyControls(action: GhostReplyAction, onSent: () => void) {
   const reactions = createUiSurface('div', 'ghost-reaction-picker')
   reactions.setAttribute('role', 'group')
-  reactions.setAttribute('aria-label', 'Optional reaction')
+  reactions.setAttribute('aria-label', 'Choose a reaction (required)')
   const names = { kiss: 'Kiss', smile: 'Smile', cry: 'Cry', angry: 'Angry', skull: 'Skull', peace: 'Peace' }
-  const status = element('p', 'modal-subtitle')
+  const status = element('p', 'modal-subtitle ghost-reply-status')
   status.setAttribute('role', 'status')
   const send = button('SEND BACK MY TIME', 'share-challenge-result', () => { void submit() }, 'button button-primary')
   for (const [id, emoji] of Object.entries(RACE_REACTIONS)) {
@@ -75,7 +75,7 @@ export function createGhostReplyControls(action: GhostReplyAction) {
     choice.dataset.reaction = id
     reactions.append(choice)
   }
-  const rules = element('details', 'results-builds')
+  const rules = element('details', 'ghost-reply-rules results-builds')
   rules.append(element('summary', 'results-history-toggle', 'Community rules'), element('p', 'modal-subtitle', COMMUNITY_POLICY))
   function refresh(): void {
     for (const choice of reactions.querySelectorAll('button')) {
@@ -83,17 +83,19 @@ export function createGhostReplyControls(action: GhostReplyAction) {
       choice.setAttribute('aria-pressed', String(selected))
       choice.disabled = action.status !== 'ready'
     }
-    send.disabled = action.status === 'sending' || action.status === 'sent'
-    send.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : 'SEND BACK MY TIME'
+    send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
+    send.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
     status.textContent = action.status === 'failed' ? 'Could not send. Tap to retry.' :
       action.status === 'sent' ? 'Your winning ghost was sent.' : action.status === 'sending' ? 'Sending your ghost…' :
-      'Choose an optional reaction. Sending accepts the community rules.'
+      'Choose a reaction to send your winning ghost. Sending accepts the community rules.'
   }
   async function submit(): Promise<void> {
+    if (send.disabled) return
     const pending = action.send()
     refresh()
     await pending
     refresh()
+    if (action.status === 'sent') onSent()
   }
   refresh()
   return { reactions, status, rules, send }
