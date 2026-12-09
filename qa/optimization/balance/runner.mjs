@@ -177,7 +177,7 @@ export async function runBalance({ workers, seeds, out, tune, playerLaps, tunePl
         const combined = await Promise.all(stock.flatMap(({ task }) => builds.map(async build => {
           const variant = { ...task, candidateId: task.candidateId + '-garage-' + build.name,
             playerPerturbation: { attribute: 'garage-' + build.name, delta: 1 },
-            playerTuning: { revision: 'garage-v4', allocation: build.allocation } }
+            playerTuning: { revision: 'garage-v5', allocation: build.allocation } }
           return { task: variant, result: await pool.submit(variant) }
         })))
         const garage = await tunePlayerPilots({ pool, baselines: [...stock, ...combined], trials })
