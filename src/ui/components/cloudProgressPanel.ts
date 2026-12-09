@@ -102,7 +102,7 @@ function accountServerUnavailable(connection: ReturnType<NonNullable<CloudProgre
 function disconnectedStatus(connection: ReturnType<NonNullable<CloudProgressPort['connectionDiagnostics']>> | undefined,
   failed: boolean, reconnect: boolean): string {
   if (accountServerUnavailable(connection)) return 'Cloud server temporarily unavailable'
-  if (connection?.restorePending) return 'Connection scheduled'
+  if (connection?.restorePending && !failed) return 'Connection scheduled'
   if (reconnect) return 'Reconnect required'
   return failed ? 'Disconnected · Connection failed' : 'Disconnected'
 }
@@ -337,7 +337,9 @@ export function createCloudProgressPanel(client: CloudProgressPort, _local: Ques
     const reconnect = client.requiresReconnect?.() ?? false
     const serverUnavailable = !connected && accountServerUnavailable(connection)
     const status = accountStatus(account, client, info, error, busy, Boolean(syncDevice))
-    root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnect, serverUnavailable))
+    // A scheduled automatic restore is pending work, not a failed reconnect.
+    const reconnectRequired = reconnect && !connection?.restorePending
+    root.replaceChildren(createAccountHeader(status, syncing, failed, connected, reconnectRequired, serverUnavailable))
     appendDeletionMessage()
     renderAccountActions(info)
     renderDiagnostics(info)
