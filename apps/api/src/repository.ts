@@ -203,6 +203,19 @@ function classifyInventoryChange(current: PlayerProgress, next: PlayerProgress, 
   return command;
 }
 
+// A competing identical exchange can commit after the receipt lookup but before
+// the progress read. Recover only its exact receipt; unrelated stale commands
+// and insufficient balances must still fail.
+async function recoverConversionConflict(config: ApiConfig, userId: string, economy: EconomyCommand | undefined,
+  error: unknown): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
+  if (economy?.type !== 'paint-conversion' || !(error instanceof HttpError) || error.status !== 409) throw error;
+  const transaction = await readPaintTransaction(config, userId, `paint:${economy.sourceId}`);
+  if (!transaction) throw error;
+  const progress = await readProgress(config, userId);
+  if (!progress) throw error;
+  return { progress, transaction };
+}
+
 export async function changeProgressWithReceipt(config: ApiConfig, userId: string, change: (current: PlayerProgress) => PlayerProgress, economy?: EconomyCommand, now = Date.now()): Promise<{ progress: PlayerProgress; transaction?: PaintTransaction }> {
   for (let attempt = 0; attempt < 5; attempt++) {
     const duplicate = economy && economy.type !== 'paint-purchase' ? await readPaintTransaction(config, userId, `paint:${economy.sourceId}`) : null;
@@ -210,7 +223,9 @@ export async function changeProgressWithReceipt(config: ApiConfig, userId: strin
     if (!current) throw new HttpError(409, "Initialize your inventory first.");
     if (duplicate) return { progress: current, transaction: duplicate };
     await preserveExpiredQuestRewards(config, current, now);
-    const next = change(current);
+    let next: PlayerProgress;
+    try { next = change(current); }
+    catch (error) { return recoverConversionConflict(config, userId, economy, error); }
     if (next.userId !== userId || next.id !== "progress") throw new Error("Progress partition identity cannot change.");
     if (next === current) return { progress: current };
     const document = nextDocument(current, next);
