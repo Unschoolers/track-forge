@@ -18,7 +18,7 @@ async function call(body) {
     const body = await result.json().catch(() => null)
     const d = body?.diagnostic
     if (d && typeof d === 'object') {
-      const diagnostic = Object.fromEntries(['phase', 'invocationId', 'elapsedMs', 'reason', 'status', 'substatus', 'activityId']
+      const diagnostic = Object.fromEntries(['phase', 'invocationId', 'elapsedMs', 'errorType', 'reason', 'status', 'substatus', 'activityId']
         .filter(name => d[name] !== undefined).map(name => [name, d[name]]))
       console.error('Migration diagnostics:', JSON.stringify(diagnostic))
     }

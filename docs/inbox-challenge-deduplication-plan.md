@@ -58,3 +58,5 @@ The dry run reports bounded per-account batches, including new destinations and 
 ### Operator diagnostics
 
 A failed migration returns a structured diagnostic (phase, safe reason, invocation ID, elapsed milliseconds, and available Cosmos status/substatus/activity ID). The workflow prints only these fields and batch progress, never player identifiers, payloads or credentials. Use the invocation ID to correlate Azure Function telemetry. Account discovery selects the next owner with TOP 1 and an ordered keyset cursor; DISTINCT is unnecessary because the cursor excludes every row for the previous owner. A failed dry run must remain a failure; do not continue to apply.
+
+Cosmos account discovery treats undefined `fetchNext().resources` as an empty page (documented SDK regression [azure-sdk-for-js#39871](https://github.com/azure/azure-sdk-for-js/issues/39871)). Continue until the iterator confirms exhaustion; do not convert a thrown SDK or database exception into successful completion. Diagnostics also include an allowlisted error type.
