@@ -21,13 +21,13 @@ interface RetirementStore {
   readonly latest: (key: string) => Promise<RetirementSnapshot | null>
 }
 
-function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
+export function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== row.hash) throw new Error('Corrupted private migration snapshot.')
   return content
 }
 
-function archiveId(key: string, hash: string): string {
+export function archiveId(key: string, hash: string): string {
   return digest(JSON.stringify(['inbox-track-migration-backup-v1', key, hash]))
 }
 

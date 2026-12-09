@@ -27,9 +27,16 @@ export interface PrivateTrackInspection {
   readonly numbered: boolean
   readonly layoutHash: string
   readonly signedFingerprint?: string
+  readonly authoredId?: string
+  readonly creatorId?: string
+  readonly shortCode?: string
+  readonly foreignInbox?: boolean
 }
 
 interface ValidatorModule {
+  verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<InboxRetirementProof | undefined>
+  resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>): Record<string, InboxRetirementProof>
+  mergePrivateRecords(kind: 'score' | 'ghost', key: string, contents: readonly string[]): string
   inspectPrivateTrack(content: string, key: string, owner: string): Promise<PrivateTrackInspection | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
 }
@@ -37,13 +44,26 @@ interface ValidatorModule {
 /** Lazy-load the server bundle only for the allowlisted validation route.
  * This preflight never creates a publication or verifies creator ownership. */
 export async function validatePublication(content: string) {
-  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  const module = await validator()
   const result = await module.validateTrack(content)
   return { ...result, revision: digest(content), publishable: false as const }
 }
 
 
 export async function inspectPrivateTrack(content: string, key: string, owner: string) {
-  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  const module = await validator()
   return module.inspectPrivateTrack(content, key, owner)
+}
+
+function validator(): Promise<ValidatorModule> {
+  return import(new URL('./track-validator.mjs', import.meta.url).href) as Promise<ValidatorModule>
+}
+export async function verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string) {
+  return (await validator()).verifyPrivateTrackRetirement(source, target, owner, sourceKey, targetKey)
+}
+export async function resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>) {
+  return (await validator()).resolvePrivateRetirements(entries)
+}
+export async function mergePrivateRecords(kind: 'score' | 'ghost', key: string, contents: readonly string[]) {
+  return (await validator()).mergePrivateRecords(kind, key, contents)
 }
