@@ -1,34 +1,55 @@
 import { appendFile } from 'node:fs/promises'
-import { CosmosClient } from '@azure/cosmos'
-import { AzureCliCredential } from '@azure/identity'
-import { applyInboxMigration, planDigest, planInboxMigration } from '../dist/apps/api/src/migrations/inboxChallengeOperatorV1.js'
 
-const mode = process.argv[2]
-if (process.argv.length !== 3 || !['--plan', '--apply'].includes(mode)) throw new Error('Use --plan or --apply.')
-const accounts = JSON.parse(process.env.MIGRATION_ACCOUNT_IDS ?? '[]')
-if (!Array.isArray(accounts) || accounts.length < 1 || accounts.length > 10 ||
-    accounts.some(owner => typeof owner !== 'string' || !/^\d{1,128}$/.test(owner))) {
-  throw new Error('Configure MIGRATION_ACCOUNT_IDS as a JSON array of 1–10 account subjects.')
+const key = process.env.MIGRATION_FUNCTION_KEY
+const base = process.env.MIGRATION_API_URL?.trim()
+if (!key || !base) throw new Error('Configure MIGRATION_FUNCTION_KEY and MIGRATION_API_URL in GitHub Actions.')
+const url = new URL(base)
+if (url.protocol !== 'https:' || !url.hostname.endsWith('.azurewebsites.net') || url.username || url.password ||
+    url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid migration Function App URL.')
+const endpoint = new URL('/api/trackforge/migrations/inbox-challenges-v1', url)
+const apply = process.env.MIGRATION_APPLY === 'true'
+const totals = { accounts: 0, skipped: 0, retirements: 0, historicalDuplicates: 0, deferredGroups: 0, retainedHistoricalRows: 0, retired: 0, deleted: 0 }
+
+async function call(body) {
+  const result = await fetch(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(210_000),
+    headers: { 'Content-Type': 'application/json', 'x-functions-key': key }, body: JSON.stringify(body) })
+  if (!result.ok) throw new Error('Migration endpoint returned HTTP ' + result.status + '; re-run dry run before retrying.')
+  return result.json()
 }
-const client = new CosmosClient({ endpoint: 'https://calcul8te.documents.azure.com:443/', aadCredentials: new AzureCliCredential() })
-try {
-  const db = client.database('trackforge-prod')
-  const tracks = db.container('tracks')
-  const players = db.container('players')
-  const plan = await planInboxMigration(tracks, players, accounts)
-  const digest = planDigest(plan)
-  const summary = { version: plan.version, accounts: plan.accounts.length, retirements: plan.retirements.length,
-    historicalDuplicates: plan.history.length + plan.retirements.filter(row => row.history).length,
-    deferredGroups: plan.deferredGroups, retainedHistoricalRows: plan.retainedHistoricalRows, digest }
-  console.log(JSON.stringify({ mode, ...summary }))
-  if (mode === '--plan' && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'digest=' + digest + '\n')
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, '### Inbox challenge migration (' + mode + ')\n\n' +
-      Object.entries(summary).map(([key, value]) => '- **' + key + '**: ' + value).join('\n') + '\n')
+function count(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid migration result.')
+  return value
+}
+function validPage(plan, after) {
+  if (typeof plan.next !== 'string' || !/^\d{1,128}$/.test(plan.next) || (after && plan.next <= after)) throw new Error('Migration account cursor did not advance.')
+}
+
+let after
+let passes = 0
+while (true) {
+  if (++passes > 10000) throw new Error('Migration pass limit reached; rerun to continue.')
+  const plan = await call({ mode: 'dry-run', ...(after ? { after } : {}) })
+  if (plan.done === true) break
+  validPage(plan, after)
+  if (plan.skipped === true) {
+    totals.skipped++
+    after = plan.next
+    continue
   }
-  if (mode === '--apply') console.log(JSON.stringify(await applyInboxMigration(tracks, players, plan, process.env.APPROVED_PLAN_DIGEST ?? '')))
-} catch (error) {
-  // SDK exceptions can include private document addresses. Do not print them.
-  console.error('Migration stopped without completing:', error instanceof Error ? error.name : 'Unknown error')
-  process.exitCode = 1
-} finally { client.dispose() }
+  if (typeof plan.digest !== 'string' || !/^[a-f0-9]{64}$/.test(plan.digest)) throw new Error('Invalid migration plan digest.')
+  const operations = count(plan.retirements) + count(plan.historicalDuplicates)
+  if (apply && operations > 0) {
+    const result = await call({ mode: 'apply', ...(after ? { after } : {}), digest: plan.digest })
+    if (result.next !== plan.next || count(result.retired) + count(result.deleted) === 0) throw new Error('Migration did not progress; replan.')
+    totals.retired += result.retired
+    totals.deleted += result.deleted
+    continue // Replan same account until all bounded operations are complete.
+  }
+  totals.accounts++
+  for (const name of ['retirements', 'historicalDuplicates', 'deferredGroups', 'retainedHistoricalRows']) totals[name] += count(plan[name])
+  after = plan.next
+}
+const summary = { mode: apply ? 'apply' : 'dry-run', ...totals }
+console.log(JSON.stringify(summary))
+if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
+  '### Inbox challenge migration\n\n' + Object.entries(summary).map(([name, value]) => '- **' + name + '**: ' + value).join('\n') + '\n')

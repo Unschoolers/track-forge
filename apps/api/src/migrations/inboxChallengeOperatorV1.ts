@@ -2,6 +2,7 @@ import type { Container } from '@azure/cosmos'
 import { currentId, versionId, createSyncStore, metadata, newer, projection, type SyncRow } from '../personalSyncStore.js'
 import { classifyInboxMigrationTrack } from '../publicationValidation.js'
 import { digest, isDigest } from '../trackBackup.js'
+import { HttpError } from '../http.js'
 import { isNotFoundError, withCosmosRetry } from '../cosmosErrors.js'
 import { deletionJobId } from '../accountDeletionContract.js'
 import { commitInboxTrackRetirement, previewInboxTrackRetirement, recoverInboxRetirementArchive, verifiedContent, type RetirementStore, type RetirementRequest } from './inboxChallengeTracksV1.js'
@@ -59,6 +60,23 @@ function selectDestination(targets: readonly MigrationCandidate[], pins: readonl
   return [...targets].sort((a, b) => Number(b.key === deterministic) - Number(a.key === deterministic) || a.key.localeCompare(b.key))[0]
 }
 
+/** Discover only owners with private track rows. Keyset paging avoids exposing
+ * player identities in logs or requiring manually maintained account lists. */
+export async function discoverNextMigrationAccount(tracks: Container, after = ''): Promise<string | undefined> {
+  const iterator = tracks.items.query<string>({
+    query: 'SELECT DISTINCT VALUE c.userId FROM c WHERE c.kind = @kind AND IS_STRING(c.userId) AND c.userId > @after ORDER BY c.userId ASC',
+    parameters: [{ name: '@kind', value: 'personal-sync' }, { name: '@after', value: after }],
+  }, { maxItemCount: 1 })
+  while (iterator.hasMoreResults()) {
+    const page = await withCosmosRetry(() => iterator.fetchNext())
+    for (const owner of page.resources) {
+      if (typeof owner !== 'string' || !/^\d{1,128}$/.test(owner) || owner <= after) throw new Error('Invalid migration account in discovery.')
+      return owner
+    }
+  }
+  return undefined
+}
+
 export function planDigest(plan: OperatorPlan): string { return digest(JSON.stringify(plan)) }
 export function assertApprovedPlan(plan: OperatorPlan, approved: string | undefined): void {
   if (!isDigest(approved) || planDigest(plan) !== approved) throw new Error('Migration plan changed; generate and approve a new dry run.')
@@ -80,11 +98,11 @@ function operatorStore(container: Container, owner: string): RetirementStore {
     } }
 }
 
-async function requireActiveAccount(players: Container, owner: string): Promise<void> {
+export async function requireActiveAccount(players: Container, owner: string): Promise<void> {
   if (!/^\d{1,128}$/.test(owner)) throw new Error('Invalid migration account.')
   try {
     const row = (await withCosmosRetry(() => players.item(deletionJobId, owner).read())).resource
-    if (row) throw new Error('Account deletion is pending; migration refused.')
+    if (row) throw new HttpError(410, 'Account deletion is pending; migration refused.')
   } catch (error) { if (!isNotFoundError(error)) throw error }
 }
 

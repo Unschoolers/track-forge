@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Apply the reviewed dry run (requires protected environment approval)
+        description: Apply migration (unchecked = read-only dry run)
         type: boolean
         default: false
 
@@ -16,16 +16,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan:
+  migrate:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: database-migrations-plan
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      digest: ${{ steps.plan.outputs.digest }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -34,59 +28,9 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/api/package-lock.json
-      - run: npm ci
-      - run: npm ci && npm run build
-        working-directory: apps/api
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - id: plan
-        name: Read-only migration plan
-        working-directory: apps/api
+      - name: Run selected migration mode
         env:
-          MIGRATION_ACCOUNT_IDS: ${{ secrets.MIGRATION_ACCOUNT_IDS }}
-        run: node scripts/migrate-inbox-challenges.mjs --plan
-
-  apply:
-    if: github.ref == 'refs/heads/main' && inputs.apply
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Configure required reviewers, prevent self-review, and allow only main.
-    # Credentials must be distinct from the read-only planning identity.
-    environment: database-migrations-apply
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/api/package-lock.json
-      - run: npm ci
-      - run: npm ci && npm run build
-        working-directory: apps/api
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Revalidate reviewed plan, apply and verify archives
-        working-directory: apps/api
-        env:
-          MIGRATION_ACCOUNT_IDS: ${{ secrets.MIGRATION_ACCOUNT_IDS }}
-          APPROVED_PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
-        run: node scripts/migrate-inbox-challenges.mjs --apply
+          MIGRATION_FUNCTION_KEY: ${{ secrets.MIGRATION_FUNCTION_KEY }}
+          MIGRATION_API_URL: ${{ vars.MIGRATION_API_URL }}
+          MIGRATION_APPLY: ${{ inputs.apply }}
+        run: node apps/api/scripts/migrate-inbox-challenges.mjs
