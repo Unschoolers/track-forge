@@ -1,4 +1,4 @@
-import { equippedRacerArtwork, equippedRacerRank } from '@/presentation/racerArtwork'
+import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { GitHubUpdateProvider, isNewerRelease, type UpdateInfo } from '@/application/updates/updateProvider'
 import { isPortableWindows, downloadWindowsUpdate } from '@/infrastructure/updates/windowsPortableUpdate'
@@ -99,13 +99,13 @@ export function createOptionsModal(
   const pencil = optionsTabIcon('profile')
   pencil.querySelector('path')?.setAttribute('d', 'm15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5z')
   edit.append(pencil)
-  const avatar = equippedRacerArtwork(state.preferences.car ?? 'blue', state.quests)
+  const avatar = menuRacer(state.quests)
   if (avatar) {
     const portrait = element('img', 'racer-profile-icon')
-    portrait.src = avatar
+    portrait.src = avatar.artwork
     portrait.alt = 'Equipped racer'
     nameCopy.prepend(portrait)
-    const rank = equippedRacerRank(state.preferences.car ?? 'blue', state.quests)
+    const rank = equippedRacerRank(avatar.car, state.quests)
     if (rank) nameCopy.append(element('span', 'modal-subtitle', 'Racer card · World #' + rank))
   }
   nameRow.append(nameCopy, edit)
