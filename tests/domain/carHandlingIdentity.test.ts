@@ -6,6 +6,8 @@ import { physicsPlayer } from '../support/physicsPlayer'
 import type { DriverInput, RaceVehicle } from '@/domain/race/raceState'
 import type { VehicleStepContext } from '@/domain/race/trackContext'
 import { stepVehicle } from '@/domain/race/vehiclePhysics'
+import { resolvePlayerTuning } from '@/domain/race/playerTuning'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { steeringLimitAtSpeed, VEHICLE_DYNAMICS_TUNING, type CarPhysicsSpec } from '@/domain/race/vehiclePhysicsConfig'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
@@ -126,6 +128,32 @@ describe('creator Turn test fixture', () => {
     expect(new Set(track.points.map(point => point.surface)))
       .toEqual(new Set(['street', 'ice', 'dirt']))
     expect(path.points.length).toBeGreaterThan(track.points.length)
+  })
+})
+
+describe('garage brake stability through the vehicle adapter', () => {
+  it.each(['street', 'dirt'] as const)('applies v4 brake stability through an ice to %s transition only while pressure remains', surface => {
+    const allocation = { ...DEFAULT_PLAYER_BUILDS.blue, braking: 1, handling: 9 }
+    const previous = resolvePlayerTuning('blue', { revision: 'garage-v3', allocation })
+    const current = resolvePlayerTuning('blue', { revision: 'garage-v4', allocation })
+    const initial = { ...makeVehicle('blue', 150, 12, 'ice'), yawRate: 0.4, brakePressure: 1,
+      surfaceGrip: SURFACE_SPECS.ice.grip * VEHICLE_TERRAIN_SPECS.blue.ice.grip }
+    const braking = { steering: 0.4, throttle: 0, braking: true }
+    const road = context(surface)
+    const coast = { ...braking, braking: false }
+    const released = { ...initial, brakePressure: 0 }
+    expect(stepVehicle(released, coast, road, dt, { playerPhysics: current }))
+      .toEqual(stepVehicle(released, coast, road, dt, { playerPhysics: previous }))
+    const legacyStep = stepVehicle(initial, braking, road, dt, { playerPhysics: previous })
+    let vehicle = stepVehicle(initial, braking, road, dt, { playerPhysics: current })
+    expect(vehicle.currentSurface).toBe(surface)
+    expect(vehicle.surfaceGrip).toBe(legacyStep.surfaceGrip)
+    expect(vehicle.yawRate).not.toBeCloseTo(legacyStep.yawRate, 6)
+    for (let frame = 0; frame < 30; frame++) {
+      vehicle = stepVehicle(vehicle, braking, road, dt, { playerPhysics: current })
+      expect(Number.isFinite(vehicle.speed)).toBe(true)
+      expect(Number.isFinite(vehicle.yawRate)).toBe(true)
+    }
   })
 })
 
