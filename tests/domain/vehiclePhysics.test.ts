@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { asTrackId } from '@/domain/model'
+import { asTrackId, CAR_IDS } from '@/domain/model'
+import { VEHICLE_TERRAIN_PHYSICS_SPECS } from '@/domain/race/vehiclePhysicsConfig'
+import { physicsPlayer } from '../support/physicsPlayer'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { buildRoadPath } from '@/domain/track/pathBuilder'
 import { createRace } from '@/domain/race/raceFactory'
@@ -24,6 +26,19 @@ function vehicle(car: 'red' | 'blue' | 'green' | 'yellow' = 'red') {
 }
 
 describe('vehicle physics', () => {
+  it.each(CAR_IDS)('applies stronger off-road rolling resistance to %s without changing road resistance', car => {
+    const dt = 1 / 60
+    const coast = { steering: 0, throttle: 0, braking: false }
+    for (const surface of ['dirt', 'ice'] as const) {
+      const base = { ...physicsPlayer(car), vx: 100, speed: 100, currentSurface: surface }
+      const context = { ...getVehicleStepContext(path, base), grade: 0, surface, onCurb: false }
+      const road = stepVehicle(base, coast, { ...context, onRoad: true }, dt)
+      const offroad = stepVehicle(base, coast, { ...context, onRoad: false }, dt)
+      const expectedLoss = (12 - 1.15) * VEHICLE_TERRAIN_PHYSICS_SPECS[car][surface].drag * dt
+      expect(road.speed - offroad.speed).toBeCloseTo(expectedLoss, 8)
+    }
+  })
+
   it('carries street momentum onto grass before settling at a lower speed', () => {
     const base = {
       ...vehicle(),
