@@ -63,6 +63,7 @@ describe('Nearby Arcade', () => {
       expect(first.reactions.send('skull')).toBe(false)
       first.finish(39)
       await vi.waitFor(() => expect(host.standings().find(racer => racer.slot === first.localSlot())?.time).toBe(39))
+      await vi.waitFor(() => expect(first.reactions.canSend()).toBe(true))
       expect(first.reactions.send('skull')).toBe(true)
       await vi.waitFor(() => {
         for (const device of [host, first, second]) {
