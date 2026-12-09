@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTrackSigningKey, serializeSignedTrack, serializeSignedTrackReply } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
+import { localInboxConsolidation } from '@/migrations/inboxChallengeLocalConsolidation'
+import { readInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { BrowserScoreRepository } from '@/infrastructure/storage/scoreRepository'
+import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
+import { courseIdentity } from '@/application/race/raceRecords'
+import { findCanonicalChallengeTrack, canonicalChallengeTrack, selectReceivedChallenge } from '@/application/library/canonicalChallengeTrack'
 import { asTrackId, type Track } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { INBOX_CHALLENGE_MIGRATION_MARKER, migrateInboxChallengeTracksV1, planInboxChallengeTrackMigration } from '@/migrations/migration_inbox_challenge_tracks_v1'
@@ -64,4 +70,73 @@ describe('inbox challenge track migration v1', () => {
     expect(await migrateInboxChallengeTracksV1(storage, port)).toBe(0)
     expect(consolidate).toHaveBeenCalledTimes(2)
   })
+})
+
+function memoryStorage() {
+  const values = new Map<string, string>()
+  return { get: (key: string) => values.get(key) ?? null,
+    set: (key: string, value: string) => { values.set(key, value); return true },
+    remove: (key: string) => { values.delete(key); return true } }
+}
+
+it('consolidates real score and ghost banks before deleting the source track rows', async () => {
+  const { tracks } = await fixtures()
+  const first = tracks[0]!
+  const second = tracks[1]!
+  const third = tracks[2]!
+  const storage = memoryStorage()
+  const scores = new BrowserScoreRepository(storage)
+  const ghosts = new BrowserGhostRepository(storage)
+  const category = { course: courseIdentity(first), laps: 1, mode: 'ghost' as const }
+  scores.record(first.id, { car: 'blue', difficulty: 'normal', time: 8, recordedAt: 1, category })
+  scores.record(second.id, { car: 'blue', difficulty: 'normal', time: 5, recordedAt: 2, category })
+  expect(ghosts.record(first, { car: 'blue', laps: 1 }, 8, [ghost.frames[0]!, { ...ghost.frames[1]!, t: 8 }])).toBe(true)
+  expect(ghosts.record(second, { car: 'blue', laps: 1 }, 5, ghost.frames)).toBe(true)
+  let saved = [...tracks]
+  const retire = vi.fn(async (rewrites: readonly Track[], retired: readonly Track[]) => {
+    expect(scores.forTrack(first.id).map(score => score.time)).toEqual([5, 8])
+    expect(ghosts.load(first, { car: 'blue', laps: 1 })?.time).toBe(5)
+    expect(readInboxRetirements(storage)[second.id]?.canonicalId).toBe(first.id)
+    saved = [...saved.filter(track => ![...rewrites, ...retired].some(row => row.id === track.id)), ...rewrites]
+    return true
+  })
+  const put = vi.fn(async () => undefined)
+  const preferences = {
+    car: 'blue' as const, difficulty: 'normal' as const, audioEnabled: true, hapticsEnabled: true,
+    dynamicZoomEnabled: true, favoriteTrackIds: [second.id, third.id],
+  }
+  const savePreferences = vi.fn(() => true)
+  const port = localInboxConsolidation({
+    storage, scores, ghosts, tracks: { list: () => saved, consolidateInboxTracks: retire },
+    received: { put, list: async () => [] },
+    preferences: { load: () => preferences, save: savePreferences },
+    lastRace: { load: () => null, save: () => true },
+    cups: { load: () => ({ checkpoint: null, bestPlacement: null, lineup: [second.id] }), save: () => true },
+  })
+  expect(await migrateInboxChallengeTracksV1(storage, port)).toBe(2)
+  expect(saved.map(track => track.id)).toEqual([first.id])
+  expect(saved[0]?.creatorChallenge).toBeUndefined()
+  expect(saved[0]?.inboxChallengeOrigin).toBeUndefined()
+  expect(saved[0]?.inboxCourse).toBe(true)
+  expect(put).toHaveBeenCalledTimes(3)
+  expect(scores.forTrack(second.id)).toEqual([])
+  expect(ghosts.load(second, { car: 'blue', laps: 1 })).toBeNull()
+  expect(savePreferences).toHaveBeenCalledWith({ ...preferences, favoriteTrackIds: [first.id] })
+  expect(await migrateInboxChallengeTracksV1(storage, port)).toBe(0)
+  expect(retire).toHaveBeenCalledTimes(1)
+})
+
+it('selects different exact ghosts without changing the canonical track', async () => {
+  const { tracks } = await fixtures()
+  const canonical = canonicalChallengeTrack(tracks[0]!)
+  const incoming = tracks[1]!
+  const found = await findCanonicalChallengeTrack(incoming, [canonical])
+  expect(found?.id).toBe(canonical.id)
+  const selected = selectReceivedChallenge(canonical, incoming, incoming.inboxChallengeOrigin!)
+  expect(selected.id).toBe(canonical.id)
+  expect(selected.creatorChallenge?.car).toBe('red')
+  expect(selected.inboxChallengeOrigin).toEqual(incoming.inboxChallengeOrigin)
+  expect(selected.signedSource).toBe(incoming.signedSource)
+  expect(canonical.creatorChallenge).toBeUndefined()
+  expect(canonical.inboxChallengeOrigin).toBeUndefined()
 })

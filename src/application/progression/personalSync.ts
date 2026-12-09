@@ -188,22 +188,22 @@ export class PersonalSync {
       const localContent = existing ? JSON.stringify(existing) : undefined
       const localHash = localContent !== undefined ? await personalHash(localContent) : undefined
       check()
-      if (localHash === item.hash) baseline.set(item.key, item.hash)
-      else if (existing?.inboxCourse && track.inboxChallengeOrigin && await sameImportedCourse(existing, track)) {
-        // A migrated read-only row deliberately has a different private payload.
-        baseline.set(item.key, item.hash)
-      } else if (existing && !recoverMissing && item.hash === baseline.get(item.key)) {
-        // Cloud still contains our last acknowledged version. Local-only edits may be pushed below.
-      } else if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baseline.get(item.key))) {
+      const decision = await trackMergeDecision(existing, track, {
+        localHash, remoteHash: item.hash, baselineHash: baseline.get(item.key), recoverMissing,
+      })
+      check()
+      if (decision === 'acknowledge') baseline.set(item.key, item.hash)
+      if (decision === 'conflict') {
         conflicts++
         conflicted.add(item.key)
         return false
-      } else if (!existing && baseline.has(item.key) && !recoverMissing) {
-        // A local deletion is not silently reversed on this device.
+      }
+      if (decision === 'deleted') {
         seen.add(item.id)
         checkpoint()
         return false
-      } else {
+      }
+      if (decision === 'restore') {
         // Hash the intended normalized save, never a subsequent local edit
         // that happens to be present when asynchronous storage commits.
         const normalized = decodeTrack(track, Date.now())
@@ -357,4 +357,23 @@ async function sameImportedCourse(left: Track, right: Track): Promise<boolean> {
   const a = await verifiedChallengeCourse(left)
   const b = await verifiedChallengeCourse(right)
   return !!a && !!b && sameSignedChallengeCourse(a, b)
+}
+
+interface TrackMergeHashes {
+  readonly localHash: string | undefined
+  readonly remoteHash: string
+  readonly baselineHash: string | undefined
+  readonly recoverMissing: boolean
+}
+
+/** Compare acknowledged state separately from I/O and retirement handling. */
+async function trackMergeDecision(existing: Track | undefined, remote: Track, hashes: TrackMergeHashes):
+  Promise<'acknowledge' | 'keep' | 'conflict' | 'deleted' | 'restore'> {
+  const { localHash, remoteHash, baselineHash, recoverMissing } = hashes
+  if (localHash === remoteHash) return 'acknowledge'
+  if (existing?.inboxCourse && remote.inboxChallengeOrigin && await sameImportedCourse(existing, remote)) return 'acknowledge'
+  if (existing && !recoverMissing && remoteHash === baselineHash) return 'keep'
+  if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baselineHash)) return 'conflict'
+  if (!existing && baselineHash !== undefined && !recoverMissing) return 'deleted'
+  return 'restore'
 }

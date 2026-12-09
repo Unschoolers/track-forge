@@ -18,7 +18,7 @@ export async function findCanonicalChallengeTrack(source: Track, tracks: readonl
   const owned = sorted.find(track => matchesLocalChallengeCourse(identity, track, signer))
   if (owned) return owned
   for (const track of sorted) {
-    if (!track.inboxCourse) continue
+    if (!track.inboxCourse && !track.inboxChallengeOrigin) continue
     const candidate = await verifiedChallengeCourse(track)
     if (candidate && sameSignedChallengeCourse(identity, candidate)) return track
   }
