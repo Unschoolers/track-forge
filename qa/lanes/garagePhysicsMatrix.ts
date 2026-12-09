@@ -2,7 +2,7 @@ import { CAR_IDS, type CarId } from '@/domain/model'
 import { createPlayerStatAllocation, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_FACTORY_POINTS,
   PLAYER_STAT_MAX, PLAYER_STAT_MIN, type PlayerAttribute, type PlayerStatAllocation } from '@/domain/race/playerStatAllocation'
 import { PLAYER_TUNING_REVISION, resolvePlayerTuning } from '@/domain/race/playerTuning'
-import { GARAGE_SURFACES, runGarageProbe } from './garagePhysicsProbes'
+import { GARAGE_SURFACES, MIN_SLIP_SAMPLE_SPEED, runGarageProbe } from './garagePhysicsProbes'
 
 export interface GarageProbeBuild {
   readonly attribute: PlayerAttribute | 'factory'
@@ -72,6 +72,6 @@ export function runGaragePhysicsMatrix() {
     return { car: row.car, surface: row.surface, attribute: row.attribute, from: previous.points,
       to: row.points, changes: differences(metrics(row.probe), metrics(previous.probe)) }
   })
-  return { schemaVersion: 1, tuningRevision: PLAYER_TUNING_REVISION, physicsHz: 60,
+  return { schemaVersion: 2, tuningRevision: PLAYER_TUNING_REVISION, physicsHz: 60, minSlipSampleSpeed: MIN_SLIP_SAMPLE_SPEED,
     experimentsPerRow: 8, rows, pointDeltas }
 }
