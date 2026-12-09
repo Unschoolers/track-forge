@@ -23,13 +23,20 @@ describe('playable garage mapping', () => {
   it.each(CAR_IDS)('adds brake stability only to new %s builds and preserves v3 snapshots', car => {
     const allocation = { ...DEFAULT_PLAYER_BUILDS[car], braking: 1 }
     const old = resolvePlayerTuning(car, { revision: 'garage-v3', allocation })
-    const current = resolvePlayerTuning(car, { revision: PLAYER_TUNING_REVISION, allocation })
+    const current = resolvePlayerTuning(car, { revision: 'garage-v4', allocation })
     expect(old.car.brakeStabilityScale).toBeUndefined()
     expect(current.car.brakeStabilityScale).toBeCloseTo(0.52)
-    expect(current.car.brakingTractionScale).toBe(old.car.brakingTractionScale)
+    expect(current.car).toEqual({ ...old.car, brakeStabilityScale: 0.52 })
+    expect(current.terrain).toEqual(old.terrain)
+    expect(createPlayerTuning({ revision: 'garage-v3', allocation })).toEqual({ revision: 'garage-v3', allocation })
+    expect(createPlayerTuning({ revision: 'garage-v4', allocation })).toEqual({ revision: 'garage-v4', allocation })
     const strong = resolvePlayerTuning(car, { revision: PLAYER_TUNING_REVISION,
       allocation: { ...DEFAULT_PLAYER_BUILDS[car], braking: 10, speed: 1, acceleration: 4 } })
     expect(strong.car.brakeStabilityScale).toBeCloseTo(1.6)
+    const overspent = { ...DEFAULT_PLAYER_BUILDS[car], braking: 10 }
+    for (const revision of ['garage-v3', 'garage-v4']) {
+      expect(() => createPlayerTuning({ revision, allocation: overspent })).toThrow(RangeError)
+    }
   })
   it('preserves the truck advantage in effective dirt and grass parameters across legal builds', () => {
     const allocations: PlayerStatAllocation[] = []
@@ -47,7 +54,7 @@ describe('playable garage mapping', () => {
       expect(Math.max(...red.map(effective))).toBeLessThan(Math.min(...yellow.map(effective)))
     }
   })
-  it('keeps saved v1 and v2 builds on their original physics while new runs use v3', () => {
+  it('keeps saved v1 and v2 builds on their original physics while new runs use the active revision', () => {
     const allocation = { ...LEGACY_PLAYER_BUILDS.red, braking: 1, handling: 2, offroad: 10 }
     const legacy = resolvePlayerTuning('red', createPlayerTuning({ revision: 'garage-v1', allocation }))
     const previous = resolvePlayerTuning('red', createPlayerTuning({ revision: 'garage-v2', allocation }))
