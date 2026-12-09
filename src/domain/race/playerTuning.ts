@@ -101,9 +101,9 @@ export function resolvePlayerTuning(carId: CarId, tuning: PlayerTuning): PlayerP
  * without a car-dependent cap or multiplication of garage bonuses. */
 const STREET_STEPS = { max: 9, accel: 6.5, grip: 0.05, braking: 0.08 } as const
 const LOOSE_STEPS = {
-  dirt: { general: { max: 3, accel: 3, grip: 0.035 }, offroad: { max: 3, accel: 3, grip: 0.03 } },
-  grass: { general: { max: 5, accel: 2, grip: 0.035 }, offroad: { max: 5, accel: 3, grip: 0.03 } },
-  ice: { general: { max: 6, accel: 4, grip: 0.02 }, offroad: { max: 5, accel: 4, grip: 0.02 } },
+  dirt: { general: { max: 0, accel: 3, grip: 0.035 }, offroad: { max: 5, accel: 3, grip: 0.03 } },
+  grass: { general: { max: 0, accel: 2, grip: 0.035 }, offroad: { max: 5, accel: 3, grip: 0.03 } },
+  ice: { general: { max: 0, accel: 4, grip: 0.02 }, offroad: { max: 5, accel: 4, grip: 0.02 } },
 } as const
 const AXIS_ATTRIBUTE = { max: 'speed', accel: 'acceleration', grip: 'handling' } as const
 
@@ -119,6 +119,7 @@ function resolveFixedTuning(carId: CarId, allocation: PlayerStatAllocation): Pla
   const terrain = VEHICLE_TERRAIN_PHYSICS_SPECS[carId]
   const chassis = { ...car,
     max: car.max + pointDelta(allocation.speed) * STREET_STEPS.max,
+    ...(allocation.speed === PLAYER_FACTORY_POINTS ? {} : { looseSafetySpeed: car.max }),
     accel: car.accel + pointDelta(allocation.acceleration) * STREET_STEPS.accel,
     grip: car.grip + pointDelta(allocation.handling) * STREET_STEPS.grip,
     brakingTractionScale: car.brakingTractionScale + pointDelta(allocation.braking) * STREET_STEPS.braking,
