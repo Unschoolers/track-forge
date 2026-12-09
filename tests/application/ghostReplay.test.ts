@@ -1,4 +1,4 @@
-import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
+import { createPlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
@@ -58,9 +58,9 @@ describe('personal-best ghost replay', () => {
   it('shares a single personal-best replay per color across tuning builds', () => {
     const storage = memory()
     const store = new BrowserGhostRepository(storage)
-    const first = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+    const first = createPlayerTuning({ revision: 'garage-v3',
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, speed: 10, acceleration: 1, braking: 4 } })
-    const second = createPlayerTuning({ revision: PLAYER_TUNING_REVISION,
+    const second = createPlayerTuning({ revision: 'garage-v4',
       allocation: { ...DEFAULT_PLAYER_BUILDS.blue, handling: 10, braking: 1, acceleration: 4 } })
     const firstSetup = { ...setup, playerTuning: first }
     const secondSetup = { ...setup, playerTuning: second }
@@ -71,7 +71,7 @@ describe('personal-best ghost replay', () => {
     expect(store.record(track, secondSetup, 1, frames)).toBe(false)
     expect(new BrowserGhostRepository(storage).load(track, secondSetup)).toMatchObject({ time: 0.8, playerTuning: first })
     expect(store.record(track, secondSetup, 0.6, frames.map(frame => ({ ...frame, t: frame.t * 0.6 })))).toBe(true)
-    expect(store.load(track, setup)).toMatchObject({ time: 0.6, playerTuning: second })
+    expect(new BrowserGhostRepository(storage).load(track, setup)).toMatchObject({ time: 0.6, playerTuning: second })
     expect(store.load(track, { ...setup, car: 'red' })).toBeNull()
   })
   it('classifies valid ghosts for the same layout and chooses the closest, then fastest setup', () => {
