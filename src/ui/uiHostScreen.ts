@@ -2,7 +2,7 @@ import { normalizeAvatarPlacements } from '@/application/avatarPlacement'
 import type { AppSnapshot } from '@/application/appState'
 import { createEditorChrome } from '@/ui/screens/editorChrome'
 import { createHomeScreen, updateOptionsSyncBadge, type HomeSyncStatus } from '@/ui/screens/homeScreen'
-import type { CloudSyncInfo } from '@/application/progression/cloudProgress'
+import type { CloudAccount, CloudSyncInfo } from '@/application/progression/cloudProgress'
 import { createRaceHud } from '@/ui/screens/raceHud'
 import type { UiControllerPort, UiRuntime } from './uiHostPorts'
 import type { createEditorDiagnosticsMemo } from '@/ui/editor/editorFrameControls'
@@ -32,6 +32,12 @@ function homeSyncStatus(runtime: ScreenContext['runtime']): HomeSyncStatus {
   if (connection?.restorePending) return 'pending'
   if (cloud.requiresReconnect?.()) return 'error'
   if (hasPendingSync(info)) return 'pending'
+  return connectedSyncStatus(account, info)
+}
+
+// A connected account is not necessarily synchronized: setup, consent and a
+// completed sync are distinct from connection health and active work.
+function connectedSyncStatus(account: CloudAccount | undefined, info: CloudSyncInfo | undefined): HomeSyncStatus {
   if (!account) return 'none'
   if (!account.progress || (account.trackBackupsAllowed && !info?.enabled)) return 'connected'
   return info?.lastSuccess != null ? 'synced' : 'connected'
