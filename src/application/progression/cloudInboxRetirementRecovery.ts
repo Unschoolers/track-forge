@@ -1,8 +1,8 @@
 import type { KeyValueStore, TrackStore } from '@/application/ports/storage'
 import type { Track } from '@/domain/model'
 import { asTrackId } from '@/domain/model'
-import { createInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { matchesLocalChallengeCourse, sameSignedChallengeCourse, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { proveInboxRetirement, flattenInboxRetirements, saveInboxRetirements, readAccountInboxRetirements, releasePinnedInboxDestination, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
+import { matchingChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 
 interface RecoveryDependencies {
@@ -20,14 +20,6 @@ export function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boo
   return a.owner === b.owner && a.canonicalId === b.canonicalId && a.fingerprint === b.fingerprint &&
     a.layoutHash === b.layoutHash && Object.keys(a.ghostKeys).length === Object.keys(b.ghostKeys).length &&
     Object.entries(a.ghostKeys).every(([key, value]) => b.ghostKeys[key] === value)
-}
-
-export async function matchesTarget(source: Track, target: Track): Promise<boolean> {
-  const identity = await verifiedChallengeCourse(source)
-  if (!identity) return false
-  if (!target.inboxCourse) return matchesLocalChallengeCourse(identity, target, identity.signer)
-  const canonical = await verifiedChallengeCourse(target)
-  return !!canonical && sameSignedChallengeCourse(identity, canonical)
 }
 
 /** Process authoritative aliases only after their destinations have been restored.
@@ -50,14 +42,13 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
       throw new Error('Track retirement changed; retry synchronization.')
     }
     const source = await deps.decode(JSON.parse(archive.content) as unknown, row.key)
-    if (!await matchesTarget(source, target)) throw new Error('Retired track destination changed; archive retained.')
-    const expected = await createInboxRetirement(source, target, deps.owner)
-    if (!sameProof(expected, proof)) throw new Error('Track retirement proof does not match the signed archive.')
+    const expected = await proveInboxRetirement(source, target, deps.owner)
+    if (!expected || !sameProof(expected, proof)) throw new Error('Track retirement proof does not match the signed archive.')
     deps.check()
     releasePinnedInboxDestination(deps.storage, expected)
     const stale = deps.tracks.find(asTrackId(row.key))
     if (stale) {
-      if (!deps.consolidate || !await matchesTarget(stale, target)) throw new Error('Local retired track changed; source retained.')
+      if (!deps.consolidate || !await matchingChallengeCourse(stale, target)) throw new Error('Local retired track changed; source retained.')
       deps.check()
       await deps.consolidate([{ canonical: target, duplicate: stale }], deps.owner)
       deps.check()

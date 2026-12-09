@@ -7,7 +7,7 @@ import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { challengeCourseLayout, hashCourseLayout, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { challengeCourseLayout, hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
@@ -398,12 +398,6 @@ async function decodePrivateTrack(value: unknown, key: string): Promise<Track> {
   return track
 }
 
-async function sameImportedCourse(left: Track, right: Track): Promise<boolean> {
-  const a = await verifiedChallengeCourse(left)
-  const b = await verifiedChallengeCourse(right)
-  return !!a && !!b && sameSignedChallengeCourse(a, b)
-}
-
 interface TrackMergeHashes {
   readonly localHash: string | undefined
   readonly remoteHash: string
@@ -416,7 +410,7 @@ async function trackMergeDecision(existing: Track | undefined, remote: Track, ha
   Promise<'acknowledge' | 'keep' | 'conflict' | 'deleted' | 'restore'> {
   const { localHash, remoteHash, baselineHash, recoverMissing } = hashes
   if (localHash === remoteHash) return 'acknowledge'
-  if (existing?.inboxCourse && (remote.inboxCourse || remote.inboxChallengeOrigin) && await sameImportedCourse(existing, remote)) return 'acknowledge'
+  if (existing?.inboxCourse && (remote.inboxCourse || remote.inboxChallengeOrigin) && await matchingChallengeCourse(remote, existing)) return 'acknowledge'
   if (existing && !recoverMissing && remoteHash === baselineHash) return 'keep'
   if (existing && (existing.origin === 'imported' || recoverMissing || localHash !== baselineHash)) return 'conflict'
   if (!existing && baselineHash !== undefined && !recoverMissing) return 'deleted'

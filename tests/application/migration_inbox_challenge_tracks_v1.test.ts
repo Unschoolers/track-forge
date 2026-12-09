@@ -217,3 +217,10 @@ it('stores new retirements once per owner while preserving legacy journals', asy
   expect(readAccountInboxRetirements(storage, 'account').previous).toEqual(local)
   expect(JSON.parse(storage.get(INBOX_RETIREMENTS_KEY)!)).toEqual({ previous: local })
 })
+
+it('will not create a retirement proof for identical geometry signed by an unrelated author', async () => {
+  const { tracks } = await fixtures()
+  const unrelatedKeys = await createTrackSigningKey()
+  const other = await imported(await serializeSignedTrack({ ...original, creatorChallenge: ghost }, async () => unrelatedKeys), 'd', 40)
+  await expect(createInboxRetirement(tracks[0]!, canonicalChallengeTrack(other))).rejects.toThrow('unverified course')
+})

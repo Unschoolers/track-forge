@@ -2,7 +2,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { ghostRaceKey } from '@/application/race/ghostReplay'
 import { CAR_IDS, type Track, type TrackId } from '@/domain/model'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
-import { challengeCourseLayout, hashCourseLayout, signedCourseFingerprint, verifiedChallengeCourse } from './challengeCourseIdentity'
+import { hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint } from './challengeCourseIdentity'
 
 export const INBOX_RETIREMENTS_KEY = 'trackforge-inbox-track-retirements-v1'
 
@@ -35,17 +35,21 @@ export function readInboxRetirements(storage: KeyValueStore): Record<string, Inb
   return readJournal(storage, INBOX_RETIREMENTS_KEY)
 }
 
-export async function createInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement> {
+export async function proveInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement | undefined> {
   const owner = source.inboxChallengeOrigin?.owner ?? (source.inboxCourse ? canonicalOwner : undefined)
-  if (!owner) throw new Error('Retirement has no challenge owner.')
+  const identity = await matchingChallengeCourse(source, target)
+  if (!owner || !identity || source.id === target.id) return undefined
   const keys: Record<string, string> = {}
   for (const car of CAR_IDS) for (const laps of RACE_LAP_COUNTS) {
     keys[ghostRaceKey(source, { car, laps })] = ghostRaceKey(target, { car, laps })
   }
-  const identity = await verifiedChallengeCourse(source)
-  const layout = challengeCourseLayout(target)
-  if (!identity || !layout || identity.layout !== layout) throw new Error('Cannot retire an unverified course.')
-  return { owner, canonicalId: target.id, fingerprint: await signedCourseFingerprint(identity), layoutHash: await hashCourseLayout(layout), ghostKeys: keys }
+  return { owner, canonicalId: target.id, fingerprint: await signedCourseFingerprint(identity), layoutHash: await hashCourseLayout(identity.layout), ghostKeys: keys }
+}
+
+export async function createInboxRetirement(source: Track, target: Track, canonicalOwner?: string): Promise<InboxTrackRetirement> {
+  const proof = await proveInboxRetirement(source, target, canonicalOwner)
+  if (!proof) throw new Error('Cannot retire an unverified course.')
+  return proof
 }
 
 

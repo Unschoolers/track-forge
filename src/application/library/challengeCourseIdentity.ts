@@ -57,3 +57,13 @@ export async function hashCourseLayout(layout: string): Promise<string> {
 export function signedCourseFingerprint(course: AuthoredCourse): Promise<string> {
   return hashCourseLayout(JSON.stringify([course.signer, course.authoredId, course.layout]))
 }
+
+/** Match a verified source to a signed imported or authored destination.
+ * Ownership of local originals must already have been established by the caller. */
+export async function matchingChallengeCourse(source: Track, target: Track): Promise<AuthoredCourse | undefined> {
+  const identity = await verifiedChallengeCourse(source)
+  if (!identity) return undefined
+  if (target.origin !== 'imported') return matchesLocalChallengeCourse(identity, target, identity.signer) ? identity : undefined
+  const candidate = await verifiedChallengeCourse(target)
+  return candidate && sameSignedChallengeCourse(identity, candidate) ? identity : undefined
+}
