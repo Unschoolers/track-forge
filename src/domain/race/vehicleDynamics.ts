@@ -31,6 +31,7 @@ export interface VehicleDynamicsParameters {
   readonly cornerStiffness: number
   readonly brakeForce: number
   readonly brakingTractionScale?: number
+  readonly brakeStabilityScale?: number
   readonly lowSpeedBrakeCornerReserve?: number
   readonly brakeCornerResponse?: BrakeCornerResponse
   /** Chassis-specific lateral stability, supplied with surface traction blending. */
@@ -79,6 +80,11 @@ function finiteOr(value: number, fallback = 0): number {
 function softLimit(value: number, limit: number): number {
   if (limit <= 0) return 0
   return Math.tanh(value / limit) * limit
+}
+
+/** Brake quality changes rear tire authority and yaw recovery only while braking. */
+function brakeStabilityAtPressure(parameters: VehicleDynamicsParameters, pressure: number): number {
+  return 1 + (finiteOr(parameters.brakeStabilityScale ?? 1, 1) - 1) * pressure
 }
 
 function resolveBrakeCornerResponse(parameters: VehicleDynamicsParameters, pressure: number, steering: number, longitudinal: number): number {
@@ -229,7 +235,8 @@ function axleCapacities(frame: DynamicsFrame, forces: LongitudinalForces, parame
     lateralGripAcceleration * frontLoad * lateralBudget
   const rearCapacity =
     lateralGripAcceleration * rearLoad * lateralBudget *
-    clamp(parameters.driftAssist?.rearGripScale ?? 1, 0, 1)
+    clamp(parameters.driftAssist?.rearGripScale ?? 1, 0, 1) *
+    brakeStabilityAtPressure(parameters, forces.pressure)
 
   return { frontLoad, rearLoad, frontCapacity, rearCapacity }
 }
@@ -298,7 +305,7 @@ function lateralForces(frame: DynamicsFrame, forces: LongitudinalForces, axles: 
     (tuning.stability.yawNeutralInfluence +
       tuning.stability.yawSteeringInfluence *
         (1 - Math.abs(steeringInput))) *
-    contactLoad
+    contactLoad * brakeStabilityAtPressure(parameters, pressure)
   const yawAcceleration =
     tireYawAcceleration - yawRate * recoveryDamping
 
