@@ -73,7 +73,8 @@ export class NearbyRace {
   private localDisplayName: string | undefined
   readonly reactions = new NearbyReactions({
     state: () => ({ phase: this.phase, round: this.round, slot: this.slot, role: this.role }),
-    finished: slot => this.racers.get(slot)?.time !== undefined && !this.racers.get(slot)?.left,
+    finished: slot => this.racers.get(slot)?.time !== undefined && !this.racers.get(slot)?.left &&
+      (this.role !== 'guest' || !this.resultDelivery.blocksRematch(this.round)),
     endpoints: () => this.connection.endpoints(), now: () => this.now(),
     send: (ids, message) => this.sendControl(ids, message),
   })
@@ -605,7 +606,6 @@ export class NearbyRace {
     this.starts.clear()
     this.countdownStarts.clear()
   }
-
 
   private receive(id: string, bytes: Uint8Array<ArrayBuffer>): void {
     const fromHost = this.hostId === id
