@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
-import { databaseMigrationHandler } from './migrationRoutes.js'
+import type { HttpRequest, InvocationContext } from '@azure/functions'
+import { databaseMigrationHandler, databaseMigrationRoute } from './migrationRoutes.js'
 import { getConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { HttpError } from './http.js'
@@ -31,9 +31,9 @@ beforeEach(() => {
 afterEach(() => vi.resetAllMocks())
 
 it('registers only a function-key authenticated POST route', () => {
-  expect(app.http).toHaveBeenCalledWith('trackForgeDatabaseMigration', expect.objectContaining({
-    methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/inbox-challenges-v1',
-  }))
+  expect(databaseMigrationRoute).toMatchObject({
+    methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/inbox-challenges-v1', handler: databaseMigrationHandler,
+  })
 })
 
 it('automatically discovers the next account and never mutates on dry run', async () => {

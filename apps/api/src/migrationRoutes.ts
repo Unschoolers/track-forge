@@ -1,4 +1,4 @@
-import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { app, type HttpRequest, type InvocationContext, type HttpFunctionOptions } from '@azure/functions'
 import { getConfig } from './config.js'
 import { cosmosContainer } from './cloudCosmos.js'
 import { HttpError, readBody, response } from './http.js'
@@ -52,6 +52,7 @@ export async function databaseMigrationHandler(request: HttpRequest, context: In
   }
 }
 
-app.http('trackForgeDatabaseMigration', {
+export const databaseMigrationRoute: HttpFunctionOptions = {
   methods: ['POST'], authLevel: 'function', route: 'trackforge/migrations/inbox-challenges-v1', handler: databaseMigrationHandler,
-})
+}
+app.http('trackForgeDatabaseMigration', databaseMigrationRoute)

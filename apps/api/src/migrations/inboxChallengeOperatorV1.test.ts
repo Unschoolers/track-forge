@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest'
-import { assertApprovedPlan, planCandidateGroups, planMissingDestinations, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
+import type { Container } from '@azure/cosmos'
+import { expect, it, vi } from 'vitest'
+import { assertApprovedPlan, discoverNextMigrationAccount, planCandidateGroups, planMissingDestinations, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
 
 const fingerprint = 'a'.repeat(64)
 const canonical = 'inbox-course-' + fingerprint
@@ -39,4 +40,21 @@ it('plans a canonical destination even if every cloud row is legacy', () => {
     { targetKey: 'old-canonical', pendingRetirements: 1 },
   ])
   expect(planMissingDestinations(candidates, new Set(), new Set([canonical]))).toEqual([])
+})
+
+it('discovers all private account owners by ordered cursor without an input list', async () => {
+  const owners = ['111', '222', '333']
+  const query = vi.fn((spec: { query: string; parameters: { name: string; value: string }[] }) => {
+    const after = spec.parameters.find(p => p.name === '@after')?.value ?? ''
+    const pages = [[], owners.filter(owner => owner > after).slice(0, 1)]
+    return { hasMoreResults: () => pages.length > 0, fetchNext: async () => ({ resources: pages.shift() ?? [] }) }
+  })
+  const container = { items: { query } } as unknown as Container
+  let after = ''
+  for (const owner of owners) {
+    expect(await discoverNextMigrationAccount(container, after)).toBe(owner)
+    after = owner
+  }
+  expect(await discoverNextMigrationAccount(container, after)).toBeUndefined()
+  expect(query.mock.calls.every(([spec]) => spec.query.includes('DISTINCT') && spec.parameters.some(p => p.name === '@kind' && p.value === 'personal-sync'))).toBe(true)
 })

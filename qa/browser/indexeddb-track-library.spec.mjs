@@ -216,9 +216,16 @@ test('keeps the retired source when the migration destination changes in another
     const stale = await IndexedDbTrackRepository.open()
     const current = await IndexedDbTrackRepository.open()
     const removed = await current.remove(target.id)
-    const migrated = await stale.consolidateInboxTracks([], [legacy], [target])
+    const migrated = await stale.consolidateInboxTracks([], [stale.find(legacy.id)], [stale.find(target.id)])
     const reopened = await IndexedDbTrackRepository.open()
-    return { removed, migrated, sourcePresent: !!reopened.find(legacy.id), targetPresent: !!reopened.find(target.id) }
+    const sourcePresent = !!reopened.find(legacy.id)
+    const targetPresent = !!reopened.find(target.id)
+    const restored = await reopened.save(target)
+    const retry = await reopened.consolidateInboxTracks([], [reopened.find(legacy.id)], [reopened.find(target.id)])
+    const final = await IndexedDbTrackRepository.open()
+    return { removed, migrated, sourcePresent, targetPresent, restored, retry,
+      finalSource: !!final.find(legacy.id), finalTarget: !!final.find(target.id) }
   })
-  expect(result).toEqual({ removed: true, migrated: false, sourcePresent: true, targetPresent: false })
+  expect(result).toEqual({ removed: true, migrated: false, sourcePresent: true, targetPresent: false,
+    restored: true, retry: true, finalSource: false, finalTarget: true })
 })

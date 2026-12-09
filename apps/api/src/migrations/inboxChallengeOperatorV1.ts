@@ -226,7 +226,7 @@ export async function planInboxMigration(tracks: Container, players: Container, 
     const candidates = await classifyAccount(store, latest)
     const planned = planCandidateGroups(candidates, pins)
     const missing = planMissingDestinations(candidates, pins, new Set(latest.keys()))
-    deferredGroups += Math.max(0, planned.deferredGroups - missing.length)
+    deferredGroups += Math.max(0, planned.deferredGroups - missing.filter(item => item.pendingRetirements + Number(item.source.key === item.targetKey) >= 2).length)
     for (const { source, targetKey, pendingRetirements } of missing.slice(0, Math.max(0, MAX_RETIREMENTS - destinations.length))) {
       const content = await prepareDestination(store, source.key, source.hash, targetKey)
       destinations.push({ owner, sourceKey: source.key, sourceHash: source.hash, targetKey, targetHash: digest(content), pendingRetirements })
