@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   stepVehicleDynamics,
+  type VehicleDynamicsControl,
   type VehicleDynamicsParameters,
   type VehicleDynamicsResult,
   type VehicleDynamicsState,
@@ -39,11 +40,7 @@ const FLAT = {
 
 function run(
   initial: VehicleDynamicsState,
-  control: {
-    readonly steering: number
-    readonly throttle: number
-    readonly braking: boolean
-  },
+  control: VehicleDynamicsControl,
   frames: number,
   parameters: VehicleDynamicsParameters = PARAMETERS,
   tuning: VehicleDynamicsTuning = VEHICLE_DYNAMICS_TUNING,
@@ -83,6 +80,42 @@ describe('dynamic bicycle vehicle model', () => {
     expect(run(initial, coast, 12, strong)).toEqual(run(initial, coast, 12))
     const straight = { ...initial, yawRate: 0 }
     expect(run(straight, brake, 30, weak)).toEqual(run(straight, brake, 30))
+  })
+
+  it('blends brake stability with pedal pressure and leaves the released pedal unchanged', () => {
+    const initial = { angle: 0, vx: 150, vy: 0, yawRate: 0.4 }
+    const weak = { ...PARAMETERS, brakeStabilityScale: 0.52 }
+    const strong = { ...PARAMETERS, brakeStabilityScale: 1.6 }
+    const yawDifference = (parameters: VehicleDynamicsParameters, brakePressure: number) => {
+      const control = { steering: 0, throttle: 0, braking: brakePressure > 0, brakePressure }
+      return run(initial, control, 1, parameters).yawRate - run(initial, control, 1).yawRate
+    }
+    expect(yawDifference(weak, 0)).toBe(0)
+    expect(yawDifference(strong, 0)).toBe(0)
+    expect(yawDifference(weak, 0.5)).toBeGreaterThan(0)
+    expect(yawDifference(weak, 1)).toBeGreaterThan(yawDifference(weak, 0.5))
+    expect(yawDifference(strong, 0.5)).toBeLessThan(0)
+    expect(yawDifference(strong, 1)).toBeLessThan(yawDifference(strong, 0.5))
+  })
+
+  it.each([1, 0.34])('keeps sustained braking and drift recovery bounded at grip %s', grip => {
+    const initial = { angle: 0, vx: 170, vy: 0, yawRate: 0 }
+    const braking = { steering: 0.72, throttle: 0, braking: true }
+    const coast = { steering: -0.45, throttle: 0.45, braking: false }
+    const stock = { ...PARAMETERS, grip }
+    const weak = { ...stock, brakeStabilityScale: 0.52 }
+    const strong = { ...stock, brakeStabilityScale: 1.6 }
+    const weakTurn = run(initial, braking, 32, weak)
+    const strongTurn = run(initial, braking, 32, strong)
+    expect(weakTurn.angle).not.toBeCloseTo(strongTurn.angle, 4)
+    for (const [result, parameters] of [[weakTurn, weak], [strongTurn, strong]] as const) {
+      expect(Number.isFinite(result.speed)).toBe(true)
+      expect(Number.isFinite(result.yawRate)).toBe(true)
+      expect(Math.abs(result.yawRate)).toBeLessThanOrEqual(VEHICLE_DYNAMICS_TUNING.integration.maximumYawRate)
+      const drift = { rearGripScale: 0.6, yawRate: 0.4 }
+      expect(run(result, coast, 20, { ...parameters, driftAssist: drift }))
+        .toEqual(run(result, coast, 20, { ...stock, driftAssist: drift }))
+    }
   })
 
   it('increases low-speed steering authority without steering at rest or changing full-response handling', () => {
