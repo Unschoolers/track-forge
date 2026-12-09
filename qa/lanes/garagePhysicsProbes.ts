@@ -6,6 +6,7 @@ import { probeContext, probePlayer, type ProbeSurface } from './balancePlayerPro
 export const GARAGE_SURFACES = ['street', 'dirt', 'ice', 'grass'] as const
 const HZ = 60
 const DT = 1 / HZ
+export const MIN_SLIP_SAMPLE_SPEED = 10
 const COAST: DriverInput = { steering: 0, throttle: 0, braking: false }
 const THROTTLE: DriverInput = { ...COAST, throttle: 1 }
 const BRAKE: DriverInput = { ...COAST, braking: true }
@@ -16,8 +17,8 @@ function angleDelta(from: number, to: number): number {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from))
 }
 
-function slipAngle(vehicle: RaceVehicle): number {
-  if (vehicle.speed < 0.5) return 0
+export function slipAngle(vehicle: RaceVehicle): number | null {
+  if (vehicle.speed < MIN_SLIP_SAMPLE_SPEED) return null
   const direction = Math.atan2(vehicle.vy, vehicle.vx)
   return Math.abs(angleDelta(vehicle.angle, direction))
 }
@@ -55,6 +56,7 @@ function maneuver(initial: RaceVehicle, advance: Advance, input: DriverInput, ma
   let absoluteRotation = 0
   let peakSlip = 0
   let sumSlip = 0
+  let slipSamples = 0
   let frames = 0
   while (frames < maxFrames && (!input.braking || vehicle.speed > 0.5)) {
     const next = advance(vehicle, input)
@@ -63,8 +65,11 @@ function maneuver(initial: RaceVehicle, advance: Advance, input: DriverInput, ma
     rotation += delta
     absoluteRotation += Math.abs(delta)
     const slip = slipAngle(next)
-    peakSlip = Math.max(peakSlip, slip)
-    sumSlip += slip
+    if (slip !== null) {
+      peakSlip = Math.max(peakSlip, slip)
+      sumSlip += slip
+      slipSamples++
+    }
     vehicle = next
     frames++
   }
@@ -73,7 +78,8 @@ function maneuver(initial: RaceVehicle, advance: Advance, input: DriverInput, ma
     finalSpeed: vehicle.speed, stopped: vehicle.speed <= 0.5,
     finalRotationDegrees: rotation * degrees, totalRotationDegrees: absoluteRotation * degrees,
     lateralDisplacement: vehicle.y - initial.y, forwardDisplacement: vehicle.x - initial.x,
-    peakSlipDegrees: peakSlip * degrees, meanSlipDegrees: frames ? sumSlip * degrees / frames : 0,
+    peakSlipDegrees: slipSamples ? peakSlip * degrees : null,
+    meanSlipDegrees: slipSamples ? sumSlip * degrees / slipSamples : null, slipSamples,
     effectiveTurnRadius: absoluteRotation > 0.001 ? distance / absoluteRotation : null }
 }
 
