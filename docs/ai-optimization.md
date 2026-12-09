@@ -452,7 +452,10 @@ Turning radius is an effective path-length/absolute-heading-change proxy,
 not a fitted tire trajectory; interpret alongside slip and speed loss.
 Unreached speed thresholds and invalid radii are null, and incomplete stops
 are flagged, not treated as stopping distances. Every step rejects nonfinite
-state. Raw rotation is unwrapped across ticks in degrees.
+state. Raw rotation is unwrapped across ticks in degrees. Schema v2 measures slip only
+at speed ≥10 units/s; peak and mean are null if no samples qualify. Near-stop
+rotation is still measured independently. Do not mix schema-v1 slip statistics
+with schema-v2 results.
 
 The JSON artifact records the commit, active garage revision, 816 rows,
 6,528 experiments, adjacent-point differences, startup and execution timing.
@@ -460,6 +463,43 @@ No AI, recovery, gates, traffic, or lap timing is involved. This is a physical
 characterization, not a measure of fun or an automatic balance optimizer.
 Compare its observed runtime to the historical pilot workflow rather than
 assuming a speedup. Full production regression checks remain mandatory.
+
+### DuckDB analysis and revision diagnostics
+
+After `npm run qa:garage`, run:
+
+```sh
+python3 -m pip install 'duckdb>=1.4,<2'
+python3 qa/optimization/analyze_garage.py qa/results/garage-physics
+```
+
+CI runs this automatically and publishes analysis.md in its job summary.
+The artifact includes a portable garage.duckdb, raw summary.json and Parquet
+tables for factory comparisons, per-car point curves, fleet spread, marginal
+effects by point, surface scope and braking overlap. SQL lives in
+qa/optimization/garage-analysis.sql. No DuckDB dependency ships in the game.
+
+Use the same surface and metric to compare cars; relative point effectiveness
+uses the point-five control of the same legal sweep. Raw changes retain units,
+sample counts and unreachable values. Rotation and effective turn radius are
+not scored alone. There is no weighted overall balance score or automatic
+physics change. Use the evidence to prioritize chassis and point calibration
+while preserving distinct car specialties.
+
+For revision comparison, retain a previous schema-v2 analysis folder:
+
+```sh
+python3 qa/optimization/analyze_garage.py qa/results/garage-physics --baseline path/to/previous
+```
+
+The comparison validates matching measurement settings and allocations, reports
+every changed, unchanged, newly measured or no-longer-measured metric, and
+exports revision_changes.parquet. It uses an absolute reporting tolerance of
+1e-6, not a gameplay acceptance threshold. Intentional tuning changes need
+review, not automatic rejection. Baseline selection is explicit; a schema
+change requires regenerating both datasets with a compatible harness.
+Future CI regression gates should use approved metric-specific tolerances and
+keep stock AI and human-playtesting contracts separate.
 
 ## Current CI layout
 
