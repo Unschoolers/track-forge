@@ -4,7 +4,7 @@ import { createRacerReveal, createRewardReveal, racerCardWeek } from '@/ui/compo
 import { racerArtwork } from '@/presentation/racerArtwork'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { CAR_SPECS } from '@/domain/config'
-import { playerPerformanceIndices } from '@/domain/race/playerTuning'
+import { playerPerformanceValues } from '@/domain/race/playerTuning'
 import { createPlayerBuilds, DEFAULT_PLAYER_BUILDS, PLAYER_ATTRIBUTES, PLAYER_STAT_BUDGET,
   PLAYER_STAT_MIN, PLAYER_STAT_MAX, type PlayerAttribute, type PlayerBuilds } from '@/domain/race/playerStatAllocation'
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID } from '@/domain/progression/vehicleSkins'
@@ -84,7 +84,7 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
   const budgetHelp = element('span', 'garage-budget-help')
   budgetDetails.append(tuneContext, element('span', 'garage-budget-label', 'Points available'), budgetHelp)
   heading.append(budgetDetails, count)
-  panel.append(heading, element('p', 'garage-budget-help', 'Performance index · Factory Blue = 100'))
+  panel.append(heading, element('p', 'garage-budget-help', 'Physics parameters · u = simulation unit'))
   const rows = PLAYER_ATTRIBUTES.map(attribute => {
     const row = element('div', 'garage-stat-row')
     const label = element('span', 'garage-stat-label', labels[attribute])
@@ -351,10 +351,24 @@ export function createGarageModal(initial: PlayerBuilds | undefined, initialCar:
     count.setAttribute('aria-label', `${available} of ${PLAYER_STAT_BUDGET} points available`)
     budgetHelp.textContent = available > 0 ? 'Spend or keep your remaining points.' : 'Remove a point to redistribute it.'
     count.dataset.available = String(available > 0)
-    const indices = playerPerformanceIndices(selected, draft[selected])
+    const stats = playerPerformanceValues(selected, draft[selected])
+    const readouts = {
+      speed: `${Math.round(stats.speed)} u/s`,
+      acceleration: `${Math.round(stats.acceleration * 10) / 10} u/s²`,
+      handling: stats.handling.toFixed(2),
+      braking: stats.braking.toFixed(2),
+      offroad: `${Math.round(stats.offroad)} u/s`,
+    }
+    const descriptions = {
+      speed: 'Configured maximum speed on street',
+      acceleration: 'Configured engine acceleration on street',
+      handling: 'Base tire grip coefficient',
+      braking: 'Base braking traction coefficient',
+      offroad: 'Mean configured maximum speed on dirt, grass and ice',
+    }
     for (const { attribute, label, minus, plus, value, segments } of rows) {
-      label.textContent = `${labels[attribute]} · ${indices[attribute]}`
-      label.title = `${labels[attribute]} performance index (factory Blue = 100)`
+      label.textContent = `${labels[attribute]} · ${readouts[attribute]}`
+      label.title = descriptions[attribute]
       const points = draft[selected][attribute]
       const factory = DEFAULT_PLAYER_BUILDS[selected][attribute]
       value.textContent = String(points)
