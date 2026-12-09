@@ -13,7 +13,16 @@ export type PublicationValidation =
   | { readonly valid: false; readonly reason: string }
   | { readonly valid: true; readonly track: ValidatedTrackMetadata; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview }
 
+export interface InboxRetirementProof {
+  readonly owner: string
+  readonly canonicalId: string
+  readonly fingerprint: string
+  readonly layoutHash: string
+  readonly ghostKeys: Readonly<Record<string, string>>
+}
+
 interface ValidatorModule {
+  verifyInboxRetirement(source: string, target: string, owner: string): Promise<InboxRetirementProof | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
 }
 
@@ -23,4 +32,9 @@ export async function validatePublication(content: string) {
   const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
   const result = await module.validateTrack(content)
   return { ...result, revision: digest(content), publishable: false as const }
+}
+
+export async function verifyInboxRetirement(source: string, target: string, owner: string) {
+  const module = await import(new URL('./track-validator.mjs', import.meta.url).href) as ValidatorModule
+  return module.verifyInboxRetirement(source, target, owner)
 }

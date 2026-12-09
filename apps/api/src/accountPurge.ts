@@ -200,7 +200,8 @@ function validPurgeTrack(row: Row, syncPartition: string): boolean {
   switch (row.kind) {
     case 'public-track': return row.id === 'published'
     case 'private-track-revision': return isDigest(row.id)
-    case 'personal-sync': return row.trackId === syncPartition
+    case 'personal-sync':
+    case 'personal-sync-migration-backup': return row.trackId === syncPartition
     default: return false
   }
 }
