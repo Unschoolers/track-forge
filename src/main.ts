@@ -306,8 +306,7 @@ export function syncStartupCloud(signal: AbortSignal, report: (fraction: number,
   return controller.syncStartupCloud(signal, report)
 }
 export function startupRacerArtwork(): string | undefined {
-  const state = controller.snapshot()
-  return menuRacer(state.preferences.car, cloudProgress?.snapshot()?.progress)?.artwork
+  return menuRacer(cloudProgress?.snapshot()?.progress)?.artwork
 }
 export function startupAvatarPlacement() {
   return controller.snapshot().preferences.avatarPlacements?.home
