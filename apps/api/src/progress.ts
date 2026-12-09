@@ -1,9 +1,9 @@
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
-import { isCarId } from "../../../src/domain/carId.js";
+import { CAR_IDS, isCarId } from "../../../src/domain/carId.js";
 import { HttpError } from "./http.js";
-import { canEquipOutfit, defaultOutfitSelections, equippedOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
+import { canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOutfit, isRetiredParticipationOutfit, MAX_COLLECTIBLE_OUTFITS, type OutfitSelection } from "../../../src/domain/progression/outfits.js";
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
@@ -101,8 +101,10 @@ export function equipOutfit(current: PlayerProgress, body: unknown): PlayerProgr
   if (!object(body) || !isCarId(body.car) || !canEquipOutfit(body.car, body.outfitId, current.ownedOutfits)) {
     throw new HttpError(400, "Outfit is not owned for this car.");
   }
-  const selected = equippedOutfit(current.equippedOutfits, body.car, current.ownedOutfits) === body.outfitId
-    ? current : { ...current, equippedOutfits: { ...current.equippedOutfits, [body.car]: body.outfitId } };
+  // A new avatar replaces the account's entire previous avatar selection atomically.
+  const equippedOutfits = defaultOutfitSelections({ [body.car]: body.outfitId }, current.ownedOutfits);
+  const selected = CAR_IDS.every(car => (current.equippedOutfits?.[car] ?? defaultOutfit(car)) === equippedOutfits[car])
+    ? current : { ...current, equippedOutfits };
   if (body.revealWeek === undefined) return selected;
   const card = current.racerCards?.find(award => award.week === body.revealWeek);
   if (!card || awardOutfit(card) !== body.outfitId) throw new HttpError(404, "Racer card unavailable.");
