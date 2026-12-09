@@ -117,7 +117,63 @@ def report(db):
     return "\n\n".join(lines) + "\n"
 
 
-def analyze(folder):
+def compare_revisions(db, baseline, folder):
+    """Report matched changes, not automatic pass/fail balance decisions."""
+    db.execute("""CREATE TEMP TABLE baseline_input AS SELECT *
+                  FROM read_json_auto(?, maximum_object_size=33554432)""",
+               [str(baseline / "summary.json")])
+    settings = "schemaVersion, physicsHz, minSlipSampleSpeed, experimentsPerRow"
+    previous = db.execute(f"SELECT {settings} FROM baseline_input").fetchall()
+    current = db.execute(f"SELECT {settings} FROM garage_input").fetchall()
+    if previous != current:
+        raise ValueError("Incompatible garage measurement settings")
+    mismatch = db.execute("""
+        WITH old AS (
+            SELECT item.car, item.surface, item.attribute, item.points, item.allocation
+            FROM (SELECT unnest("rows") AS item FROM baseline_input)
+        ), new AS (
+            SELECT car, surface, attribute, points, allocation FROM garage_raw
+        )
+        SELECT count(*) FROM (
+            (SELECT * FROM old EXCEPT ALL SELECT * FROM new)
+            UNION ALL
+            (SELECT * FROM new EXCEPT ALL SELECT * FROM old)
+        )
+    """).fetchone()[0]
+    if mismatch:
+        raise ValueError(f"Unmatched garage allocations: {mismatch}")
+    db.read_parquet(str(baseline / "curves.parquet")).create_view("baseline_curves")
+    db.execute("""
+        CREATE TABLE revision_changes AS
+        SELECT n.car, n.surface, n.attribute, n.points, n.metric,
+            o.value AS before_value, n.value AS after_value,
+            n.value - o.value AS delta,
+            100 * (n.value - o.value) / nullif(abs(o.value), 0) AS percent_delta,
+            CASE WHEN o.value IS NULL AND n.value IS NOT NULL THEN 'newly_measured'
+                 WHEN o.value IS NOT NULL AND n.value IS NULL THEN 'no_longer_measured'
+                 WHEN abs(n.value - o.value) > 1e-6 THEN 'changed'
+                 ELSE 'unchanged' END AS status
+        FROM curves n JOIN baseline_curves o USING (car, surface, attribute, points, metric)
+    """)
+    expected = db.execute("SELECT count(*) FROM curves").fetchone()[0]
+    actual = db.execute("""SELECT count(*), count(DISTINCT (car, surface, attribute, points, metric))
+                           FROM revision_changes""").fetchone()
+    if actual != (expected, expected):
+        raise ValueError(f"Incomplete or duplicated baseline metrics: {actual}")
+    db.table("revision_changes").write_parquet(str(folder / "revision_changes.parquet"), compression="zstd")
+    old_revision = db.execute("SELECT revision FROM baseline_input").fetchone()[0]
+    return "\n\n".join([
+        "## Matched revision comparison",
+        f"Baseline: {old_revision}. Absolute reporting tolerance: 0.000001 in each metric's units. "
+        "Changes are diagnostic: intended changes are not regressions automatically.",
+        table(db, """SELECT metric, status, count(*) AS measurements,
+                     max(abs(delta)) AS largest_absolute_change
+                     FROM revision_changes GROUP BY metric, status
+                     ORDER BY metric, status"""),
+    ]) + "\n"
+
+
+def analyze(folder, baseline=None):
     source = folder / "summary.json"
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -139,6 +195,8 @@ def analyze(folder):
             if counts != 720 * metrics:
                 raise ValueError(f"Incomplete marginal curves: {counts}")
             markdown = report(db)
+            if baseline is not None:
+                markdown += '\n' + compare_revisions(db, baseline, folder)
             for name in EXPORTS:
                 db.table(name).write_parquet(str(folder / f"{name}.parquet"), compression="zstd")
         os.replace(database, folder / database.name)
@@ -149,4 +207,6 @@ def analyze(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
-    analyze(parser.parse_args().directory)
+    parser.add_argument("--baseline", type=Path, help="Earlier schema-v2 analyzed garage result directory")
+    args = parser.parse_args()
+    analyze(args.directory, args.baseline)
