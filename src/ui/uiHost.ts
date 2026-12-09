@@ -102,6 +102,7 @@ export class DomUiHost implements UiHost {
       openTrackShare: (track, challenge) => this.openTrackShare(track, challenge),
       downloadNearbyDiagnostics: (nearby, includeRacePerformance) => this.downloadNearbyDiagnostics(nearby, includeRacePerformance),
       exportRaceDiagnostics: () => this.exportRaceDiagnostics(),
+      showNotice: message => this.showTransientNotice(message),
     })
     this.inboxIndicator = new InboxIndicator(runtime.cloudProgress, count => {
       const shortcut = this.root.querySelector<HTMLElement>('[data-inbox-shortcut]')
@@ -192,10 +193,10 @@ export class DomUiHost implements UiHost {
   private async exportTrackFile(track: Track, creatorChallenge?: CreatorGhostChallenge): Promise<void> {
     const generation = this.noticeGeneration
     try {
-      if (await exportTrack(track, creatorChallenge)) this.showRaceExportNotice('Track file saved.', generation)
+      if (await exportTrack(track, creatorChallenge)) this.showTransientNotice('Track file saved.', generation)
     } catch (error) {
       console.error('Track Forge track export failed:', error)
-      this.showRaceExportNotice('Export failed. Please try another save location.', generation)
+      this.showTransientNotice('Export failed. Please try another save location.', generation)
     }
   }
 
@@ -203,7 +204,7 @@ export class DomUiHost implements UiHost {
     const generation = this.noticeGeneration
     const report = this.runtime.raceSession.diagnosticsReport?.()
     if (!report) {
-      this.showRaceExportNotice('Race replay is no longer available.')
+      this.showTransientNotice('Race replay is no longer available.')
       return
     }
     const filename = raceDiagnosticsFilename(report.track.name, new Date().toISOString())
@@ -212,15 +213,15 @@ export class DomUiHost implements UiHost {
         filename,
         content: JSON.stringify({ ...report, performance: this.runtime.frameDiagnostics?.() ?? null }),
       })
-      this.showRaceExportNotice(saved ? 'Race replay file saved.' : 'Race replay was not saved.', generation)
+      this.showTransientNotice(saved ? 'Race replay file saved.' : 'Race replay was not saved.', generation)
     } catch (error) {
       console.error('Track Forge race replay export failed:', error)
-      this.showRaceExportNotice('Race export failed. Please try another save location.', generation)
+      this.showTransientNotice('Race export failed. Please try another save location.', generation)
     }
   }
 
-  private showRaceExportNotice(message: string, generation = this.noticeGeneration): void {
-    // A previous mount's pending export must not post into a new session.
+  private showTransientNotice(message: string, generation = this.noticeGeneration): void {
+    // A previous mount's pending action must not post into a new session.
     if (!this.mounted || generation !== this.noticeGeneration) return
     const toast = createToast(message)
     this.toastStack.append(toast)
@@ -255,7 +256,7 @@ export class DomUiHost implements UiHost {
 
   private openTrackShare(track: Track, challengeOverride?: CreatorGhostChallenge, friendId?: string): void {
     if (isSeededTrack(track)) {
-      this.showRaceExportNotice('Built-in tracks are already available to every player.')
+      this.showTransientNotice('Built-in tracks are already available to every player.')
       return
     }
     const current = this.controller.snapshot()
