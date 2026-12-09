@@ -1,5 +1,5 @@
 import { decodeGhostRaceConditions } from '@/domain/race/ghostRaceConditions'
-import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
+import { isRaceLapCount, RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import type { KeyValueStore } from '@/application/ports/storage'
 import { CAR_IDS, normalizeRouteKind, type Track } from '@/domain/model'
@@ -61,6 +61,14 @@ function validRun(value: unknown): value is GhostRun {
       (frame.cut === undefined || typeof frame.cut === 'boolean') &&
       (frame.structureRunId === null || typeof frame.structureRunId === 'string'))
   )
+}
+
+function validCloudGhostKey(key: string, run: GhostRun): boolean {
+  if (key.length > 512) return false
+  const [lapsText, car, direction, ...prefix] = key.split('|').reverse()
+  const laps = Number(lapsText)
+  return prefix.length > 0 && (direction === 'forward' || direction === 'reverse') &&
+    car === run.car && isRaceLapCount(laps) && String(laps) === lapsText
 }
 
 function mergeGhostBanks(current: Record<string, unknown>, legacy: Record<string, unknown>): Record<string, GhostRun> {
@@ -174,7 +182,7 @@ export class BrowserGhostRepository implements GhostStore {
   }
 
   mergeCloudRun(key: string, value: unknown): boolean {
-    if (!validRun(value) || key.length > 512 || !key.match(/\|(forward|reverse)\|(blue|red|green|yellow)\|[1-3]$/) || !key.endsWith('|' + value.car + '|' + key.split('|').at(-1))) throw new Error('Invalid cloud ghost.')
+    if (!validRun(value) || !validCloudGhostKey(key, value)) throw new Error('Invalid cloud ghost.')
     const { runs } = this.all()
     if (runs[key] && runs[key].time <= value.time) return true
     return this.write({ ...runs, [key]: value })
