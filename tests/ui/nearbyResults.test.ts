@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PLAYER_IDENTITY } from '@/application/multiplayer/playerIdentity'
+import { NearbyReactions } from '@/application/multiplayer/nearbyReactions'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { RaceResult } from '@/application/race/raceSession'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
@@ -14,6 +15,10 @@ function setup(outcome: RaceResult['outcome'] = 'finished') {
     name: undefined, local: false, time: undefined, left: false }
   let changed: () => void = () => undefined
   const nearby = {
+    reactions: new NearbyReactions({
+      state: () => ({ phase: 'racing', role: 'host', slot: 0, round: 0 }),
+      finished: () => true, endpoints: () => ['guest'], now: () => 0, send: () => undefined,
+    }),
     snapshot: () => ({ role: 'host', track: 'Test Rally', phase: 'racing',
       canRematch: rival.time !== undefined }),
     standings: () => [local, rival].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.slot - b.slot),
