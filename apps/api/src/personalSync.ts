@@ -99,7 +99,7 @@ function protectLegacyChallenge(current: SyncDocument | null, maximum: number): 
 }
 
 async function saveItem(store: SyncStore, request: HttpRequest, origin: string | undefined) {
-  const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container } = store
+  const { maximum, kind, readCurrent, latestLegacy, userId, partitionField, partition, container, read } = store
   const body = await readSaveBody(request, maximum)
   const key = body.key
   const hash = digest(body.content)
@@ -109,7 +109,7 @@ async function saveItem(store: SyncStore, request: HttpRequest, origin: string |
   if (current?.hash === hash) return response(200, metadata(current, userId, kind), origin)
   const previous = current ?? await latestLegacy(key)
   validateSyncWrite(current, previous, body.baseHash, hash)
-  if (kind === 'track') protectLegacyChallenge(current, maximum)
+  if (kind === 'track' && previous && previous.hash !== hash) protectLegacyChallenge(current ?? await read(previous.id), maximum)
   const etag = current?._etag
   if (current && !etag) throw new Error('Current sync document has no ETag.')
   const sequence = (current?.sequence ?? 0) + 1

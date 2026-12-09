@@ -8,7 +8,7 @@ if (url.protocol !== 'https:' || !url.hostname.endsWith('.azurewebsites.net') ||
     url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid migration Function App URL.')
 const endpoint = new URL('/api/trackforge/migrations/inbox-challenges-v1', url)
 const apply = process.env.MIGRATION_APPLY === 'true'
-const totals = { accounts: 0, skipped: 0, retirements: 0, historicalDuplicates: 0, deferredGroups: 0, retainedHistoricalRows: 0, retired: 0, deleted: 0 }
+const totals = { accounts: 0, skipped: 0, destinations: 0, pendingRetirements: 0, created: 0, retirements: 0, historicalDuplicates: 0, deferredGroups: 0, retainedHistoricalRows: 0, retired: 0, deleted: 0 }
 
 async function call(body) {
   const result = await fetch(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(210_000),
@@ -37,16 +37,17 @@ while (true) {
     continue
   }
   if (typeof plan.digest !== 'string' || !/^[a-f0-9]{64}$/.test(plan.digest)) throw new Error('Invalid migration plan digest.')
-  const operations = count(plan.retirements) + count(plan.historicalDuplicates)
+  const operations = count(plan.destinations) + count(plan.retirements) + count(plan.historicalDuplicates)
   if (apply && operations > 0) {
     const result = await call({ mode: 'apply', ...(after ? { after } : {}), digest: plan.digest })
-    if (result.next !== plan.next || count(result.retired) + count(result.deleted) === 0) throw new Error('Migration did not progress; replan.')
+    if (result.next !== plan.next || count(result.created) + count(result.retired) + count(result.deleted) === 0) throw new Error('Migration did not progress; replan.')
+    totals.created += result.created
     totals.retired += result.retired
     totals.deleted += result.deleted
     continue // Replan same account until all bounded operations are complete.
   }
   totals.accounts++
-  for (const name of ['retirements', 'historicalDuplicates', 'deferredGroups', 'retainedHistoricalRows']) totals[name] += count(plan[name])
+  for (const name of ['destinations', 'pendingRetirements', 'retirements', 'historicalDuplicates', 'deferredGroups', 'retainedHistoricalRows']) totals[name] += count(plan[name])
   after = plan.next
 }
 const summary = { mode: apply ? 'apply' : 'dry-run', ...totals }

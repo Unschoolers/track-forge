@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { assertApprovedPlan, planCandidateGroups, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
+import { assertApprovedPlan, planCandidateGroups, planMissingDestinations, planDigest, type MigrationCandidate, type OperatorPlan } from './inboxChallengeOperatorV1.js'
 
 const fingerprint = 'a'.repeat(64)
 const canonical = 'inbox-course-' + fingerprint
@@ -28,4 +28,15 @@ it('rejects a changed cohort, snapshot or cleanup plan before execution', () => 
   expect(() => assertApprovedPlan(plan, undefined)).toThrow('plan changed')
   expect(() => assertApprovedPlan({ ...plan, accounts: ['222'] }, approved)).toThrow('plan changed')
   expect(() => assertApprovedPlan({ ...plan, history: [{ owner: '111', history: { key: 'legacy', id: 'c'.repeat(64), hash: 'b'.repeat(64), etag: 'changed' } }] }, approved)).toThrow('plan changed')
+})
+
+it('plans a canonical destination even if every cloud row is legacy', () => {
+  const candidates = [row('legacy-b', false), row('legacy-a', false, false)]
+  expect(planMissingDestinations(candidates, new Set(), new Set(candidates.map(item => item.key)))).toEqual([
+    { source: candidates[1], targetKey: canonical, pendingRetirements: 2 },
+  ])
+  expect(planMissingDestinations([row('legacy', false), row('old-canonical', true, false)], new Set(), new Set(['legacy', 'old-canonical']))).toMatchObject([
+    { targetKey: 'old-canonical', pendingRetirements: 1 },
+  ])
+  expect(planMissingDestinations(candidates, new Set(), new Set([canonical]))).toEqual([])
 })

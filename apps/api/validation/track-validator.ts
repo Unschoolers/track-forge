@@ -1,3 +1,5 @@
+import { asTrackId } from '@/domain/model'
+import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { decodeTrack } from '@/domain/track/trackCodec'
 import { matchesLocalChallengeCourse, sameSignedChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import { createInboxRetirement } from '@/application/library/inboxTrackRetirements'
@@ -55,4 +57,14 @@ export async function classifyInboxMigrationTrack(content: string, key: string, 
   const identity = await verifiedChallengeCourse(track)
   if (!identity) return undefined
   return { fingerprint: await signedCourseFingerprint(identity), canonical: track.inboxCourse === true && !track.inboxChallengeOrigin }
+}
+
+/** Generate a verified destination without rewriting the legacy source. */
+export async function buildInboxMigrationDestination(content: string, sourceKey: string, targetKey: string, owner: string): Promise<string | undefined> {
+  const track = decodeTrack(JSON.parse(content) as unknown, 0)
+  const identity = await classifyInboxMigrationTrack(content, sourceKey, owner)
+  if (!track || !identity) return undefined
+  if (sourceKey === targetKey) return identity.canonical ? content : undefined
+  if (targetKey !== 'inbox-course-' + identity.fingerprint) return undefined
+  return JSON.stringify({ ...canonicalChallengeTrack(track), id: asTrackId(targetKey), raceRevision: 0 })
 }

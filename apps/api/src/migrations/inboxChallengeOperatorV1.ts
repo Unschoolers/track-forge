@@ -1,6 +1,7 @@
+import { encodeContent, ensureDocumentFits } from '../compressedContent.js'
 import type { Container } from '@azure/cosmos'
 import { currentId, versionId, createSyncStore, metadata, newer, projection, type SyncRow } from '../personalSyncStore.js'
-import { classifyInboxMigrationTrack } from '../publicationValidation.js'
+import { buildInboxMigrationDestination, classifyInboxMigrationTrack } from '../publicationValidation.js'
 import { digest, isDigest } from '../trackBackup.js'
 import { HttpError } from '../http.js'
 import { isNotFoundError, withCosmosRetry } from '../cosmosErrors.js'
@@ -18,11 +19,20 @@ export interface MigrationCandidate {
   readonly canonical: boolean
   readonly current: boolean
 }
+interface DestinationOperation {
+  readonly owner: string
+  readonly sourceKey: string
+  readonly sourceHash: string
+  readonly targetKey: string
+  readonly targetHash: string
+  readonly pendingRetirements: number
+}
 interface RetirementOperation { readonly owner: string; readonly request: RetirementRequest; readonly history?: ArchivedHistoryDuplicate }
 interface HistoryOperation { readonly owner: string; readonly history: ArchivedHistoryDuplicate }
 export interface OperatorPlan {
   readonly version: 1
   readonly accounts: readonly string[]
+  readonly destinations?: readonly DestinationOperation[]
   readonly retirements: readonly RetirementOperation[]
   readonly history: readonly HistoryOperation[]
   readonly deferredGroups: number
@@ -51,6 +61,26 @@ export function planCandidateGroups(candidates: readonly MigrationCandidate[], p
     }
   }
   return { requests: requests.sort((a, b) => a.sourceKey.localeCompare(b.sourceKey)), deferredGroups }
+}
+
+export function planMissingDestinations(candidates: readonly MigrationCandidate[], pinned: ReadonlySet<string>, occupied: ReadonlySet<string>) {
+  const groups = new Map<string, MigrationCandidate[]>()
+  for (const candidate of candidates) {
+    const group = groups.get(candidate.fingerprint) ?? []
+    group.push(candidate)
+    groups.set(candidate.fingerprint, group)
+  }
+  const results: { source: MigrationCandidate; targetKey: string; pendingRetirements: number }[] = []
+  for (const [fingerprint, group] of groups) {
+    if (group.some(row => row.canonical && row.current) || group.every(row => row.canonical && group.length === 1) || group.some(row => pinned.has(row.key))) continue
+    const ordered = [...group].sort((a, b) => a.key.localeCompare(b.key))
+    const legacyCanonical = ordered.find(row => row.canonical)
+    const source = legacyCanonical ?? ordered[0]!
+    const targetKey = legacyCanonical?.key ?? 'inbox-course-' + fingerprint
+    if (!legacyCanonical && occupied.has(targetKey)) continue
+    results.push({ source, targetKey, pendingRetirements: group.length - Number(!!legacyCanonical) })
+  }
+  return results.sort((a, b) => a.targetKey.localeCompare(b.targetKey))
 }
 
 function selectDestination(targets: readonly MigrationCandidate[], pins: readonly MigrationCandidate[], fingerprint: string) {
@@ -154,10 +184,36 @@ async function planRetirements(store: RetirementStore, requests: readonly Retire
   return operations
 }
 
+async function prepareDestination(store: RetirementStore, sourceKey: string, sourceHash: string, targetKey: string): Promise<string> {
+  const source = await store.latest(sourceKey)
+  if (!source || source.retirement || source.hash !== sourceHash) throw new HttpError(409, 'Migration source changed.')
+  const target = await store.latest(targetKey)
+  if (sourceKey === targetKey ? target?.schemaVersion === 2 : !!target) throw new HttpError(409, 'Migration destination changed.')
+  const content = await buildInboxMigrationDestination(verifiedContent(source, store.maximum), sourceKey, targetKey, store.userId)
+  if (!content) throw new Error('Cannot generate a verified migration destination.')
+  return content
+}
+
+async function createDestination(store: RetirementStore, operation: DestinationOperation): Promise<void> {
+  const content = await prepareDestination(store, operation.sourceKey, operation.sourceHash, operation.targetKey)
+  if (digest(content) !== operation.targetHash) throw new HttpError(409, 'Migration destination changed.')
+  const key = operation.targetKey
+  const hash = operation.targetHash
+  const document = { id: store.currentId(key), trackId: store.partition, userId: store.userId, kind: 'personal-sync',
+    key, hash, schemaVersion: 2, sequence: 1, versionId: store.versionId(key, hash, 1),
+    createdAt: Date.now(), payload: encodeContent(content, store.maximum) }
+  ensureDocumentFits(document)
+  // Create only, never replace an existing destination. Original sources remain intact.
+  await withCosmosRetry(() => store.container.items.create(document))
+  const committed = await store.latest(key)
+  if (!committed || committed.hash !== hash || verifiedContent(committed, store.maximum) !== content) throw new Error('Migration destination verification failed.')
+}
+
 /** Bounded metadata scan and signature verification only. No write methods
  * are called, and the plan itself never leaves the CI process. */
 export async function planInboxMigration(tracks: Container, players: Container, accounts: readonly string[]): Promise<OperatorPlan> {
   const retirements: RetirementOperation[] = []
+  const destinations: DestinationOperation[] = []
   const history: HistoryOperation[] = []
   let deferredGroups = 0
   let retainedHistoricalRows = 0
@@ -169,7 +225,12 @@ export async function planInboxMigration(tracks: Container, players: Container, 
     const pins = new Set([...latest.values()].flatMap(row => row.retirement ? [row.retirement.canonicalId] : []))
     const candidates = await classifyAccount(store, latest)
     const planned = planCandidateGroups(candidates, pins)
-    deferredGroups += planned.deferredGroups
+    const missing = planMissingDestinations(candidates, pins, new Set(latest.keys()))
+    deferredGroups += Math.max(0, planned.deferredGroups - missing.length)
+    for (const { source, targetKey, pendingRetirements } of missing.slice(0, Math.max(0, MAX_RETIREMENTS - destinations.length))) {
+      const content = await prepareDestination(store, source.key, source.hash, targetKey)
+      destinations.push({ owner, sourceKey: source.key, sourceHash: source.hash, targetKey, targetHash: digest(content), pendingRetirements })
+    }
     const remaining = Math.max(0, MAX_RETIREMENTS - retirements.length)
     const selected = await planRetirements(store, planned.requests, remaining)
     retirements.push(...selected)
@@ -179,7 +240,7 @@ export async function planInboxMigration(tracks: Container, players: Container, 
     const removable = new Set([...selected.flatMap(row => row.history ? [row.history.id] : []), ...existing.map(row => row.history.id)])
     retainedHistoricalRows += rows.filter(row => row.schemaVersion === undefined && retiredKeys.has(row.key) && !removable.has(row.id)).length
   }
-  return { version: 1, accounts: scope, retirements, history, deferredGroups, retainedHistoricalRows }
+  return { version: 1, accounts: scope, destinations, retirements, history, deferredGroups, retainedHistoricalRows }
 }
 
 function pinsOfSources(latest: ReadonlyMap<string, SyncRow>): string[] {
@@ -190,7 +251,12 @@ function pinsOfSources(latest: ReadonlyMap<string, SyncRow>): string[] {
  * fails closed. Original personal score/ghost containers are never modified. */
 export async function applyInboxMigration(tracks: Container, players: Container, plan: OperatorPlan, approved: string) {
   assertApprovedPlan(plan, approved)
-  let retired = 0, deleted = 0
+  let retired = 0, deleted = 0, created = 0
+  for (const operation of plan.destinations ?? []) {
+    await requireActiveAccount(players, operation.owner)
+    await createDestination(operatorStore(tracks, operation.owner), operation)
+    created++
+  }
   for (const operation of plan.retirements) {
     await requireActiveAccount(players, operation.owner)
     const store = operatorStore(tracks, operation.owner)
@@ -207,5 +273,5 @@ export async function applyInboxMigration(tracks: Container, players: Container,
     await requireActiveAccount(players, operation.owner)
     if (await deleteArchivedHistoryDuplicate(operatorStore(tracks, operation.owner), operation.history)) deleted++
   }
-  return { retired, deleted }
+  return { retired, deleted, created }
 }
