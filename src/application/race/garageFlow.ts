@@ -3,7 +3,7 @@ import type { Preferences, PreferencesStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
 import type { CloudGameCoordinator } from '@/application/progression/cloudGameCoordinator'
 import { createPlayerBuilds } from '@/domain/race/playerStatAllocation'
-import { garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { garagePauseAvailable, garageRematchAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
 import { retainRaceSetupReturn } from '@/application/race/trackSelectionPolicy'
 
 interface GarageFlowDependencies {
@@ -25,8 +25,8 @@ export class GarageFlow {
   dispatch(command: AppCommand): boolean {
     switch (command.type) {
       case 'open-garage':
-        if (command.returnTo === 'results') {
-          this.openResultsGarage()
+        if (command.returnTo === 'results' || command.returnTo === 'pause') {
+          this.openRaceGarage(command.returnTo)
           break
         }
         if (this.canOpenGarage(command.returnTo)) {
@@ -38,7 +38,7 @@ export class GarageFlow {
         this.saveBuilds(command)
         break
       case 'garage-race-again':
-        if (this.state.overlay.type === 'garage' && this.state.overlay.returnTo === 'results' && garageRematchAvailable(this.dependencies.raceSession.snapshot())) this.startGarageRematch(this.state.preferences)
+        if (this.canRetryFromGarage()) this.startGarageRematch(this.state.preferences)
         break
       case 'convert-car-paint':
         if (this.canCustomizeGarage()) {
@@ -101,11 +101,23 @@ export class GarageFlow {
     return this.state.overlay.type === 'garage' && this.dependencies.cloud.economyAvailable()
   }
 
-  private openResultsGarage(): void {
-    if (this.state.mode !== 'race' || this.state.overlay.type !== 'results' || this.state.cup || this.dependencies.nearbyActive()) return
+  private canTuneRace(returnTo: 'pause' | 'results'): boolean {
+    if (this.state.mode !== 'race' || this.state.cup || this.state.rankedRun || this.dependencies.nearbyActive()) return false
     const race = this.dependencies.raceSession.snapshot()
-    if (!garageRematchAvailable(race) || !race.setup) return
-    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo: 'results', car: race.setup.car }, notice: null })
+    return returnTo === 'pause' ? this.state.paused && garagePauseAvailable(race) : garageRematchAvailable(race)
+  }
+
+  private canRetryFromGarage(): boolean {
+    const overlay = this.state.overlay
+    return overlay.type === 'garage' && !overlay.draft &&
+      (overlay.returnTo === 'pause' || overlay.returnTo === 'results') && this.canTuneRace(overlay.returnTo)
+  }
+
+  private openRaceGarage(returnTo: 'pause' | 'results'): void {
+    if (this.state.overlay.type !== returnTo || !this.canTuneRace(returnTo)) return
+    const race = this.dependencies.raceSession.snapshot()
+    if (!race.setup) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'garage', returnTo, car: race.setup.car }, notice: null })
     this.dependencies.cloud.refreshCloudGameplay()
   }
 
