@@ -31,14 +31,16 @@ export async function commitTrackRetirement(store: SyncStore, request: TrackReti
     kind: 'personal-sync-migration-backup', key: source.key, hash: source.hash, payload: { ...source.payload },
     canonicalId: target.key, createdAt: Date.now() }
   const content = JSON.stringify({ retiredTo: target.key, sourceHash: source.hash })
-  const tombstone = { ...currentSyncDocument(store, source.key, content, digest(content), source),
-    retirement: { ...proof, ghostKeys: { ...proof.ghostKeys } }, retiredSourceHash: source.hash }
+  const retiredDocument = currentSyncDocument(store, source.key, content, digest(content), source)
+  const tombstone = { ...retiredDocument,
+    retirement: { ...proof, ghostKeys: { ...proof.ghostKeys } }, retiredSourceHash: source.hash,
+    payload: { ...retiredDocument.payload } }
   ensureDocumentFits(archive)
   ensureDocumentFits(tombstone)
   const operations: OperationInput[] = [
     target.schemaVersion === 2
       ? { operationType: 'Patch', id: target.id, ifMatch: target._etag, resourceBody: { operations: [{ op: PatchOperationType.set, path: '/hash', value: target.hash }] } }
-      : { operationType: 'Create', resourceBody: currentSyncDocument(store, target.key, verifiedContent(target, store.maximum), target.hash, target) },
+      : { operationType: 'Create', resourceBody: { ...currentSyncDocument(store, target.key, verifiedContent(target, store.maximum), target.hash, target), payload: { ...target.payload } } },
     { operationType: 'Create', resourceBody: archive },
     source.schemaVersion === 2
       ? { operationType: 'Replace', id: currentId('track', source.key), ifMatch: source._etag, resourceBody: tombstone }

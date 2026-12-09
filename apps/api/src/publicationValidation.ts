@@ -36,7 +36,6 @@ export interface PrivateTrackInspection {
 interface ValidatorModule {
   verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<InboxRetirementProof | undefined>
   resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>): Record<string, InboxRetirementProof>
-  mergePrivateRecords(kind: 'score' | 'ghost', key: string, contents: readonly string[]): string
   inspectPrivateTrack(content: string, key: string, owner: string): Promise<PrivateTrackInspection | undefined>
   validateTrack(content: string): Promise<PublicationValidation>
 }
@@ -63,7 +62,4 @@ export async function verifyPrivateTrackRetirement(source: string, target: strin
 }
 export async function resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>) {
   return (await validator()).resolvePrivateRetirements(entries)
-}
-export async function mergePrivateRecords(kind: 'score' | 'ghost', key: string, contents: readonly string[]) {
-  return (await validator()).mergePrivateRecords(kind, key, contents)
 }

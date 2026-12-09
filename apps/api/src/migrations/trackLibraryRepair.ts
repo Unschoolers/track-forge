@@ -8,10 +8,9 @@ import { discoverNextMigrationAccount, requireActiveAccount } from './migrationA
 import { scanTrackLibrary, type InspectedCloudTrack } from './trackLibraryScan.js'
 import { summarizeTrackLibrary } from './trackLibraryAudit.js'
 import { commitTrackRetirement, type TrackRetirement } from './trackRetirementWriter.js'
-import { planRecordCopies, commitRecordCopy, type RecordCopy } from './trackRecordRepair.js'
 import { HttpError } from '../http.js'
 
-interface RepairPayload { readonly retirements: readonly TrackRetirement[]; readonly records: readonly RecordCopy[] }
+
 
 function preferredImport(group: readonly InspectedCloudTrack[], pinned: ReadonlySet<string>) {
   return [...group].sort((a, b) => Number(!!b.shortCode) - Number(!!a.shortCode) ||
@@ -79,40 +78,24 @@ export const trackLibraryRepair: DatabaseMigration = {
     const allAliases = await resolvePrivateRetirements({ ...aliases, ...Object.fromEntries(retirements.map(row => [row.sourceKey, row.proof])) })
     const activeIds = new Set(active.map(row => row.key))
     const recoverable = Object.fromEntries(Object.entries(allAliases).filter(([, proof]) => activeIds.has(proof.canonicalId)))
-    phase('plan-record-copies')
-    const records = (await Promise.all([
-      planRecordCopies(createSyncStore(cosmosContainer(config, 'records'), owner, 'score'), recoverable),
-      planRecordCopies(createSyncStore(cosmosContainer(config, 'ghosts'), owner, 'ghost'), recoverable),
-    ])).flat().slice(0, 40)
-    // Copy validated records first. Replan before retiring any track.
-    const batch = records.length ? [] : retirements.slice(0, 10)
-    const payload: RepairPayload = { retirements: batch, records }
-    return { next: owner, operations: batch.length + records.length, payload, counts: {
+    const batch = retirements.slice(0, 10)
+    return { next: owner, operations: batch.length, payload: batch, counts: {
       accounts: 1, ...summarizeTrackLibrary(inspected), activeTracks: active.length,
-      pendingRetirements: retirements.length, pendingRecordCopies: records.length,
-      blockedCopies, unprovenCopies, missingRetirementTargets: Object.keys(allAliases).length - Object.keys(recoverable).length,
+      pendingRetirements: retirements.length, blockedCopies, unprovenCopies,
+      missingRetirementTargets: Object.keys(allAliases).length - Object.keys(recoverable).length,
     } }
   },
   async apply(plan, phase) {
     const config = getConfig()
     const owner = plan.next
-    const payload = plan.payload as RepairPayload
+    const retirements = plan.payload as readonly TrackRetirement[]
     const players = cosmosContainer(config, 'players')
-    let copied = 0, retired = 0
-    phase('copy-personal-records')
-    for (const record of payload.records) {
-      await requireActiveAccount(players, owner)
-      const store = createSyncStore(cosmosContainer(config, record.kind === 'score' ? 'records' : 'ghosts'), owner, record.kind)
-      await commitRecordCopy(store, record)
-      copied++
-    }
     phase('commit-retirement')
     const store = createSyncStore(cosmosContainer(config, 'tracks'), owner, 'track')
-    for (const row of payload.retirements) {
+    for (const row of retirements) {
       await requireActiveAccount(players, owner)
       await commitTrackRetirement(store, row)
-      retired++
     }
-    return { applied: copied + retired, counts: { copied, retired } }
+    return { applied: retirements.length, counts: { retired: retirements.length } }
   },
 }
