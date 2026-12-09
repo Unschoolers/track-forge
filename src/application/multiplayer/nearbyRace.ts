@@ -27,6 +27,7 @@ import { decodeControl, encodeControl, validLineupPositions, NEARBY_WIRE_PROTOCO
 import type { Course, NearbyStart, NearbyTransport, Phase, Purpose } from './nearbyRaceContracts'
 import { NearbyLobbyDelivery, LobbyDeliveryTimeoutError, nearbyErrorKind } from './nearbyLobbyDelivery'
 import { NearbyRoomConnection } from './nearbyRoomConnection'
+import { NearbyReactions } from './nearbyReactions'
 import { NearbyControlDelivery } from './nearbyControlDelivery'
 export type { NearbyEvent, NearbyStart, NearbyTransport } from './nearbyRaceContracts'
 export { LOBBY_DELIVERY_TIMEOUT_MS } from './nearbyLobbyDelivery'
@@ -70,6 +71,12 @@ export class NearbyRace {
   private localSkin: (car: CarId) => VehicleSkinId | undefined = () => undefined
   private localNeonColor: () => PaintColor | undefined = () => undefined
   private localDisplayName: string | undefined
+  readonly reactions = new NearbyReactions({
+    state: () => ({ phase: this.phase, round: this.round, slot: this.slot, role: this.role }),
+    finished: slot => this.racers.get(slot)?.time !== undefined && !this.racers.get(slot)?.left,
+    endpoints: () => this.connection.endpoints(), now: () => this.now(),
+    send: (ids, message) => this.sendControl(ids, message),
+  })
   private readonly lobby = new NearbyLobby()
   private readonly rosterDelivery = new NearbyRosterDelivery()
   private readonly armed = new Set<string>()
@@ -445,6 +452,7 @@ export class NearbyRace {
 
   /** Clear state shared by round changes and room teardown. */
   private clearRoundState(): void {
+    this.reactions.reset()
     this.resultDelivery.reset()
     this.lobby.reset()
     this.rosterDelivery.reset()
@@ -692,7 +700,8 @@ export class NearbyRace {
     if (this.receiveRanking(message, fromHost, incomingRound)) return
     if (this.receiveArmed(id, message, guestSlot, incomingRound)) return
     if (this.receiveStart(message, fromHost, incomingRound)) return
-    this.receiveResult(id, message, fromHost, guestSlot, incomingRound)
+    if (message.type === 'reaction') this.reactions.receive(message, fromHost, guestSlot)
+    else this.receiveResult(id, message, fromHost, guestSlot, incomingRound)
   }
 
   private receivePrepare(message: Control, fromHost: boolean, incomingRound: number): boolean {
