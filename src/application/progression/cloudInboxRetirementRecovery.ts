@@ -16,13 +16,13 @@ interface RecoveryDependencies {
   readonly check: () => void
 }
 
-function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boolean {
+export function sameProof(a: InboxTrackRetirement, b: InboxTrackRetirement): boolean {
   return a.owner === b.owner && a.canonicalId === b.canonicalId && a.fingerprint === b.fingerprint &&
     a.layoutHash === b.layoutHash && Object.keys(a.ghostKeys).length === Object.keys(b.ghostKeys).length &&
     Object.entries(a.ghostKeys).every(([key, value]) => b.ghostKeys[key] === value)
 }
 
-async function matchesTarget(source: Track, target: Track): Promise<boolean> {
+export async function matchesTarget(source: Track, target: Track): Promise<boolean> {
   const identity = await verifiedChallengeCourse(source)
   if (!identity) return false
   if (!target.inboxCourse) return matchesLocalChallengeCourse(identity, target, identity.signer)
@@ -41,7 +41,10 @@ export async function recoverCloudInboxRetirements(deps: RecoveryDependencies, r
     deps.check()
     const proof = flattened[row.key]!
     const target = deps.tracks.find(proof.canonicalId)
-    if (!target) throw new Error('Retired track destination missing; recover the canonical track before synchronization.')
+    if (!target) {
+      if (deps.tracks.find(asTrackId(row.key))) throw new Error('Retired track destination missing; source retained.')
+      continue // Respect intentionally deleted canonical tracks; archives remain recoverable.
+    }
     const archive = await deps.download(row.key)
     deps.check()
     if (archive.key !== row.key || archive.sourceHash !== row.sourceHash || !sameProof(archive.retirement, row.retirement)) {

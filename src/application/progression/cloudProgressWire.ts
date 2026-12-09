@@ -131,6 +131,7 @@ export interface CasualActivity {
 
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
+export interface InboxRetirementRequest { readonly sourceKey: string; readonly targetKey: string; readonly sourceHash: string; readonly targetHash: string }
 export interface PersonalSyncRetirement { readonly key: string; readonly sourceHash: string; readonly retirement: InboxTrackRetirement }
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
@@ -215,6 +216,8 @@ export interface CloudProgressPort {
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
   downloadRetiredTrack?(key: string, signal?: AbortSignal): Promise<PersonalSyncRetirement & { content: string }>
+  previewInboxRetirement?(request: InboxRetirementRequest, signal?: AbortSignal): Promise<InboxTrackRetirement>
+  commitInboxRetirement?(request: InboxRetirementRequest, signal?: AbortSignal): Promise<InboxTrackRetirement>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
