@@ -34,7 +34,7 @@ export class NearbyControlDelivery {
       if (active !== this.ports.generation()) return
       // Each clock exchange has a guest-side deadline. A failed send consumes
       // that attempt and the guest can continue with the remaining probes.
-      if (message.type === 'clock-probe' || message.type === 'clock-reply') return
+      if (message.type === 'clock-probe' || message.type === 'clock-reply' || message.type === 'reaction') return
       if (message.type === 'ready' && message.choice !== undefined &&
           this.ports.obsoleteReady(message.round, message.choice)) {
         // A newer choice has its own reliable delivery result; a host acknowledgement
