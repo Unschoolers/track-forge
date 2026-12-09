@@ -1,6 +1,7 @@
 import { createPlayerTuning, PLAYER_TUNING_REVISION } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
+import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { ghostPoseAt, ghostRaceKey, type GhostFrame } from '@/application/race/ghostReplay'
@@ -137,4 +138,36 @@ it('preserves legacy ghost keys across appearance changes and changes them for r
   expect(store.load({ ...appearance, raceRevision: 457 }, setup)).toBeNull()
   expect(ghostRaceKey(appearance, setup)).toBe(ghostRaceKey(legacy, setup))
   expect(ghostRaceKey({ ...appearance, raceRevision: 457 }, setup)).not.toBe(ghostRaceKey(legacy, setup))
+})
+
+describe('private cloud ghost roundtrip', () => {
+  it.each(RACE_LAP_COUNTS)('restores a valid %i-lap ghost and preserves the fastest run', laps => {
+    const raceSetup = { ...setup, laps }
+    const source = new BrowserGhostRepository(memory())
+    const storage = memory()
+    const target = new BrowserGhostRepository(storage)
+    const key = ghostRaceKey(track, raceSetup)
+    expect(source.record(track, raceSetup, 1, frames)).toBe(true)
+    expect(target.mergeCloudRun(key, JSON.parse(JSON.stringify(source.cloudRuns()[key])))).toBe(true)
+    expect(new BrowserGhostRepository(storage).load(track, raceSetup)).toEqual(source.load(track, raceSetup))
+    expect(target.mergeCloudRun(key, { car: 'blue', time: 2, frames: frames.map(frame => ({ ...frame, t: frame.t * 2 })) })).toBe(true)
+    expect(target.load(track, raceSetup)?.time).toBe(1)
+  })
+
+  it.each(['0', '11', '01', '1.5', '1e0', ' 1', '-1', ''])('rejects an invalid lap suffix %j without changing the bank', laps => {
+    const target = new BrowserGhostRepository(memory())
+    const key = ghostRaceKey(track, setup).split('|').slice(0, -1).join('|') + '|' + laps
+    expect(() => target.mergeCloudRun(key, { car: 'blue', time: 1, frames })).toThrow('Invalid cloud ghost')
+    expect(target.cloudRuns()).toEqual({})
+  })
+
+  it('rejects a mismatched car, unsupported direction, or malformed replay', () => {
+    const target = new BrowserGhostRepository(memory())
+    const key = ghostRaceKey(track, setup)
+    const run = { car: 'blue', time: 1, frames }
+    expect(() => target.mergeCloudRun(key, { ...run, car: 'red' })).toThrow('Invalid cloud ghost')
+    expect(() => target.mergeCloudRun(key.replace('|forward|', '|sideways|'), run)).toThrow('Invalid cloud ghost')
+    expect(() => target.mergeCloudRun(key, { ...run, frames: [] })).toThrow('Invalid cloud ghost')
+    expect(target.cloudRuns()).toEqual({})
+  })
 })
