@@ -47,19 +47,43 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   let cursor: string | undefined
   let busy = false
   let unread = 0
+  let filter: 'new' | 'all' = 'new'
   let reveal: HTMLElement | undefined
   const alive = () => !abort.signal.aborted && access.current()
   const more = button('Load more', 'inbox-more', () => { void load(cursor) })
   const retry = button('Refresh', 'inbox-refresh', () => { void load(undefined) })
   const all = button('Mark all as read & claim gifts', 'inbox-read-all', () => { void completeAll() })
+  const filters = element('div', 'inbox-filters')
+  filters.setAttribute('role', 'group')
+  filters.setAttribute('aria-label', 'Filter messages')
+  const newMessages = button('New', 'inbox-filter-new', () => selectFilter('new'), 'setup-choice active')
+  const allMessages = button('All', 'inbox-filter-all', () => selectFilter('all'), 'setup-choice')
+  newMessages.setAttribute('aria-pressed', 'true')
+  allMessages.setAttribute('aria-pressed', 'false')
+  filters.append(newMessages, allMessages)
   all.disabled = true
   more.hidden = true
-  frame.body.append(status, list)
+  frame.body.append(filters, status, list)
   frame.footer.append(all, retry, more)
+
+  function visibleMessages(): InboxMessage[] {
+    return [...rows.values()].filter(message => filter === 'all' || message.readAt === null || hasUnclaimedGift(message))
+  }
+
+  function selectFilter(next: 'new' | 'all'): void {
+    if (busy || reveal || filter === next || !alive()) return
+    filter = next
+    for (const [choice, selected] of [[newMessages, next === 'new'], [allMessages, next === 'all']] as const) {
+      choice.classList.toggle('active', selected)
+      choice.setAttribute('aria-pressed', String(selected))
+    }
+    showRows()
+  }
 
   function showRows(): void {
     list.replaceChildren()
-    for (const message of rows.values()) {
+    const visible = visibleMessages()
+    for (const message of visible) {
       const labels = copy(message)
       const row = createUiSurface('article', 'inbox-row', 'dense')
       row.dataset.unread = String(message.readAt === null)
@@ -81,9 +105,18 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       row.append(actions)
       list.append(row)
     }
-    status.textContent = rows.size ? (unread >= 8 ? '8+ unread' : unread + ' unread') : 'No messages yet.'
-    more.hidden = !cursor
+    const count = unread >= 8 ? '8+' : String(unread)
+    newMessages.textContent = 'New' + (unread ? ' (' + count + ')' : '')
+    status.textContent = inboxStatus(visible.length, count)
+    more.hidden = !cursor || (filter === 'new' && unread === 0)
     updateControls()
+  }
+
+  function inboxStatus(visibleCount: number, count: string): string {
+    if (visibleCount) return count + ' unread'
+    if (filter === 'all') return 'No messages yet.'
+    if (unread > 0) return count + ' unread · Load more to see older messages.'
+    return 'You’re all caught up.'
   }
 
   function appendFriendActions(actions: HTMLElement, id: string): void {
@@ -158,8 +191,10 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
   }
 
   function updateControls(): void {
-    retry.disabled = more.disabled = busy || Boolean(reveal)
-    all.disabled = busy || Boolean(reveal) || !(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
+    retry.disabled = more.disabled = newMessages.disabled = allMessages.disabled = busy || Boolean(reveal)
+    const canComplete = Boolean(unread > 0 || cursor || [...rows.values()].some(hasUnclaimedGift))
+    all.disabled = busy || Boolean(reveal) || !canComplete
+    all.hidden = !canComplete
     for (const action of list.querySelectorAll<HTMLButtonElement>('button')) action.disabled = busy || Boolean(reveal)
   }
 
@@ -184,11 +219,11 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
     reveal = createPaintRewardReveal(rewards, () => {
       reveal?.remove()
       reveal = undefined
-      list.hidden = frame.footer.hidden = false
+      filters.hidden = list.hidden = frame.footer.hidden = false
       updateControls()
       retry.focus()
     })
-    list.hidden = frame.footer.hidden = true
+    filters.hidden = list.hidden = frame.footer.hidden = true
     frame.body.append(reveal)
     reveal.querySelector('button')?.focus()
     updateControls()
@@ -210,7 +245,7 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       const page = await access.list(undefined, abort.signal)
       if (!alive()) return
       applyPage(page)
-      if (page.unread === 0) status.textContent = '0 unread · Gifts collected'
+      if (page.unread === 0 && (receipts.size || missing)) status.textContent = '0 unread · Gifts collected'
     } catch (error) {
       if (alive()) {
         console.error('Inbox bulk completion failed', error)
@@ -231,6 +266,14 @@ export function createInboxModal(access: InboxAccess, close: () => void) {
       const page = await access.list(before, abort.signal)
       if (!alive()) return
       applyPage(page, before)
+      // An unread message may sit behind a full page of read history.
+      while (filter === 'new' && unread > 0 && cursor && visibleMessages().length === 0) {
+        const previous = cursor
+        const older = await access.list(previous, abort.signal)
+        if (!alive()) return
+        if (older.nextBefore && older.nextBefore >= previous) throw new Error('Inbox pagination did not advance.')
+        applyPage(older, previous)
+      }
     } catch (error) {
       if (alive()) {
         console.error('Inbox read failed', error)

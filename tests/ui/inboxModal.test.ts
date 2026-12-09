@@ -26,6 +26,51 @@ describe('inbox typed events', () => {
     expect(root.querySelector<HTMLElement>('.inbox-badge')?.hidden).toBe(true)
   })
 
+  it('defaults to new messages and switches to history without fetching again', async () => {
+    const old = { ...message, id: now + ':' + 'b'.repeat(64), readAt: now,
+      event: { kind: 'admin-announcement' as const, announcementId: 'b4311ce9-984a-4f0a-9158-1e7b91a0b307', title: 'Old news', body: 'History', sprayCans: 0, claimed: false } }
+    const list = vi.fn(async () => ({ items: [old, message], unread: 1 }))
+    const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const select = (filter: string) => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-' + filter + '"]')
+    await vi.waitFor(() => expect(select('new')?.textContent).toBe('New (1)'))
+    expect(select('new')?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.element.textContent).not.toContain('Old news')
+    select('all')?.click()
+    expect(select('all')?.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.element.textContent).toContain('Old news')
+    select('new')?.click()
+    expect(modal.element.textContent).not.toContain('Old news')
+    expect(list).toHaveBeenCalledOnce()
+    modal.dispose()
+  })
+
+  it('finds unread messages behind a page of read history', async () => {
+    const old = { ...message, id: now + ':' + 'b'.repeat(64), readAt: now }
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [old], unread: 1, nextBefore: old.id })
+      .mockResolvedValueOnce({ items: [message], unread: 1 })
+    const modal = createInboxModal({ list, read: vi.fn(), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    await vi.waitFor(() => expect(modal.element.querySelectorAll('.inbox-row')).toHaveLength(1))
+    expect(modal.element.querySelector('.inbox-row')?.getAttribute('data-unread')).toBe('true')
+    expect(list).toHaveBeenNthCalledWith(2, old.id, expect.any(AbortSignal))
+    modal.dispose()
+  })
+
+  it('removes a read message from New while preserving it in All', async () => {
+    const list = vi.fn<() => Promise<InboxPage>>()
+      .mockResolvedValueOnce({ items: [message], unread: 1 })
+      .mockResolvedValueOnce({ items: [{ ...message, readAt: now + 1 }], unread: 0 })
+    const modal = createInboxModal({ list, read: vi.fn(async () => undefined), navigate: vi.fn(), changed: vi.fn(), current: () => true }, vi.fn())
+    const read = () => modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-read-' + message.id + '"]')
+    await vi.waitFor(() => expect(read()?.disabled).toBe(false))
+    read()?.click()
+    await vi.waitFor(() => expect(modal.element.textContent).toContain('all caught up'))
+    expect(modal.element.querySelector('.inbox-row')).toBeNull()
+    modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
+    expect(modal.element.querySelector('.inbox-row')?.getAttribute('data-unread')).toBe('false')
+    modal.dispose()
+  })
+
   it('acknowledges a message before opening its contextual destination', async () => {
     const list = vi.fn<() => Promise<InboxPage>>()
       .mockResolvedValueOnce({ items: [message], unread: 1 })
@@ -108,7 +153,10 @@ describe('inbox typed events', () => {
     await vi.waitFor(() => expect(all?.disabled).toBe(false))
     all?.click()
     expect(all?.disabled).toBe(true)
-    await vi.waitFor(() => expect(modal.element.textContent).toContain('Gift claimed'))
+    await vi.waitFor(() => expect(all?.disabled).toBe(true))
+    await vi.waitFor(() => expect(modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.disabled).toBe(false))
+    modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
+    expect(modal.element.textContent).toContain('Gift claimed')
     expect(claim).toHaveBeenCalledExactlyOnceWith(gift.id, expect.any(AbortSignal))
     expect(read).not.toHaveBeenCalled()
     expect(changed).toHaveBeenLastCalledWith(0)
@@ -140,6 +188,8 @@ describe('inbox typed events', () => {
     reveal?.querySelector<HTMLButtonElement>('[data-action="dismiss-paint-reward"]')?.click()
     expect(modal.element.querySelector('.paint-reward-reveal')).toBeNull()
     expect(modal.element.querySelector<HTMLElement>('.inbox-list')?.hidden).toBe(false)
+    expect(modal.element.querySelector('.inbox-row')).toBeNull()
+    modal.element.querySelector<HTMLButtonElement>('[data-action="inbox-filter-all"]')?.click()
     expect(modal.element.textContent).toContain('Gift claimed')
     expect(claim).toHaveBeenCalledOnce()
     modal.dispose()

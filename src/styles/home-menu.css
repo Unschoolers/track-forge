@@ -321,6 +321,14 @@
 .home-quest-badge.inbox-badge[hidden] { display: none; }
 #app .inbox-modal [hidden] { display: none !important; }
 .inbox-list { display: grid; gap: .65rem; }
+.inbox-filters { display: flex; gap: .35rem; margin-block-end: .5rem; }
+.inbox-filters .setup-choice { flex: 1 1 0; min-width: 0; }
+.inbox-modal .inbox-status { margin: 0 0 .5rem; }
+.inbox-modal .inbox-list { gap: .35rem; }
+.inbox-modal .inbox-row { padding-block: .5rem; }
+.inbox-modal .inbox-actions { align-items: center; }
+.inbox-modal .inbox-actions summary { min-height: 44px; padding-block: .65rem; cursor: pointer; }
+.inbox-modal .inbox-actions details:not([open]) summary { font-size: .8rem; }
 .inbox-row { padding: .75rem 0; border-bottom: 1px solid #ffffff26; }
 .inbox-row[data-unread="true"] { border-inline-start: 2px solid #ff925c; padding-inline-start: .65rem; }
 .inbox-date, .inbox-status { font-size: .8rem; color: var(--tf-ink); opacity: .85; }
