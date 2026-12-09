@@ -33,7 +33,7 @@ export async function validateTrack(content: string) {
 export async function verifyInboxRetirement(source: string, target: string, owner: string) {
   const from = decodeTrack(JSON.parse(source) as unknown, 0)
   const to = decodeTrack(JSON.parse(target) as unknown, 0)
-  if (!from || !to || from.id === to.id || from.inboxChallengeOrigin?.owner !== owner) return undefined
+  if (!from || !to || from.id === to.id || (!from.inboxCourse && from.inboxChallengeOrigin?.owner !== owner)) return undefined
   const identity = await verifiedChallengeCourse(from)
   if (!identity) return undefined
   if (to.inboxCourse) {
@@ -44,5 +44,5 @@ export async function verifyInboxRetirement(source: string, target: string, owne
     // creator credit and verified layout must match for an owned destination.
     return undefined
   }
-  return createInboxRetirement(from, to)
+  return createInboxRetirement(from, to, owner)
 }

@@ -7,18 +7,18 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 import { decodeContent, encodeContent, ensureDocumentFits, type CompressedContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
 import type { InboxRetirementProof } from './publicationValidation.js'
-import { commitInboxTrackRetirement, parseRetirementRequest, previewInboxTrackRetirement } from './migrations/inboxChallengeTracksV1.js'
+import { commitInboxTrackRetirement, parseRetirementRequest, previewInboxTrackRetirement, recoverInboxRetirementArchive } from './migrations/inboxChallengeTracksV1.js'
 
 const kinds = { track: ['tracks', 'trackId', 6_000_000], score: ['records', 'leaderboardId', 500_000],
   ghost: ['ghosts', 'ghostId', 1_000_000] } as const
 type Kind = keyof typeof kinds
 interface SyncMetadata { id: string; key: string; hash: string; createdAt: number }
 type SyncRow = SyncMetadata & { userId: string; kind: 'personal-sync'; schemaVersion?: number;
-  versionId?: string; sequence?: number; retirement?: InboxRetirementProof }
+  versionId?: string; sequence?: number; retirement?: InboxRetirementProof; retiredSourceHash?: string }
 type SyncDocument = SyncRow & { payload: CompressedContent; _etag?: string }
 const currentId = (kind: Kind, key: string) => digest(JSON.stringify(['personal-sync-current', kind, key]))
 const versionId = (kind: Kind, key: string, hash: string, sequence: number) => digest(JSON.stringify([kind, key, hash, sequence]))
-const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement'
+const projection = 'c.id, c.key, c.hash, c.createdAt, c.userId, c.kind, c.schemaVersion, c.versionId, c.sequence, c.retirement, c.retiredSourceHash'
 
 function metadata(row: SyncRow, userId: string, kind: Kind): SyncMetadata {
   if (row.userId !== userId || row.kind !== 'personal-sync' || !isDigest(row.id) || !isDigest(row.hash) ||
@@ -131,7 +131,7 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   } while (!more && iterator.hasMoreResults())
   const rows = [...latest.values()]
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
-  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement }] : [])
+  const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash }] : [])
   const last = rows.at(-1)
   return response(200, { items, ...(retirements.length ? { retirements } : {}), ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
 }
@@ -217,6 +217,10 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
     const kind = rawKind as Kind
     const store = createSyncStore(config, userId, kind)
     if (request.method === 'GET') {
+      if (kind === 'track' && request.query.get('action') === 'inbox-retirement-archive') {
+        const archive = await recoverInboxRetirementArchive({ ...store, latest: store.readCurrent }, request.query.get('key') ?? '')
+        return response(200, archive, origin)
+      }
       const id = request.query.get('id')
       return await (id ? getItem(store, id, origin) : listItems(store, request.query.get('cursor'), origin))
     }

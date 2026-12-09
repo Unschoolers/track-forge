@@ -1,3 +1,4 @@
+import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import type { InboxPage } from '@/domain/progression/inbox'
@@ -130,7 +131,8 @@ export interface CasualActivity {
 
 export type PersonalSyncKind = 'track' | 'score' | 'ghost'
 export interface PersonalSyncItem { readonly id: string; readonly key: string; readonly hash: string; readonly createdAt: number }
-export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string }
+export interface PersonalSyncRetirement { readonly key: string; readonly sourceHash: string; readonly retirement: InboxTrackRetirement }
+export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
 export interface CloudSyncInfo {
@@ -212,6 +214,7 @@ export interface CloudProgressPort {
   listPersonal?(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage>
   uploadPersonal?(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem>
   downloadPersonal?(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }>
+  downloadRetiredTrack?(key: string, signal?: AbortSignal): Promise<PersonalSyncRetirement & { content: string }>
   recordActivity?(activity: CasualActivity, signal?: AbortSignal): Promise<CloudAccount>
   backupTrack?(content: string): Promise<CloudTrackRevision>
   listTrackBackups?(cursor?: string): Promise<CloudTrackPage>
@@ -405,4 +408,11 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
     ...(isVintageSkinState(value.vintageSkin) ? { vintageSkin: value.vintageSkin } : {}),
     revision: value.revision, legacyImported: value.legacyImported }
+}
+
+export function decodePersonalRetirement(value: unknown, owner: string): PersonalSyncRetirement {
+  if (!object(value) || typeof value.key !== 'string' || !value.key || value.key.length > 512 ||
+      !isDigest(value.sourceHash) || !validRetirement(value.retirement) || value.retirement.owner !== owner ||
+      value.retirement.canonicalId === value.key) throw new Error('Invalid private track retirement.')
+  return { key: value.key, sourceHash: value.sourceHash, retirement: value.retirement }
 }

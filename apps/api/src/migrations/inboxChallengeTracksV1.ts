@@ -12,6 +12,7 @@ export interface RetirementSnapshot {
   readonly kind: 'personal-sync'; readonly schemaVersion?: number; readonly sequence?: number; readonly _etag?: string
   readonly payload: CompressedContent
   readonly retirement?: InboxRetirementProof
+  readonly retiredSourceHash?: string
 }
 interface Store {
   readonly container: Container
@@ -32,7 +33,7 @@ export function parseRetirementRequest(body: Record<string, unknown>): Retiremen
   return { sourceKey, targetKey, sourceHash, targetHash }
 }
 
-function verifiedContent(row: RetirementSnapshot, maximum: number): string {
+function verifiedContent(row: Pick<RetirementSnapshot, 'payload' | 'hash'>, maximum: number): string {
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== row.hash) throw new Error('Corrupted private migration snapshot.')
   return content
@@ -102,4 +103,31 @@ export async function commitInboxTrackRetirement(store: Store, request: Retireme
     throw error
   }
   return proof
+}
+
+interface RetirementArchive {
+  readonly kind: 'personal-sync-migration-backup'
+  readonly id: string
+  readonly trackId: string
+  readonly userId: string
+  readonly key: string
+  readonly hash: string
+  readonly canonicalId: string
+  readonly payload: CompressedContent
+}
+
+/** Point-read only the archive referenced by this authenticated account's tombstone. */
+export async function recoverInboxRetirementArchive(store: Pick<Store, 'container' | 'partition' | 'userId' | 'maximum' | 'latest'>, key: string) {
+  if (!key || key.length > 512) throw new HttpError(400, 'Invalid retired track key.')
+  const source = await store.latest(key)
+  const proof = source?.retirement
+  const hash = source?.retiredSourceHash
+  if (!source || !proof || !hash || !isDigest(hash) || source.key !== key ||
+      source.userId !== store.userId || proof.owner !== store.userId) throw new HttpError(404, 'Retired track archive not found.')
+  const id = archiveId(key, hash)
+  const archive = (await withCosmosRetry(() => store.container.item(id, store.partition).read<RetirementArchive>())).resource
+  if (!archive || archive.kind !== 'personal-sync-migration-backup' || archive.id !== id ||
+      archive.trackId !== store.partition || archive.userId !== store.userId || archive.key !== key ||
+      archive.hash !== hash || archive.canonicalId !== proof.canonicalId) throw new Error('Invalid retired track archive.')
+  return { key, hash, content: verifiedContent(archive, store.maximum), retirement: proof }
 }

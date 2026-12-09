@@ -15,7 +15,7 @@ import { decodePaintHistory, decodePaintTransaction, type PaintHistoryPage, type
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { QuestClaim, QuestLedger } from '@/domain/progression/quests'
 import type { CloudAccount, CupBoardContext, CupMutationAction, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
-import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, isDigest, decodeTrackRevision } from './cloudProgressWire'
+import { decodeCupMutationAcknowledgement, buildCloudAccount, decodeAccountResponse, object, personalHash, validatePublicTrackContent, decodePublicTrack, decodePersonalItem, decodePersonalRetirement, isDigest, decodeTrackRevision } from './cloudProgressWire'
 
 export type { CloudProgress, CloudAccount, CupBoardContext, CupMutationAction, CupMutationAcknowledgement, CupMutationResult, GoogleIdentityPort, RememberedCloudAccount, CloudTrackRevision, CloudTrackPage, PublicTrackVote, PublicTrackSort, PublicTrackListing, PublicTrackFilters, PublicTrackPage, DownloadedPublicTrack, CasualActivity, PersonalSyncKind, PersonalSyncItem, PersonalSyncPage, CloudSyncProgress, CloudSyncInfo, CloudConnectionDiagnostics, CloudProgressPort } from './cloudProgressWire'
 export { decodeCupMutationAcknowledgement, isCupMutationAcknowledgement, personalHash } from './cloudProgressWire'
@@ -335,10 +335,23 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   async listPersonal(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage> {
-    return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async response => {
+    return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async (response, owner) => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
-      return { items: value.items.map(decodePersonalItem), ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+      const retirements = value.retirements
+      if (retirements !== undefined && (kind !== 'track' || !Array.isArray(retirements) || retirements.length + value.items.length > 25)) throw new Error('Invalid sync retirements.')
+      return { items: value.items.map(decodePersonalItem), ...(Array.isArray(retirements) ? { retirements: retirements.map(row => decodePersonalRetirement(row, owner)) } : {}),
+        ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
+    }, signal)
+  }
+
+  async downloadRetiredTrack(key: string, signal?: AbortSignal) {
+    return this.personalRequest('track', { action: 'inbox-retirement-archive', key }, { method: 'GET' }, async (response, owner) => {
+      const value: unknown = await response.json()
+      if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || value.key !== key ||
+          await personalHash(value.content) !== value.hash) throw new Error('Corrupted retired track archive.')
+      const retirement = decodePersonalRetirement({ key, sourceHash: value.hash, retirement: value.retirement }, owner)
+      return { ...retirement, content: value.content }
     }, signal)
   }
 
@@ -506,7 +519,7 @@ export class CloudProgressClient implements CloudProgressPort {
       return { ...item, content: value.content }
     }, signal)
   }
-  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response) => Promise<T>, signal?: AbortSignal) {
+  private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response, userId: string) => Promise<T>, signal?: AbortSignal) {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
     return this.trackRequest(`personal-sync?${new URLSearchParams({ kind, ...query })}`, init, decode, true, signal)
   }
