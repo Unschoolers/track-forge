@@ -360,7 +360,7 @@ case 'cup-discard-publication': {
       notice = submitted
     } catch (error) {
       if (request.controller.signal.aborted) return
-      notice = 'Cup saved locally. Publication not confirmed: ' + (error instanceof Error ? error.message : 'Unknown error')
+      notice = `Cup saved locally. Publication not confirmed: ${error instanceof Error ? error.message : 'Unknown error'}`
     } finally {
       if (this.publication === request.controller) this.publication = undefined
     }

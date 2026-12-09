@@ -147,7 +147,7 @@ function reportSafetyControls(players: Container) {
     async pendingForCase(lookup: ModerationLookup): Promise<readonly Report[]> {
       const predicate = lookup.scope === 'creator'
         ? 'c.kind = @creatorKind AND c.creatorKey = @creatorKey AND (NOT IS_DEFINED(c.cupLegacy) OR c.cupLegacy = false)'
-        : '(c.kind != @creatorKind OR c.cupLegacy = true) AND c.trackId = @trackId AND c.revision = @revision AND ' + (lookup.cupBoardId ? 'c.cupBoardId = @cupBoardId' : 'NOT IS_DEFINED(c.cupBoardId)')
+        : `(c.kind != @creatorKind OR c.cupLegacy = true) AND c.trackId = @trackId AND c.revision = @revision AND ${lookup.cupBoardId ? 'c.cupBoardId = @cupBoardId' : 'NOT IS_DEFINED(c.cupBoardId)'}`
       const parameters = [
         { name: '@type', value: 'public-content-report' }, { name: '@status', value: 'pending' },
         { name: '@creatorKind', value: 'creator' },

@@ -1,3 +1,4 @@
+import { AccountSyncFlight } from './accountSyncFlight'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { CloudProgressPort } from './cloudProgress'
 import { isWeeklyCupId } from '@/domain/race/cupLeaderboard'
@@ -6,9 +7,9 @@ import { decodeWeeklyRewardSubmission, type WeeklyRewardSubmission } from '@/dom
 /** Private completion outbox; no name, public publication or inventory data.
  * Never expires a pending reward merely because a championship ended. */
 export class CloudRewardQueue {
-  private active: { owner: string; epoch: number | undefined; promise: Promise<number> } | undefined
+  private readonly flight = new AccountSyncFlight<number>('Another account reward synchronization is finishing.')
   constructor(private readonly storage: KeyValueStore) {}
-  private key(owner: string) { return 'trackforge-reward-outbox-v1:' + owner }
+  private key(owner: string) { return `trackforge-reward-outbox-v1:${owner}` }
   private read(owner: string): { pending: WeeklyRewardSubmission[]; accepted: number[] } {
     const raw = this.storage.get(this.key(owner))
     if (!raw) return { pending: [], accepted: [] }
@@ -36,11 +37,7 @@ export class CloudRewardQueue {
     const owner = cloud.snapshot()?.userId
     const epoch = cloud.accountEpoch?.()
     if (!owner || !cloud.submitWeeklyReward) return Promise.resolve(0)
-    if (this.active) {
-      if (this.active.owner === owner && this.active.epoch === epoch) return this.active.promise
-      return Promise.reject(new Error('Another account reward synchronization is finishing.'))
-    }
-    const promise = Promise.resolve().then(async () => {
+    return this.flight.run({ owner, epoch }, async () => {
       let delivered = 0
       const check = () => {
         signal?.throwIfAborted()
@@ -60,9 +57,5 @@ export class CloudRewardQueue {
       }
       return delivered
     })
-    this.active = { owner, epoch, promise }
-    const clear = () => { if (this.active?.promise === promise) this.active = undefined }
-    void promise.then(clear, clear)
-    return promise
   }
 }

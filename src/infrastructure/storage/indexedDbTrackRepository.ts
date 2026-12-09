@@ -24,29 +24,26 @@ function sameTrack(left: unknown, right: Track | undefined, decodeAt: number): b
   return decoded !== undefined && JSON.stringify(decoded) === JSON.stringify(right)
 }
 
-function readTrackRows(db: IDBDatabase): Promise<{ values: unknown[]; keys: IDBValidKey[] }> {
+/** Preserve the native request result type and reject with the original storage error. */
+function readRequest<T>(request: IDBRequest<T>, failure: string): Promise<T> {
   return new Promise((resolve, reject) => {
-    const store = db.transaction(TRACKS, 'readonly').objectStore(TRACKS)
-    const values = store.getAll()
-    const keys = store.getAllKeys()
-    let valueRows: unknown[] | undefined
-    let keyRows: IDBValidKey[] | undefined
-    const complete = () => {
-      if (valueRows && keyRows) resolve({ values: valueRows, keys: keyRows })
-    }
-    values.onsuccess = () => { valueRows = values.result; complete() }
-    keys.onsuccess = () => { keyRows = keys.result; complete() }
-    values.onerror = () => reject(values.error ?? new Error('Could not read track storage.'))
-    keys.onerror = () => reject(keys.error ?? new Error('Could not read track keys.'))
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error(failure))
   })
 }
 
+async function readTrackRows(db: IDBDatabase): Promise<{ values: unknown[]; keys: IDBValidKey[] }> {
+  const store = db.transaction(TRACKS, 'readonly').objectStore(TRACKS)
+  // Issue both reads within the same transaction before awaiting either.
+  const values = readRequest<unknown[]>(store.getAll(), 'Could not read track storage.')
+  const keys = readRequest(store.getAllKeys(), 'Could not read track keys.')
+  const [valueRows, keyRows] = await Promise.all([values, keys])
+  return { values: valueRows, keys: keyRows }
+}
+
 function readAll<T>(db: IDBDatabase, store: string): Promise<T[]> {
-  return new Promise((resolve, reject) => {
-    const request: IDBRequest<T[]> = db.transaction(store, 'readonly').objectStore(store).getAll()
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error('Could not read track storage.'))
-  })
+  const request: IDBRequest<T[]> = db.transaction(store, 'readonly').objectStore(store).getAll()
+  return readRequest(request, 'Could not read track storage.')
 }
 
 function committed(transaction: IDBTransaction): Promise<void> {
@@ -92,6 +89,16 @@ function openDatabase(factory: IDBFactory, legacy: Storage): Promise<IDBDatabase
   })
 }
 
+async function cleanupMigratedStorage(db: IDBDatabase, legacy: Storage): Promise<void> {
+  for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
+    try {
+      if (legacy.getItem(key) === value) legacy.removeItem(key)
+    } catch (error) {
+      console.error('Could not clean up migrated track storage.', errorName(error))
+    }
+  }
+}
+
 /** Hydrated reads stay synchronous; writes publish to the cache only on commit. */
 export class IndexedDbTrackRepository implements TrackStore {
   private failure: string | null = null
@@ -132,15 +139,7 @@ export class IndexedDbTrackRepository implements TrackStore {
       const repository = new IndexedDbTrackRepository(db, tracks, decodeAt, protectedKeys, invalid.length > 0)
       // Free the old quota only after reading the committed database. Keep an
       // exact backup. Never remove a source that changed since migration.
-      if (invalid.length === 0) {
-        for (const { key, value } of await readAll<LegacyRecord>(db, BACKUP)) {
-          try {
-            if (legacy.getItem(key) === value) legacy.removeItem(key)
-          } catch (error) {
-            console.error('Could not clean up migrated track storage.', errorName(error))
-          }
-        }
-      }
+      if (invalid.length === 0) await cleanupMigratedStorage(db, legacy)
       return repository
     } catch (error) {
       db.close()

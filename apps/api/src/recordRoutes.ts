@@ -31,7 +31,7 @@ export function recordHandler(action: 'leaderboard' | 'ghost') {
   }
 }
 for (const action of ['leaderboard', 'ghost'] as const) {
-  app.http('trackForgeRecord' + action, {
-    methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/records/' + action, handler: recordHandler(action),
+  app.http(`trackForgeRecord${action}`, {
+    methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: `trackforge/records/${action}`, handler: recordHandler(action),
   })
 }

@@ -207,7 +207,7 @@ export class TrackMarketplace {
   async resolveCreator(userId: string, anchor: string): Promise<string> {
     if (!isDigest(anchor)) throw new HttpError(404, 'Creator not found.')
     const row = await (this.store.readMetadata ? this.store.readMetadata(anchor) : this.store.read(anchor))
-    if (!row || row.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
+    if (row?.kind !== 'public-track' || row.id !== 'published' || row.trackId !== anchor ||
         !await this.visible(userId, row)) throw new HttpError(404, 'Creator not found.')
     return row.userId
   }
@@ -246,7 +246,7 @@ export class TrackMarketplace {
     if (!this.safety) throw new Error('Ranked publication safety is not configured.')
     if (!isDigest(trackId) || !isDigest(revision)) throw new HttpError(404, 'Public race not found.')
     const row = await this.store.read(trackId)
-    if (!row || row.kind !== 'public-track' || row.id !== 'published' ||
+    if (row?.kind !== 'public-track' || row.id !== 'published' ||
         row.trackId !== trackId || row.trackId !== publicTrackId(row.userId, row.localTrackId) ||
         row.revision !== revision || !await this.visible(userId, row)) {
       throw new HttpError(404, 'Public race revision not found.')
@@ -329,7 +329,7 @@ export function cosmosTrackMarketplace(config: ApiConfig): TrackMarketplaceStore
     publish: publicTrackPublisher(container, read),
     async readMetadata(trackId) {
       const result = await withCosmosRetry(() => container.items.query<PublicTrackMetadata>({
-        query: catalogProjection + ' AND c.id = @id',
+        query: `${catalogProjection} AND c.id = @id`,
         parameters: [{ name: '@kind', value: 'public-track' }, { name: '@id', value: 'published' }],
       }, { partitionKey: trackId, maxItemCount: 1 }).fetchAll())
       return result.resources[0] ?? null
@@ -400,7 +400,7 @@ interface PublicCodeClaim {
   readonly userId: string
 }
 function codeCandidate(trackId: string, attempt: number): string {
-  let number = BigInt('0x' + digest(JSON.stringify(['public-track-code-v1', trackId, attempt])).slice(0, 16)) % PUBLIC_CODE_SPACE
+  let number = BigInt(`0x${digest(JSON.stringify(['public-track-code-v1', trackId, attempt])).slice(0, 16)}`) % PUBLIC_CODE_SPACE
   let result = ''
   for (let position = 0; position < 5; position++) {
     result = PUBLIC_CODE_ALPHABET[Number(number % 36n)] + result
@@ -410,7 +410,7 @@ function codeCandidate(trackId: string, attempt: number): string {
 }
 async function readPublicCodeIndex(container: Container, code: string): Promise<PublicCodeIndex | null> {
   try {
-    const { resource } = await withCosmosRetry(() => container.item(PUBLIC_CODE_ID, 'public-code:' + code).read<PublicCodeIndex>())
+    const { resource } = await withCosmosRetry(() => container.item(PUBLIC_CODE_ID, `public-code:${code}`).read<PublicCodeIndex>())
     return resource ?? null
   } catch (error) { if (isNotFoundError(error)) return null; throw error }
 }
@@ -431,7 +431,7 @@ async function savePublicCodeClaim(container: Container, trackId: string, userId
 }
 function ownsPublicCode(index: PublicCodeIndex | null, code: string, trackId: string, userId: string): boolean {
   return index?.id === PUBLIC_CODE_ID && index.kind === 'public-track-code-index' &&
-    index.trackId === 'public-code:' + code && index.code === code &&
+    index.trackId === `public-code:${code}` && index.code === code &&
     index.ownerTrackId === trackId && index.userId === userId
 }
 
@@ -468,7 +468,7 @@ export async function reservePublicTrackCode(container: Container, trackId: stri
 async function readOrCreatePublicCodeIndex(container: Container, code: string, trackId: string, userId: string): Promise<PublicCodeIndex | null> {
   const index = await readPublicCodeIndex(container, code)
   if (index) return index
-  const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: 'public-code:' + code,
+  const candidate: PublicCodeIndex = { id: PUBLIC_CODE_ID, trackId: `public-code:${code}`,
     kind: 'public-track-code-index', code, ownerTrackId: trackId, userId }
   try {
     await withCosmosRetry(() => container.items.create(candidate))
@@ -543,7 +543,7 @@ export async function backfillPublicTrackDiscovery(container: Container, maxItem
     }
     cursor = page.continuationToken || undefined
   }
-  if (invalidTrackIds.length) process.stderr.write('Discovery backfill validation skipped track ids: ' + invalidTrackIds.join(',') + '\n')
+  if (invalidTrackIds.length) process.stderr.write(`Discovery backfill validation skipped track ids: ${invalidTrackIds.join(',')}\n`)
   return { inspected, updated, skipped, conflicts, ...(cursor ? { cursor } : {}) }
 }
 
@@ -661,7 +661,7 @@ async function applyTrackVoteBatch(container: Container, trackId: string, operat
   const statuses = result.result?.map(item => item.statusCode) ?? []
   if (statuses.length === operations.length && statuses.every(code => code >= 200 && code < 300)) return next ?? row ?? null
   if (statuses.some(code => code === 404 || code === 409 || code === 412)) return undefined
-  throw new Error('Public vote transaction failed: ' + statuses.join(','))
+  throw new Error(`Public vote transaction failed: ${statuses.join(',')}`)
 }
 
 function isRetryableVoteError(error: unknown): boolean {
@@ -746,16 +746,16 @@ async function fetchCatalogPage(container: Container, sort: PublicTrackSort, sea
     ...(filters.creatorOwner ? [' AND c.userId = @creatorOwner'] : []),
     ...(filters.environment ? [' AND c.preview.environmentId = @environment'] : []),
     ...(filters.duration ? [durationPredicates[filters.duration]] : []),
-    ...(filters.tags ?? []).map((_, index) => ' AND ARRAY_CONTAINS(c.tags, @tag' + index + ')'),
+    ...(filters.tags ?? []).map((_, index) => ` AND ARRAY_CONTAINS(c.tags, @tag${index})`),
   ].join('')
   const code = isShortCode(search) ? search : undefined
-  const searchPredicate = search ? ' AND ((CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))' + (code ? ' OR c.shortCode = @code' : '') + ')' : ''
+  const searchPredicate = search ? ` AND ((CONTAINS(c.name, @search, true) OR CONTAINS(c.author, @search, true))${code ? ' OR c.shortCode = @code' : ''})` : ''
   const iterator = container.items.query<PublicTrackMetadata>({
     query: catalogProjection + searchPredicate + predicates + suffix,
     parameters: [{ name: '@kind', value: 'public-track' }, ...(search ? [{ name: '@search', value: search }] : []),
       ...(code ? [{ name: '@code', value: code }] : []), ...(filters.environment ? [{ name: '@environment', value: filters.environment }] : []),
       ...(filters.creatorOwner ? [{ name: '@creatorOwner', value: filters.creatorOwner }] : []),
-      ...(filters.tags ?? []).map((tag, index) => ({ name: '@tag' + index, value: tag }))],
+      ...(filters.tags ?? []).map((tag, index) => ({ name: `@tag${index}`, value: tag }))],
   }, { maxItemCount: 25, ...(token ? { continuationToken: token } : {}) })
   const page = await fetchResumablePage(iterator)
   const rows = page.resources ?? []

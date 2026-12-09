@@ -52,7 +52,7 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
     case 'claim': {
       const claim = decodeQuestClaim(body)
       return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
-        { type: 'quest-reward', sourceId: 'quest:' + claim.period + ':' + claim.periodId + ':' + claim.reward }, now)
+        { type: 'quest-reward', sourceId: `quest:${claim.period}:${claim.periodId}:${claim.reward}` }, now)
     }
     case 'paint':
     case 'outfit':
@@ -105,9 +105,9 @@ export function handler(action: Action) {
 }
 
 for (const action of ['inventory', 'initialize', 'claim', 'paint', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal'] as const) {
-  app.http('trackForge' + action, {
+  app.http(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
-    authLevel: 'anonymous', route: 'trackforge/' + action, handler: handler(action),
+    authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
   })
 }
 

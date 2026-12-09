@@ -22,7 +22,7 @@ export async function snapshotAudience(config: ApiConfig, owners: readonly strin
   const members = [...new Set(owners.map(audienceMember))].sort()
   const container = cosmosContainer(config, 'inbox')
   for (let offset = 0; offset < members.length; offset += CHUNK_SIZE) {
-    const row: AudienceChunk = { id: snapshotId + ':' + offset, userId: ANNOUNCEMENT_PARTITION,
+    const row: AudienceChunk = { id: `${snapshotId}:${offset}`, userId: ANNOUNCEMENT_PARTITION,
       kind: 'announcement-audience', snapshotId, members: members.slice(offset, offset + CHUNK_SIZE),
       expiresAt: now + INBOX_RETENTION_MS, ttl: INBOX_RETENTION_MS / 1000 }
     await withCosmosRetry(() => container.items.create(row))

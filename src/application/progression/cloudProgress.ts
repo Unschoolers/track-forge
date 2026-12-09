@@ -165,7 +165,7 @@ export class CloudProgressClient implements CloudProgressPort {
     if (this.account && this.token) return Promise.resolve(this.account)
     const expected = this.remembered?.read()
     if (!expected || !this.identity.requestAutomaticCredential) return Promise.resolve(undefined)
-    if (this.automaticRestoreBlocked) return Promise.reject(new Error('Reconnect in Profile. Last automatic sign-in: ' + this.automaticRestoreBlocked))
+    if (this.automaticRestoreBlocked) return Promise.reject(new Error(`Reconnect in Profile. Last automatic sign-in: ${this.automaticRestoreBlocked}`))
     const retry = this.retryCredential(expected)
     const pending = this.connect(() => retry ? Promise.resolve(retry) : this.requestCredentialOnce(expected), expected, signal).catch((error: unknown) => {
       if (error instanceof ExpiredCredential && this.remembered?.read() === expected) this.automaticRestoreBlocked = error.message
@@ -309,7 +309,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async listTrackBackups(cursor?: string): Promise<CloudTrackPage> {
     if (cursor && cursor.length > 8192) throw new Error('Invalid track backup cursor.')
-    return this.trackRequest('library' + (cursor ? '?' + new URLSearchParams({ cursor }) : ''), { method: 'GET' },
+    return this.trackRequest(`library${cursor ? '?' + new URLSearchParams({ cursor }) : ''}`, { method: 'GET' },
       async (response, userId) => {
         const value: unknown = await response.json()
         if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 ||
@@ -323,7 +323,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async restoreTrackBackup(trackId: string, revision: string): Promise<string> {
     if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid cloud track revision.')
-    return this.trackRequest('backup?' + new URLSearchParams({ trackId, revision }), { method: 'GET' },
+    return this.trackRequest(`backup?${new URLSearchParams({ trackId, revision })}`, { method: 'GET' },
       async response => {
         const content = await response.text()
         if (content.length > 2_000_000) throw new Error('Track backup is too large.')
@@ -344,7 +344,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async findPublicTrack(localTrackId: string): Promise<PublicTrackListing | null> {
     if (!localTrackId.trim() || localTrackId.length > 128) throw new Error('Invalid local track ID.')
-    return this.accountRequest('tracks/public?' + new URLSearchParams({ localTrackId }), { method: 'GET' }, async response => {
+    return this.accountRequest(`tracks/public?${new URLSearchParams({ localTrackId })}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 1) throw new Error('Invalid publication status.')
       if (!value.items.length) return null
@@ -372,7 +372,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async unpublishPublicTrack(trackId: string): Promise<void> {
     if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
-    await this.accountRequest('tracks/public/' + encodeURIComponent(trackId), { method: 'DELETE' }, async response => {
+    await this.accountRequest(`tracks/public/${encodeURIComponent(trackId)}`, { method: 'DELETE' }, async response => {
       if (response.status !== 204 && response.status !== 200) throw new Error('Invalid unpublish acknowledgement.')
       if (response.status === 200) {
         const body: unknown = await response.json()
@@ -414,7 +414,7 @@ export class CloudProgressClient implements CloudProgressPort {
     signal?.throwIfAborted()
     const raw = encodeRankedProof(ticket.session, controls)
     const path = owned ? 'ghost-verification/sessions/' : 'ranked/sessions/'
-    return this.accountRequest(path + ticket.session.sessionId + '/proof',
+    return this.accountRequest(`${path + ticket.session.sessionId}/proof`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw },
       async response => decodeRankedReceipt(await response.json()), signal)
   }
@@ -432,8 +432,8 @@ export class CloudProgressClient implements CloudProgressPort {
       params.append('tag', tag)
     }
     if ((filters.tag?.length ?? 0) > 3) throw new Error('Too many public track tag filters.')
-    const query = params.size ? '?' + params : ''
-    return this.accountRequest('tracks/public' + query, { method: 'GET' }, async response => {
+    const query = params.size ? `?${params}` : ''
+    return this.accountRequest(`tracks/public${query}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       if (!object(value) || !Array.isArray(value.items) || value.items.length > 50 ||
           (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 8192))) throw new Error('Invalid public track page.')
@@ -444,7 +444,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async votePublicTrack(trackId: string, revision: string, value: PublicTrackVote): Promise<PublicTrackListing> {
     if (!isDigest(trackId) || !isDigest(revision) || (value !== -1 && value !== 0 && value !== 1)) throw new Error('Invalid public vote.')
-    return this.accountRequest('tracks/public/' + trackId + '/vote', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    return this.accountRequest(`tracks/public/${trackId}/vote`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision, value }) }, async response => {
       const listing = decodePublicTrack(await response.json())
       if (listing.trackId !== trackId || listing.revision !== revision || listing.isOwner || listing.myVote !== value) throw new Error('Invalid vote acknowledgement.')
@@ -454,15 +454,15 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async reportPublicTrack(trackId: string, revision: string, kind: CommunityReportKind, reason: CommunityReportReason): Promise<void> {
     if (!isDigest(trackId) || !isDigest(revision)) throw new Error('Invalid public track.')
-    await this.communityAction('tracks/public/' + trackId + '/report', 'POST', { revision, kind, reason })
+    await this.communityAction(`tracks/public/${trackId}/report`, 'POST', { revision, kind, reason })
   }
   async blockPublicCreator(trackId: string): Promise<void> {
     if (!isDigest(trackId)) throw new Error('Invalid public track.')
-    await this.communityAction('tracks/public/' + trackId + '/block-creator', 'POST')
+    await this.communityAction(`tracks/public/${trackId}/block-creator`, 'POST')
   }
   async unblockPublicCreator(creatorKey: string): Promise<void> {
     if (!isDigest(creatorKey)) throw new Error('Invalid creator.')
-    await this.communityAction('community/blocked/' + creatorKey, 'DELETE')
+    await this.communityAction(`community/blocked/${creatorKey}`, 'DELETE')
   }
   async listBlockedCreators(): Promise<readonly BlockedCreator[]> {
     return this.accountRequest('community/blocked', { method: 'GET' }, async response => {
@@ -484,7 +484,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async downloadPublicTrack(trackId: string): Promise<DownloadedPublicTrack> {
     if (!isDigest(trackId)) throw new Error('Invalid public track ID.')
-    return this.accountRequest('tracks/public/' + encodeURIComponent(trackId), { method: 'GET' }, async response => {
+    return this.accountRequest(`tracks/public/${encodeURIComponent(trackId)}`, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       const listing = decodePublicTrack(value)
       if (listing.isOwner) throw new Error('You cannot download your own publication.')
@@ -508,11 +508,11 @@ export class CloudProgressClient implements CloudProgressPort {
   }
   private personalRequest<T>(kind: PersonalSyncKind, query: Record<string, string>, init: RequestInit, decode: (response: Response) => Promise<T>, signal?: AbortSignal) {
     if (kind !== 'track' && !this.account?.personalRecordsAllowed) throw new Error('Record synchronization is disabled.')
-    return this.trackRequest('personal-sync?' + new URLSearchParams({ kind, ...query }), init, decode, true, signal)
+    return this.trackRequest(`personal-sync?${new URLSearchParams({ kind, ...query })}`, init, decode, true, signal)
   }
   async inbox(before?: string, signal?: AbortSignal, unreadOnly = false): Promise<InboxPage> {
     if (!this.account?.inboxAllowed) throw new Error('Inbox unavailable.')
-    return this.accountRequest('inbox?' + new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}), ...(unreadOnly ? { unreadOnly: '1' } : {}) }), { method: 'GET' }, async response => {
+    return this.accountRequest(`inbox?${new URLSearchParams({ v: '2', ...(this.account.trackChallengesAllowed ? { challenges: '1' } : {}), ...(this.account.friendsAllowed ? { friends: '1' } : {}), ...(before ? { before } : {}), ...(unreadOnly ? { unreadOnly: '1' } : {}) })}`, { method: 'GET' }, async response => {
       const page = decodeInboxPage(await response.json())
       if (!page) throw new Error('Invalid inbox response.')
       return page
@@ -581,13 +581,13 @@ export class CloudProgressClient implements CloudProgressPort {
   async replyTrackChallenge(id: string, content: string, reaction?: import('@/domain/progression/trackChallenge').RaceReaction, signal?: AbortSignal): Promise<void> {
     if (!inboxId(id)) throw new Error('Invalid challenge.')
     validatePublicTrackContent(content)
-    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id),
+    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`,
       { action: 'reply', content, policyVersion: COMMUNITY_POLICY_VERSION, ...(reaction === undefined ? {} : { reaction }) }, signal)
   }
 
   async downloadTrackChallenge(id: string, revision: string, signal?: AbortSignal): Promise<string> {
     if (!this.account?.trackChallengesAllowed || !inboxId(id) || !isDigest(revision)) throw new Error('Track challenge unavailable.')
-    return this.accountRequest('inbox/challenges/' + encodeURIComponent(id), { method: 'GET' }, async response => {
+    return this.accountRequest(`inbox/challenges/${encodeURIComponent(id)}`, { method: 'GET' }, async response => {
       const result: unknown = await response.json()
       if (!object(result) || typeof result.content !== 'string') throw new Error('Invalid challenge response.')
       validatePublicTrackContent(result.content)
@@ -598,12 +598,12 @@ export class CloudProgressClient implements CloudProgressPort {
 
   async blockChallengeSender(id: string, signal?: AbortSignal): Promise<void> {
     if (!inboxId(id)) throw new Error('Invalid challenge.')
-    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id), { action: 'block' }, signal)
+    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`, { action: 'block' }, signal)
   }
 
   async reportChallengeSender(id: string, reason: CommunityReportReason, signal?: AbortSignal): Promise<void> {
     if (!inboxId(id)) throw new Error('Invalid challenge.')
-    await this.trackChallengeMutation('inbox/challenges/' + encodeURIComponent(id), { action: 'report', reason }, signal)
+    await this.trackChallengeMutation(`inbox/challenges/${encodeURIComponent(id)}`, { action: 'report', reason }, signal)
   }
 
   private async trackChallengeMutation(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
@@ -621,7 +621,7 @@ export class CloudProgressClient implements CloudProgressPort {
       // Older deployed APIs acknowledge the claim without returning its receipt.
       if (!('transaction' in result)) return undefined
       const receipt = decodePaintTransaction(result.transaction)
-      if (!receipt || receipt.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== 'paint:' + receipt.sourceId) throw new Error('Invalid gift receipt.')
+      if (receipt?.type !== 'inbox-gift' || !receipt.sourceId.startsWith('inbox:') || receipt.id !== `paint:${receipt.sourceId}`) throw new Error('Invalid gift receipt.')
       return receipt
     }, signal)
     // Refresh the wallet projection from the server after the atomic claim.
@@ -640,7 +640,7 @@ export class CloudProgressClient implements CloudProgressPort {
   async paintHistory(before?: number, signal?: AbortSignal): Promise<PaintHistoryPage> {
     if (before !== undefined && (!Number.isSafeInteger(before) || before < 2)) throw new Error('Invalid history cursor.')
     if (!this.account?.progress) throw new Error('Paint inventory unavailable.')
-    return this.accountRequest('paint-history' + (before === undefined ? '' : '?before=' + before), { method: 'GET' }, async response => {
+    return this.accountRequest('paint-history' + (before === undefined ? '' : `?before=${before}`), { method: 'GET' }, async response => {
       const page = decodePaintHistory(await response.json())
       if (!page || (before !== undefined && page.items.some(item => item.sequence >= before))) throw new Error('Invalid paint history.')
       return page
@@ -702,7 +702,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   cupRank(board: CupBoard, difficulty: DifficultyId, signal?: AbortSignal, week?: number): Promise<CupRankResponse> {
     const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }), response: 'rank' })
-    return this.accountRequest('cup-leaderboard?' + query, { method: 'GET' }, async response => {
+    return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
       const body: unknown = await response.json()
       const rank = decodeCupRankResponse(body)
       if (rank) return rank
@@ -719,7 +719,7 @@ export class CloudProgressClient implements CloudProgressPort {
 
   weeklyLeaderGhost(week: number, signal?: AbortSignal): Promise<WeeklyLeaderGhost | null> {
     const query = new URLSearchParams({ board: 'weekly-v2', difficulty: 'normal', week: String(week), response: 'leader-ghost' })
-    return this.accountRequest('cup-leaderboard?' + query, { method: 'GET' }, async response => {
+    return this.accountRequest(`cup-leaderboard?${query}`, { method: 'GET' }, async response => {
       const body: unknown = await response.json()
       if (!object(body) || !('leader' in body)) throw new Error('Weekly ghost response is invalid. Update the API.')
       if (body.leader === null) return null
@@ -733,7 +733,7 @@ export class CloudProgressClient implements CloudProgressPort {
     action: { readonly type: 'block' } | { readonly type: 'report'; readonly kind: 'cup-entry' | 'creator'; readonly reason: CommunityReportReason }): Promise<void> {
     if (!isDigest(target.entryId) || !isDigest(target.revision)) throw new Error('Invalid Cup entry.')
     const query = new URLSearchParams({ board: board.board, difficulty: board.difficulty, ...(board.week === undefined ? {} : { week: String(board.week) }) })
-    await this.communityAction('cup-leaderboard?' + query, 'POST', { ...target, action: action.type,
+    await this.communityAction(`cup-leaderboard?${query}`, 'POST', { ...target, action: action.type,
       ...(action.type === 'report' ? { kind: action.kind, reason: action.reason } : {}) })
   }
 
@@ -759,7 +759,7 @@ export class CloudProgressClient implements CloudProgressPort {
     mutationAction?: CupMutationAction): Promise<CupMutationResult> {
     const query = new URLSearchParams({ board, difficulty, ...(week === undefined ? {} : { week: String(week) }),
       ...(mutationAction ? { response: 'ack' } : {}) })
-    return this.accountRequest('cup-leaderboard?' + query, init, async response => {
+    return this.accountRequest(`cup-leaderboard?${query}`, init, async response => {
       const body: unknown = await response.json()
       const acknowledgement = mutationAction ? decodeCupMutationAcknowledgement(body, mutationAction) : undefined
       if (acknowledgement) return acknowledgement
@@ -789,7 +789,7 @@ export class CloudProgressClient implements CloudProgressPort {
     decode: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const accountRoute = path === 'session' || path === 'inventory' ? path : undefined
     try {
-      const headers = { ...init.headers, Authorization: 'Bearer ' + token }
+      const headers = { ...init.headers, Authorization: `Bearer ${token}` }
       const result = await this.transport.send(path, { ...init, headers },
         decode, [signal, this.accountAbort.signal], path === 'initialize' ? async response => {
           // Only this documented authorization error has a specialized message.
@@ -834,7 +834,7 @@ export class CloudProgressClient implements CloudProgressPort {
     }
     if (accountRoute && ['network', 'timeout', 'throttled', 'server', 'not-found'].includes(error.category)) {
       const detail = accountFailureDetail(error)
-      throw new TemporaryAccountFailure('Cloud server temporarily unavailable (' + accountRoute + '; ' + detail + ').', { cause: error })
+      throw new TemporaryAccountFailure(`Cloud server temporarily unavailable (${accountRoute}; ${detail}).`, { cause: error })
     }
     // Preserve the validated domain error for callers; diagnostics contain only
     // the safe error category, not the exception message or response body.
@@ -906,7 +906,7 @@ function preserveProtocolError(path: string): boolean {
 }
 
 function accountFailureDetail(error: CloudHttpError): string {
-  return error.status !== null ? 'HTTP ' + error.status : error.category === 'timeout' ? 'timeout' : 'network error'
+  return error.status !== null ? `HTTP ${error.status}` : error.category === 'timeout' ? 'timeout' : 'network error'
 }
 
 function exposesDomainError(path: string, error: CloudHttpError): boolean {

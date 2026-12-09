@@ -1,12 +1,13 @@
+import { AccountSyncFlight, type AccountSyncScope } from './accountSyncFlight'
 import type { KeyValueStore } from '@/application/ports/storage'
 import type { CasualActivity, CloudProgressPort } from './cloudProgress'
 import { periodIds, type QuestEvent } from '@/domain/progression/quests'
 
 /** Stable IDs survive connection failures and restarts; never replay into another account. */
 export class CloudActivityQueue {
-  private active: { owner: string; epoch: number | undefined; promise: Promise<number> } | undefined
+  private readonly flight = new AccountSyncFlight<number>('Another account activity synchronization is finishing.')
   constructor(private readonly storage: KeyValueStore, private readonly createId: () => string = () => crypto.randomUUID()) {}
-  private key(userId: string) { return 'trackforge-cloud-activity-v2:' + userId }
+  private key(userId: string) { return `trackforge-cloud-activity-v2:${userId}` }
   private read(userId: string): CasualActivity[] {
     const raw = this.storage.get(this.key(userId))
     if (!raw) return []
@@ -27,17 +28,10 @@ export class CloudActivityQueue {
     const owner = cloud.snapshot()?.userId
     const epoch = cloud.accountEpoch?.()
     if (!owner || !cloud.snapshot()?.progress || !cloud.recordActivity) return Promise.resolve(0)
-    if (this.active) {
-      if (this.active.owner === owner && this.active.epoch === epoch) return this.active.promise
-      return Promise.reject(new Error('Another account activity synchronization is finishing.'))
-    }
-    const promise = Promise.resolve().then(() => this.run(cloud, owner, epoch, now, signal, report))
-    this.active = { owner, epoch, promise }
-    const clear = () => { if (this.active?.promise === promise) this.active = undefined }
-    void promise.then(clear, clear)
-    return promise
+    const scope = { owner, epoch }
+    return this.flight.run(scope, () => this.run(cloud, scope, now, signal, report))
   }
-  private async run(cloud: CloudProgressPort, userId: string, epoch: number | undefined, now: number,
+  private async run(cloud: CloudProgressPort, { owner: userId, epoch }: AccountSyncScope, now: number,
     signal?: AbortSignal, report?: (done: number, total: number) => void): Promise<number> {
     const recordActivity = cloud.recordActivity
     if (!recordActivity) throw new Error('Cloud activity unavailable.')

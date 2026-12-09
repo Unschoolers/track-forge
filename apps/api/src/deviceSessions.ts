@@ -59,7 +59,7 @@ function unauthorized(): never { throw new HttpError(401, 'Device session expire
 function parse(token: unknown, type: 'a' | 'r'): { id: string; secret: string } {
   if (typeof token !== 'string' || token.length !== 81) return unauthorized()
   const [prefix, id, value] = token.split('.')
-  if (prefix !== 'tf1' + type || !id || !ID.test(id) || !value || !SECRET.test(value)) return unauthorized()
+  if (prefix !== `tf1${type}` || !id || !ID.test(id) || !value || !SECRET.test(value)) return unauthorized()
   return { id, secret: value }
 }
 function valid(row: (DeviceSession & { _etag: string }) | null, id: string, now: number) {
@@ -75,7 +75,7 @@ export async function issueSession(store: SessionStore, userId: string, now = Da
   const row: DeviceSession = { id, kind: 'device-session', userId, accessHash: hash(access), refreshHash: hash(refresh),
     accessExpiresAt: now + ACCESS_MS, expiresAt: now + SESSION_MS, ttl: SESSION_MS / 1000 }
   await store.create(row)
-  return { ...reply(row), accessToken: 'tf1a.' + id + '.' + access, refreshToken: 'tf1r.' + id + '.' + refresh }
+  return { ...reply(row), accessToken: `tf1a.${id}.${access}`, refreshToken: `tf1r.${id}.${refresh}` }
 }
 export async function sessionUser(store: SessionStore, token: string, now = Date.now()) {
   const credential = parse(token, 'a')

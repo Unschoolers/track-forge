@@ -27,8 +27,8 @@ export function adminSessionHandler(action: 'exchange' | 'refresh' | 'logout') {
   }
 }
 for (const action of ['exchange', 'refresh', 'logout'] as const) {
-  app.http('trackForgeAdminSession' + action, {
+  app.http(`trackForgeAdminSession${action}`, {
     methods: ['POST', 'OPTIONS'], authLevel: 'anonymous',
-    route: 'trackforge/admin/session/' + action, handler: adminSessionHandler(action),
+    route: `trackforge/admin/session/${action}`, handler: adminSessionHandler(action),
   })
 }

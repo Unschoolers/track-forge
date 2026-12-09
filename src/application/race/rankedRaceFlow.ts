@@ -84,7 +84,7 @@ export class RankedRaceFlow {
    * only for the current account and current completed capture. */
   verifiedOwnedGhost() {
     const active = this.active
-    if (!active || active.ticket.scope !== 'owned' || !active.originalContent ||
+    if (active?.ticket.scope !== 'owned' || !active.originalContent ||
         this.status.kind !== 'verified' || !this.matches(active, this.session.snapshot())) return undefined
     return { originalContent: active.originalContent, ticket: active.ticket, receipt: this.status.receipt }
   }

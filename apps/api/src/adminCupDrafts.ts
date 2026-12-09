@@ -42,7 +42,7 @@ async function prepareTracks(value: unknown, validate: Validator): Promise<Draft
   const tracks: DraftTrack[] = []
   for (const content of value as string[]) {
     const result = await validate(content)
-    if (!result.valid) throw new HttpError(400, 'Round ' + (tracks.length + 1) + ': ' + result.reason)
+    if (!result.valid) throw new HttpError(400, `Round ${tracks.length + 1}: ${result.reason}`)
     tracks.push({ content, revision: hash(content), name: result.name })
   }
   if (new Set(tracks.map(track => track.revision)).size !== 3) throw new HttpError(400, 'Choose three distinct track snapshots.')
@@ -63,7 +63,7 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   if (!validTitle(title) || typeof eventId !== 'string' ||
       !/^[a-z0-9][a-z0-9-]{0,63}$/.test(eventId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isCarId(car))
     throw new HttpError(400, 'Enter a title, unique event ID, Monday UTC date and featured car.')
-  const startsAt = Date.parse(date + 'T00:00:00Z')
+  const startsAt = Date.parse(`${date}T00:00:00Z`)
   if (!Number.isFinite(startsAt) || startsAt <= now || startsAt > now + 366 * DAY) throw new HttpError(400, 'Choose a future Monday within one year.')
   const extraReward = reward(body.extraReward, car)
   // Reject occupied dates and IDs before expensive track validation.
@@ -73,7 +73,7 @@ export async function prepareCupDraft(input: unknown, now: number, validate: Val
   try { compileWeeklyEvents([...WEEKLY_EVENTS, candidate]) }
   catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Invalid Cup schedule.') }
   const tracks = await prepareTracks(body.tracks, validate)
-  const trackIds = tracks.map(track => 'official-event-' + track.revision)
+  const trackIds = tracks.map(track => `official-event-${track.revision}`)
   const [first, second, third] = trackIds
   if (!first || !second || !third) throw new Error('Missing validated tracks.')
   const definition: WeeklyEventDefinition = { ...candidate, trackIds: [first, second, third] }

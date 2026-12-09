@@ -72,7 +72,7 @@ function createSyncStore(config: ReturnType<typeof getConfig>, userId: string, k
   // current save, use the latest legacy snapshot, not an arbitrary older one.
   const latestLegacy = async (key: string) => {
     const result = await container.items.query<SyncRow>({
-      query: 'SELECT ' + projection + filter + ' AND c.key = @key',
+      query: `SELECT ${projection}${filter} AND c.key = @key`,
       parameters: [...scope, { name: '@key', value: key }],
     }, { partitionKey: partition }).fetchAll()
     let latest: SyncRow | undefined
@@ -98,7 +98,7 @@ async function getItem(store: SyncStore, id: string, origin: string | undefined)
     if (!latest || metadata(latest, userId, kind).id !== info.id || info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
   } else {
     const result = await container.items.query<{ id: string }>({
-      query: 'SELECT TOP 1 c.id' + filter + ' AND c.schemaVersion = 2 AND c.versionId = @id',
+      query: `SELECT TOP 1 c.id${filter} AND c.schemaVersion = 2 AND c.versionId = @id`,
       parameters: [...scope, { name: '@id', value: id }],
     }, { partitionKey: partition }).fetchAll()
     const match = result.resources[0]
@@ -118,7 +118,7 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   // Order by key so all versions of a key are contiguous across Cosmos pages.
   // Finish a complete key before returning it; no payloads are read here.
   const iterator = container.items.query<SyncRow>({
-    query: 'SELECT ' + projection + filter + (cursor ? ' AND c.key > @after' : '') + ' ORDER BY c.key ASC',
+    query: `SELECT ${projection}${filter}${cursor ? ' AND c.key > @after' : ''} ORDER BY c.key ASC`,
     parameters: [...scope, ...(cursor ? [{ name: '@after', value: cursor.slice(7) }] : [])],
   }, { partitionKey: partition, maxItemCount: 100 })
   const latest = new Map<string, SyncRow>()
@@ -129,7 +129,7 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   } while (!more && iterator.hasMoreResults())
   const items = [...latest.values()].map(row => metadata(row, userId, kind))
   const last = items.at(-1)
-  return response(200, { items, ...(more && last ? { cursor: 'latest:' + last.key } : {}) }, origin)
+  return response(200, { items, ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
 }
 
 function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind']): boolean {
