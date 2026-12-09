@@ -70,6 +70,21 @@ function run(
 }
 
 describe('dynamic bicycle vehicle model', () => {
+  it('makes weak brake control amplify existing yaw under pressure, without affecting coasting', () => {
+    const initial = { angle: 0, vx: 150, vy: 0, yawRate: 0.4 }
+    const brake = { steering: 0, throttle: 0, braking: true }
+    const coast = { ...brake, braking: false }
+    const weak = { ...PARAMETERS, brakeStabilityScale: 0.52 }
+    const strong = { ...PARAMETERS, brakeStabilityScale: 1.6 }
+    const stock = run(initial, brake, 1)
+    expect(Math.abs(run(initial, brake, 1, weak).yawRate)).toBeGreaterThan(Math.abs(stock.yawRate))
+    expect(Math.abs(run(initial, brake, 1, strong).yawRate)).toBeLessThan(Math.abs(stock.yawRate))
+    expect(run(initial, coast, 12, weak)).toEqual(run(initial, coast, 12))
+    expect(run(initial, coast, 12, strong)).toEqual(run(initial, coast, 12))
+    const straight = { ...initial, yawRate: 0 }
+    expect(run(straight, brake, 30, weak)).toEqual(run(straight, brake, 30))
+  })
+
   it('increases low-speed steering authority without steering at rest or changing full-response handling', () => {
     const baseline: VehicleDynamicsTuning = {
       ...VEHICLE_DYNAMICS_TUNING,
