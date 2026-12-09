@@ -29,13 +29,21 @@ jobs:
           set -euo pipefail
           baseline="$RUNNER_TEMP/garage-stock-baseline"
           git worktree add --detach "$baseline" "$BASE_SHA"
+          cp qa/optimization/offroadGameplayEvidence.mjs "$baseline/qa/optimization/"
+          mkdir -p qa/results/garage-integration
           (
             cd "$baseline"
             npm ci
+            node qa/optimization/offroadGameplayEvidence.mjs > "$GITHUB_WORKSPACE/qa/results/garage-integration/player-before.json"
             GITHUB_SHA="$BASE_SHA" npm run qa:optimize -- --baseline-only --no-telemetry --workers 2 --trials 1 --seeds 1,4331 --out "$GITHUB_WORKSPACE/qa/results/garage-integration/before"
           )
+      - name: Verify the approved off-road gameplay objective against production
+        run: |
+          node qa/optimization/offroadGameplayEvidence.mjs > qa/results/garage-integration/player-after.json
+          node qa/optimization/offroadGameplayEvidence.mjs qa/results/garage-integration/player-before.json qa/results/garage-integration/player-after.json
       - name: Search and validate AI profiles against production
-        run: npm run qa:optimize -- --workers 2 --trials 14 --seeds 1,4331 --no-telemetry --reference qa/results/garage-integration/before/baseline-results.json --out qa/results/garage-integration/after
+        # The previous step must prove the gameplay objective; recovery and timing gates remain unchanged.
+        run: npm run qa:optimize -- --workers 2 --trials 14 --seeds 1,4331 --no-telemetry --reference qa/results/garage-integration/before/baseline-results.json --gameplay-improvement --out qa/results/garage-integration/after
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
