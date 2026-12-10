@@ -1,3 +1,4 @@
+import type { CareerRunStatus } from '@/application/progression/driverRaceFlow'
 import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -96,6 +97,7 @@ export interface AppSnapshot {
   readonly rankedRun?: RankedRunStatus | undefined
   readonly featureLab?: boolean
   readonly quests?: QuestSnapshot | undefined
+  readonly careerRun?: CareerRunStatus | undefined
   readonly career?: { readonly owner: string; readonly progress: DriverProgressSnapshot; readonly readOnly: boolean; readonly error: string | null } | undefined
   readonly careerRedemption?: { readonly owner: string; readonly level: number; readonly paints: readonly PaintReward[] } | undefined
   /** Presentation only; never persisted or added to editor history. */
