@@ -89,6 +89,7 @@ export class AppController {
       update: (state: AppSnapshot) => this.update(state),
     }
     this.driver = this.createDriverFlow()
+    dependencies.raceSession.setStartGate?.(runId => this.driver.isStartPending(runId))
     this.mastery = this.createMasteryRecommendations()
     this.ranked = new RankedGameCoordinator({
       cloudProgress: dependencies.cloudProgress,
