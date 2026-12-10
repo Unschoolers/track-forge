@@ -60,7 +60,7 @@ export type OptionsOverlay = {
 }
 
 export type AppOverlay =
-  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
+  | { readonly type: 'garage'; readonly returnTo: 'home' | 'race-setup' | 'cup' | 'results' | 'pause'; readonly raceSetupReturn?: RaceSetupReturn; readonly showCards?: true; readonly draft?: PlayerBuilds; readonly car?: CarId }
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
@@ -152,7 +152,7 @@ export interface EditorUiState {
 }
 
 export type AppCommand =
-  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' }
+  | { readonly type: 'open-garage'; readonly returnTo: 'home' | 'race-setup' | 'results' | 'pause' }
   | { readonly type: 'save-player-builds'; readonly builds: PlayerBuilds; readonly car: CarId }
   | { readonly type: 'garage-race-again' }
   | { readonly type: 'open-inbox' }

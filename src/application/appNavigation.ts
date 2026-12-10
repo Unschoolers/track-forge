@@ -242,6 +242,7 @@ export class AppNavigation {
 function garageReturnOverlay(overlay: Extract<AppSnapshot['overlay'], { type: 'garage' }>): AppSnapshot['overlay'] {
   switch (overlay.returnTo) {
     case 'results': return { type: 'results' }
+    case 'pause': return { type: 'pause' }
     case 'race-setup': return restoreRaceSetup(overlay)
     case 'cup': return { type: 'cup', view: 'weekly' }
     default: return { type: 'none' }

@@ -161,3 +161,7 @@ configured maximum speed over dirt, grass and ice. Existing Liquid Glass
 layout remains unchanged. Values are shipped as provisional and can be characterized with the standalone
 Garage Physics Lab (`npm run qa:garage`); human playtesting determines fun and
 competitive balance. No automated point-weight changes are made.
+
+## Pause → garage → retry
+
+Ordinary solo races, including private friend challenges and public creator ghosts, expose Return to Garage from the pause menu. The existing Garage opens on the current race car; closing it returns to pause without changing the running session's frozen tuning. Retry starts a new attempt with the same course, car, laps, difficulty, weather, lighting and grid, applying the saved build. Save & retry saves edited builds first and only restarts after successful persistence. No abandoned result, record or reward is created by the interrupted run. Private friend challenges retain their exact signed ghost, course, direction, locked car, laps, mode, difficulty, lighting, weather and inbox reply binding; only the local car build is replaced. Ranked, Cup, Nearby, weekly ghost, Boost Practice and Feature Lab runs do not expose this entry. Existing post-results garage behavior remains unchanged. The shared Garage and pause material are reused; no live-canvas refraction is added.
