@@ -37,6 +37,15 @@ export function driverLevel(totalXp: number): DriverLevel {
   return { level, xp, required }
 }
 
+/** Every crossed level earns its own reward; level zero grants nothing. */
+export function driverLevelRewardCans(previousLevel: number, reachedLevel: number): number {
+  const maxLevel = driverLevel(Number.MAX_SAFE_INTEGER).level
+  if (!Number.isInteger(previousLevel) || !Number.isInteger(reachedLevel) ||
+      previousLevel < 0 || reachedLevel < previousLevel || reachedLevel > maxLevel)
+    throw new RangeError('Invalid driver reward levels.')
+  return 5 * (reachedLevel - previousLevel) * (previousLevel + reachedLevel + 1) / 2
+}
+
 export interface TrackMastery {
   readonly winningCars: readonly CarId[]
   readonly hardWin: boolean
