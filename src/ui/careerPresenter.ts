@@ -18,10 +18,11 @@ export class CareerPresenter {
       frame.body.append(createPaintRewardReveal(receipt.paints, () => controller.dispatch({ type: 'dismiss-career-reward' })))
       return frame.overlay
     }
-    return createCareerModal(career, state.tracks, overlay.tab, {
+    return createCareerModal(career, state.careerMastery, overlay.tab, {
       close, select: tab => controller.dispatch({ type: 'select-career-tab', tab }),
       claim: level => controller.dispatch({ type: 'claim-driver-level', level }),
       refresh: () => controller.dispatch({ type: 'refresh-career' }),
+      race: trackId => controller.dispatch({ type: 'race-mastery-challenge', trackId }),
     })
   }
 
