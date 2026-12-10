@@ -23,6 +23,7 @@ it('does not grant offline, expired, superseded or implausibly fast submissions'
   const id = started.active?.id ?? ''
   expect(() => finishDriverRace(started, id, finish, now + DRIVER_SESSION_MS)).toThrow('expired')
   expect(() => finishDriverRace(started, id, finish, now + 1)).toThrow('Invalid race duration.')
+  expect(() => finishDriverRace(started, id, { ...finish, elapsedMs: 9999 }, now + 25_000)).toThrow('Invalid race duration.')
   const restarted = issueDriverRace(started, setup, now + 500)
   expect(() => finishDriverRace(restarted, id, finish, now + 25_000)).toThrow()
   expect(driverReceipt(restarted, id)).toBeUndefined()
@@ -35,10 +36,19 @@ it('prevents ghost races from claiming competitive wins and other ghosts from cl
   expect(() => finishDriverRace(started, id, { ...finish, competitiveWin: false, ghostBeaten: true }, now + 25_000)).toThrow('Invalid personal ghost result.')
 })
 
-it('keeps race XP but never awards mastery bonuses for ineligible courses', () => {
-  const started = issueDriverRace(emptyDriverProgress(), { ...setup, masteryEligible: false }, now)
-  const next = finishDriverRace(started, started.active?.id ?? '', finish, now + 25_000)
-  expect(next.totalXp).toBe(115)
-  expect(next.mastery).toEqual({})
-  expect(next.receipts[0]?.newStars).toBe(0)
+it('rejects ineligible courses before authorizing any XP', () => {
+  expect(() => issueDriverRace(emptyDriverProgress(), { ...setup, masteryEligible: false }, now)).toThrow('Course is not eligible')
+})
+
+it('limits repeatable XP across a rolling hour without reducing mastery bonuses', () => {
+  let progress = emptyDriverProgress()
+  for (let index = 0; index < 20; index++) {
+    const start = now + index * 30_000
+    const issued = issueDriverRace(progress, setup, start)
+    progress = finishDriverRace(issued, issued.active!.id, finish, start + 25_000)
+  }
+  expect(progress.totalXp).toBe(2750)
+  const start = now + 3600_000 + 30_000
+  const issued = issueDriverRace(progress, setup, start)
+  expect(finishDriverRace(issued, issued.active!.id, finish, start + 25_000).totalXp).toBe(2865)
 })
