@@ -1,0 +1,88 @@
+/* Career: pit-lane typography, a continuous illuminated route, and collectible nodes.
+   Only functional controls receive optical glass. The path is painted content. */
+.career-shortcut.tf-menu-action {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: .8rem; text-align: left; width: min(100%, 28rem); padding: .65rem .85rem;
+  border-radius: 1.25rem; min-height: 76px; margin-bottom: .25rem;
+  background: #15202cda; border: 1px solid #8497ac73; color: #f5f1ed;
+}
+.career-level-mark {
+  display: grid; place-items: center; align-content: center;
+  width: 3.25rem; aspect-ratio: 1; border-radius: .85rem;
+  background: linear-gradient(150deg, #72422e, #322820);
+  border: 1px solid #ffc29870; color: #ffe2c2;
+}
+.career-level-mark small { font: 700 .58rem/1.1 system-ui, sans-serif; letter-spacing: .12em; }
+.career-level-mark strong { font: italic 850 1.65rem/1 'Track Forge Title', system-ui, sans-serif; }
+.career-shortcut-main, .career-hero-info { display: grid; gap: .4rem; min-width: 0; }
+.career-shortcut-heading { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.career-ready-badge { color: #1d120e; background: #ffb181; border-radius: 999px; padding: .22rem .5rem; font-size: .7rem; font-weight: 800; }
+.career-chevron { color: #dce7f1; font-size: 1.65rem; line-height: 1; }
+.career-progress { overflow: hidden; height: .38rem; border-radius: 99px; background: #c6d8ee24; }
+.career-progress-fill { display: block; height: 100%; background: linear-gradient(90deg,#d96d37,#ffd4a4); border-radius: inherit; }
+.career-xp-copy { margin: 0; color: #c0cbd7; font: 600 .73rem/1.4 ui-monospace, monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.career-modal .modal-card { width: min(100%, 44rem); }
+.career-modal .modal-body { display: grid; gap: 1rem; min-height: 0; }
+.career-hero {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: grid; grid-template-columns: minmax(5rem,auto) minmax(0,1fr);
+  align-items: center; gap: clamp(.8rem,3vw,1.8rem); padding: clamp(.85rem,3vw,1.6rem);
+  border: 1px solid #e2a27a40; border-radius: 1.15rem;
+  background: radial-gradient(ellipse at 8% 0%,#8d4a325e,transparent 65%), linear-gradient(125deg,#27313e,#101923 75%);
+}
+.career-hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-linear-gradient(125deg,transparent 0 32px,#e1b2950c 33px 34px,transparent 35px 65px);
+}
+.career-hero-level { display: grid; align-items: center; gap: .25rem; border-right: 1px solid #f3c4a23b; padding-right: 1rem; }
+.career-hero-level strong { color: #ffe0c3; font: italic 850 clamp(3rem,12vw,5.5rem)/.9 'Track Forge Title',system-ui,sans-serif; letter-spacing: -.07em; }
+.career-kicker { color: #ffbd98; font: 700 .66rem/1.4 ui-monospace,monospace; letter-spacing: .12em; }
+.career-hero-info h3 { margin: 0; font: italic 800 clamp(1.2rem,4vw,2rem)/1.05 'Track Forge Title',system-ui,sans-serif; }
+.career-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; border-radius: 999px; padding: .3rem; background: #121b25; }
+.career-tabs .tf-menu-action { min-height: 44px; border-radius: 999px; }
+.career-tabs [aria-pressed='true'] { color: #ffe3ce; border-color: #f5a477a0; background: #63412e; }
+.career-section-caption { margin: 0; font-size: .85rem; line-height: 1.4; color: #b8c9da; }
+.career-rewards, .career-mastery { display: grid; gap: .8rem; min-width: 0; }
+.career-reward-path { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.career-node { position: relative; display: grid; grid-template-columns: 2.6rem minmax(0,1fr); gap: .65rem; align-items: center; }
+.career-node:not(:last-child)::after { content: ''; position: absolute; top: 50%; bottom: calc(-.5rem - 50%); left: 1.3rem; width: 2px; transform: translateX(-50%); background: #536071; z-index: 0; }
+.career-node[data-reward-state='claimed']::after { background: #e69967; }
+.career-node-marker {
+  position: relative; z-index: 1; display: grid; place-items: center;
+  width: 2.6rem; height: 2.6rem; border: 1px solid #697988; border-radius: 50%;
+  background: #1a2531; color: #b5c1d0; font: italic 800 1rem/1 'Track Forge Title',system-ui,sans-serif;
+}
+.career-node[data-reward-state='claimed'] .career-node-marker { border-color: #b68a70; background: #3b302a; color: #ebbd98; }
+.career-node[data-reward-state='ready'] .career-node-marker { background: #ffae7c; border-color: #ffd8bf; color: #21160f; box-shadow: 0 0 18px #ff94583d; }
+.career-reward-row {
+  display: grid; grid-template-columns: 3rem minmax(0,1fr) auto; align-items: center; gap: .65rem;
+  min-height: 70px; padding: .6rem .7rem; border: 1px solid #54667855; border-radius: .85rem; background: #192431;
+}
+.career-node[data-reward-state='ready'] .career-reward-row { background: linear-gradient(110deg,#453023,#202b35 75%); border-color: #ee9d687d; }
+.career-node[data-reward-state='locked'] .career-reward-row { background: #131c26; }
+.career-reward-art { display: grid; justify-items: center; gap: .15rem; color: #ffd0a9; }
+.career-reward-art .quest-can-icon { width: 26px; height: 30px; }
+.career-reward-art strong { font: 800 .78rem/1 ui-monospace,monospace; }
+.career-reward-info { display: grid; gap: .2rem; min-width: 0; }
+.career-reward-info strong { font-size: .88rem; }
+.career-reward-info small { color: #b7c3d1; font-size: .69rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.career-node-status { font-size: .72rem; color: #bec9d4; white-space: nowrap; }
+.career-node[data-reward-state='claimed'] .career-node-status { color: #a2e1bc; }
+.career-reward-row .tf-menu-action { min-width: 64px; min-height: 44px; padding-inline: .7rem; }
+.career-mastery-track { border-bottom: 1px solid #9cb3cb30; padding: .65rem 0; }
+.career-mastery-track summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; cursor: pointer; }
+.career-mastery-stars { color: #ffd0a9; white-space: nowrap; letter-spacing: .08em; }
+.career-objectives { list-style: none; display: grid; gap: .45rem; margin: .4rem 0; padding: 0; font-size: .85rem; color: #b9c7d6; }
+.career-objectives [data-complete='true'] { color: #a2e1bc; }
+.career-reveal .paint-reward-reveal { position: relative; isolation: isolate; }
+.career-fireworks { position: absolute; inset: 0 0 auto; height: min(320px, 100%); width: 100%; z-index: -1; overflow: hidden; pointer-events: none; }
+.career-fireworks canvas { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
+@media (max-width: 420px) {
+  .career-modal .modal-body { padding-inline: .75rem; }
+  .career-node { grid-template-columns: 2.25rem minmax(0,1fr); gap: .4rem; }
+  .career-node-marker { width: 2.25rem; height: 2.25rem; }
+  .career-node:not(:last-child)::after { left: 1.125rem; }
+  .career-reward-row { grid-template-columns: 2.3rem minmax(0,1fr) auto; gap: .4rem; padding-inline: .45rem; }
+  .career-reward-info strong { font-size: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) { .career-fireworks { display: none; } }
