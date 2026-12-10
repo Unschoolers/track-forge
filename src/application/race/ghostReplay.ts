@@ -1,3 +1,4 @@
+import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import type { PaintChoice } from '@/domain/progression/carPaint'
 import type { PaintColor } from '@/domain/progression/carPaint'
@@ -8,6 +9,7 @@ import type { PlayerIdentity } from '@/application/multiplayer/playerIdentity'
 import type { RaceVehicle } from '@/domain/race/raceState'
 
 export interface GhostSetup {
+  readonly appearance?: GhostAppearance
   readonly conditions?: GhostRaceConditions
   readonly car: CarId
   readonly laps: number
@@ -30,6 +32,7 @@ export interface GhostFrame {
   readonly cut?: boolean
 }
 export interface GhostRun {
+  readonly appearance?: GhostAppearance
   readonly conditions?: GhostRaceConditions
   readonly playerTuning?: PlayerTuning
   readonly car: CarId
@@ -38,6 +41,7 @@ export interface GhostRun {
   readonly splits?: readonly number[]
 }
 export interface GhostPose extends GhostFrame {
+  readonly appearance?: GhostAppearance
   readonly car: CarId
   /** Present only for nearby human players, never saved replay ghosts. */
   readonly identity?: PlayerIdentity
@@ -78,7 +82,8 @@ export function ghostPoseAt(run: GhostRun, time: number): GhostPose | null {
   if (!frames.length || !Number.isFinite(time) || time < 0 || time > run.time) return null
   const first = frames[0]
   if (!first) return null
-  if (time <= first.t) return { ...first, car: run.car }
+  const appearance = run.appearance ? { appearance: run.appearance } : {}
+  if (time <= first.t) return { ...first, car: run.car, ...appearance }
   let low = 0
   let high = frames.length - 1
   while (low < high) {
@@ -88,14 +93,15 @@ export function ghostPoseAt(run: GhostRun, time: number): GhostPose | null {
   }
   const next = frames[low]
   const previous = frames[Math.max(0, low - 1)]
-  if (!next || !previous) return { ...first, car: run.car }
-  if (next.cut && time < next.t) return { ...previous, t: time, car: run.car }
+  if (!next || !previous) return { ...first, car: run.car, ...appearance }
+  if (next.cut && time < next.t) return { ...previous, t: time, car: run.car, ...appearance }
   const fraction = Math.max(0, Math.min(1,
     (time - previous.t) / Math.max(0.000001, next.t - previous.t)))
   const lerp = (a: number, b: number): number => a + (b - a) * fraction
   const turn = Math.atan2(Math.sin(next.angle - previous.angle), Math.cos(next.angle - previous.angle))
   return {
     car: run.car,
+    ...appearance,
     t: time,
     x: lerp(previous.x, next.x),
     y: lerp(previous.y, next.y),
