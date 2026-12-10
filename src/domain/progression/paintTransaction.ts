@@ -66,7 +66,7 @@ function decodeDriverRewardLevels(value: unknown): DriverRewardLevels | undefine
 
 export function validDriverLevelReward(sourceId: string, delta: PaintTransaction['delta'], levels: unknown): boolean {
   const range = decodeDriverRewardLevels(levels)
-  if (!range || !/^driver:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sourceId)) return false
+  if (!range || range.from !== range.to - 1 || sourceId !== 'driver:level:' + range.to) return false
   const amounts = Object.values(delta)
   return amounts.every(amount => typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0) &&
     amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) === driverLevelRewardCans(range.from, range.to)
