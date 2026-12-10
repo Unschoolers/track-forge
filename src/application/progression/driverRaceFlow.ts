@@ -7,10 +7,13 @@ import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/tr
 import { driverRaceFacts } from './driverRaceFacts'
 
 interface Run {
+  readonly id: number
   readonly owner: string
   readonly epoch: number | undefined
   readonly abort: AbortController
   raceId?: string
+  authorizationPending: boolean
+  authorizationError?: string
   finished: boolean
 }
 
@@ -37,6 +40,11 @@ export class DriverRaceFlow {
     private readonly online: () => boolean, private readonly changed: () => void) {}
 
   status(): CareerRunStatus | undefined { return this.run && !this.sameAccount(this.run) ? undefined : this.presentation }
+
+  isStartPending(runId: number): boolean {
+    const run = this.run
+    return !!run && run.id === runId && run.authorizationPending && !run.finished && this.current(run)
+  }
 
   observe(snapshot: RaceSessionSnapshot): void {
     if (this.destroyed) return
@@ -71,21 +79,37 @@ export class DriverRaceFlow {
     }
     const setup = raceRequest(snapshot)
     if (!setup) return
-    const run: Run = { owner: account.userId, epoch: this.cloud.accountEpoch?.(), abort: new AbortController(), finished: false }
+    const run: Run = { id: snapshot.runId, owner: account.userId, epoch: this.cloud.accountEpoch?.(), abort: new AbortController(),
+      authorizationPending: true, finished: false }
     this.run = run
     this.presentation = { kind: 'pending' }
-    void this.cloud.startCareerRace(setup, run.abort.signal).then(id => {
-      if (this.current(run) && !run.finished) run.raceId = id
-    }).catch(error => {
-      if (this.current(run) && !run.finished) this.publish({ kind: 'unavailable', message: error instanceof Error ? error.message : 'Career authorization failed.' })
-    })
+    void this.authorize(run, setup)
+  }
+
+  private async authorize(run: Run, setup: CareerRaceStart): Promise<void> {
+    try {
+      const id = await this.cloud!.startCareerRace!(setup, run.abort.signal)
+      if (this.current(run) && !run.finished && this.online()) run.raceId = id
+    } catch (error) {
+      run.authorizationError = error instanceof Error ? error.message : 'Career authorization failed.'
+      if (this.current(run) && !run.finished) this.publish({ kind: 'unavailable', message: run.authorizationError })
+    } finally {
+      run.authorizationPending = false
+    }
   }
 
   private finish(snapshot: RaceSessionSnapshot, run: Run): void {
     run.finished = true
     const facts = driverRaceFacts(snapshot)
-    if (!facts || !run.raceId || !this.current(run) || !this.online()) {
-      this.presentation = { kind: 'unavailable', message: 'No XP: an eligible online race authorization is required.' }
+    if (!this.current(run)) return
+    if (!this.online()) {
+      this.presentation = { kind: 'unavailable', message: 'No XP: connection lost before finishing.' }
+      return
+    }
+    if (!run.raceId || !facts) {
+      this.presentation = { kind: 'unavailable', message: run.authorizationError ??
+        (!run.raceId ? 'No XP: race authorization was not confirmed.' : 'No XP: race result is not eligible.') }
+      run.abort.abort()
       return
     }
     const request = { raceId: run.raceId, elapsedMs: facts.elapsedMs, competitiveWin: facts.competitiveWin,
@@ -103,8 +127,8 @@ export class DriverRaceFlow {
       try {
         if (!this.sameAccount(run) || !this.online() || !cloud.readCareerReceipt) throw error
         receipt = await cloud.readCareerReceipt(request.raceId)
-      } catch (reconciliationError) {
-        if (this.current(run)) this.publish({ kind: 'unavailable', message: reconciliationError instanceof Error ? reconciliationError.message : 'XP could not be confirmed.' })
+      } catch {
+        if (this.current(run)) this.publish({ kind: 'unavailable', message: error instanceof Error ? error.message : 'XP could not be confirmed.' })
         return
       }
     }

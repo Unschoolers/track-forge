@@ -95,6 +95,7 @@ function transient(error: CloudHttpError) {
   return ['network', 'timeout', 'throttled', 'server'].includes(error.category)
 }
 const routes = new Set(['session', 'inventory', 'initialize', 'activity', 'claim', 'paint', 'outfit',
+  'driver-start', 'driver-finish', 'driver-receipt', 'driver-claim',
   'paint-history', 'events', 'personal-sync', 'tracks/backup', 'tracks/library', 'tracks/validate', 'records/leaderboard',
   'records/ghost', 'profile/name', 'profile/name/ensure', 'friends', 'inbox', 'inbox/challenges', 'cup-leaderboard', 'rewards', 'rewards/reconcile', 'auth/exchange', 'auth/refresh', 'auth/logout'])
 const safeRoute = (path: string) => {

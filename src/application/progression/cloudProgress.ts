@@ -934,7 +934,8 @@ function abortableCredential<T>(pending: Promise<T>, signal?: AbortSignal): Prom
 }
 
 function preserveProtocolError(path: string): boolean {
-  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') || ['profile/name/ensure', 'profile/name'].includes(path)
+  return path === 'ranked/sessions' || path.startsWith('ranked/sessions/') ||
+    ['profile/name/ensure', 'profile/name', 'driver-start', 'driver-finish', 'driver-receipt'].includes(path.split('?')[0] ?? '')
 }
 
 function accountFailureDetail(error: CloudHttpError): string {

@@ -1,8 +1,7 @@
 import type { HttpRequest, HttpResponseInit } from '@azure/functions'
 
-export class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
-}
+import { HttpError } from './httpError.js'
+export { HttpError } from './httpError.js'
 
 export function allowedOrigin(request: HttpRequest): string | undefined {
   const origin = request.headers.get('origin')
