@@ -1,3 +1,5 @@
+import { claimableDriverLevels } from '@/domain/progression/driverXp'
+import { PAINT_IDS } from '@/domain/progression/carPaint'
 import type { PersonalSync } from './personalSync'
 import type { CloudActivityQueue } from './cloudActivityQueue'
 import type { CloudRewardQueue } from './cloudRewardQueue'
@@ -115,6 +117,19 @@ export class CloudGameCoordinator {
           this.dependencies.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
         }
         break
+      case 'open-career':
+        this.openCareer()
+        break
+      case 'select-career-tab':
+        if (this.state.overlay.type === 'career') this.dependencies.update({ ...this.state,
+          overlay: { ...this.state.overlay, tab: command.tab }, careerRedemption: undefined })
+        break
+      case 'claim-driver-level':
+        this.claimCareerReward(command.level)
+        break
+      case 'dismiss-career-reward':
+        if (this.state.overlay.type === 'career') this.dependencies.update({ ...this.state, careerRedemption: undefined })
+        break
       case 'open-quests':
         this.openQuests()
         break
@@ -122,6 +137,38 @@ export class CloudGameCoordinator {
         return false
     }
     return true
+  }
+
+  private openCareer(): void {
+    const account = this.dependencies.cloudProgress?.snapshot()
+    if (this.state.mode !== 'home' || !account?.progress?.driverProgress) return
+    this.dependencies.update({ ...this.state, overlay: { type: 'career', owner: account.userId, tab: 'rewards' },
+      careerRedemption: undefined, notice: null })
+    this.refreshCloudGameplay()
+  }
+
+  private claimCareerReward(level: number): void {
+    const overlay = this.state.overlay
+    const career = this.state.career
+    if (overlay.type !== 'career' || !career || career.readOnly || career.owner !== overlay.owner ||
+        !claimableDriverLevels(career.progress).includes(level)) return
+    this.runCloudMutation(async cloud => {
+      const owner = cloud.snapshot()?.userId
+      const epoch = cloud.accountEpoch?.()
+      if (!cloud.claimDriverLevel || owner !== overlay.owner) throw new Error('Career rewards unavailable.')
+      const result = await cloud.claimDriverLevel(level)
+      const receipt = result.transaction
+      if (receipt?.type !== 'driver-level-reward' || receipt.sourceId !== 'driver:level:' + level ||
+          !result.progress?.driverProgress?.claimedLevels?.includes(level)) throw new Error('Invalid career reward receipt.')
+      if (this.dependencies.isDestroyed() || cloud.snapshot()?.userId !== owner ||
+          cloud.accountEpoch?.() !== epoch || this.state.overlay.type !== 'career' ||
+          this.state.overlay.owner !== owner) return
+      const paints = PAINT_IDS.flatMap(color => {
+        const count = receipt.delta[color] ?? 0
+        return count > 0 ? [{ color, count }] : []
+      })
+      this.dependencies.update({ ...this.state, careerRedemption: { owner, level, paints } })
+    })
   }
 
   private canClaimQuests(): boolean {
@@ -339,7 +386,17 @@ export class CloudGameCoordinator {
   }
 
   attachQuestPresentation(state: AppSnapshot): AppSnapshot {
-    return this.quests.attachQuestPresentation(state)
+    const next = this.quests.attachQuestPresentation(state)
+    const account = this.dependencies.cloudProgress?.snapshot()
+    const progress = account?.progress?.driverProgress
+    const career = account && progress ? { owner: account.userId, progress,
+      readOnly: !this.economyAvailable() || this.cloudBusy || Boolean(this.cloudError),
+      error: this.cloudError } : undefined
+    const owner = career?.owner
+    const invalidOverlay = next.overlay.type === 'career' && next.overlay.owner !== owner
+    return { ...next, career, ...(invalidOverlay ? { overlay: { type: 'none' as const } } : {}),
+      careerRedemption: next.overlay.type === 'career' && next.careerRedemption?.owner === owner
+        ? next.careerRedemption : undefined }
   }
 
   private shouldRequestStartupFollowup(): boolean {
