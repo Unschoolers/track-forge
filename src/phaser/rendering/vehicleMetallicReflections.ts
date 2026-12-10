@@ -14,6 +14,7 @@ export interface MetallicReflectionLight {
 interface Reflection {
   readonly shader: Phaser.GameObjects.Shader
   readonly direction: [number, number]
+  readonly illumination: { strength: number }
   key: string
 }
 
@@ -36,26 +37,28 @@ export class VehicleMetallicReflections {
 
   beginFrame(): void { this.used = 0 }
 
-  draw(paintKey: string, body: Phaser.GameObjects.Image, depth: number): void {
+  draw(paintKey: string, body: Phaser.GameObjects.Image, depth: number, alpha = 1): void {
     const key = this.textures.get(paintKey)
     if (!key) return
     let item = this.reflections[this.used++]
     if (!item) {
       const direction: [number, number] = [1, 0]
+      const illumination = { strength: this.light.strength * alpha }
       const shader = this.scene.add.shader({
         name: 'trackforge-metallic-paint', fragmentSource: vehicleMetallicFragment,
         setupUniforms: (setUniform: (name: string, value: number | number[]) => void) => {
           setUniform('paintMask', 0)
           setUniform('lightDirection', direction)
           setUniform('aspect', shader.width / shader.height)
-          setUniform('strength', this.light.strength)
+          setUniform('strength', illumination.strength)
           setUniform('night', Number(this.light.night))
         },
       }, body.x, body.y, body.displayWidth, body.displayHeight, [key])
-      item = { shader, direction, key }
+      item = { shader, direction, key, illumination }
       this.reflections.push(item)
     }
     if (item.key !== key) { item.shader.setTextures([key]); item.key = key }
+    item.illumination.strength = this.light.strength * alpha
     const angle = this.light.angle - body.rotation
     item.direction[0] = Math.cos(angle)
     item.direction[1] = Math.sin(angle)

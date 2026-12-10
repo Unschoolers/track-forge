@@ -256,10 +256,23 @@ export class RaceScene extends Phaser.Scene {
     }
     const skin = seasonalVehicleBitmap(this.raceSession.snapshot().setup?.previewSkin ??
       (snapshot.quests?.vintageSkin === 'equipped' ? VINTAGE_SKIN_ID : undefined))
+    const { paints, skins } = this.remoteVehicleArtwork()
     this.vehicleSprites = new VehicleSpriteRenderer(this, undefined, snapshot.quests?.ledger.paintGarage,
-      this.raceSession.nearbyPaints?.(), skin, this.raceSun, rarityEffects, {
+      paints, skin, this.raceSun, rarityEffects, {
         ...reflectionLight, night, dynamic: webgl && quality !== 'low' && !reducedMotion,
-      }, snapshot.preferences.neonColor, this.raceSession.nearbySkins?.())
+      }, snapshot.preferences.neonColor, skins)
+  }
+
+  /** Include the recorded opponent in the same one-time texture staging as Nearby cars. */
+  private remoteVehicleArtwork() {
+    const paints = [...(this.raceSession.nearbyPaints?.() ?? [])]
+    const skins = [...(this.raceSession.nearbySkins?.() ?? [])]
+    const ghost = this.raceSession.snapshot().ghost
+    if (ghost?.appearance) {
+      paints.push({ car: ghost.car, paint: ghost.appearance.paint })
+      if (ghost.appearance.skin) skins.push({ car: ghost.car, skin: ghost.appearance.skin })
+    }
+    return { paints, skins }
   }
 
   private createWeather(geometry: TrackGeometry, night: boolean): void {
@@ -598,7 +611,7 @@ export class RaceScene extends Phaser.Scene {
     const replayGhost = this.raceSession.snapshot().ghost
     if (replayGhost) {
       const raised = replayGhost.structureRunId !== null || replayGhost.z - race.path.terrainSurface.heightAt(replayGhost) > 10
-      renderGhostVehicle(raised ? upperGraphics : lowerGraphics, replayGhost)
+      renderGhostVehicle(raised ? upperGraphics : lowerGraphics, replayGhost, this.vehicleSprites)
     }
     for (const rival of this.raceSession.nearbyGhosts?.() ?? []) {
       const raised = rival.structureRunId !== null || rival.z - race.path.terrainSurface.heightAt(rival) > 10

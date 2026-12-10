@@ -98,7 +98,7 @@ export class PaintRarityEffects {
     if (this.emit) this.carry %= interval
   }
 
-  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean, neonColor?: PaintColor): void {
+  draw(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean, neonColor?: PaintColor, alpha = 1): void {
     const tier = paintEffectTier(car, paint)
     if (!tier || paint === 'factory') return
     const key = neonTexture(this.scene, neonColor ?? paint)
@@ -113,7 +113,7 @@ export class PaintRarityEffects {
     if (glow.depth !== depth) glow.setDepth(depth)
     glow.setPosition(pose.x, pose.y).setRotation(pose.angle)
       .setDisplaySize(pose.width * 1.55, pose.height * 2.05)
-      .setAlpha(this.night ? .93 : .68).setVisible(true)
+      .setAlpha((this.night ? .93 : .68) * alpha).setVisible(true)
     if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
   }
 

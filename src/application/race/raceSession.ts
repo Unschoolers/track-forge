@@ -1,6 +1,7 @@
 import { canRequestManualRecovery, MANUAL_RECOVERY_COOLDOWN_SECONDS } from './manualRecoveryAvailability'
 import { enforceFriendChallengeSetup } from './friendChallengeSetup'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
+import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import type { PaintChoice } from '@/domain/progression/carPaint'
@@ -87,6 +88,7 @@ export interface RaceSessionDependencies {
   readonly step?: RaceStep
   readonly geometry?: TrackGeometryService
   readonly ghostStore?: GhostStore
+  readonly captureAppearance?: (car: CarId) => GhostAppearance
 }
 
 interface RaceTickProgress {
@@ -251,7 +253,7 @@ export class RaceSession implements RaceSessionPort {
   private initializeRunRecordings(state: RaceState, setup: RaceSetup, nearby: boolean, boostPractice: boolean): void {
     const player = state.vehicles.find((vehicle) => vehicle.player)
     this.recording = !nearby && !boostPractice && !setup.previewSkin && player && this.dependencies.ghostStore
-      ? new GhostRecording(player) : null
+      ? new GhostRecording(player, this.dependencies.captureAppearance?.(setup.car)) : null
     this.diagnostics = nearby ? null : new RaceDiagnosticsRecording(state)
   }
 
@@ -339,7 +341,8 @@ export class RaceSession implements RaceSessionPort {
       : this.dependencies.ghostStore?.load(track, setup) ?? null
     if (!run) return null
     return decodeCreatorGhostChallenge({ car: run.car, laps: setup.laps, time: run.time, frames: run.frames,
-      ...(run.splits ? { splits: run.splits } : {}), ...(run.conditions ? { conditions: run.conditions } : {}) }) ?? null
+      ...(run.splits ? { splits: run.splits } : {}), ...(run.conditions ? { conditions: run.conditions } : {}),
+      ...(run.appearance ? { appearance: run.appearance } : {}) }) ?? null
   }
 
   restart(): void {
@@ -522,11 +525,12 @@ export class RaceSession implements RaceSessionPort {
     if (!frames) return result
     const splits = this.timing.complete(setup.laps)
     const conditions = recordedConditions(track, setup)
+    const appearance = this.recording?.appearance
     this.completedGhost = { trackId: track.id, car: setup.car, laps: setup.laps,
-      run: { car: setup.car, time: result.playerTime, frames, conditions,
+      run: { car: setup.car, time: result.playerTime, frames, conditions, ...(appearance ? { appearance } : {}),
         ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}), ...(splits ? { splits } : {}) } }
     const previous = store.load(track, setup)
-    const saved = store.record(track, { ...setup, conditions }, result.playerTime, frames, splits)
+    const saved = store.record(track, { ...setup, conditions, ...(appearance ? { appearance } : {}) }, result.playerTime, frames, splits)
     const best = store.load(track, setup)
     const failed = !saved && (!previous || result.playerTime < previous.time)
     return { ...result, ghostSaved: saved, ghostSaveFailed: failed, ...(best ? { savedGhostTime: best.time } : {}) }

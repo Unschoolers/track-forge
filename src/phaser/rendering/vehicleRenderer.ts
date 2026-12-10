@@ -249,9 +249,11 @@ export function renderBoostFlames(
 export function renderGhostVehicle(
   graphics: Phaser.GameObjects.Graphics,
   ghost: GhostPose,
+  painter?: VehicleBodyPainter,
 ): void {
-  const geometry = getVehicleGeometry(ghost.car)
   const scale = elevationVisualScale(ghost.z)
+  if (ghost.appearance && painter?.drawGhost?.(ghost, scale, graphics.depth)) return
+  const geometry = getVehicleGeometry(ghost.car)
   graphics.save()
   graphics.translateCanvas(ghost.x, ghost.y)
   graphics.rotateCanvas(ghost.angle)

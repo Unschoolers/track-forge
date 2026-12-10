@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type Phaser from 'phaser'
 import { CAR_IDS, type CarId } from '@/domain/model'
-import { VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
+import { REPLAY_GHOST_ALPHA, VehicleSpriteRenderer } from '@/phaser/rendering/vehicleSpriteRenderer'
 import { vehicleBitmapBounds, SEASONAL_VEHICLE_ART } from '@/presentation/vehicleBitmapArt'
 import { VEHICLE_VISUAL_SCALE } from '@/presentation/vehicleArtwork'
 import { createPaintedVehicleBitmap, createVehiclePaintContext } from '@/presentation/vehiclePaintArt'
@@ -272,5 +272,27 @@ it('applies independent neon colors to local and nearby cars of the same model',
   renderer.drawPlayer('blue', 0, 0, 0, 1, 1, 5, true)
   renderer.drawPaint('blue', 'silver', 10, 0, 0, 1, 1, 5, undefined, 'magenta')
   expect(effects.draw.mock.calls.map(call => call[4])).toEqual(['cyan', 'magenta'])
+  renderer.destroy()
+})
+
+it('uses recorded paint or skin and restores full opacity when a pooled ghost sprite becomes a solid car', () => {
+  const { scene, images } = fakeScene()
+  const image = { naturalWidth: 768, naturalHeight: 384 } as HTMLImageElement
+  const renderer = new VehicleSpriteRenderer(scene as unknown as Phaser.Scene, () => image, undefined,
+    [{ car: 'blue', paint: 'silver' }], { id: 'yellow:vintage', car: 'yellow', bitmap: image, bounds: vehicleBitmapBounds('yellow', true) })
+  const pose = { car: 'blue' as const, t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null }
+  renderer.beginFrame()
+  expect(renderer.drawGhost(pose, 1, 5)).toBe(false)
+  expect(renderer.drawGhost({ ...pose, appearance: { paint: 'silver' } }, 1, 5)).toBe(true)
+  renderer.drawGhost({ ...pose, car: 'yellow', appearance: { paint: 'factory', skin: 'yellow:vintage' } }, 1, 15)
+  renderer.endFrame()
+  expect(images.map(sprite => sprite.texture.key)).toEqual(['trackforge-player-paint-blue-silver', 'trackforge-vehicle-yellow-vintage'])
+  expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(REPLAY_GHOST_ALPHA)
+  expect(images[1]?.setAlpha).toHaveBeenLastCalledWith(REPLAY_GHOST_ALPHA)
+  renderer.beginFrame()
+  renderer.draw('blue', 0, 0, 0, 1, 1, 5)
+  renderer.endFrame()
+  expect(images[0]?.setAlpha).toHaveBeenLastCalledWith(1)
+  expect(images[1]?.visible).toBe(false)
   renderer.destroy()
 })
