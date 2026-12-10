@@ -89,7 +89,6 @@ export class AppController {
       update: (state: AppSnapshot) => this.update(state),
     }
     this.driver = this.createDriverFlow()
-    dependencies.raceSession.setStartGate?.(runId => this.driver.isStartPending(runId))
     this.mastery = this.createMasteryRecommendations()
     this.ranked = new RankedGameCoordinator({
       cloudProgress: dependencies.cloudProgress,
@@ -443,8 +442,10 @@ export class AppController {
   }
 
   private createDriverFlow(): DriverRaceFlow {
-    return new DriverRaceFlow(this.dependencies.cloudProgress, this.dependencies.geometry,
+    const driver = new DriverRaceFlow(this.dependencies.cloudProgress, this.dependencies.geometry,
       this.dependencies.isOnline ?? (() => true), () => { if (!this.destroyed) this.update(this.state) })
+    this.dependencies.raceSession.setStartGate?.(runId => driver.isStartPending(runId))
+    return driver
   }
 
   private dispatchMasteryRace(command: AppCommand): boolean {
