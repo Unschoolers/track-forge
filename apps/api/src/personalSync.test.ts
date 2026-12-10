@@ -13,7 +13,7 @@ vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = { error: vi.fn(), log: vi.fn() } as unknown as InvocationContext
 const request = (method: string, query: Record<string, string>, body?: unknown) => ({
   method, headers: new Headers(), query: new URLSearchParams(query), text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
@@ -54,7 +54,7 @@ function fixture(kind: Kind = 'track') {
     // Deliberately split versions of the same key across Cosmos pages.
     let offset = 0
     return { fetchAll: async () => ({ resources: selected }), hasMoreResults: () => offset < selected.length,
-      fetchNext: async () => ({ resources: selected.slice(offset, ++offset) }) }
+      fetchNext: async () => ({ resources: selected.slice(offset, ++offset), requestCharge: 1.5 }) }
   })
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { create, query },
@@ -210,4 +210,16 @@ it('allows opt-in 100-key pages while retaining the old APK limit', async () => 
   const second = (await list(first.cursor)).jsonBody as Page
   expect(second.items.map(item => item.key)).toEqual(['key-100', 'key-101', 'key-102'])
   expect(second.cursor).toBeUndefined()
+})
+
+it('reports aggregate listing cost and page counts without exposing keys or account identifiers', async () => {
+  const f = fixture()
+  f.legacy('private-track', '{}', 1)
+  f.legacy('private-track', '{"v":2}', 2)
+  await f.list()
+  expect(context.log).toHaveBeenCalledWith('Personal sync listing metrics', {
+    kind: 'track', pageSize: 25, cosmosPages: 2, retrievedRows: 2, returnedKeys: 1,
+    requestCharge: 3, durationMs: expect.any(Number),
+  })
+  expect(JSON.stringify(vi.mocked(context.log).mock.calls)).not.toContain('private-track')
 })
