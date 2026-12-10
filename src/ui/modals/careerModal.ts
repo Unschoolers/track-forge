@@ -20,9 +20,9 @@ interface CareerActions {
 function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   const { level, xp, required } = driverLevel(progress.totalXp)
   const hero = createUiSurface('section', 'career-hero', 'artwork')
-  const marker = element('div', 'career-hero-level')
+  const marker = createUiSurface('div', 'career-hero-level', 'dense')
   marker.append(element('span', 'career-kicker', 'DRIVER LEVEL'), element('strong', undefined, String(level)))
-  const info = element('div', 'career-hero-info')
+  const info = createUiSurface('div', 'career-hero-info', 'dense')
   info.append(element('span', 'career-kicker', 'YOUR NEXT MILESTONE'),
     element('h3', undefined, 'Level ' + (level + 1)),
     createCareerProgressBar(xp, required),
@@ -61,7 +61,7 @@ function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement 
   const list = element('ol', 'career-reward-path')
   const pending = claimableDriverLevels(career.progress)
   const first = pending[0] ?? Math.max(1, current + 1)
-  const section = element('section', 'career-rewards')
+  const section = createUiSurface('section', 'career-rewards', 'dense')
   section.append(element('p', 'career-section-caption', pending.length ? pending.length + ' rewards ready to claim' : 'Keep racing. Your next reward awaits.'), list)
   const more = createMenuAction('Explore more levels', 'career-more-levels', () => appendLevels(5))
   let displayed = 0
@@ -94,7 +94,7 @@ function masteryObjectives(mastery: TrackMastery): HTMLElement {
 }
 
 function masteryPath(progress: DriverProgressSnapshot, tracks: readonly Track[]): HTMLElement {
-  const section = element('section', 'career-mastery')
+  const section = createUiSurface('section', 'career-mastery', 'dense')
   const known = new Map<string, Track>()
   for (const track of [...OFFICIAL_COURSES.map(course => course.track), ...tracks]) known.set(courseIdentity(track), track)
   const entries = [...known].sort((a, b) => masteryStars(progress.mastery[b[0]] ?? emptyTrackMastery()) - masteryStars(progress.mastery[a[0]] ?? emptyTrackMastery()))
