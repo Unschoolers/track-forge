@@ -1,3 +1,4 @@
+import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
@@ -68,6 +69,7 @@ export class AppController {
   private readonly cloud: CloudGameCoordinator
   private readonly identity: PlayerIdentityCoordinator
   private readonly nearbyFlow: NearbyGameCoordinator
+  private readonly driver: DriverRaceFlow
   private readonly ranked: RankedGameCoordinator
   private readonly race: RaceGameCoordinator
   private readonly garage: GarageFlow
@@ -84,6 +86,8 @@ export class AppController {
       snapshot: () => this.state,
       update: (state: AppSnapshot) => this.update(state),
     }
+    this.driver = new DriverRaceFlow(dependencies.cloudProgress, dependencies.geometry,
+      dependencies.isOnline ?? (() => true), () => { if (!this.destroyed) this.update(this.state) })
     this.ranked = new RankedGameCoordinator({
       cloudProgress: dependencies.cloudProgress,
       raceSession: dependencies.raceSession,
@@ -287,7 +291,10 @@ export class AppController {
       dispatch: command => this.dispatch(command),
     })
     this.nearbyFlow.connect()
-    this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => this.race.handleRaceSnapshot(snapshot))
+    this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
+      this.driver.observe(snapshot)
+      this.race.handleRaceSnapshot(snapshot)
+    })
   }
 
   snapshot(): AppSnapshot {
@@ -374,6 +381,7 @@ export class AppController {
   destroy(): void {
     this.destroyed = true
     this.ranked.cancel()
+    this.driver.destroy()
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cloud.destroy()
@@ -434,7 +442,8 @@ export class AppController {
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
-    const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation(restoredTrack))
+    const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
+      careerRun: this.driver.status() }))
     this.state = normalized
     this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
   }
