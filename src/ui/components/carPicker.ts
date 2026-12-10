@@ -28,10 +28,20 @@ function carArtwork(car: CarId, vintage: boolean, paint: PaintChoice | undefined
   return image
 }
 
+/** Share the informational gold star between Career and race preparation. */
+export function appendCarMasteryIndicator(choice: HTMLElement): void {
+  const marker = element('span', 'setup-mastery-indicator', '★')
+  marker.setAttribute('aria-hidden', 'true')
+  choice.append(marker)
+  const description = [choice.getAttribute('aria-description'), 'Won a race with this car on this course'].filter(Boolean).join('. ')
+  choice.setAttribute('aria-description', description)
+  choice.title = description
+}
+
 export function createCarPicker(
   selected: CarId,
   select: (car: CarId) => void,
-  options: { disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
+  options: { masteredCars?: readonly CarId[] | undefined; disabled?: boolean; ghostSetups?: readonly GhostSetup[] | undefined; vintage?: boolean | undefined; paints?: Partial<Record<CarId, PaintChoice>> | undefined } = {},
 ): HTMLElement {
   const section = element('section', 'setup-section')
   section.append(element('h3', 'setup-label', 'CHOOSE YOUR CAR'))
@@ -56,6 +66,7 @@ export function createCarPicker(
     if (ghostLaps?.length) {
       appendGhostIndicator(choice, `Ghost available for ${ghostLaps.join(', ')} ${ghostLaps.length === 1 && ghostLaps[0] === 1 ? 'lap' : 'laps'}`)
     }
+    if (options.masteredCars?.includes(car)) appendCarMasteryIndicator(choice)
     row.append(choice)
   }
   const spec = CAR_SPECS[selected]
