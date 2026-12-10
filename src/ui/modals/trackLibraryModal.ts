@@ -1,3 +1,5 @@
+import { createMasteryStrip, trackMastery } from '@/ui/components/masteryStars'
+import { isDriverXpCourseLengthEligible, masteryStars } from '@/domain/progression/driverXp'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { isSharedTrack } from '@/domain/track/trackAccess'
@@ -255,6 +257,8 @@ function createTrackCard(track: Track, official: boolean, context: TrackCardCont
   if (track.tags?.length) copy.append(element('span', 'track-card-tags', track.tags.map(tag => TRACK_TAGS.find(entry => entry.id === tag)?.label ?? tag).join(' · ')))
   if (readOnly) copy.append(element('span', 'track-card-creator', 'Shared original · read-only'))
   appendTrackStatus(copy, select, track, official, validation, context)
+  const mastery = validation.ready && isDriverXpCourseLengthEligible(path.totalLength) ? trackMastery(context.state.career, track) : undefined
+  if (mastery) copy.append(createMasteryStrip(masteryStars(mastery)))
   select.append(preview, copy)
   card.append(select, createFavoriteButton(track, context))
   const menu = createTrackCardMenu(track, official, context)

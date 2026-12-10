@@ -1,3 +1,4 @@
+import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
@@ -880,6 +881,7 @@ export class DomUiHost implements UiHost {
     prepareFlyoverRace()
     return createRaceSetupModal(state, {
       close,
+      masteryEligible: Boolean(geometry && isDriverXpCourseLengthEligible(geometry.path.totalLength)),
       lighting: (lighting) => this.controller.dispatch({ type: 'set-race-lighting', lighting }),
       weather: (weather) => this.controller.dispatch({ type: 'set-race-weather', weather }),
       options: () => this.controller.dispatch({ type: 'open-options', returnTo: 'race-setup' }),
