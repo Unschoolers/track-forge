@@ -24,7 +24,7 @@ export function driverRaceFacts(snapshot: RaceSessionSnapshot): (DriverRaceFacts
       result.playerTime <= 0 || typeof playerRecovered !== 'boolean') return null
   const mode = setup.mode ?? 'normal'
   if (!eligibleRaceMode(setup, result)) return null
-  const personalGhost = mode === 'ghost' && setup.weeklyGhost === undefined && !track.creatorChallenge
+  const personalGhost = mode === 'ghost' && setup.weeklyGhost === undefined && !track.creatorChallenge && !track.inboxChallengeOrigin
   const competitiveWin = mode === 'normal' && result.playerPlace === 1 && result.standings.some(driver => !driver.player)
   return { course: courseIdentity(track), car: setup.car, elapsedMs: Math.ceil(result.playerTime * 1000),
     competitiveWin, hardDifficulty: setup.difficulty === 'hard', recoveryFree: !playerRecovered,
