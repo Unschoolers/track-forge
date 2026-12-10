@@ -1,0 +1,28 @@
+# Driver XP and track mastery
+
+## Approved scoring foundation
+
+Lifetime XP begins at zero, with driver level zero. The XP required to reach the next level is 500 × 2^currentLevel. Excess XP carries forward. Never reset XP for a weekly or seasonal rollover. Store only lifetime XP; derive the level and progress toward the next level from the shared domain policy.
+
+| Eligible completed race fact | XP |
+| --- | ---: |
+| Finish | 25 |
+| Competitive win | +25 |
+| Competitive win on Hard | +50 |
+| Finish without recovery | +15 |
+| Beat personal ghost | +35 |
+| Each newly unlocked mastery star | +250 |
+| First completion of all five mastery stars | +500 |
+
+The five permanent mastery objectives are win a race, win on Hard, finish without recovery, beat your personal ghost, and win with all four cars. Win with four cars counts distinct chassis IDs, not finishes or garage builds. A single race may unlock multiple stars; subsequent races never grant the same mastery bonus again. Hard losses and solo time trials are not competitive wins. Only a personal ghost counts for the ghost objective.
+
+## Integration gates (not implemented by the scoring foundation)
+
+- Derive race facts from the real result and frozen race setup, including actual manual and automatic recoveries. Exclude abandoned, incomplete, Feature Lab and boost-practice runs. Do not accept raw XP or client-selected mastery awards from the network.
+- Use a canonical immutable course identity plus direction. Propose official-course-only mastery XP until custom-track farming protections are agreed; do not silently grant repeat mastery for edited copies. Decide legitimate race duration/volume rules before enabling repeatable XP.
+- Reuse account-scoped activity IDs and atomic receipt processing, with a bounded storage strategy for mastery. Existing quest activity expires at the UTC day boundary: lifetime progression must not silently lose offline races at midnight. Define account ownership, retries, offline reconciliation and old-client compatibility before enabling this policy. Existing progress must not be overwritten.
+- Home displays the driver level and an accessible compact XP progress indicator beneath the brand, with the current track name as the only track summary. Use existing Liquid Glass actions for a progression detail modal, not a nested glass surface. Race results show confirmed awards and new mastery; avoid presenting unconfirmed server rewards as permanent. Track selection and race setup can display the same shared mastery state.
+- Cosmetic milestone rewards require a separate approved catalog and existing reward-grant/reveal integration. No mechanical advantage, new currency, feature flag, or speculative level-100 reward ladder.
+- Verify duplicate receipts, failed persistence, account switches, delayed/offline credit, legacy accounts, one-time stars, excluded race modes and UI component states. Android portrait and landscape require visual review.
+
+This slice defines and tests the scoring policy only. It does not yet earn, save, synchronize or display XP. No gameplay, wallet, or API changes.
