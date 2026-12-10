@@ -1,6 +1,16 @@
-import type { RaceSessionSnapshot } from '@/application/race/raceSessionTypes'
+import type { RaceResult, RaceSessionSnapshot, RaceSetup } from '@/application/race/raceSessionTypes'
 import { courseIdentity } from '@/application/race/raceRecords'
 import type { DriverRaceFacts } from '@/domain/progression/driverXp'
+
+function beatPersonalGhost(setup: RaceSetup, result: RaceResult, personal: boolean, time: number): boolean {
+  return personal && setup.mode === 'ghost' && typeof result.ghostTime === 'number' &&
+    Number.isFinite(result.ghostTime) && time < result.ghostTime
+}
+
+function eligibleRaceMode(setup: RaceSetup, result: RaceResult): boolean {
+  const mode = setup.mode ?? 'normal'
+  return mode !== 'nearby' && mode !== 'boost-practice' && (result.mode ?? 'normal') === mode
+}
 
 /** Only authoritative local race-session results can become award facts.
  * This is not server replay verification or online eligibility by itself. */
@@ -13,11 +23,10 @@ export function driverRaceFacts(snapshot: RaceSessionSnapshot): (DriverRaceFacts
       result.outcome !== 'finished' || result.playerTime === null || !Number.isFinite(result.playerTime) ||
       result.playerTime <= 0 || typeof playerRecovered !== 'boolean') return null
   const mode = setup.mode ?? 'normal'
-  if (mode === 'nearby' || mode === 'boost-practice' || (result.mode ?? 'normal') !== mode) return null
+  if (!eligibleRaceMode(setup, result)) return null
   const personalGhost = mode === 'ghost' && setup.weeklyGhost === undefined && !track.creatorChallenge
   const competitiveWin = mode === 'normal' && result.playerPlace === 1 && result.standings.some(driver => !driver.player)
   return { course: courseIdentity(track), car: setup.car, elapsedMs: Math.ceil(result.playerTime * 1000),
     competitiveWin, hardDifficulty: setup.difficulty === 'hard', recoveryFree: !playerRecovered,
-    beatPersonalGhost: personalGhost && typeof result.ghostTime === 'number' &&
-      Number.isFinite(result.ghostTime) && result.playerTime < result.ghostTime }
+    beatPersonalGhost: beatPersonalGhost(setup, result, personalGhost, result.playerTime) }
 }
