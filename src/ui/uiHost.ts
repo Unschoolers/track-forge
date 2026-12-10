@@ -509,12 +509,7 @@ export class DomUiHost implements UiHost {
     if (overlay) nodes.push(overlay)
     nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
-    if (overlay && state.overlay.type === 'results' && this.runtime.playVictoryFireworks) {
-      this.victoryCleanup = this.victoryCelebration.attach(
-        overlay, this.runtime.raceSession.snapshot().runId,
-        state.preferences.graphicsQuality ?? 'medium', this.runtime.playVictoryFireworks,
-      )
-    }
+    this.victoryCleanup = this.victoryCelebration.attachForResults(overlay, state, this.runtime.raceSession.snapshot().runId, this.runtime.playVictoryFireworks)
     this.materialCleanup = !overlay && state.mode === 'editor'
       ? attachEditorGlass(this.root, screen)
       : attachMenuGlass(this.root, overlay ?? (state.mode === 'home' ? screen : undefined))
