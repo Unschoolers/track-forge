@@ -6,7 +6,8 @@ import type {
   RaceSessionSnapshot,
 } from '@/application/race/raceSession'
 import type { Unsubscribe } from '@/application/eventBus'
-import { countdownCue, manualRecoveryTicksRemaining } from '@/domain/race/raceState'
+import { countdownCue } from '@/domain/race/raceState'
+import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
 import { button, element } from '@/ui/dom'
 import { formatRaceTime } from '@/ui/format'
 import { bindRacePointer } from '@/phaser/input/racePointer'
@@ -157,9 +158,7 @@ export function createRaceHud(
   const throttle = button('GAS', 'throttle', () => undefined, 'throttle-button')
   throttle.setAttribute('aria-label', 'Accelerate')
   const recoverPlayer = (): void => {
-    const state = raceSession.snapshot().state
-    if (state?.phase !== 'running' || state.paused ||
-        manualRecoveryTicksRemaining(state.vehicles.find(vehicle => vehicle.player), state.tick) > 0) return
+    if (!canRequestManualRecovery(raceSession.snapshot())) return
     controls.reset()
     updateControls()
     raceSession.resetPlayer()
@@ -400,7 +399,7 @@ export function createRaceHud(
     const missed = snapshot.state?.missedCheckpoint
     const visible = Boolean(missed && snapshot.telemetry.phase === 'running' && !snapshot.state?.paused)
     setHiddenIfChanged(checkpointWarning, !visible)
-    setDisabledIfChanged(resetNow, !visible)
+    setDisabledIfChanged(resetNow, !visible || !canRequestManualRecovery(snapshot))
     if (missed && visible) {
       const message = missed.gate === (snapshot.state?.timingGates?.length ?? 0) + 1
         ? 'MISSED FINISH LINE' : `MISSED CHECKPOINT ${missed.gate}`
@@ -478,8 +477,7 @@ export function createRaceHud(
     previousPhase = phase
     updateControlAvailability(snapshot)
     updateControls()
-    setDisabledIfChanged(recover, snapshot.state?.phase !== 'running' || snapshot.state.paused ||
-      manualRecoveryTicksRemaining(snapshot.state.vehicles.find(vehicle => vehicle.player), snapshot.state.tick) > 0)
+    setDisabledIfChanged(recover, !canRequestManualRecovery(snapshot))
     updateCheckpointWarning(snapshot)
     const player = snapshot.state?.vehicles.find(vehicle => vehicle.player)
     minimap.update(snapshot, snapshot.setup?.mode === 'nearby' ? raceSession.nearbyGhosts?.() ?? [] : [])

@@ -87,6 +87,8 @@ export interface RaceResult {
 export interface RaceSessionSnapshot {
   /** Changes for every new race, including a rematch on the same circuit. */
   readonly runId?: number
+  /** Running tick at which a new manual recovery request is accepted. */
+  readonly recoveryCooldownUntilTick?: number
   readonly track: Track | null
   readonly setup: RaceSetup | null
   readonly state: RaceState | null
