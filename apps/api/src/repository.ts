@@ -1,4 +1,4 @@
-import { decodeDriverProgress, driverLevel } from '../../../src/domain/progression/driverXp.js';
+import { decodeDriverProgress } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
@@ -69,7 +69,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -81,8 +81,8 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, comma
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
     ...(earnedAt === undefined ? {} : { earnedAt }),
     ...(type === 'driver-level-reward' ? { driverLevels: {
-      from: driverLevel(current.driverProgress?.totalXp ?? 0).level,
-      to: driverLevel(next.driverProgress?.totalXp ?? 0).level,
+      from: command.level - 1,
+      to: command.level,
     } } : {}),
     delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
