@@ -60,6 +60,7 @@ export function createHostScreen(state: AppSnapshot, context: ScreenContext): HT
           cup: () => context.controller.dispatch({ type: 'open-cup' }),
           resumeCup: () => context.controller.dispatch({ type: 'resume-cup' }),
           quests: () => context.controller.dispatch({ type: 'open-quests' }),
+          career: () => context.controller.dispatch({ type: 'open-career' }),
           inbox: context.runtime.cloudProgress?.snapshot()?.inboxAllowed ? () => context.controller.dispatch({ type: 'open-inbox' }) : undefined,
           friends: context.runtime.cloudProgress?.snapshot()?.friendsAllowed ? () => context.controller.dispatch({ type: 'open-friends' }) : undefined,
           unreadInbox: context.unreadInbox,
