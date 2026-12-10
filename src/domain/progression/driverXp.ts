@@ -1,5 +1,12 @@
 import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
+/** Compiled road centerline length for one lap or stage, not total race distance. */
+export const MIN_DRIVER_XP_COURSE_LENGTH = 3000
+
+export function isDriverXpCourseLengthEligible(length: number): boolean {
+  return Number.isFinite(length) && length >= MIN_DRIVER_XP_COURSE_LENGTH
+}
+
 export const DRIVER_XP = {
   finish: 25,
   win: 25,
