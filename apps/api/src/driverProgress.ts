@@ -6,6 +6,10 @@ import { HttpError } from './http.js'
 
 export const DRIVER_SESSION_MS = 30 * 60_000
 const MAX_RECENT_RECEIPTS = 32
+export const DRIVER_XP_HOURLY_LIMIT = 2000
+const HOUR_MS = 3600_000
+
+interface DriverXpRateEntry { readonly at: number; readonly xp: number }
 
 /** Trusted course resolution and setup are supplied by the authenticated start
  * handler. Never accept a client-selected mastery entitlement. */
@@ -16,6 +20,7 @@ export interface DriverRaceSetup {
   readonly difficulty: DifficultyId
   readonly mode: 'normal' | 'ghost' | 'time-trial'
   readonly personalGhost: boolean
+  readonly minimumElapsedMs?: number
 }
 
 export interface DriverRaceTicket extends DriverRaceSetup {
@@ -41,6 +46,7 @@ export interface DriverReceipt {
 export interface DriverProgress extends DriverProgressSnapshot {
   readonly active?: DriverRaceTicket
   readonly receipts: readonly DriverReceipt[]
+  readonly rateEntries?: readonly DriverXpRateEntry[]
 }
 
 export function emptyDriverProgress(): DriverProgress {
@@ -53,6 +59,7 @@ export function publicDriverProgress(progress: DriverProgress): DriverProgressSn
 }
 
 export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup, now: number): DriverProgress {
+  if (!setup.masteryEligible) throw new HttpError(400, 'Course is not eligible for Career XP.')
   if (!validDriverCourse(setup.course)) throw new HttpError(400, 'Invalid course identity.')
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race authorization time.')
   return { ...progress, active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
@@ -67,7 +74,7 @@ function validateFinish(ticket: DriverRaceTicket, finish: DriverFinish, now: num
   if (now < ticket.issuedAt || now >= ticket.expiresAt) throw new HttpError(409, 'XP race authorization expired.')
   // The server clock bounds the claimed simulation time. This is a sanity
   // check, not a replay verification or proof of continuous connectivity.
-  if (!Number.isSafeInteger(finish.elapsedMs) || finish.elapsedMs <= 0 || finish.elapsedMs > now - ticket.issuedAt)
+  if (!Number.isSafeInteger(finish.elapsedMs) || finish.elapsedMs < (ticket.minimumElapsedMs ?? 10_000) || finish.elapsedMs > now - ticket.issuedAt)
     throw new HttpError(400, 'Invalid race duration.')
   if (finish.competitiveWin && ticket.mode !== 'normal') throw new HttpError(400, 'Invalid competitive win.')
   if (finish.ghostBeaten && (ticket.mode !== 'ghost' || !ticket.personalGhost))
@@ -88,10 +95,15 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
     recoveryFree: finish.recoveryFree, beatPersonalGhost: finish.ghostBeaten,
   })
   const newStars = eligible ? award.newStars : 0
-  const xp = eligible ? award.xp : award.xp - award.masteryBonus
+  const masteryXp = eligible ? award.masteryBonus : 0
+  const rateEntries = (progress.rateEntries ?? []).filter(entry => entry.at > now - HOUR_MS)
+  const remaining = Math.max(0, DRIVER_XP_HOURLY_LIMIT - rateEntries.reduce((sum, entry) => sum + entry.xp, 0))
+  const repeatableXp = Math.min(award.xp - award.masteryBonus, remaining)
+  if (repeatableXp) rateEntries.push({ at: now, xp: repeatableXp })
+  const xp = masteryXp + repeatableXp
   const totalXp = progress.totalXp + xp
   if (!Number.isSafeInteger(totalXp)) throw new HttpError(409, 'Lifetime XP limit reached.')
   const receipt = { raceId, xp, newStars, totalXp }
-  return { ...publicDriverProgress(progress), totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
+  return { ...publicDriverProgress(progress), rateEntries, totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
     receipts: [...progress.receipts, receipt].slice(-MAX_RECENT_RECEIPTS) }
 }
