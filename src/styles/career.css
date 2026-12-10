@@ -132,3 +132,30 @@
 .car-choice { position:relative; }
 .setup-mastery-indicator { position:absolute; left:.35rem; top:.35rem; z-index:2; line-height:1; font-size:1.05rem; color:#ffd080; text-shadow:0 1px 3px #12100e,0 0 8px #e7a65065; pointer-events:none; }
 .career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; font-size:.85rem; }
+
+
+/* Mastery is painted content, not another optical lens. */
+.mastery-star-strip { display:flex; justify-content:center; align-items:flex-start; gap:clamp(.18rem,1.5vw,.6rem); min-width:0; }
+.mastery-star-slot { display:grid; flex:1 1 0; justify-items:center; min-width:0; text-align:center; gap:.12rem; }
+.mastery-star-glyph { display:block; font:900 clamp(1.65rem,7vw,2.75rem)/1 system-ui,sans-serif; color:#364654; -webkit-text-stroke:1px #8596a7; }
+.mastery-star-slot[data-earned='true'] .mastery-star-glyph { color:#ffcb62; -webkit-text-stroke:1px #ffedb0; text-shadow:0 2px #9d5921,0 0 12px #ffbd5470; }
+.mastery-star-label { font:700 .64rem/1.2 system-ui,sans-serif; color:#dbe5ef; overflow-wrap:anywhere; }
+.map-mastery { padding:.55rem .65rem .45rem; background:linear-gradient(180deg,#25323e,#101c27); text-align:center; }
+.mastery-map-heading { display:block; margin-bottom:.3rem; color:#ffe0a3; font:italic 800 .8rem/1.2 'Track Forge Title',system-ui,sans-serif; letter-spacing:.08em; }
+.mastery-next-goal { color:#d6e1eb; margin:.35rem 0 0; font-size:.72rem; line-height:1.35; text-align:center; }
+.mastery-star-compact { justify-content:flex-start; gap:.13rem; width:max-content; max-width:100%; }
+.mastery-star-compact .mastery-star-glyph { font-size:.85rem; -webkit-text-stroke:.45px #8596a7; text-shadow:none; }
+.mastery-star-compact .mastery-star-slot[data-earned='true'] .mastery-star-glyph { -webkit-text-stroke:.45px #ffedb0; text-shadow:none; }
+.mastery-result { display:grid; gap:.35rem; padding:.75rem .5rem; text-align:center; background:radial-gradient(ellipse at 50% 25%,#99612645,transparent 75%); }
+.mastery-result-heading { color:#ffdb8b; font:italic 900 clamp(1.15rem,5vw,1.65rem)/1.15 'Track Forge Title',system-ui,sans-serif; }
+.mastery-result .mastery-star-compact { justify-self:center; }
+.mastery-unlock-strip { justify-self:center; max-width:100%; }
+.mastery-unlock-strip .mastery-star-slot { position:relative; flex:0 1 auto; }
+.mastery-unlock-strip .mastery-star-glyph { font-size:clamp(2.3rem,11vw,4.6rem); }
+.mastery-result-xp { margin:0; color:#ffe1bd; font:800 1rem/1.2 system-ui,sans-serif; }
+.mastery-skip { justify-self:center; min-height:44px; padding:.25rem .7rem; font-size:.72rem; }
+.mastery-animating .mastery-star-glyph { animation:mastery-star-impact .48s cubic-bezier(.16,.85,.35,1.2) var(--mastery-delay) both; }
+.mastery-animating .mastery-star-slot::after { content:'✦'; position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; color:#fff0b6; animation:mastery-star-spark .48s ease-out var(--mastery-delay) both; }
+@keyframes mastery-star-impact { 0% { opacity:.15; transform:translateY(-18px) scale(.35) rotate(-25deg); } 55% { opacity:1; transform:scale(1.18) rotate(6deg); } 100% { opacity:1; transform:none; } }
+@keyframes mastery-star-spark { 0%,100% { opacity:0; transform:scale(.5); } 45% { opacity:.8; transform:scale(2.2); } }
+@media (prefers-reduced-motion: reduce) { .mastery-animating .mastery-star-glyph,.mastery-animating .mastery-star-slot::after { animation:none; } }
