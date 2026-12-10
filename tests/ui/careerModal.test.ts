@@ -1,3 +1,7 @@
+import { asTrackId } from '@/domain/model'
+import { createStarterTrack } from '@/domain/track/starterTrack'
+import { createCarPicker } from '@/ui/components/carPicker'
+import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createCareerModal } from '@/ui/modals/careerModal'
@@ -17,7 +21,7 @@ it('shows the home level, available reward count and one career navigation actio
 
 it('allows claiming each earned level individually, never locked or claimed nodes', () => {
   const handlers = actions()
-  const modal = createCareerModal(career, [], 'rewards', handlers)
+  const modal = createCareerModal(career, undefined, 'rewards', handlers)
   const node = (level: number) => modal.querySelector('[data-level="' + level + '"]')
   expect(node(2)?.getAttribute('data-reward-state')).toBe('claimed')
   expect(node(2)?.querySelector('button')).toBeNull()
@@ -34,9 +38,35 @@ it('allows claiming each earned level individually, never locked or claimed node
 
 it('displays earned rewards read-only when the account cannot claim', () => {
   const handlers = actions()
-  const modal = createCareerModal({ ...career, readOnly: true }, [], 'rewards', handlers)
+  const modal = createCareerModal({ ...career, readOnly: true }, undefined, 'rewards', handlers)
   const button = modal.querySelector<HTMLButtonElement>('[data-action="claim-driver-level-1"]')
   expect(button?.disabled).toBe(true)
   button?.click()
   expect(handlers.claim).not.toHaveBeenCalled()
+})
+
+it('renders a compact completion meter and opens a suggested race with per-car stars', () => {
+  const track = createStarterTrack(asTrackId('playroom'), 1)
+  const overview: MasteryOverview = { mastered: 20, total: 54, recommendations: [{
+    track, stars: 4, winningCars: ['blue', 'red', 'green'], goal: 'Win with Yellow', action: 'Race Yellow', bonus: 750,
+    setup: { car: 'yellow', difficulty: 'normal', raceMode: 'normal', raceLaps: 2 },
+  }] }
+  const race = vi.fn()
+  const modal = createCareerModal(career, overview, 'mastery', { ...actions(), race })
+  expect(modal.textContent).toContain('20 / 54 tracks mastered')
+  expect(modal.querySelector('.career-hero')).toBeNull()
+  expect(modal.querySelectorAll('.career-mastery-car[data-mastered="true"]')).toHaveLength(3)
+  expect(modal.querySelectorAll('.setup-mastery-indicator')).toHaveLength(3)
+  modal.querySelector<HTMLButtonElement>('[data-action="race-mastery-challenge"]')?.click()
+  expect(race).toHaveBeenCalledWith(track.id)
+})
+
+it('preserves ghost availability alongside a winning-car star', () => {
+  const picker = createCarPicker('blue', vi.fn(), { masteredCars: ['blue', 'red'], ghostSetups: [{ car: 'blue', laps: 2 }] })
+  const blue = picker.querySelector('[data-car="blue"]')
+  expect(blue?.querySelector('.setup-ghost-indicator')).not.toBeNull()
+  expect(blue?.querySelector('.setup-mastery-indicator')).not.toBeNull()
+  expect(blue?.getAttribute('aria-description')).toContain('Ghost available')
+  expect(blue?.getAttribute('aria-description')).toContain('Won a race')
+  expect(picker.querySelector('[data-car="yellow"] .setup-mastery-indicator')).toBeNull()
 })
