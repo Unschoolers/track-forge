@@ -50,6 +50,15 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
   return name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : wrongAccount ? ' · Original account required' : '')
 }
 
+/** Only the frozen personal-ghost race can motivate the personal mastery objective. */
+function personalGhostGap({ track, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
+  if (!track || track.creatorChallenge || track.inboxChallengeOrigin || setup?.mode !== 'ghost' ||
+      setup.weeklyGhost !== undefined || result?.outcome !== 'finished' || result.ghostTime === undefined ||
+      result.playerTime === null || !Number.isFinite(result.ghostTime) || !Number.isFinite(result.playerTime)) return undefined
+  const gap = result.playerTime - result.ghostTime
+  return gap > 0 ? gap : undefined
+}
+
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
 export class CupResultsPresenter {
   readonly inboxReply = new InboxGhostReply()
@@ -264,18 +273,15 @@ export class CupResultsPresenter {
   }
 
   private appendMasteryResult(modal: HTMLElement, state: AppSnapshot): void {
-    const { track, setup, result } = this.runtime.raceSession.snapshot()
-    if (!result) return
+    const snapshot = this.runtime.raceSession.snapshot()
+    if (!snapshot.result) return
     const receipt = state.careerRun?.kind === 'confirmed' ? state.careerRun.receipt : undefined
     const mastery = receipt && state.career && state.career.progress.totalXp >= receipt.totalXp
-      ? trackMastery(state.career, track ?? null) : undefined
+      ? trackMastery(state.career, snapshot.track ?? null) : undefined
     this.masteryResults.append(modal, state.careerRun, mastery, () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
-    if (mastery && !mastery.beatPersonalGhost && !track?.creatorChallenge && !track?.inboxChallengeOrigin &&
-        setup?.mode === 'ghost' && setup.weeklyGhost === undefined && result.outcome === 'finished' &&
-        result.ghostTime !== undefined && result.playerTime !== null && result.playerTime > result.ghostTime) {
-      modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
-        `${formatRaceTime(result.playerTime - result.ghostTime)} away from beating your personal ghost`))
-    }
+    const gap = mastery && !mastery.beatPersonalGhost ? personalGhostGap(snapshot) : undefined
+    if (gap !== undefined) modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
+      `${formatRaceTime(gap)} away from beating your personal ghost`))
   }
 
   private completeFriendChallenge(result: NonNullable<ReturnType<UiRuntime['raceSession']['snapshot']>['result']>): void {
