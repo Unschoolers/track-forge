@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
-import { isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
+import { driverLevelRewardCans, isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
 
 const finish: DriverRaceFacts = {
   car: 'blue', competitiveWin: false, hardDifficulty: false, recoveryFree: false, beatPersonalGhost: false,
@@ -13,6 +13,15 @@ describe('driver lifetime XP', () => {
     }
     expect(isDriverXpCourseLengthEligible(3000)).toBe(true)
     expect(isDriverXpCourseLengthEligible(3540)).toBe(true)
+  })
+
+  it('awards five random cans per reached level, including multiple level-ups', () => {
+    expect(driverLevelRewardCans(0, 0)).toBe(0)
+    expect(driverLevelRewardCans(0, 1)).toBe(5)
+    expect(driverLevelRewardCans(1, 2)).toBe(10)
+    expect(driverLevelRewardCans(0, 3)).toBe(30)
+    expect(driverLevelRewardCans(4, 5)).toBe(25)
+    expect(() => driverLevelRewardCans(3, 2)).toThrow(RangeError)
   })
 
   it('doubles each incremental level cost with carryover', () => {
