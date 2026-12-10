@@ -50,7 +50,9 @@ function syncCarIndicators(choice: HTMLButtonElement, next: HTMLButtonElement): 
   const description = next.getAttribute('aria-description')
   if (description) choice.setAttribute('aria-description', description)
   else choice.removeAttribute('aria-description')
-  choice.title = next.title
+  const title = next.getAttribute('title')
+  if (title === null) choice.removeAttribute('title')
+  else choice.setAttribute('title', title)
 }
 
 function cycleControl(action: string, activate: () => void): HTMLButtonElement {
