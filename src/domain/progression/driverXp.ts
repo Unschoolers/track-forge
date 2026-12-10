@@ -1,0 +1,84 @@
+import { CAR_IDS, type CarId } from '../carId.js'
+
+export const DRIVER_XP = {
+  finish: 25,
+  win: 25,
+  hardWin: 50,
+  cleanFinish: 15,
+  beatPersonalGhost: 35,
+  masteryStar: 250,
+  fullMastery: 500,
+} as const
+
+export interface DriverLevel {
+  readonly level: number
+  readonly xp: number
+  readonly required: number
+}
+
+/** Level zero begins at 0 XP. Each completed level doubles the next cost. */
+export function driverLevel(totalXp: number): DriverLevel {
+  if (!Number.isSafeInteger(totalXp) || totalXp < 0) throw new RangeError('Invalid lifetime XP.')
+  let level = 0
+  let xp = totalXp
+  let required = 500
+  while (xp >= required) {
+    xp -= required
+    required *= 2
+    level++
+  }
+  return { level, xp, required }
+}
+
+export interface TrackMastery {
+  readonly winningCars: readonly CarId[]
+  readonly hardWin: boolean
+  readonly cleanFinish: boolean
+  readonly beatPersonalGhost: boolean
+}
+
+export function emptyTrackMastery(): TrackMastery {
+  return { winningCars: [], hardWin: false, cleanFinish: false, beatPersonalGhost: false }
+}
+
+export function masteryStars(mastery: TrackMastery): number {
+  return Number(mastery.winningCars.length > 0) + Number(mastery.hardWin) +
+    Number(mastery.cleanFinish) + Number(mastery.beatPersonalGhost) +
+    Number(CAR_IDS.every(car => mastery.winningCars.includes(car)))
+}
+
+/** Canonical facts from an eligible, completed race, not an XP amount supplied by a client. */
+export interface DriverRaceFacts {
+  readonly car: CarId
+  readonly competitiveWin: boolean
+  readonly hardDifficulty: boolean
+  readonly recoveryFree: boolean
+  readonly beatPersonalGhost: boolean
+}
+
+export interface DriverRaceAward {
+  readonly mastery: TrackMastery
+  readonly newStars: number
+  readonly xp: number
+}
+
+/** Pure award policy. The persistence owner must deduplicate races and select
+ * the canonical course revision/direction before applying this calculation. */
+export function driverRaceAward(previous: TrackMastery, race: DriverRaceFacts): DriverRaceAward {
+  const hardWin = race.competitiveWin && race.hardDifficulty
+  const mastery: TrackMastery = {
+    winningCars: race.competitiveWin && !previous.winningCars.includes(race.car)
+      ? [...previous.winningCars, race.car] : previous.winningCars,
+    hardWin: previous.hardWin || hardWin,
+    cleanFinish: previous.cleanFinish || race.recoveryFree,
+    beatPersonalGhost: previous.beatPersonalGhost || race.beatPersonalGhost,
+  }
+  const before = masteryStars(previous)
+  const after = masteryStars(mastery)
+  const newStars = after - before
+  const xp = DRIVER_XP.finish + (race.competitiveWin ? DRIVER_XP.win : 0) +
+    (hardWin ? DRIVER_XP.hardWin : 0) + (race.recoveryFree ? DRIVER_XP.cleanFinish : 0) +
+    (race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0) + newStars * DRIVER_XP.masteryStar +
+    (before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0)
+  return { mastery, newStars, xp }
+}
