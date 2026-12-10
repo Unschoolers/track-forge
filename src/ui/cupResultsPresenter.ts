@@ -250,16 +250,7 @@ export class CupResultsPresenter {
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
-    const receipt = state.careerRun?.kind === 'confirmed' ? state.careerRun.receipt : undefined
-    const mastery = receipt && state.career && state.career.progress.totalXp >= receipt.totalXp
-      ? trackMastery(state.career, track ?? null) : undefined
-    this.masteryResults.append(modal, state.careerRun, mastery, () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
-    if (mastery && !mastery.beatPersonalGhost && !track?.creatorChallenge && !track?.inboxChallengeOrigin &&
-        setup?.mode === 'ghost' && setup.weeklyGhost === undefined && result.outcome === 'finished' &&
-        result.ghostTime !== undefined && result.playerTime !== null && result.playerTime > result.ghostTime) {
-      modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
-        `${formatRaceTime(result.playerTime - result.ghostTime)} away from beating your personal ghost`))
-    }
+    this.appendMasteryResult(modal, state)
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {
       let previous = result
@@ -270,6 +261,21 @@ export class CupResultsPresenter {
       }))
     }
     return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
+  }
+
+  private appendMasteryResult(modal: HTMLElement, state: AppSnapshot): void {
+    const { track, setup, result } = this.runtime.raceSession.snapshot()
+    if (!result) return
+    const receipt = state.careerRun?.kind === 'confirmed' ? state.careerRun.receipt : undefined
+    const mastery = receipt && state.career && state.career.progress.totalXp >= receipt.totalXp
+      ? trackMastery(state.career, track ?? null) : undefined
+    this.masteryResults.append(modal, state.careerRun, mastery, () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
+    if (mastery && !mastery.beatPersonalGhost && !track?.creatorChallenge && !track?.inboxChallengeOrigin &&
+        setup?.mode === 'ghost' && setup.weeklyGhost === undefined && result.outcome === 'finished' &&
+        result.ghostTime !== undefined && result.playerTime !== null && result.playerTime > result.ghostTime) {
+      modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
+        `${formatRaceTime(result.playerTime - result.ghostTime)} away from beating your personal ghost`))
+    }
   }
 
   private completeFriendChallenge(result: NonNullable<ReturnType<UiRuntime['raceSession']['snapshot']>['result']>): void {
