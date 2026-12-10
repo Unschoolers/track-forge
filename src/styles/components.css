@@ -99,7 +99,7 @@
 .throttle-button[hidden] { display: none; }
 .throttle-button.pressed { scale: .94; background: #238954; color: white; }
 .brake-button.pressed { scale: .94; background: var(--color-danger); color: white; }
-.recover-button { min-width: 5.5rem; min-height: 44px; padding: .45rem .5rem; color: var(--color-text); font-size: .72rem; touch-action: manipulation; }
+.recover-button { min-width: 5.5rem; min-height: 56px; margin-bottom: clamp(.25rem, 1.5svh, .75rem); padding: .45rem .5rem; color: var(--color-text); font-size: .72rem; touch-action: manipulation; }
 @media (max-width: 400px), (max-height: 320px) {
   .race-controls { --steer-button-size: 52px; --pedal-size: 5rem; }
   .race-controls[data-size='large'] { --steer-button-size: 60px; --pedal-size: 5.3125rem; }

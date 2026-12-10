@@ -17,7 +17,7 @@
 - A missed checkpoint starts a separate two-second countdown for each car (a warning is shown only for the local player). Manual RECOVER, RESET NOW, and automatic recovery must return to a safe approach **before that same authored gate**, preserving lap and pending checkpoint. Do not jump to a later track section.
 - Without a pending missed gate, RECOVER prefers the latest safe grounded road contact instead of jumping back to a distant checkpoint. Water and bridge recovery follow the same safe-contact constraints.
 - Recovery never adds a separate scoring surcharge; splits, results and ghosts use the actual race clock.
-- Manual recovery holds the recovered vehicle stationary for 30 running ticks (500 ms at 60 Hz). Repeated requests during the hold are ignored. Other drivers and the race clock continue normally. Automatic recovery adds no immobilization. Only the local human receives the yellow progress light, green release light, and restart sound. Missed-checkpoint recovery is automatic even when the player skips its countdown.
+- Manual recovery holds the recovered vehicle stationary for 30 running ticks (500 ms at 60 Hz). Repeated requests during the hold are ignored. The live race session also enforces a one-second (60 running ticks) input cooldown from each accepted manual recovery, including missed-gate Reset Now and the R key; this does not extend the physics hold or change replay simulation. Both HUD actions are disabled until eligible, pause freezes the cooldown and a new run resets it. Automatic recovery remains independent. Other drivers and the race clock continue normally. Automatic recovery adds no immobilization. Only the local human receives the yellow progress light, green release light, and restart sound. Missed-checkpoint recovery is automatic even when the player skips its countdown.
 
 ## Automatic driving recovery
 
@@ -35,3 +35,5 @@
 Gate geometry uses the same centered tangent as the road ribbon, for both painted stripes and physical validation. Crossing the infinite extension of a stripe while still on its approach road is not evidence of a missed checkpoint; only an off-road bypass or confirmed forward route progress can trigger the countdown.
 
 At a sharp bend, the gate span follows the connected local road-support cross-section, not a fixed straight-road half-width. Only contiguous samples in the gate's route window may extend that span; disconnected road arms cannot extend it. The same 10-unit grace is applied to the resulting timing span. Painted stripes use the same cross-section at their visible width.
+
+The Recover HUD action uses a 56 CSS-pixel minimum height and additional responsive spacing above the pedals. Existing paint-only gameplay material, handedness and input bindings remain unchanged.

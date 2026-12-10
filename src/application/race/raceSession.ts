@@ -1,3 +1,4 @@
+import { canRequestManualRecovery, MANUAL_RECOVERY_COOLDOWN_SECONDS } from './manualRecoveryAvailability'
 import { enforceFriendChallengeSetup } from './friendChallengeSetup'
 import { DEFAULT_WEATHER } from '@/domain/race/weather'
 import type { GhostRaceConditions } from '@/domain/race/ghostRaceConditions'
@@ -144,6 +145,7 @@ export class RaceSession implements RaceSessionPort {
   private readonly step: RaceStep
   private current = EMPTY_RACE
   private runId = 0
+  private recoveryCooldownUntilTick = 0
   private lastPositionCueAt = Number.NEGATIVE_INFINITY
   private remainder = 0
   private previousPresentationTick: RaceState | null = null
@@ -184,6 +186,7 @@ export class RaceSession implements RaceSessionPort {
     const prepared = this.prepareSetup(enforceFriendChallengeSetup(track, setup))
     if (!prepared) return
     setup = prepared
+    this.recoveryCooldownUntilTick = 0
     this.proofCapture = proofCapture ?? null
     this.previousPresentationTick = null
     this.completedGhost = null
@@ -377,9 +380,10 @@ export class RaceSession implements RaceSessionPort {
 
   resetPlayer(): void {
     const state = this.current.state
-    if (!state || this.destroyed) return
+    if (!state || this.destroyed || !canRequestManualRecovery(this.current)) return
     const recovered = recoverRacePlayer(state)
     if (recovered === state) return
+    this.recoveryCooldownUntilTick = state.tick + Math.ceil(MANUAL_RECOVERY_COOLDOWN_SECONDS / RACE_TICK_SECONDS)
     this.previousPresentationTick = null
     this.presentationDiscontinuities.clear()
     const before = state.vehicles.find((vehicle) => vehicle.player)
@@ -726,6 +730,7 @@ export class RaceSession implements RaceSessionPort {
     const elapsed = this.snapshotElapsed(setup, state, result)
     return {
       runId: this.runId,
+      recoveryCooldownUntilTick: this.recoveryCooldownUntilTick,
       track,
       setup,
       state,

@@ -197,6 +197,7 @@ function recoverySession() {
     state: {
       ...state,
       phase: finishing ? 'finished' : 'running',
+      tick: state.tick + 1,
       elapsed: 23,
       vehicles: state.vehicles.map((vehicle) => vehicle.player
         ? { ...vehicle, x: vehicle.x + 1000, y: vehicle.y + 1000, speed: 20, lap: 1, nextSector: 2 }
@@ -269,6 +270,11 @@ describe('race UI flow', () => {
     // on steering or brake, so do not rely on .click() alone.
     session.advance(1 / 60, controls.snapshot())
     expect(warning.hidden).toBe(false)
+    expect((resetNow as HTMLButtonElement).disabled).toBe(true)
+    resetNow.click()
+    expect(resetPlayer).toHaveBeenCalledTimes(1)
+    for (let tick = 1; tick < 60; tick++) session.advance(1 / 60, controls.snapshot())
+    expect((resetNow as HTMLButtonElement).disabled).toBe(false)
     controls.beginSteering(21, 0.65)
     controls.beginBrake(22)
     expect(controls.snapshot()).toMatchObject({ steering: 0.65, braking: true })
@@ -331,6 +337,35 @@ describe('race UI flow', () => {
     pad.dispatchEvent(pointer('pointerdown', 22, 100))
     pad.dispatchEvent(pointer('pointermove', 22, 4))
     expect(controls.snapshot().steering).toBe(-1)
+  })
+
+  it('locks both the Recover button and direct session requests for one running second', () => {
+    const controls = new RaceInputController()
+    const { session } = recoverySession()
+    session.advance(3.7, controls.snapshot())
+    session.advance(1 / 60, controls.snapshot())
+    const { root } = setup(controls, session)
+    const recover = requiredElement(root, 'button[data-action="recover"]') as HTMLButtonElement
+    recover.click()
+    const first = session.snapshot()
+    expect(recover.disabled).toBe(true)
+    expect(first.recoveryCooldownUntilTick).toBe((first.state?.tick ?? 0) + 60)
+    for (let tick = 0; tick < 59; tick++) session.advance(1 / 60, controls.snapshot())
+    expect(recover.disabled).toBe(true)
+    const before = session.snapshot()
+    controls.setKeyboard('ArrowRight', true)
+    recover.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    session.resetPlayer()
+    expect(session.snapshot()).toBe(before)
+    expect(controls.snapshot().steering).toBe(1)
+    session.advance(1 / 60, controls.snapshot())
+    expect(recover.disabled).toBe(false)
+    recover.click()
+    expect(recover.disabled).toBe(true)
+    expect(session.snapshot().recoveryCooldownUntilTick).toBe((first.recoveryCooldownUntilTick ?? 0) + 60)
+    session.restart()
+    expect(session.snapshot().recoveryCooldownUntilTick).toBe(0)
+    session.destroy()
   })
 
   it('disables and rejects recovery during countdown, pause, and after finish', () => {

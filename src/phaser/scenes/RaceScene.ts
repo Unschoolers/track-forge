@@ -1,7 +1,8 @@
 import { seasonalVehicleBitmap, vehicleBitmapBounds } from '@/presentation/vehicleBitmapArt'
 import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { inputForPedals } from '@/phaser/input/raceInput'
-import { manualRecoveryTicksRemaining, type RaceState, type RaceVehicle } from '@/domain/race/raceState'
+import type { RaceState, RaceVehicle } from '@/domain/race/raceState'
+import { canRequestManualRecovery } from '@/application/race/manualRecoveryAvailability'
 import { manualRecoverySignal } from '@/application/race/racePresentation'
 import Phaser from 'phaser'
 import type { AppSnapshot } from '@/application/appState'
@@ -779,9 +780,7 @@ export class RaceScene extends Phaser.Scene {
       return
     }
     if (event.key.toLowerCase() === 'r' && !event.repeat) {
-      const state = this.raceSession.snapshot().state
-      if (state?.phase !== 'running' || state.paused || this.controller.snapshot().paused ||
-          manualRecoveryTicksRemaining(state.vehicles.find(vehicle => vehicle.player), state.tick) > 0) return
+      if (this.controller.snapshot().paused || !canRequestManualRecovery(this.raceSession.snapshot())) return
       this.controls.reset()
       this.boostRequestPending = false
       this.raceSession.resetPlayer()
