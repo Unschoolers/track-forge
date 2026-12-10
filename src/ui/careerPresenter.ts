@@ -21,6 +21,7 @@ export class CareerPresenter {
     return createCareerModal(career, state.tracks, overlay.tab, {
       close, select: tab => controller.dispatch({ type: 'select-career-tab', tab }),
       claim: level => controller.dispatch({ type: 'claim-driver-level', level }),
+      refresh: () => controller.dispatch({ type: 'refresh-career' }),
     })
   }
 
