@@ -115,3 +115,17 @@ it('retries a broken read stream after receiving headers but keeps the HTTP stat
     [200, 'network'], [200, 'success'],
   ])
 })
+
+it('classifies personal sync requests without exporting private query values', async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+  const transport = new CloudHttpTransport(base, fetcher)
+  await transport.send('personal-sync?kind=track&cursor=private-cursor', {}, json)
+  await transport.send('personal-sync?kind=score&id=private-id&key=private-key', {}, json)
+  await transport.send('personal-sync?kind=ghost', { method: 'POST' }, json)
+  await transport.send('personal-sync?kind=track&action=inbox-retirement-archive&key=private-track', {}, json)
+  const diagnostics = transport.diagnostics()
+  expect(diagnostics.recent.map(event => [event.syncKind, event.syncOperation])).toEqual([
+    ['track', 'list'], ['score', 'download'], ['ghost', 'upload'], ['track', 'retirement-archive'],
+  ])
+  expect(JSON.stringify(diagnostics)).not.toContain('private-')
+})
