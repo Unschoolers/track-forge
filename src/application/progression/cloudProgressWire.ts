@@ -392,6 +392,12 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
+function decodeOptionalCareer(value: unknown): Pick<CloudProgress, 'driverProgress'> | undefined {
+  if (value === undefined) return {}
+  const driverProgress = decodeDriverProgress(value)
+  return driverProgress ? { driverProgress } : undefined
+}
+
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
 function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
@@ -406,10 +412,10 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
   const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
   if (!avatarRewards) return undefined
-  const driverProgress = value.driverProgress === undefined ? undefined : decodeDriverProgress(value.driverProgress)
-  if (value.driverProgress !== undefined && !driverProgress) return undefined
+  const career = decodeOptionalCareer(value.driverProgress)
+  if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
-    ...(driverProgress ? { driverProgress } : {}),
+    ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
