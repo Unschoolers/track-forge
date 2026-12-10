@@ -13,7 +13,7 @@ export function paintEffectTier(car: CarId, paint: PaintChoice): 'neon' | 'glitt
   return undefined
 }
 
-const STAR_KEY = 'trackforge-paint-gold-star-v1'
+const STAR_KEY = 'trackforge-paint-gold-star-v2'
 const glowKey = (paint: PaintColor) => 'trackforge-paint-neon-v1-' + paint
 
 function neonTexture(scene: Phaser.Scene, paint: PaintColor): string {
@@ -56,6 +56,10 @@ function starTexture(scene: Phaser.Scene): string {
   ctx.closePath()
   ctx.fillStyle = '#ffd15b'
   ctx.fill()
+  // Dark contour preserves the silhouette over bright roads, snow and toys.
+  ctx.strokeStyle = '#5a310f'
+  ctx.lineWidth = 2.2
+  ctx.stroke()
   ctx.strokeStyle = '#fff1b7'
   ctx.lineWidth = .8
   ctx.stroke()
@@ -82,6 +86,7 @@ export class PaintRarityEffects {
   private used = 0
   private carry = 0
   private emit = false
+  private starScaleMultiplier = 1
   private readonly budget: number
 
   constructor(private readonly scene: Phaser.Scene, quality: GraphicsQuality, private readonly night: boolean, reducedMotion: boolean, nativeParticles: boolean) {
@@ -117,13 +122,12 @@ export class PaintRarityEffects {
     if (tier === 'glitter' && moving && this.emit) this.emitStar(pose)
   }
 
-  /** Legendary vehicle skins retain their own paint treatment and use the same
-   * bounded gold-star trail as Super Rare paint. */
+  /** Legendary skins get larger, paired stars without allocating another pool. */
   drawLegendarySkin(pose: PaintEffectPose, moving: boolean): void {
-    if (moving && this.emit) this.emitStar(pose)
+    if (moving && this.emit) this.emitStar(pose, true)
   }
 
-  private emitStar(pose: PaintEffectPose): void {
+  private emitStar(pose: PaintEffectPose, legendary = false): void {
     const upper = pose.depth === WORLD_RENDER_DEPTH.upperVehicle
     let emitter = this.stars.get(upper)
     if (!emitter) {
@@ -131,7 +135,7 @@ export class PaintRarityEffects {
         frame: '__BASE', emitting: false, radial: false,
         maxAliveParticles: this.budget, reserve: this.budget,
         speedX: 0, speedY: 0, lifespan: 520,
-        scale: () => .13 + this.random() * .10,
+        scale: () => (.13 + this.random() * .10) * this.starScaleMultiplier,
         alpha: { onEmit: () => 1, onUpdate: (_particle, _key, t) => (1 - t) * (.78 + .22 * Math.cos(t * 12)) },
         rotate: () => this.random() * 360,
       }).setDepth((upper ? WORLD_RENDER_DEPTH.upperRaceEffect : WORLD_RENDER_DEPTH.lowerRaceEffect) + .03).setActive(false)
@@ -140,9 +144,15 @@ export class PaintRarityEffects {
     // Share the budget across elevations; never grow pools with race duration.
     let alive = 0
     for (const pool of this.stars.values()) alive += pool.getAliveParticleCount()
-    if (alive >= this.budget) return
+    const count = Math.min(this.budget - alive, legendary && this.budget >= 16 ? 2 : 1)
+    // The emission callback reads this synchronously; existing particles retain their own scale.
+    this.starScaleMultiplier = legendary ? Math.max(1, pose.height / 5) : 1
+    for (let i = 0; i < count; i++) this.emitBehind(emitter, pose, count === 2 ? (i === 0 ? -.27 : .27) : undefined)
+  }
+
+  private emitBehind(emitter: Phaser.GameObjects.Particles.ParticleEmitter, pose: PaintEffectPose, lane?: number): void {
     const c = Math.cos(pose.angle), s = Math.sin(pose.angle)
-    const side = (this.random() - .5) * pose.height * .75
+    const side = (lane === undefined ? (this.random() - .5) * .75 : lane + (this.random() - .5) * .14) * pose.height
     const back = -pose.rear + 2 + this.random() * 3
     const star = emitter.emitParticleAt(pose.x - c * back - s * side, pose.y - s * back + c * side, 1)
     if (star) {
