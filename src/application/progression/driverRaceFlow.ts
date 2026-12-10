@@ -7,7 +7,6 @@ import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/tr
 import { driverRaceFacts } from './driverRaceFacts'
 
 interface Run {
-  readonly id: number
   readonly owner: string
   readonly epoch: number | undefined
   readonly abort: AbortController
@@ -41,7 +40,7 @@ export class DriverRaceFlow {
   constructor(private readonly cloud: CloudProgressPort | undefined, private readonly geometry: TrackGeometryService,
     private readonly online: () => boolean, private readonly changed: () => void) {}
 
-  status(): CareerRunStatus | undefined { return this.presentation }
+  status(): CareerRunStatus | undefined { return this.run && !this.sameAccount(this.run) ? undefined : this.presentation }
 
   observe(snapshot: RaceSessionSnapshot): void {
     if (this.destroyed) return
@@ -66,8 +65,6 @@ export class DriverRaceFlow {
     const account = this.cloud?.snapshot()
     if (!account?.progress?.driverProgress || !this.cloud?.startCareerRace || !this.cloud.finishCareerRace ||
         !snapshot.track || snapshot.runId === undefined || snapshot.result) return
-    const setup = raceRequest(snapshot)
-    if (!setup) return
     if (!this.online() || this.cloud.requiresReconnect?.()) {
       this.presentation = { kind: 'unavailable', message: 'Career XP requires an online account.' }
       return
@@ -76,7 +73,9 @@ export class DriverRaceFlow {
       this.presentation = { kind: 'unavailable', message: 'Course too short for Career XP.' }
       return
     }
-    const run: Run = { id: snapshot.runId, owner: account.userId, epoch: this.cloud.accountEpoch?.(), abort: new AbortController(), finished: false }
+    const setup = raceRequest(snapshot)
+    if (!setup) return
+    const run: Run = { owner: account.userId, epoch: this.cloud.accountEpoch?.(), abort: new AbortController(), finished: false }
     this.run = run
     this.presentation = { kind: 'pending' }
     void this.cloud.startCareerRace(setup, run.abort.signal).then(id => {
