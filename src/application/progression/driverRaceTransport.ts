@@ -24,6 +24,11 @@ export interface CareerRaceReceipt {
   readonly totalXp: number
 }
 
+export type CareerRunStatus =
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'confirmed'; readonly receipt: CareerRaceReceipt }
+  | { readonly kind: 'unavailable'; readonly message: string }
+
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
