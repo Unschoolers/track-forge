@@ -108,10 +108,13 @@ export function emptyTrackMastery(): TrackMastery {
   return { winningCars: [], hardWin: false, cleanFinish: false, beatPersonalGhost: false }
 }
 
+export function masteryObjectiveStates(mastery: TrackMastery) {
+  return { win: mastery.winningCars.length > 0, hard: mastery.hardWin, clean: mastery.cleanFinish,
+    ghost: mastery.beatPersonalGhost, allCars: CAR_IDS.every(car => mastery.winningCars.includes(car)) }
+}
+
 export function masteryStars(mastery: TrackMastery): number {
-  return Number(mastery.winningCars.length > 0) + Number(mastery.hardWin) +
-    Number(mastery.cleanFinish) + Number(mastery.beatPersonalGhost) +
-    Number(CAR_IDS.every(car => mastery.winningCars.includes(car)))
+  return Object.values(masteryObjectiveStates(mastery)).filter(Boolean).length
 }
 
 /** Canonical facts from an eligible, completed race, not an XP amount supplied by a client. */

@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { createMapMastery, createMasteryStrip, MasteryResultPresenter } from '@/ui/components/masteryStars'
+import { emptyTrackMastery } from '@/domain/progression/driverXp'
+import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
+
+const confirmed: CareerRunStatus = { kind: 'confirmed', receipt: { raceId: 'race', newStars: 3, xp: 865, totalXp: 865 } }
+function modal() {
+  const root = document.createElement('div')
+  root.innerHTML = '<div class="modal-body"><section class="results-celebration"></section></div>'
+  document.body.append(root)
+  return root
+}
+
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('shows each actual mastery objective independently, including chassis progress', () => {
+  const panel = createMapMastery({ winningCars: ['blue', 'red'], hardWin: false, cleanFinish: true, beatPersonalGhost: false }, false)
+  expect(panel.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
+  expect(panel.querySelectorAll('[data-earned="true"]')).toHaveLength(2)
+  expect(panel.textContent).toContain('2/4 cars')
+  expect(panel.textContent).toContain('Next challenge: Win on Hard')
+  expect(createMapMastery(emptyTrackMastery(), true).textContent).toContain('Online account required')
+  expect(createMasteryStrip(3).getAttribute('aria-label')).toBe('3 of five mastery stars')
+})
+
+it('only celebrates a confirmed receipt, after the placement hero', () => {
+  const presenter = new MasteryResultPresenter()
+  const pending = modal()
+  presenter.append(pending, { kind: 'pending' }, undefined, vi.fn())
+  expect(pending.querySelector('.mastery-result')).toBeNull()
+  expect(pending.textContent).toContain('Confirming Career XP')
+  const result = modal()
+  presenter.append(result, confirmed, undefined, vi.fn())
+  const hero = result.querySelector('.results-celebration')
+  expect(hero?.nextElementSibling?.classList.contains('mastery-result')).toBe(true)
+  expect(result.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+  expect(result.textContent).toContain('+865 XP')
+})
+
+it('resumes an interrupted reveal without repeating cues and respects skip', () => {
+  let now = 1000
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const presenter = new MasteryResultPresenter()
+  const cue = vi.fn()
+  const first = modal()
+  presenter.append(first, confirmed, undefined, cue)
+  first.querySelector('.mastery-star-glyph')?.dispatchEvent(new Event('animationstart'))
+  expect(cue).toHaveBeenCalledTimes(1)
+  first.remove()
+  now += 250
+  const refreshed = modal()
+  presenter.append(refreshed, confirmed, undefined, cue)
+  refreshed.querySelector('.mastery-star-glyph')?.dispatchEvent(new Event('animationstart'))
+  expect(cue).toHaveBeenCalledTimes(1)
+  refreshed.querySelector<HTMLButtonElement>('[data-action="skip-mastery-animation"]')?.click()
+  expect(refreshed.querySelector('.mastery-animating')).toBeNull()
+  const reopened = modal()
+  presenter.append(reopened, confirmed, undefined, cue)
+  expect(reopened.querySelector('[data-action="skip-mastery-animation"]')).toBeNull()
+  expect(reopened.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+})
+
+it('shows the confirmed result immediately in reduced motion', () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+  const root = modal()
+  new MasteryResultPresenter().append(root, confirmed, undefined, vi.fn())
+  expect(root.querySelector('.mastery-animating')).toBeNull()
+  expect(root.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+})
+
+it('shows the confirmed total alongside new stars without relabeling the individual unlocks', () => {
+  const root = modal()
+  new MasteryResultPresenter().append(root, confirmed,
+    { winningCars: ['blue'], hardWin: true, cleanFinish: true, beatPersonalGhost: true }, vi.fn())
+  expect(root.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+  expect(root.querySelector('.mastery-star-compact')?.getAttribute('aria-label')).toBe('4 of five mastery stars')
+  expect(root.textContent).toContain('4/5 mastered')
+})
+
+it('does not invent a mastery total before a matching account refresh', () => {
+  const root = modal()
+  new MasteryResultPresenter().append(root, { kind: 'confirmed', receipt: { ...confirmed.receipt, newStars: 0, xp: 25 } }, undefined, vi.fn())
+  expect(root.querySelector('.mastery-result-heading')?.textContent).toBe('CAREER XP')
+  expect(root.querySelector('.mastery-star-strip')).toBeNull()
+})

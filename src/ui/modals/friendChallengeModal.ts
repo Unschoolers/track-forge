@@ -13,6 +13,8 @@ interface Actions {
   readonly garage?: () => void
 }
 function updatePreview(body: HTMLElement, preview?: HTMLElement): void {
+  // Cached solo previews must not carry mastery objectives into a locked challenge.
+  preview?.querySelector('.map-mastery')?.remove()
   const previous = body.querySelector('.race-flyover-panel')
   if (previous === preview) return
   previous?.remove()

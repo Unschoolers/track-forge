@@ -1,3 +1,4 @@
+import { createMasteryStrip } from '@/ui/components/masteryStars'
 import { CAR_IDS, type TrackId } from '@/domain/model'
 import type { MasteryChallenge, MasteryOverview } from '@/application/progression/masteryRecommendations'
 import { vehicleBitmapUrl } from '@/presentation/vehicleBitmapArt'
@@ -26,8 +27,8 @@ function chassisProgress(challenge: MasteryChallenge): HTMLElement {
 function challengeRow(challenge: MasteryChallenge, readOnly: boolean, race?: (trackId: TrackId) => void): HTMLElement {
   const row = createUiSurface('article', 'career-mastery-track', 'dense')
   const heading = element('div', 'career-mastery-title')
-  const stars = element('span', 'career-mastery-stars', '★'.repeat(challenge.stars) + '☆'.repeat(5 - challenge.stars))
-  stars.setAttribute('aria-label', challenge.stars + ' of five mastery stars')
+  const stars = createMasteryStrip(challenge.stars)
+  stars.classList.add('career-mastery-stars')
   heading.append(element('h4', undefined, challenge.track.name), stars)
   const action = element('div', 'career-mastery-action')
   const button = createMenuAction(challenge.action, 'race-mastery-challenge', () => race?.(challenge.track.id), 'primary')

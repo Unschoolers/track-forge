@@ -1,4 +1,4 @@
-import { appendCareerRaceResult } from './careerPresenter'
+import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
@@ -50,9 +50,19 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
   return name + (run.board === 'weekly-v2' ? '' : ' · ' + run.difficulty) + ' · ' + formatRaceTime(time / 1000) + (expired ? ' · Closed' : wrongAccount ? ' · Original account required' : '')
 }
 
+/** Only the frozen personal-ghost race can motivate the personal mastery objective. */
+function personalGhostGap({ track, setup, result }: ReturnType<UiRuntime['raceSession']['snapshot']>): number | undefined {
+  if (!track || track.creatorChallenge || track.inboxChallengeOrigin || setup?.mode !== 'ghost' ||
+      setup.weeklyGhost !== undefined || result?.outcome !== 'finished' || result.ghostTime === undefined ||
+      result.playerTime === null || !Number.isFinite(result.ghostTime) || !Number.isFinite(result.playerTime)) return undefined
+  const gap = result.playerTime - result.ghostTime
+  return gap > 0 ? gap : undefined
+}
+
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
 export class CupResultsPresenter {
   readonly inboxReply = new InboxGhostReply()
+  private readonly masteryResults = new MasteryResultPresenter()
   constructor(
     private readonly controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>,
     private readonly runtime: Pick<UiRuntime, 'cloudProgress' | 'nearby' | 'geometry' | 'cloudSyncInfo' | 'raceSession' | 'feedback'>,
@@ -249,7 +259,7 @@ export class CupResultsPresenter {
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
-    appendCareerRaceResult(modal, state.careerRun)
+    this.appendMasteryResult(modal, state)
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {
       let previous = result
@@ -260,6 +270,18 @@ export class CupResultsPresenter {
       }))
     }
     return state.cup && state.cup.index === cupRoundCount(state.cup) - 1 ? this.decorateCupFinish(modal, state) : modal
+  }
+
+  private appendMasteryResult(modal: HTMLElement, state: AppSnapshot): void {
+    const snapshot = this.runtime.raceSession.snapshot()
+    if (!snapshot.result) return
+    const receipt = state.careerRun?.kind === 'confirmed' ? state.careerRun.receipt : undefined
+    const mastery = receipt && state.career && state.career.progress.totalXp >= receipt.totalXp
+      ? trackMastery(state.career, snapshot.track ?? null) : undefined
+    this.masteryResults.append(modal, state.careerRun, mastery, () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
+    const gap = mastery && !mastery.beatPersonalGhost ? personalGhostGap(snapshot) : undefined
+    if (gap !== undefined) modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
+      `${formatRaceTime(gap)} away from beating your personal ghost`))
   }
 
   private completeFriendChallenge(result: NonNullable<ReturnType<UiRuntime['raceSession']['snapshot']>['result']>): void {
