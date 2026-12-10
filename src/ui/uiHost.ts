@@ -387,6 +387,9 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (previous?.overlay.type === 'career' && state.overlay.type === 'career' && state.careerRedemption &&
+      previous.careerRedemption === state.careerRedemption && previous.overlay.owner === state.overlay.owner &&
+      this.root.querySelector('.career-reveal')) return true
     if (this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
@@ -509,7 +512,6 @@ export class DomUiHost implements UiHost {
     if (overlay) nodes.push(overlay)
     nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
-    if (overlay && state.overlay.type === 'career') this.attachCareerPresentation(overlay, state)
     if (overlay && state.overlay.type === 'results' && this.runtime.playVictoryFireworks) {
       this.victoryCleanup = this.victoryCelebration.attach(
         overlay, this.runtime.raceSession.snapshot().runId,
@@ -522,6 +524,7 @@ export class DomUiHost implements UiHost {
     this.dialogs.afterRender(this.root, state.overlay, () =>
       this.controller.dispatch({ type: 'close-overlay' }),
     )
+    if (overlay && state.overlay.type === 'career') this.attachCareerPresentation(overlay, state)
     // Apply modal-owned scroll after attachment and dialog focus management.
     if (state.overlay.type === 'track-library' && this.trackLibraryViewState) {
       const library = this.root.querySelector<HTMLElement>('.track-library-modal')
