@@ -1,4 +1,4 @@
-import { CAR_IDS, type CarId } from '../carId.js'
+import { CAR_IDS, isCarId, type CarId } from '../carId.js'
 
 export const DRIVER_XP = {
   finish: 25,
@@ -35,6 +35,42 @@ export interface TrackMastery {
   readonly hardWin: boolean
   readonly cleanFinish: boolean
   readonly beatPersonalGhost: boolean
+}
+
+export const MAX_DRIVER_MASTERY_COURSES = 512
+
+export interface DriverProgressSnapshot {
+  readonly totalXp: number
+  readonly mastery: Readonly<Record<string, TrackMastery>>
+}
+
+export function validDriverCourse(value: unknown): value is string {
+  return typeof value === 'string' && /^v3:(?:point-to-point:)?[a-f0-9]{16}$/.test(value)
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function validTrackMastery(value: unknown): value is TrackMastery {
+  if (!object(value) || !Array.isArray(value.winningCars) || value.winningCars.length > CAR_IDS.length ||
+      !value.winningCars.every(isCarId) || new Set(value.winningCars).size !== value.winningCars.length) return false
+  return typeof value.hardWin === 'boolean' && (!value.hardWin || value.winningCars.length > 0) &&
+    typeof value.cleanFinish === 'boolean' && typeof value.beatPersonalGhost === 'boolean'
+}
+
+/** Reject malformed cloud snapshots rather than resetting earned progression. */
+export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
+  if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
+      value.totalXp < 0 || !object(value.mastery)) return undefined
+  const entries = Object.entries(value.mastery)
+  if (entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
+  const mastery: Record<string, TrackMastery> = {}
+  for (const [course, progress] of entries) {
+    if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
+    mastery[course] = progress
+  }
+  return { totalXp: value.totalXp, mastery }
 }
 
 export function emptyTrackMastery(): TrackMastery {
