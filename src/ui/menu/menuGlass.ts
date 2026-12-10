@@ -16,6 +16,7 @@ const menuSurfaces = [
   { screen: '.options-modal', backdrop: '.options-modal', groups: '.options-tab-list' },
   { screen: '.results-modal', backdrop: '.results-modal', groups: '' },
   { screen: '.cup-modal', backdrop: '.cup-modal', groups: '.cup-board-choices, .cup-difficulty' },
+  { screen: '.career-modal', backdrop: '.career-modal .modal-card', groups: '.career-tabs' },
   { screen: '.quests-modal', backdrop: '.quests-modal', groups: '.quest-tabs' },
   { screen: '.nearby-static-modal', backdrop: '.nearby-static-modal', groups: '' },
   { screen: '.editor-menu-modal', backdrop: '.editor-menu-modal .modal-card', groups: '.editor-menu-select-surface' },
