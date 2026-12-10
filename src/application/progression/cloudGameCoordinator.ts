@@ -127,6 +127,9 @@ export class CloudGameCoordinator {
       case 'claim-driver-level':
         this.claimCareerReward(command.level)
         break
+      case 'refresh-career':
+        if (this.state.overlay.type === 'career') this.refreshCloudGameplay()
+        break
       case 'dismiss-career-reward':
         if (this.state.overlay.type === 'career') this.dependencies.update({ ...this.state, careerRedemption: undefined })
         break
