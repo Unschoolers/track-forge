@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
-import type { PaintReward } from '../../../src/domain/progression/carPaint.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import type { DifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from './http.js'
@@ -37,7 +36,6 @@ export interface DriverReceipt {
   readonly xp: number
   readonly newStars: number
   readonly totalXp: number
-  readonly paintRewards?: readonly PaintReward[]
 }
 
 export interface DriverProgress extends DriverProgressSnapshot {
@@ -50,7 +48,8 @@ export function emptyDriverProgress(): DriverProgress {
 }
 
 export function publicDriverProgress(progress: DriverProgress): DriverProgressSnapshot {
-  return { totalXp: progress.totalXp, mastery: progress.mastery }
+  return { totalXp: progress.totalXp, mastery: progress.mastery,
+    ...(progress.claimedLevels === undefined ? {} : { claimedLevels: progress.claimedLevels }) }
 }
 
 export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup, now: number): DriverProgress {
@@ -93,6 +92,6 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   const totalXp = progress.totalXp + xp
   if (!Number.isSafeInteger(totalXp)) throw new HttpError(409, 'Lifetime XP limit reached.')
   const receipt = { raceId, xp, newStars, totalXp }
-  return { totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
+  return { ...publicDriverProgress(progress), totalXp, mastery: eligible ? { ...progress.mastery, [ticket.course]: award.mastery } : progress.mastery,
     receipts: [...progress.receipts, receipt].slice(-MAX_RECENT_RECEIPTS) }
 }
