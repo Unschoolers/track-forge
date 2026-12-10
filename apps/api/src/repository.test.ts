@@ -330,6 +330,7 @@ it('returns the exact conversion receipt when a competing request commits betwee
 })
 
 it('persists XP atomically, preserves mastery through quest writes, and isolates accounts', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
   await initializeProgress(config, '111', now)
   await initializeProgress(config, '222', now)
   const ticket = await authorizeDriverRace(config, '111', {
