@@ -1,11 +1,13 @@
 import { decodeGhostRaceConditions, LEGACY_GHOST_CONDITIONS, type GhostRaceConditions } from '../race/ghostRaceConditions.js'
 import { isRaceLapCount, type RaceLapCount } from '../race/raceLaps.js'
 import { isCarId, type CarId } from '../carId.js'
+import { decodeGhostAppearance, type GhostAppearance } from '../race/ghostAppearance.js'
 
 export interface CreatorGhostChallenge {
   readonly car: CarId
   readonly laps: RaceLapCount
   readonly conditions?: GhostRaceConditions
+  readonly appearance?: GhostAppearance
   readonly time: number
   readonly frames: readonly {
     readonly t: number
@@ -44,12 +46,14 @@ export function decodeCreatorGhostChallenge(value: unknown): CreatorGhostChallen
   if (!input || !validChallengeHeader(input)) return undefined
   const conditions = decodeGhostRaceConditions(input.conditions)
   if (input.conditions !== undefined && !conditions) return undefined
+  const appearance = decodeGhostAppearance(input.appearance, input.car)
+  if (input.appearance !== undefined && !appearance) return undefined
   const frames = decodeChallengeFrames(input.frames, input.time)
   if (!frames) return undefined
   const splits = decodeChallengeSplits(input.splits, input.time)
   if (splits === null) return undefined
   return { car: input.car, laps: input.laps, time: input.time, frames,
-    ...(splits ? { splits } : {}), ...(conditions ? { conditions } : {}) }
+    ...(splits ? { splits } : {}), ...(conditions ? { conditions } : {}), ...(appearance ? { appearance } : {}) }
 }
 
 function validChallengeHeader(input: Record<string, unknown>): input is Record<string, unknown> & {

@@ -93,3 +93,7 @@ Verify all paint tiers on day/night races, ramp/bridge layering, Nearby and
 pause/restart. Run the focused paint-effects and vehicle-renderer tests, then
 the standard gates. Check Android frame pacing against the same race with
 factory paint before expanding the effect to a real-time bloom filter.
+
+## Recorded ghost appearance
+
+New local recordings capture paint, optional skin and neon color at race start. The optional, validated appearance travels through the personal ghost bank and shared creator challenge contract (including Weekly Cup and friend replies). Legacy replays retain the two cyan polygons. New replays use the shared body texture pool at 65% opacity, below solid cars on the same bridge layer. Metallic reflections and neon are dimmed; no ghost star emission, shadows, topper or collision. Paint and skin textures are prepared once when the scene starts, not in the render loop. Pooled images explicitly restore opacity for solid cars. Appearance does not change ghost keys, race settings, timing or physics. Deploy the API before the client so shared decoders retain the metadata. Verify legacy and new Cup/friend ghosts, day/night, bridge ordering, overlap and Android frame pacing. No schema migration or feature flag.
