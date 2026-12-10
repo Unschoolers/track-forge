@@ -11,7 +11,7 @@ import { digest } from './trackBackup.js'
 
 export type PublicationValidation =
   | { readonly valid: false; readonly reason: string }
-  | { readonly valid: true; readonly track: ValidatedTrackMetadata; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview }
+  | { readonly valid: true; readonly track: ValidatedTrackMetadata; readonly name: string; readonly routeKind: string; readonly signatureVerified: boolean; readonly signedReply: boolean; readonly creatorGhostVerified: boolean; readonly preview?: TrackCatalogPreview; readonly course: string; readonly length: number }
 
 export interface InboxRetirementProof {
   readonly owner: string
@@ -48,6 +48,12 @@ export async function validatePublication(content: string) {
   return { ...result, revision: digest(content), publishable: false as const }
 }
 
+
+export async function validateCareerTrack(content: string) {
+  const result = await (await validator()).validateTrack(content)
+  return result.valid ? { valid: true as const, course: result.course, length: result.length, routeKind: result.routeKind }
+    : result
+}
 
 export async function inspectPrivateTrack(content: string, key: string, owner: string) {
   const module = await validator()
