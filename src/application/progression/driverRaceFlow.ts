@@ -1,15 +1,10 @@
 import type { CloudProgressPort } from './cloudProgress'
-import type { CareerRaceReceipt, CareerRaceStart } from './driverRaceTransport'
+import type { CareerRaceReceipt, CareerRaceStart, CareerRunStatus } from './driverRaceTransport'
 import type { RaceSessionSnapshot } from '@/application/race/raceSessionTypes'
 import type { TrackGeometryService } from '@/domain/track/trackGeometryService'
 import { isDriverXpCourseLengthEligible } from '@/domain/progression/driverXp'
 import { TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { driverRaceFacts } from './driverRaceFacts'
-
-export type CareerRunStatus =
-  | { readonly kind: 'pending' }
-  | { readonly kind: 'confirmed'; readonly receipt: CareerRaceReceipt }
-  | { readonly kind: 'unavailable'; readonly message: string }
 
 interface Run {
   readonly id: number
