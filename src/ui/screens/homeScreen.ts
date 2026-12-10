@@ -4,13 +4,10 @@ import { createAvatarSticker } from '@/ui/components/avatarSticker'
 import { menuRacer, equippedRacerRank } from '@/presentation/racerArtwork'
 import { pendingQuestRewards } from '@/domain/progression/quests'
 import { cupTrackIds, cupRoundCount, cupDisplayName, unfinishedCup } from '@/application/race/circuitCup'
-import { courseIdentity, nextMedalTarget, scoreCategoryLabel, timeMedal } from '@/application/race/raceRecords'
-import { OFFICIAL_CIRCUITS, OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import type { AppSnapshot } from '@/application/appState'
 import { createUiSurface, element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 import { createMenuDock, createMenuLayout } from '@/ui/menu/menuLayout'
-import { formatRaceTime } from '@/ui/format'
 
 interface HomeActions {
   readonly edit: () => void
@@ -64,20 +61,12 @@ export function createHomeScreen(
   appendHomeShortcuts(header, state, actions)
 
   const track = state.currentTrack
-  const best = track ? state.scoresByTrack[track.id]?.[0] : undefined
   const details = element('section', 'home-track')
   details.setAttribute('aria-label', 'Current track')
   details.append(
     element('span', 'home-track-label', 'CURRENT TRACK'),
     element('h2', 'home-track-name', track?.name ?? 'No track selected'),
   )
-  if (track) {
-    details.append(element('p', 'home-track-credit', `Made by ${track.creator?.name ?? (track.id.startsWith('official-') ? 'Track Forge' : 'Unknown')}`))
-    details.append(element('p', 'home-track-best', `Best time: ${best ? `${formatRaceTime(best.time)} (${scoreCategoryLabel(best)}${best.category && best.category.course !== courseIdentity(track) ? ' · past layout' : ''})` : 'no time yet'}`))
-  } else {
-    details.append(element('p', 'home-track-best', 'Create your first circuit'))
-  }
-  appendHomeProgress(details, state)
   content.prepend(details)
 
   appendHomeNavigation(footer, state, actions)
@@ -151,20 +140,6 @@ function appendHomeNavigation(footer: HTMLElement, state: AppSnapshot, actions: 
   navigationDock.append(createMenuAction('Create', 'editor', actions.edit))
   if (actions.garage) navigationDock.append(createMenuAction('Garage', 'garage', actions.garage))
   footer.append(play, navigationDock)
-}
-
-function appendHomeProgress(details: HTMLElement, state: AppSnapshot): void {
-  if (state.cupProgress?.bestPlacement) details.append(element('p', 'home-track-progress', `Best Cup placement: ${state.cupProgress.bestPlacement}`))
-  const checkpoint = unfinishedCup(state.cupProgress?.checkpoint)
-  if (checkpoint) {
-    const nextIndex = Math.min(checkpoint.index + (checkpoint.rounds.length > checkpoint.index ? 1 : 0), cupRoundCount(checkpoint) - 1)
-    const id = cupTrackIds(checkpoint)[nextIndex]
-    const next = [...state.tracks, ...OFFICIAL_COURSES.map(({ track: course }) => course)].find(candidate => candidate.id === id)
-    details.append(element('p', 'home-track-progress', `Next ${cupDisplayName(cupTrackIds(checkpoint), checkpoint.weeklyId)} round: ${next?.name ?? 'Track unavailable'}`))
-  } else {
-    const circuit = OFFICIAL_CIRCUITS.map(({ track: course }) => ({ track: course, next: nextMedalTarget(course, timeMedal(course, state.scoresByTrack[course.id] ?? [])) })).find(({ next: target }) => target)
-    if (circuit?.next) details.append(element('p', 'home-track-progress', `Next target: ${circuit.track.name} · ${circuit.next.tier.toUpperCase()} ${formatRaceTime(circuit.next.time)}`))
-  }
 }
 
 function createHeaderIcon(label: string, actionId: string, invoke: () => void, iconPath: string, viewBox = '0 0 24 24'): HTMLButtonElement {
