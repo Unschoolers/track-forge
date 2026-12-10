@@ -60,7 +60,7 @@ export function createMapMastery(mastery: TrackMastery, readOnly: boolean): HTML
 
 /** The receipt is authoritative; never predict unlocks from a local result. */
 export class MasteryResultPresenter {
-  private playedRaceId: string | undefined
+  private reveal: { raceId: string; startedAt: number; played: Set<number>; complete: boolean } | undefined
 
   append(modal: HTMLElement, career: AppSnapshot['careerRun'], mastery: TrackMastery | undefined, cue: () => void): void {
     if (!career) return
@@ -94,21 +94,33 @@ export class MasteryResultPresenter {
 
   private appendUnlocks(panel: HTMLElement, raceId: string, count: number, cue: () => void): void {
     const strip = element('div', 'mastery-star-strip mastery-unlock-strip')
-    const animate = this.playedRaceId !== raceId && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-    this.playedRaceId = raceId
+    if (this.reveal?.raceId !== raceId) {
+      this.reveal = { raceId, startedAt: Date.now(), played: new Set(), complete: false }
+    }
+    const reveal = this.reveal
+    const elapsed = Math.max(0, Date.now() - reveal.startedAt)
+    const duration = (count - 1) * 180 + 480
+    const animate = !reveal.complete && elapsed < duration && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    if (!animate) reveal.complete = true
     const skip = button('Skip animation', 'skip-mastery-animation', finish, 'button mastery-skip')
     function finish() {
+      reveal.complete = true
       panel.classList.remove('mastery-animating')
       skip.remove()
     }
     if (animate) panel.classList.add('mastery-animating')
     for (let i = 0; i < count; i++) {
       const slot = star(true, undefined, true)
-      slot.style.setProperty('--mastery-delay', `${i * 180}ms`)
-      const glyph = slot.querySelector('.mastery-star-glyph')
-      if (animate) {
+      const delay = i * 180 - elapsed
+      if (animate && delay > -480) {
+        slot.dataset.animate = 'true'
+        slot.style.setProperty('--mastery-delay', `${delay}ms`)
+        const glyph = slot.querySelector('.mastery-star-glyph')
         glyph?.addEventListener('animationstart', () => {
-          if (panel.isConnected && panel.classList.contains('mastery-animating')) cue()
+          if (panel.isConnected && !reveal.complete && !reveal.played.has(i)) {
+            reveal.played.add(i)
+            cue()
+          }
         }, { once: true })
         if (i === count - 1) glyph?.addEventListener('animationend', finish, { once: true })
       }
