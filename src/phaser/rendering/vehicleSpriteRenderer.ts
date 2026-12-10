@@ -3,7 +3,7 @@ import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type Phaser from 'phaser'
 import type { GhostPose } from '@/application/race/ghostReplay'
 import type { RaceSun } from './raceSun'
-import type { PaintRarityEffects } from './paintRarityEffects'
+import type { PaintEffectPose, PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
 import { CAR_IDS, type CarId } from '@/domain/model'
 import { getVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
@@ -138,28 +138,39 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     const bounds = renderedSkin?.bounds ?? this.bounds.get(car)
     if (!bounds) throw new Error(`Missing vehicle bounds for ${car}`)
     const renderedKey = this.sun?.texture(key, renderedSkin ? 'vintage' : car) ?? key
-    let sprite = this.sprites[this.used]
-    if (!sprite) {
-      sprite = this.scene.add.image(x, y, renderedKey)
-      this.sun?.apply(sprite)
-      this.sprites.push(sprite)
-    }
-    // Keep all bodies below their overlay graphics but above the same bridge
-    // layer's shadows. Monotonic depth retains the established player-last order.
-    const spriteDepth = alpha < 1 ? depth - .12 : depth - 0.1 / (this.used + 1)
-    this.used++
-    if (sprite.depth !== spriteDepth) sprite.setDepth(spriteDepth)
-    if (sprite.texture.key !== renderedKey) sprite.setTexture(renderedKey)
+    const sprite = this.acquireSprite(x, y, renderedKey, depth, alpha)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
       .setAlpha(alpha).setVisible(true)
     this.metallic?.draw(key, sprite, alpha < 1 ? depth - .11 : depth - 0.1 / (this.used + 0.5), alpha)
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
-    if (renderedSkin?.id === VINTAGE_SKIN_ID) this.rarityEffects?.drawLegendarySkin(effectPose, moving)
-    else if (alpha < 1) this.rarityEffects?.draw(car, paint, effectPose, false, neonColor, alpha)
-    else this.rarityEffects?.draw(car, paint, effectPose, moving, neonColor)
+    this.drawRarityEffects(car, paint, effectPose, moving, neonColor, alpha, renderedSkin?.id)
     return true
+  }
+
+  /** Acquire and order a reusable body; ghosts always sit below solid bodies. */
+  private acquireSprite(x: number, y: number, key: string, depth: number, alpha: number): Phaser.GameObjects.Image {
+    let sprite = this.sprites[this.used]
+    if (!sprite) {
+      sprite = this.scene.add.image(x, y, key)
+      this.sun?.apply(sprite)
+      this.sprites.push(sprite)
+    }
+    // Keep bodies below overlays but above shadows on the same bridge layer.
+    const spriteDepth = alpha < 1 ? depth - .12 : depth - 0.1 / (this.used + 1)
+    this.used++
+    if (sprite.depth !== spriteDepth) sprite.setDepth(spriteDepth)
+    if (sprite.texture.key !== key) sprite.setTexture(key)
+    return sprite
+  }
+
+  private drawRarityEffects(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean,
+    neonColor: PaintColor | undefined, alpha: number, skin: VehicleSkinId | undefined): void {
+    if (!this.rarityEffects) return
+    if (skin === VINTAGE_SKIN_ID) this.rarityEffects.drawLegendarySkin(pose, moving)
+    else if (alpha < 1) this.rarityEffects.draw(car, paint, pose, false, neonColor, alpha)
+    else this.rarityEffects.draw(car, paint, pose, moving, neonColor)
   }
 
   endFrame(): void {

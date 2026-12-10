@@ -41,17 +41,21 @@ function validSplits(value: GhostRun['splits'], duration: number): boolean {
       (index === 0 || time >= splits[index - 1])))
 }
 
-function validRun(value: unknown): value is GhostRun {
-  if (!value || typeof value !== 'object') return false
-  const run = value as Partial<GhostRun>
+function validRunMetadata(run: Partial<GhostRun>): boolean {
   if (!isCarId(run.car) || (run.appearance !== undefined && !decodeGhostAppearance(run.appearance, run.car))) return false
   if (run.conditions !== undefined && !decodeGhostRaceConditions(run.conditions)) return false
-  const duration = run.time
-  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
   if (run.playerTuning !== undefined) {
     try { createPlayerTuning(run.playerTuning) }
     catch { return false } // Do not reinterpret malformed tuning as factory physics.
   }
+  return true
+}
+
+function validRun(value: unknown): value is GhostRun {
+  if (!value || typeof value !== 'object') return false
+  const run = value as Partial<GhostRun>
+  const duration = run.time
+  if (!validRunMetadata(run) || typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
   return (
     Array.isArray(run.frames) && run.frames.length >= 2 &&
     run.frames.length <= MAX_GHOST_FRAMES &&
