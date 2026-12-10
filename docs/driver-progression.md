@@ -20,7 +20,13 @@ The five permanent mastery objectives are win a race, win on Hard, finish withou
 
 Driver XP and XP-bearing mastery are available only for authenticated online play, including single-player races against AI and personal ghosts. Require an active account and online authorization at race start, and the same authenticated account and online submission at finish. Offline or signed-out races remain playable but award no XP or mastery; never retroactively credit them after reconnecting. If connectivity is lost at finish, show that no XP was awarded unless the server confirms an existing receipt for that same submission. Retrying an ambiguous online submission may reconcile an already accepted receipt, but must not create a new award for an offline finish. The server owns lifetime XP, mastery and award calculation; a cached level may be displayed offline as read-only, not advanced locally. The ordinary offline racing and quest policies are unaffected.
 
-## Integration gates (not implemented by the scoring foundation)
+## Implemented foundation
+
+The race session captures accepted manual and automatic player recovery in the live snapshot, reset for each run. The application fact adapter rejects abandoned/invalid/preview/nearby/boost runs, distinguishes personal ghosts from external ghosts and uses the existing course revision identity. No physics change.
+
+The backend now persists lifetime progress in the existing account progress document. An internal start operation issues a single active, 30-minute authorization; a subsequent valid finish consumes it, awards XP and stores the receipt in the same ETag-guarded account replacement. A new authorization supersedes the previous one. The last 32 receipts support read-only reconciliation; consumed or superseded tickets cannot mint XP again. The mastery map is bounded at 512 course identities. Existing quest, inventory and seasonal writes preserve the XP state; old accounts read zero without resetting data. The duration bound compares reported elapsed time with the server clock but is not server replay verification. No public start/finish routes are registered yet.
+
+## Remaining integration gates
 
 - Derive race facts from the real result and frozen race setup, including actual manual and automatic recoveries. Exclude abandoned, incomplete, Feature Lab and boost-practice runs. Do not accept raw XP or client-selected mastery awards from the network.
 - Use a canonical immutable course identity plus direction. Propose official-course-only mastery XP until custom-track farming protections are agreed; do not silently grant repeat mastery for edited copies. Decide legitimate race duration/volume rules before enabling repeatable XP.
@@ -29,4 +35,4 @@ Driver XP and XP-bearing mastery are available only for authenticated online pla
 - Cosmetic milestone rewards require a separate approved catalog and existing reward-grant/reveal integration. No mechanical advantage, new currency, feature flag, or speculative level-100 reward ladder.
 - Verify duplicate receipts, failed persistence, account switches, offline exclusion, ambiguous online receipt reconciliation, legacy accounts, one-time stars, excluded race modes and UI component states. Android portrait and landscape require visual review.
 
-This slice defines and tests the scoring policy only. It does not yet earn, save, synchronize or display XP. No gameplay, wallet, or API changes.
+The draft includes scoring, recovery evidence, fact extraction and internal account storage operations. Public authenticated routes and their trusted course resolution, client authorization/finish orchestration, UI and milestone rewards still need implementation and verification. No XP is awarded by live gameplay yet.
