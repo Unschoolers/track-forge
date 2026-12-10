@@ -1,4 +1,4 @@
-import { createCareerModal } from '@/ui/modals/careerModal'
+import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
@@ -66,7 +66,7 @@ export class DomUiHost implements UiHost {
   private victoryCleanup: (() => void) | undefined
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
-  private playedCareerReward: AppSnapshot['careerRedemption']
+  private readonly careerPresenter = new CareerPresenter()
   private paintReceipt: readonly PaintReward[] | undefined
   private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
@@ -387,9 +387,7 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
-    if (previous?.overlay.type === 'career' && state.overlay.type === 'career' && state.careerRedemption &&
-      previous.careerRedemption === state.careerRedemption && previous.overlay.owner === state.overlay.owner &&
-      this.root.querySelector('.career-reveal')) return true
+    if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
@@ -524,7 +522,7 @@ export class DomUiHost implements UiHost {
     this.dialogs.afterRender(this.root, state.overlay, () =>
       this.controller.dispatch({ type: 'close-overlay' }),
     )
-    if (overlay && state.overlay.type === 'career') this.attachCareerPresentation(overlay, state)
+    this.victoryCleanup ??= this.careerPresenter.attach(overlay, state, this.previousOverlayType, this.runtime.playVictoryFireworks)
     // Apply modal-owned scroll after attachment and dialog focus management.
     if (state.overlay.type === 'track-library' && this.trackLibraryViewState) {
       const library = this.root.querySelector<HTMLElement>('.track-library-modal')
@@ -538,45 +536,34 @@ export class DomUiHost implements UiHost {
   }
 
 
-  private attachCareerPresentation(overlay: HTMLElement, state: AppSnapshot): void {
-    const receipt = state.careerRedemption
-    if (!receipt) {
-      if (this.previousOverlayType !== 'career') {
-        const target = overlay.querySelector<HTMLElement>('.career-node[data-reward-state="ready"], .career-node[data-reward-state="locked"]')
-        target?.scrollIntoView?.({ block: 'nearest' })
-      }
-      return
+  private isProgressOverlay(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'career' | 'quests' | 'cup-final' | 'results' }> {
+    return overlay.type === 'career' || overlay.type === 'quests' || overlay.type === 'cup-final' || overlay.type === 'results'
+  }
+
+  private renderProgressOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'career': return this.careerPresenter.render(state, this.controller, close)
+      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
+      case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
+      case 'results': return this.cupResults.renderResultsOverlay(state)
+      default: throw new Error('Unexpected progression overlay.')
     }
-    if (receipt === this.playedCareerReward) return
-    this.playedCareerReward = receipt
-    if (!this.runtime.playVictoryFireworks || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return
-    const panel = overlay.querySelector<HTMLElement>('.paint-reward-reveal')
-    if (!panel) return
-    const layer = element('div', 'career-fireworks')
-    layer.setAttribute('aria-hidden', 'true')
-    layer.dataset.uiSurface = 'live'
-    panel.prepend(layer)
-    const stop = this.runtime.playVictoryFireworks(layer, state.preferences.graphicsQuality ?? 'medium')
-    this.victoryCleanup = () => { stop(); layer.remove() }
   }
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
+    if (this.isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
       case 'inbox': return this.renderInboxOverlay(close)
       case 'friends': return this.renderFriendsOverlay(close)
-      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
-      case 'career': return this.renderCareerOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
-      case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
-      case 'results': return this.cupResults.renderResultsOverlay(state)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
       case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
       case 'options': return this.renderOptionsOverlay(state, state.overlay, close)
@@ -687,21 +674,6 @@ export class DomUiHost implements UiHost {
     }, award, undefined, true))
     return frame.overlay
   }
-  private renderCareerOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'career' }>, close: () => void): HTMLElement | undefined {
-    const career = state.career
-    if (!career || career.owner !== overlay.owner) return undefined
-    const receipt = state.careerRedemption
-    if (receipt?.owner === career.owner) {
-      const frame = createModalFrame('Level ' + receipt.level + ' rewards', 'Career milestone claimed', close, 'career-modal career-reveal')
-      frame.body.append(createPaintRewardReveal(receipt.paints, () => this.controller.dispatch({ type: 'dismiss-career-reward' })))
-      return frame.overlay
-    }
-    return createCareerModal(career, state.tracks, overlay.tab, {
-      close, select: tab => this.controller.dispatch({ type: 'select-career-tab', tab }),
-      claim: level => this.controller.dispatch({ type: 'claim-driver-level', level }),
-    })
-  }
-
   private renderQuestsOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'quests' }>, close: () => void): HTMLElement | undefined {
     if (this.paintReceipt?.length) {
       const frame = createModalFrame('Rewards received', '', close, 'quests-modal')
