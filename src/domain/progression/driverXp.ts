@@ -57,7 +57,18 @@ export const MAX_DRIVER_MASTERY_COURSES = 512
 
 export interface DriverProgressSnapshot {
   readonly totalXp: number
+  readonly claimedLevels?: readonly number[]
   readonly mastery: Readonly<Record<string, TrackMastery>>
+}
+
+export function isDriverRewardLevel(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 &&
+    value <= driverLevel(Number.MAX_SAFE_INTEGER).level
+}
+
+export function claimableDriverLevels(progress: DriverProgressSnapshot): number[] {
+  return Array.from({ length: driverLevel(progress.totalXp).level }, (_, index) => index + 1)
+    .filter(level => !progress.claimedLevels?.includes(level))
 }
 
 export function validDriverCourse(value: unknown): value is string {
@@ -79,6 +90,10 @@ function validTrackMastery(value: unknown): value is TrackMastery {
 export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
   if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
       value.totalXp < 0 || !object(value.mastery)) return undefined
+  const claimed = value.claimedLevels
+  if (claimed !== undefined && (!Array.isArray(claimed) ||
+      !claimed.every(level => isDriverRewardLevel(level) && level <= driverLevel(value.totalXp as number).level) ||
+      new Set(claimed).size !== claimed.length)) return undefined
   const entries = Object.entries(value.mastery)
   if (entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
   const mastery: Record<string, TrackMastery> = {}
@@ -86,7 +101,7 @@ export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | u
     if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
     mastery[course] = progress
   }
-  return { totalXp: value.totalXp, mastery }
+  return { totalXp: value.totalXp, mastery, ...(claimed === undefined ? {} : { claimedLevels: claimed }) }
 }
 
 export function emptyTrackMastery(): TrackMastery {
