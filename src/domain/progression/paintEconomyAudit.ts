@@ -2,9 +2,9 @@ import { CAR_IDS, isCarId } from '../carId.js'
 import { CAR_PALETTE, createPaintInventory, featuredPaintCar, isPaintColor, PAINT_IDS, paintDropRate, paintUnlockCost, type PaintInventory } from './carPaint.js'
 import { periodIds, QUEST_REWARDS, rewardCans, type QuestReward } from './quests.js'
 import { announcementId } from './inbox.js'
-import { validPaintConversion, type PaintTransaction } from './paintTransaction.js'
+import { validDriverLevelReward, validPaintConversion, type PaintTransaction } from './paintTransaction.js'
 
-export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount'
+export type PaintEconomyIssue = 'identity' | 'opening' | 'quest-source' | 'quest-amount' | 'weekly-color' | 'purchase-source' | 'purchase-amount' | 'gift-source' | 'gift-amount' | 'conversion-amount' | 'driver-level-amount'
 export interface PaintEconomyTotals {
   readonly transactions: number
   readonly openings: number
@@ -67,6 +67,10 @@ export function paintEconomyIssues(tx: PaintTransaction): PaintEconomyIssue[] {
     if (!validPaintConversion(tx.sourceId, tx.delta)) issues.push('conversion-amount')
     return issues
   }
+  if (tx.type === 'driver-level-reward') {
+    if (!validDriverLevelReward(tx.sourceId, tx.delta, tx.driverLevels)) issues.push('driver-level-amount')
+    return issues
+  }
   if (tx.type === 'quest-reward') {
     appendQuestIssues(tx, issues)
   } else {
@@ -126,8 +130,8 @@ export function summarizePaintEconomy(transactions: readonly PaintTransaction[])
       accumulatePaintDelta(spent, tx, -1)
       continue
     }
-    // Gifts and exchanges reconcile the wallet but are not quest drops or unlock purchases.
-    if (tx.type === 'inbox-gift' || tx.type === 'paint-conversion') continue
+    // Gifts, exchanges and driver rewards reconcile the wallet but are not quest drops or unlock purchases.
+    if (tx.type === 'inbox-gift' || tx.type === 'paint-conversion' || tx.type === 'driver-level-reward') continue
     claims++
     accumulatePaintDelta(earned, tx, 1)
     const source = questSource(tx)
