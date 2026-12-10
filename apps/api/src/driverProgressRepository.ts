@@ -1,3 +1,8 @@
+import { randomInt } from 'node:crypto'
+import { addRandomCans, featuredPaintCar, paintRewardSummary, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { driverLevel, driverLevelRewardCans } from '../../../src/domain/progression/driverXp.js'
+import { periodIds } from '../../../src/domain/progression/quests.js'
+import type { PlayerProgress } from './progress.js'
 import type { ApiConfig } from './config.js'
 import { changeProgress, readProgress } from './repository.js'
 import { emptyDriverProgress, issueDriverRace, finishDriverRace, driverReceipt, type DriverRaceSetup, type DriverFinish, type DriverRaceTicket, type DriverReceipt } from './driverProgress.js'
@@ -14,12 +19,24 @@ export async function authorizeDriverRace(config: ApiConfig, userId: string, set
   return ticket
 }
 
+function finishWithLevelReward(player: PlayerProgress, raceId: string, finish: DriverFinish, now: number): PlayerProgress {
+  const previous = player.driverProgress ?? emptyDriverProgress()
+  const next = finishDriverRace(previous, raceId, finish, now)
+  const count = driverLevelRewardCans(driverLevel(previous.totalXp).level, driverLevel(next.totalXp).level)
+  if (!count) return { ...player, driverProgress: next }
+  if (player.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Paint inventory limit reached.')
+  const inventory = addRandomCans(player.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
+    featuredPaintCar(periodIds(now).weekly))
+  const paintRewards = paintRewardSummary(player.ledger.inventory, inventory)
+  return { ...player, ledger: { ...player.ledger, inventory, balance: paintTotal(inventory) },
+    driverProgress: { ...next, receipts: next.receipts.map(receipt => receipt.raceId === raceId ? { ...receipt, paintRewards } : receipt) } }
+}
+
 /** Never enqueue this mutation for offline replay. Only an authenticated
  * finish request may consume the currently active authorization. */
 export async function recordDriverFinish(config: ApiConfig, userId: string, raceId: string, finish: DriverFinish, now: number): Promise<DriverReceipt> {
-  const current = await changeProgress(config, userId, player => ({
-    ...player, driverProgress: finishDriverRace(player.driverProgress ?? emptyDriverProgress(), raceId, finish, now),
-  }), undefined, now)
+  const current = await changeProgress(config, userId, player => finishWithLevelReward(player, raceId, finish, now),
+    { type: 'driver-level-reward', sourceId: 'driver:' + raceId }, now)
   const receipt = current.driverProgress && driverReceipt(current.driverProgress, raceId)
   if (!receipt) throw new Error('Driver XP receipt not stored.')
   return receipt
