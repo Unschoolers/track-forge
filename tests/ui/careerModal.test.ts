@@ -1,8 +1,8 @@
+// @vitest-environment jsdom
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { createCarPicker } from '@/ui/components/carPicker'
 import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
-// @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createCareerModal } from '@/ui/modals/careerModal'
 import { createCareerShortcut } from '@/ui/components/careerShortcut'
