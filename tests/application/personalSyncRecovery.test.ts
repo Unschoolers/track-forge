@@ -305,7 +305,7 @@ it('downloads records in bounded parallel windows but merges and checkpoints in 
   const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', 'record-' + i)))
   // The fixture inserts rows after asynchronous hashing; control listing order explicitly.
   f.listPersonal.mockImplementation(async kind => ({ items: kind === 'score' ? rows : [] }))
-  let release = () => {}
+  let release: (() => void) | undefined
   const gate = new Promise<void>(resolve => { release = resolve })
   f.downloadPersonal.mockImplementation(async (_kind, version) => {
     const row = rows.find(item => item.id === version)
@@ -317,10 +317,11 @@ it('downloads records in bounded parallel windows but merges and checkpoints in 
   try {
     await vi.waitFor(() => expect(f.downloadPersonal).toHaveBeenCalledTimes(4))
     expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
-  } finally { release() }
+  } finally { release?.() }
   await expect(pending).resolves.toContain('6 restored')
   expect(f.downloadPersonal).toHaveBeenCalledTimes(6)
-  expect(f.scores.mergeCloudScores.mock.calls.map(call => call[0])).toEqual(rows.map(row => row.key))
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(rows.length)
+  rows.forEach((row, index) => expect(f.scores.mergeCloudScores).toHaveBeenNthCalledWith(index + 1, row.key, []))
   const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
   expect(manifest.seen).toEqual(rows.map(row => row.id))
 })
@@ -335,7 +336,8 @@ it('checkpoints earlier successful reads but does not apply later reads after a 
     return version === a.id ? a : c
   })
   await expect(f.reopen().sync(true, true)).rejects.toThrow('Version changed')
-  expect(f.scores.mergeCloudScores).toHaveBeenCalledExactlyOnceWith(a.key, [])
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(1)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(a.key, [])
   expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
   const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
   expect(manifest.seen).toEqual([a.id])
