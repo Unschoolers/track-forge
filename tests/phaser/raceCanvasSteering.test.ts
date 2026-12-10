@@ -58,7 +58,17 @@ function createScene(controls: RaceInputController, session: Pick<RaceSessionPor
   const controller = { snapshot: () => ({ currentTrack: track, preferences: { lighting: 'day', steeringSensitivity } }), dispatch: vi.fn() }
   const trackGeometry = buildTrackGeometry(track)
   const geometry = { get: () => trackGeometry }
-  const createGraphics = () => ({ depth: 0, setDepth(depth: number) { this.depth = depth; return this }, setBlendMode() { return this } })
+  // Keep the actual roadside renderer active in this scene fixture. Its static
+  // boards use Phaser path primitives and participate in viewport culling.
+  const createGraphics = () => ({
+    depth: 0, visible: true,
+    setDepth(depth: number) { this.depth = depth; return this },
+    setBlendMode() { return this },
+    setVisible(visible: boolean) { this.visible = visible; return this },
+    fillStyle: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    closePath: vi.fn(), fillPath: vi.fn(), lineStyle: vi.fn(), lineBetween: vi.fn(),
+    fillTriangle: vi.fn(),
+  })
   const camera = {
     width: 320 * pixelRatio,
     height: 180 * pixelRatio,

@@ -67,20 +67,8 @@
 .race-minimap [data-map-heading] { stroke: #ffad75; stroke-width: 2.5; stroke-linecap: round; }
 .race-minimap [data-kind='nearby'] { fill: #8fd7e8; }
 .race-minimap [data-kind='ghost'] { fill: #a5b0ba; stroke: #e8f0f4; stroke-width: .8; }
-.race-turn-cue {
-  min-width: 2.15rem;
-  padding: .2rem .45rem;
-  border-radius: .55rem;
-  background: #0b131ad9;
-  color: #e4edf3;
-  font: 700 1.1rem/1 system-ui, sans-serif;
-  text-align: center;
-  pointer-events: none;
-}
-.race-turn-cue[hidden] { display: none; }
 @media (max-height: 430px) {
   .race-minimap { width: 72px; padding: .25rem; }
-  .race-turn-cue { font-size: .9rem; padding: .1rem .35rem; }
 }
 .align-right { justify-self: end; text-align: right; }
 .hud-value { font-size: clamp(1rem, 4vw, 1.35rem); line-height: 1.2; }
