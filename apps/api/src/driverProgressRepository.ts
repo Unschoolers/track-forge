@@ -1,10 +1,11 @@
 import { randomInt } from 'node:crypto'
-import { addRandomCans, featuredPaintCar, paintRewardSummary, paintTotal } from '../../../src/domain/progression/carPaint.js'
-import { driverLevel, driverLevelRewardCans } from '../../../src/domain/progression/driverXp.js'
+import { addRandomCans, featuredPaintCar, paintTotal } from '../../../src/domain/progression/carPaint.js'
+import { driverLevel, driverLevelRewardCans, isDriverRewardLevel } from '../../../src/domain/progression/driverXp.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
+import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import type { PlayerProgress } from './progress.js'
 import type { ApiConfig } from './config.js'
-import { changeProgress, readProgress } from './repository.js'
+import { changeProgress, changeProgressWithReceipt, readPaintTransaction, readProgress } from './repository.js'
 import { emptyDriverProgress, issueDriverRace, finishDriverRace, driverReceipt, type DriverRaceSetup, type DriverFinish, type DriverRaceTicket, type DriverReceipt } from './driverProgress.js'
 import { HttpError } from './http.js'
 
@@ -19,24 +20,12 @@ export async function authorizeDriverRace(config: ApiConfig, userId: string, set
   return ticket
 }
 
-function finishWithLevelReward(player: PlayerProgress, raceId: string, finish: DriverFinish, now: number): PlayerProgress {
-  const previous = player.driverProgress ?? emptyDriverProgress()
-  const next = finishDriverRace(previous, raceId, finish, now)
-  const count = driverLevelRewardCans(driverLevel(previous.totalXp).level, driverLevel(next.totalXp).level)
-  if (!count) return { ...player, driverProgress: next }
-  if (player.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Paint inventory limit reached.')
-  const inventory = addRandomCans(player.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
-    featuredPaintCar(periodIds(now).weekly))
-  const paintRewards = paintRewardSummary(player.ledger.inventory, inventory)
-  return { ...player, ledger: { ...player.ledger, inventory, balance: paintTotal(inventory) },
-    driverProgress: { ...next, receipts: next.receipts.map(receipt => receipt.raceId === raceId ? { ...receipt, paintRewards } : receipt) } }
-}
-
 /** Never enqueue this mutation for offline replay. Only an authenticated
  * finish request may consume the currently active authorization. */
 export async function recordDriverFinish(config: ApiConfig, userId: string, raceId: string, finish: DriverFinish, now: number): Promise<DriverReceipt> {
-  const current = await changeProgress(config, userId, player => finishWithLevelReward(player, raceId, finish, now),
-    { type: 'driver-level-reward', sourceId: 'driver:' + raceId }, now)
+  const current = await changeProgress(config, userId, player => ({
+    ...player, driverProgress: finishDriverRace(player.driverProgress ?? emptyDriverProgress(), raceId, finish, now),
+  }), undefined, now)
   const receipt = current.driverProgress && driverReceipt(current.driverProgress, raceId)
   if (!receipt) throw new Error('Driver XP receipt not stored.')
   return receipt
@@ -48,4 +37,29 @@ export async function readDriverReceipt(config: ApiConfig, userId: string, raceI
   const receipt = progress && driverReceipt(progress, raceId)
   if (!receipt) throw new HttpError(404, 'XP receipt not found.')
   return receipt
+}
+
+/** Claims are permanent account entitlements derived solely from committed XP.
+ * The wallet receipt and claimed-level marker commit in the same batch. */
+function applyDriverLevelClaim(player: PlayerProgress, level: number, now: number): PlayerProgress {
+  const progress = player.driverProgress ?? emptyDriverProgress()
+  if (level > driverLevel(progress.totalXp).level) throw new HttpError(409, 'Driver level not reached.')
+  if (progress.claimedLevels?.includes(level)) return player
+  const count = driverLevelRewardCans(level - 1, level)
+  if (player.ledger.balance > Number.MAX_SAFE_INTEGER - count) throw new HttpError(409, 'Paint inventory limit reached.')
+  const inventory = addRandomCans(player.ledger.inventory, count, () => randomInt(2 ** 32) / 2 ** 32,
+    featuredPaintCar(periodIds(now).weekly))
+  return { ...player, ledger: { ...player.ledger, inventory, balance: paintTotal(inventory) },
+    driverProgress: { ...progress, claimedLevels: [...(progress.claimedLevels ?? []), level].sort((a, b) => a - b) } }
+}
+
+export async function claimDriverLevel(config: ApiConfig, userId: string, level: unknown, now: number): Promise<{ progress: PlayerProgress; transaction: PaintTransaction }> {
+  if (!isDriverRewardLevel(level)) throw new HttpError(400, 'Invalid driver reward level.')
+  const sourceId = 'driver:level:' + level
+  const result = await changeProgressWithReceipt(config, userId, player => applyDriverLevelClaim(player, level, now),
+    { type: 'driver-level-reward', sourceId, level }, now)
+  const transaction = result.transaction ?? await readPaintTransaction(config, userId, 'paint:' + sourceId)
+  if (!transaction || transaction.type !== 'driver-level-reward' || !result.progress.driverProgress?.claimedLevels?.includes(level))
+    throw new Error('Driver reward receipt unavailable.')
+  return { progress: result.progress, transaction }
 }
