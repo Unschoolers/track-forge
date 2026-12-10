@@ -55,12 +55,3 @@ export class CareerPresenter {
   }
 }
 
-export function appendCareerRaceResult(modal: HTMLElement, career: AppSnapshot['careerRun']): void {
-  if (!career) return
-  const text = career.kind === 'confirmed' ? '+' + career.receipt.xp + ' XP' +
-    (career.receipt.newStars ? ' · +' + career.receipt.newStars + ' mastery ' + (career.receipt.newStars === 1 ? 'star' : 'stars') : '')
-    : career.kind === 'pending' ? 'Confirming Career XP…' : career.message
-  const xp = element('p', 'career-result-xp', text)
-  xp.setAttribute('role', 'status')
-  modal.querySelector('.modal-body')?.prepend(xp)
-}
