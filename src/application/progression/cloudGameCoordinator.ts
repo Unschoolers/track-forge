@@ -158,7 +158,7 @@ export class CloudGameCoordinator {
       if (!cloud.claimDriverLevel || owner !== overlay.owner) throw new Error('Career rewards unavailable.')
       const result = await cloud.claimDriverLevel(level)
       const receipt = result.transaction
-      if (receipt?.type !== 'driver-level-reward' || receipt.sourceId !== 'driver:level:' + level ||
+      if (result.userId !== owner || receipt?.type !== 'driver-level-reward' || receipt.sourceId !== 'driver:level:' + level ||
           !result.progress?.driverProgress?.claimedLevels?.includes(level)) throw new Error('Invalid career reward receipt.')
       if (this.dependencies.isDestroyed() || cloud.snapshot()?.userId !== owner ||
           cloud.accountEpoch?.() !== epoch || this.state.overlay.type !== 'career' ||
