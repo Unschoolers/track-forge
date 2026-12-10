@@ -1,0 +1,73 @@
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
+import { isCarId } from '../../../src/domain/carId.js'
+import { isDifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
+import { isDriverXpCourseLengthEligible } from '../../../src/domain/progression/driverXp.js'
+import { MAX_TRACK_EXPORT_CHARS } from '../../../src/domain/track/trackCodec.js'
+import { getConfig, type ApiConfig } from './config.js'
+import { gameUser } from './auth.js'
+import { allowedOrigin, HttpError, readBody, response } from './http.js'
+import { validateCareerTrack } from './publicationValidation.js'
+import { authorizeDriverRace, recordDriverFinish, readDriverReceipt } from './driverProgressRepository.js'
+
+type Action = 'start' | 'finish' | 'receipt'
+
+async function start(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {
+  const { content, car, difficulty, mode, personalGhost, laps } = body
+  if (typeof content !== 'string' || content.length > MAX_TRACK_EXPORT_CHARS ||
+      !isCarId(car) || !isDifficultyId(difficulty) ||
+      (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') ||
+      typeof personalGhost !== 'boolean' || (personalGhost && mode !== 'ghost') ||
+      typeof laps !== 'number' || !Number.isInteger(laps) || laps < 1 || laps > 20)
+    throw new HttpError(400, 'Invalid Career race setup.')
+  const validated = await validateCareerTrack(content)
+  if (!validated.valid) throw new HttpError(400, validated.reason)
+  if (!isDriverXpCourseLengthEligible(validated.length)) throw new HttpError(400, 'Career requires a course at least 3,000 units long.')
+  if (validated.routeKind === 'point-to-point' && laps !== 1) throw new HttpError(400, 'Stage requires one run.')
+  // Deliberately generous maximum average speed accommodates tuned cars and descents.
+  const minimumElapsedMs = Math.max(10_000, Math.floor(validated.length * laps / 500 * 1000))
+  const ticket = await authorizeDriverRace(config, owner, { course: validated.course, masteryEligible: true,
+    car, difficulty, mode, personalGhost, minimumElapsedMs }, now)
+  return { raceId: ticket.id }
+}
+
+function raceId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value))
+    throw new HttpError(400, 'Invalid Career race identifier.')
+  return value
+}
+
+function finish(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {
+  const { elapsedMs, competitiveWin, recoveryFree, ghostBeaten } = body
+  if (typeof elapsedMs !== 'number' || !Number.isSafeInteger(elapsedMs) || typeof competitiveWin !== 'boolean' ||
+      typeof recoveryFree !== 'boolean' || typeof ghostBeaten !== 'boolean') throw new HttpError(400, 'Invalid Career race result.')
+  return recordDriverFinish(config, owner, raceId(body.raceId), { elapsedMs, competitiveWin, recoveryFree, ghostBeaten }, now)
+}
+
+export function driverRaceHandler(action: Action) {
+  return async (request: HttpRequest, context: InvocationContext) => {
+    let origin: string | undefined
+    try {
+      origin = allowedOrigin(request)
+      if (request.method === 'OPTIONS') return response(204, undefined, origin)
+      if (process.env.TRACKFORGE_ENABLED !== 'true') return response(503, { error: 'Cloud service temporarily unavailable.' }, origin)
+      const config = getConfig()
+      const owner = await gameUser(request, config.googleClientId)
+      const now = Date.now()
+      if (action === 'receipt') return response(200, await readDriverReceipt(config, owner, raceId(request.query.get('raceId'))), origin)
+      const body = await readBody(request, action === 'start' ? MAX_TRACK_EXPORT_CHARS * 2 + 1024 : 16384)
+      const result = action === 'start' ? await start(config, owner, body, now) : await finish(config, owner, body, now)
+      return response(200, result, origin)
+    } catch (error) {
+      if (error instanceof HttpError) return response(error.status, { error: error.message }, origin)
+      context.error('Career race request failed', error instanceof Error ? error.name : 'Unknown error')
+      return response(500, { error: 'Career race unavailable.' }, origin)
+    }
+  }
+}
+
+for (const action of ['start', 'finish', 'receipt'] as const) {
+  app.http('trackForgeDriver' + action, {
+    methods: [action === 'receipt' ? 'GET' : 'POST', 'OPTIONS'], authLevel: 'anonymous',
+    route: 'trackforge/driver-' + action, handler: driverRaceHandler(action),
+  })
+}
