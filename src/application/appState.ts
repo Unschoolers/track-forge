@@ -1,3 +1,4 @@
+import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -64,6 +65,7 @@ export type AppOverlay =
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
+  | { readonly type: 'career'; readonly owner: string; readonly tab: 'rewards' | 'mastery' }
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
@@ -94,6 +96,8 @@ export interface AppSnapshot {
   readonly rankedRun?: RankedRunStatus | undefined
   readonly featureLab?: boolean
   readonly quests?: QuestSnapshot | undefined
+  readonly career?: { readonly owner: string; readonly progress: DriverProgressSnapshot; readonly readOnly: boolean; readonly error: string | null } | undefined
+  readonly careerRedemption?: { readonly owner: string; readonly level: number; readonly paints: readonly PaintReward[] } | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
@@ -159,6 +163,10 @@ export type AppCommand =
   | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-quests' }
+  | { readonly type: 'open-career' }
+  | { readonly type: 'select-career-tab'; readonly tab: 'rewards' | 'mastery' }
+  | { readonly type: 'claim-driver-level'; readonly level: number }
+  | { readonly type: 'dismiss-career-reward' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }
