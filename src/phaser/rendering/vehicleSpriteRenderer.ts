@@ -168,7 +168,7 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
   private drawRarityEffects(car: CarId, paint: PaintChoice, pose: PaintEffectPose, moving: boolean,
     neonColor: PaintColor | undefined, alpha: number, skin: VehicleSkinId | undefined): void {
     if (!this.rarityEffects) return
-    if (skin === VINTAGE_SKIN_ID) this.rarityEffects.drawLegendarySkin(pose, moving)
+    if (skin === VINTAGE_SKIN_ID) this.rarityEffects.drawLegendarySkin(pose, moving && alpha === 1)
     else if (alpha < 1) this.rarityEffects.draw(car, paint, pose, false, neonColor, alpha)
     else this.rarityEffects.draw(car, paint, pose, moving, neonColor)
   }
