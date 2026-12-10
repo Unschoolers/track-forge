@@ -2,15 +2,15 @@ import { claimableDriverLevels, driverLevel, type DriverProgressSnapshot } from 
 import { element } from '@/ui/dom'
 import { createMenuAction } from '@/ui/menu/menuControls'
 
-export function createCareerProgressBar(xp: number, required: number): HTMLElement {
+export function createCareerProgressBar(xp: number, required: number, label = 'Experience to next driver level'): HTMLElement {
   const bar = element('div', 'career-progress')
   bar.setAttribute('role', 'progressbar')
-  bar.setAttribute('aria-label', 'Experience to next driver level')
+  bar.setAttribute('aria-label', label)
   bar.setAttribute('aria-valuemin', '0')
   bar.setAttribute('aria-valuemax', String(required))
   bar.setAttribute('aria-valuenow', String(xp))
   const fill = element('span', 'career-progress-fill')
-  fill.style.width = (100 * xp / required) + '%'
+  fill.style.width = (required > 0 ? 100 * xp / required : 0) + '%'
   bar.append(fill)
   return bar
 }
