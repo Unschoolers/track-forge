@@ -16,7 +16,8 @@
 .career-level-mark strong { font: italic 850 1.65rem/1 'Track Forge Title', system-ui, sans-serif; }
 .career-shortcut-main, .career-hero-info { display: grid; gap: .4rem; min-width: 0; }
 .career-shortcut-heading { display: flex; align-items: center; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
-.career-ready-badge { color: #1d120e; background: #ffb181; border-radius: 999px; padding: .22rem .5rem; font-size: .7rem; font-weight: 800; }
+/* Solid badge ink must not inherit the surrounding glass label shadow. */
+.career-ready-badge { color: #1d120e; background: #ffb181; border-radius: 999px; padding: .22rem .5rem; font-size: .78rem; font-weight: 750; line-height: 1.2; text-shadow: none; }
 .career-chevron { color: #dce7f1; font-size: 1.65rem; line-height: 1; }
 .career-progress { overflow: hidden; height: .38rem; border-radius: 99px; background: #c6d8ee24; }
 .career-progress-fill { display: block; height: 100%; background: linear-gradient(90deg,#d96d37,#ffd4a4); border-radius: inherit; }
