@@ -321,7 +321,9 @@ it('downloads records in bounded parallel windows but merges and checkpoints in 
   await expect(pending).resolves.toContain('6 restored')
   expect(f.downloadPersonal).toHaveBeenCalledTimes(6)
   expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(rows.length)
-  rows.forEach((row, index) => expect(f.scores.mergeCloudScores).toHaveBeenNthCalledWith(index + 1, row.key, []))
+  for (const [index, row] of rows.entries()) {
+    expect(f.scores.mergeCloudScores).toHaveBeenNthCalledWith(index + 1, row.key, [])
+  }
   const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
   expect(manifest.seen).toEqual(rows.map(row => row.id))
 })
