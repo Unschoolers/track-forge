@@ -1,3 +1,4 @@
+import { courseIdentity } from '@/application/race/raceRecords'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeTrack } from '@/domain/track/trackCodec'
@@ -26,6 +27,7 @@ export async function validateTrack(content: string) {
   const readiness = validateRaceReadyTrack(track, road.totalLength, road)
   if (!readiness.ready) return { valid: false as const, reason: readiness.message }
   return { valid: true as const, track, name: track.name, routeKind: track.routeKind ?? 'circuit',
+    course: courseIdentity(track), length: road.totalLength,
     signatureVerified: Boolean(parsed.signedSource), signedReply: Boolean(parsed.signedChallengeSource),
     creatorGhostVerified: Boolean(track.creatorChallenge), preview: createCatalogPreview(road, track.environmentId) }
 }

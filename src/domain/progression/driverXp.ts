@@ -1,0 +1,152 @@
+import { CAR_IDS, isCarId, type CarId } from '../carId.js'
+
+/** Compiled road centerline length for one lap or stage, not total race distance. */
+export const MIN_DRIVER_XP_COURSE_LENGTH = 3000
+
+export function isDriverXpCourseLengthEligible(length: number): boolean {
+  return Number.isFinite(length) && length >= MIN_DRIVER_XP_COURSE_LENGTH
+}
+
+export const DRIVER_XP = {
+  finish: 25,
+  win: 25,
+  hardWin: 50,
+  cleanFinish: 15,
+  beatPersonalGhost: 35,
+  masteryStar: 250,
+  fullMastery: 500,
+} as const
+
+export interface DriverLevel {
+  readonly level: number
+  readonly xp: number
+  readonly required: number
+}
+
+/** Level zero begins at 0 XP. Each completed level doubles the next cost. */
+export function driverLevel(totalXp: number): DriverLevel {
+  if (!Number.isSafeInteger(totalXp) || totalXp < 0) throw new RangeError('Invalid lifetime XP.')
+  let level = 0
+  let xp = totalXp
+  let required = 500
+  while (xp >= required) {
+    xp -= required
+    required *= 2
+    level++
+  }
+  return { level, xp, required }
+}
+
+/** Every crossed level earns its own reward; level zero grants nothing. */
+export function driverLevelRewardCans(previousLevel: number, reachedLevel: number): number {
+  const maxLevel = driverLevel(Number.MAX_SAFE_INTEGER).level
+  if (!Number.isInteger(previousLevel) || !Number.isInteger(reachedLevel) ||
+      previousLevel < 0 || reachedLevel < previousLevel || reachedLevel > maxLevel)
+    throw new RangeError('Invalid driver reward levels.')
+  return 5 * (reachedLevel - previousLevel) * (previousLevel + reachedLevel + 1) / 2
+}
+
+export interface TrackMastery {
+  readonly winningCars: readonly CarId[]
+  readonly hardWin: boolean
+  readonly cleanFinish: boolean
+  readonly beatPersonalGhost: boolean
+}
+
+export const MAX_DRIVER_MASTERY_COURSES = 4096
+
+export interface DriverProgressSnapshot {
+  readonly totalXp: number
+  readonly claimedLevels?: readonly number[]
+  readonly mastery: Readonly<Record<string, TrackMastery>>
+}
+
+export function isDriverRewardLevel(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 &&
+    value <= driverLevel(Number.MAX_SAFE_INTEGER).level
+}
+
+export function claimableDriverLevels(progress: DriverProgressSnapshot): number[] {
+  return Array.from({ length: driverLevel(progress.totalXp).level }, (_, index) => index + 1)
+    .filter(level => !progress.claimedLevels?.includes(level))
+}
+
+export function validDriverCourse(value: unknown): value is string {
+  return typeof value === 'string' && /^v3:(?:point-to-point:)?[a-f0-9]{16}$/.test(value)
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function validTrackMastery(value: unknown): value is TrackMastery {
+  if (!object(value) || !Array.isArray(value.winningCars) || value.winningCars.length > CAR_IDS.length ||
+      !value.winningCars.every(isCarId) || new Set(value.winningCars).size !== value.winningCars.length) return false
+  return typeof value.hardWin === 'boolean' && (!value.hardWin || value.winningCars.length > 0) &&
+    typeof value.cleanFinish === 'boolean' && typeof value.beatPersonalGhost === 'boolean'
+}
+
+/** Reject malformed cloud snapshots rather than resetting earned progression. */
+export function decodeDriverProgress(value: unknown): DriverProgressSnapshot | undefined {
+  if (!object(value) || typeof value.totalXp !== 'number' || !Number.isSafeInteger(value.totalXp) ||
+      value.totalXp < 0 || !object(value.mastery)) return undefined
+  const claimed = value.claimedLevels
+  if (claimed !== undefined && (!Array.isArray(claimed) ||
+      !claimed.every(level => isDriverRewardLevel(level) && level <= driverLevel(value.totalXp as number).level) ||
+      new Set(claimed).size !== claimed.length)) return undefined
+  const entries = Object.entries(value.mastery)
+  if (entries.length > MAX_DRIVER_MASTERY_COURSES) return undefined
+  const mastery: Record<string, TrackMastery> = {}
+  for (const [course, progress] of entries) {
+    if (!validDriverCourse(course) || !validTrackMastery(progress)) return undefined
+    mastery[course] = progress
+  }
+  return { totalXp: value.totalXp, mastery, ...(claimed === undefined ? {} : { claimedLevels: claimed }) }
+}
+
+export function emptyTrackMastery(): TrackMastery {
+  return { winningCars: [], hardWin: false, cleanFinish: false, beatPersonalGhost: false }
+}
+
+export function masteryStars(mastery: TrackMastery): number {
+  return Number(mastery.winningCars.length > 0) + Number(mastery.hardWin) +
+    Number(mastery.cleanFinish) + Number(mastery.beatPersonalGhost) +
+    Number(CAR_IDS.every(car => mastery.winningCars.includes(car)))
+}
+
+/** Canonical facts from an eligible, completed race, not an XP amount supplied by a client. */
+export interface DriverRaceFacts {
+  readonly car: CarId
+  readonly competitiveWin: boolean
+  readonly hardDifficulty: boolean
+  readonly recoveryFree: boolean
+  readonly beatPersonalGhost: boolean
+}
+
+export interface DriverRaceAward {
+  readonly mastery: TrackMastery
+  readonly newStars: number
+  readonly masteryBonus: number
+  readonly xp: number
+}
+
+/** Pure award policy. The persistence owner must deduplicate races and select
+ * the canonical course revision/direction before applying this calculation. */
+export function driverRaceAward(previous: TrackMastery, race: DriverRaceFacts): DriverRaceAward {
+  const hardWin = race.competitiveWin && race.hardDifficulty
+  const mastery: TrackMastery = {
+    winningCars: race.competitiveWin && !previous.winningCars.includes(race.car)
+      ? [...previous.winningCars, race.car] : previous.winningCars,
+    hardWin: previous.hardWin || hardWin,
+    cleanFinish: previous.cleanFinish || race.recoveryFree,
+    beatPersonalGhost: previous.beatPersonalGhost || race.beatPersonalGhost,
+  }
+  const before = masteryStars(previous)
+  const after = masteryStars(mastery)
+  const newStars = after - before
+  const masteryBonus = newStars * DRIVER_XP.masteryStar + (before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0)
+  const xp = DRIVER_XP.finish + (race.competitiveWin ? DRIVER_XP.win : 0) +
+    (hardWin ? DRIVER_XP.hardWin : 0) + (race.recoveryFree ? DRIVER_XP.cleanFinish : 0) +
+    (race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0) + masteryBonus
+  return { mastery, newStars, masteryBonus, xp }
+}

@@ -7,6 +7,7 @@ import { canEquipOutfit, defaultOutfitSelections, defaultOutfit, isCollectibleOu
 import { decodePaintGarage, decodePaintInventory, isPaintColor, paintTotal, selectCarPaint, convertPaintCans, nextPaintRarity, PAINT_CONVERSION_COST } from "../../../src/domain/progression/carPaint.js";
 import { advanceQuests, claimQuestReward, newQuestLedger, refreshQuestLedger, rewardCans, QUEST_REWARDS, type QuestClaim, type QuestEvent, type QuestLedger } from "../../../src/domain/progression/quests.js";
 
+import { emptyDriverProgress, publicDriverProgress, type DriverProgress } from './driverProgress.js';
 import type { SeasonalProgress } from './seasonalProgress.js';
 import type { AvatarReward } from '../../../src/domain/progression/seasonalFeature.js';
 
@@ -25,6 +26,7 @@ export interface PlayerProgress {
   seasonalProgress?: SeasonalProgress[];
   paintSequence?: number;
   racerCards?: RacerCardAward[];
+  driverProgress?: DriverProgress;
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -168,6 +170,7 @@ export function publicProgress(current: PlayerProgress) {
   return { ledger: current.ledger, ownedOutfits: current.ownedOutfits.filter(id => !isRetiredParticipationOutfit(id)),
     equippedOutfits: defaultOutfitSelections(current.equippedOutfits, current.ownedOutfits), revision: current.revision,
     ...(current.vintageSkin === undefined ? {} : { vintageSkin: current.vintageSkin }),
+    driverProgress: publicDriverProgress(current.driverProgress ?? emptyDriverProgress()),
     legacyImported: current.legacyImported, ...(current.racerCards ? { racerCards: current.racerCards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}) };
 }

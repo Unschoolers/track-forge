@@ -6,6 +6,7 @@ import { createResultsModal } from '@/ui/modals/resultsModal'
 import { createEditorState } from '@/domain/editor/editorState'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { asTrackId } from '@/domain/model'
+import { courseIdentity } from '@/application/race/raceRecords'
 import type { AppSnapshot } from '@/application/appState'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import { createNearbyRaceModal } from '@/ui/modals/nearbyRaceModal'
@@ -76,6 +77,31 @@ describe('Shared race preparation', () => {
     expect(lighting?.dataset.lightingMode).toBe(track.lighting)
     lighting?.click()
     expect(callbacks.lighting).toHaveBeenCalledOnce()
+  })
+
+  it('updates and removes car mastery and ghost tooltips without replacing the selected control', () => {
+    const callbacks = actions()
+    const modal = createRaceSetupModal(state, callbacks)
+    const blue = modal.querySelector<HTMLButtonElement>('[data-car="blue"]')
+    expect(blue?.hasAttribute('title')).toBe(false)
+    const career: NonNullable<AppSnapshot['career']> = {
+      owner: 'player', readOnly: false, error: null,
+      progress: { totalXp: 300, mastery: { [courseIdentity(track)]: {
+        winningCars: ['blue'], hardWin: false, cleanFinish: false, beatPersonalGhost: false,
+      } } },
+    }
+    createRaceSetupModal({ ...state, career }, callbacks, null, undefined, [{ car: 'blue', laps: 2 }], modal)
+    expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
+    expect(blue?.querySelector('.setup-ghost-indicator')).not.toBeNull()
+    expect(blue?.querySelector('.setup-mastery-indicator')).not.toBeNull()
+    expect(blue?.title).toContain('Ghost available')
+    expect(blue?.title).toContain('Won a race')
+    createRaceSetupModal(state, callbacks, null, undefined, [], modal)
+    expect(modal.querySelector('[data-car="blue"]')).toBe(blue)
+    expect(blue?.querySelector('.setup-ghost-indicator')).toBeNull()
+    expect(blue?.querySelector('.setup-mastery-indicator')).toBeNull()
+    expect(blue?.hasAttribute('title')).toBe(false)
+    expect(blue?.hasAttribute('aria-description')).toBe(false)
   })
 
   it('uses identical preview and car picker structure with distinct mode controls', () => {

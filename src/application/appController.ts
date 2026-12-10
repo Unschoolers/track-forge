@@ -1,3 +1,5 @@
+import { MasteryRecommendations } from '@/application/progression/masteryRecommendations'
+import { DriverRaceFlow } from '@/application/progression/driverRaceFlow'
 import type { RankedPublication } from '@/application/race/rankedRaceFlow'
 import { RankedGameCoordinator } from '@/application/race/rankedGameCoordinator'
 import { GarageFlow } from '@/application/race/garageFlow'
@@ -68,6 +70,8 @@ export class AppController {
   private readonly cloud: CloudGameCoordinator
   private readonly identity: PlayerIdentityCoordinator
   private readonly nearbyFlow: NearbyGameCoordinator
+  private readonly mastery: MasteryRecommendations
+  private readonly driver: DriverRaceFlow
   private readonly ranked: RankedGameCoordinator
   private readonly race: RaceGameCoordinator
   private readonly garage: GarageFlow
@@ -84,6 +88,8 @@ export class AppController {
       snapshot: () => this.state,
       update: (state: AppSnapshot) => this.update(state),
     }
+    this.driver = this.createDriverFlow()
+    this.mastery = this.createMasteryRecommendations()
     this.ranked = new RankedGameCoordinator({
       cloudProgress: dependencies.cloudProgress,
       raceSession: dependencies.raceSession,
@@ -287,7 +293,10 @@ export class AppController {
       dispatch: command => this.dispatch(command),
     })
     this.nearbyFlow.connect()
-    this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => this.race.handleRaceSnapshot(snapshot))
+    this.unsubscribeRace = dependencies.raceSession.subscribe(snapshot => {
+      this.driver.observe(snapshot)
+      this.race.handleRaceSnapshot(snapshot)
+    })
   }
 
   snapshot(): AppSnapshot {
@@ -324,6 +333,8 @@ export class AppController {
     command => this.ranked.dispatch(command),
     command => this.garage.dispatch(command),
     command => this.cloud.dispatchQuests(command),
+    command => this.cloud.dispatchCareer(command),
+    command => this.dispatchMasteryRace(command),
     command => this.dispatchCup(command),
     command => this.nearbyFlow.dispatchLobby(command),
     command => this.trackFlow.dispatchTrackSharing(command),
@@ -374,6 +385,7 @@ export class AppController {
   destroy(): void {
     this.destroyed = true
     this.ranked.cancel()
+    this.driver.destroy()
     this.transactions.destroy()
     this.cupFlow.destroy()
     this.cloud.destroy()
@@ -425,6 +437,31 @@ export class AppController {
     this.identity.registerLocalPlayerName()
   }
 
+  private createMasteryRecommendations(): MasteryRecommendations {
+    return new MasteryRecommendations(this.dependencies.geometry, track => this.dependencies.raceSession.ghostSetups?.(track) ?? [])
+  }
+
+  private createDriverFlow(): DriverRaceFlow {
+    return new DriverRaceFlow(this.dependencies.cloudProgress, this.dependencies.geometry,
+      this.dependencies.isOnline ?? (() => true), () => { if (!this.destroyed) this.update(this.state) })
+  }
+
+  private dispatchMasteryRace(command: AppCommand): boolean {
+    if (command.type !== 'race-mastery-challenge') return false
+    const { overlay, career, preferences, careerMastery } = this.state
+    if (overlay.type !== 'career' || overlay.tab !== 'mastery' || career?.owner !== overlay.owner || career.readOnly) return true
+    const challenge = careerMastery?.recommendations.find(entry => entry.track.id === command.trackId)
+    if (challenge) this.trackFlow.selectSoloRaceTrack(challenge.track, { ...preferences, ...challenge.setup })
+    return true
+  }
+
+  private attachMastery(state: AppSnapshot): AppSnapshot {
+    const { overlay, career } = state
+    const careerMastery = overlay.type === 'career' && overlay.tab === 'mastery' && career
+      ? this.mastery.project(career.progress, state.tracks, state.preferences) : undefined
+    return { ...state, careerMastery }
+  }
+
   private update(state: AppSnapshot): void {
     const origin = state.currentTrack?.inboxChallengeOrigin
     const canonical = origin && (state.mode === 'editor' || (state.mode === 'home' && state.overlay.type === 'none'))
@@ -434,9 +471,10 @@ export class AppController {
     const leavingRace = this.state.mode === 'race' && normalizedEditor.mode !== 'race'
     const leavingLobby = this.state.overlay.type === 'nearby' && normalizedEditor.overlay.type !== 'nearby' && normalizedEditor.mode !== 'race'
     const restoredTrack = this.nearbyFlow.restoreNearbyTrack(normalizedEditor, leavingRace)
-    const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation(restoredTrack))
-    this.state = normalized
-    this.finishStateTransition(normalized, enteringHome, leavingRace, leavingLobby)
+    const normalized = this.ranked.presentation(this.cloud.attachQuestPresentation({ ...restoredTrack,
+      careerRun: this.driver.status() }))
+    this.state = this.attachMastery(normalized)
+    this.finishStateTransition(this.state, enteringHome, leavingRace, leavingLobby)
   }
 
   private finishStateTransition(state: AppSnapshot, enteringHome: boolean, leavingRace: boolean, leavingLobby: boolean): void {

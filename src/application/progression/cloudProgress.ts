@@ -1,3 +1,4 @@
+import { decodeCareerRaceId, decodeCareerReceipt, type CareerRaceStart, type CareerRaceFinish } from './driverRaceTransport'
 import { decodeRankedReceipt, decodeRankedSession, encodeRankedProof, rankedRequest, type RankedRaceRequest, type RankedRaceTicket, type RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
 import { decodeInboxPage, inboxId, type InboxPage } from '@/domain/progression/inbox'
@@ -294,6 +295,19 @@ export class CloudProgressClient implements CloudProgressPort {
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
+  claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
+  startCareerRace(setup: CareerRaceStart, signal?: AbortSignal) {
+    return this.accountRequest('driver-start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(setup) }, async response => decodeCareerRaceId(await response.json()), signal)
+  }
+  finishCareerRace(finish: CareerRaceFinish) {
+    return this.accountRequest('driver-finish', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(finish) }, async response => decodeCareerReceipt(await response.json(), finish.raceId))
+  }
+  readCareerReceipt(raceId: string) {
+    return this.accountRequest('driver-receipt?' + new URLSearchParams({ raceId }), { method: 'GET' },
+      async response => decodeCareerReceipt(await response.json(), raceId))
+  }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
   }

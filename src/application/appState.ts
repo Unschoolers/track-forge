@@ -1,3 +1,6 @@
+import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
+import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
+import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
 import type { PlayerBuilds } from '@/domain/race/playerStatAllocation'
@@ -49,7 +52,8 @@ export type OverlayReturn =
 export type TrackShareReturn = TrackLibraryOverlay | { readonly type: 'editor-menu' } | { readonly type: 'results' } | { readonly type: 'friends' }
 
 type TrackMarketOverlay = { readonly type: 'track-market'; readonly returnTo?: 'home' | 'nearby' | 'race-library' }
-export type RaceSetupReturn = { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay | { readonly type: 'inbox' }
+export type CareerOverlay = { readonly type: 'career'; readonly owner: string; readonly tab: 'rewards' | 'mastery' }
+export type RaceSetupReturn = CareerOverlay | { readonly type: 'track-library'; readonly purpose: 'edit' } | TrackMarketOverlay | { readonly type: 'inbox' }
 export type RaceSetupOverlay = { readonly type: 'race-setup'; readonly returnTo?: RaceSetupReturn }
 
 export type OptionsOverlay = {
@@ -64,6 +68,7 @@ export type AppOverlay =
   | { readonly type: 'inbox' }
   | { readonly type: 'friends' }
   | { readonly type: 'quests'; readonly period?: QuestPeriod }
+  | CareerOverlay
   | { readonly type: 'racer-reward'; readonly owner: string; readonly week: number }
   | { readonly type: 'account-welcome' }
   | { readonly type: 'none' }
@@ -94,6 +99,10 @@ export interface AppSnapshot {
   readonly rankedRun?: RankedRunStatus | undefined
   readonly featureLab?: boolean
   readonly quests?: QuestSnapshot | undefined
+  readonly careerMastery?: MasteryOverview | undefined
+  readonly careerRun?: CareerRunStatus | undefined
+  readonly career?: { readonly owner: string; readonly progress: DriverProgressSnapshot; readonly readOnly: boolean; readonly error: string | null } | undefined
+  readonly careerRedemption?: { readonly owner: string; readonly level: number; readonly paints: readonly PaintReward[] } | undefined
   /** Presentation only; never persisted or added to editor history. */
   readonly sceneryRotationPreview?: { readonly target: ScenerySelection; readonly rotation: number } | null
   readonly raceLighting?: LightingMode
@@ -159,6 +168,12 @@ export type AppCommand =
   | { readonly type: 'open-friends' }
   | { readonly type: 'open-inbox-action'; readonly action: InboxAction }
   | { readonly type: 'open-quests' }
+  | { readonly type: 'open-career' }
+  | { readonly type: 'race-mastery-challenge'; readonly trackId: TrackId }
+  | { readonly type: 'select-career-tab'; readonly tab: 'rewards' | 'mastery' }
+  | { readonly type: 'claim-driver-level'; readonly level: number }
+  | { readonly type: 'dismiss-career-reward' }
+  | { readonly type: 'refresh-career' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }

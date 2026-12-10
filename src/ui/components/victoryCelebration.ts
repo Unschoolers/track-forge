@@ -1,3 +1,4 @@
+import type { AppSnapshot } from '@/application/appState'
 import type { GraphicsQuality } from '@/application/ports/storage'
 
 export type PlayVictoryFireworks = (host: HTMLElement, quality: GraphicsQuality) => () => void
@@ -5,6 +6,11 @@ export type PlayVictoryFireworks = (host: HTMLElement, quality: GraphicsQuality)
 /** The results overlay may be rebuilt or receive a late Nearby medal. Play once per run. */
 export class VictoryCelebration {
   private playedRun: number | undefined
+
+  attachForResults(overlay: HTMLElement | undefined, state: AppSnapshot, runId: number | undefined, play: PlayVictoryFireworks | undefined): (() => void) | undefined {
+    if (!overlay || state.overlay.type !== 'results' || !play) return undefined
+    return this.attach(overlay, runId, state.preferences.graphicsQuality ?? 'medium', play)
+  }
 
   attach(overlay: HTMLElement, runId: number | undefined, quality: GraphicsQuality, play: PlayVictoryFireworks): () => void {
     if (runId === undefined || this.playedRun === runId) return () => undefined

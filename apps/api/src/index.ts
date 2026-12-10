@@ -1,3 +1,5 @@
+import './driverRaceRoutes.js'
+import { claimDriverLevel } from './driverProgressRepository.js'
 import './accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './accountDeletionStore.js'
 import './deviceSessionRoutes.js'
@@ -32,7 +34,7 @@ import { acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConvers
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal' | 'driver-claim'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history'>, request: HttpRequest,
@@ -55,6 +57,8 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
       return changeProgressWithReceipt(config, userId, current => claimReward(current, now, claim),
         { type: 'quest-reward', sourceId: `quest:${claim.period}:${claim.periodId}:${claim.reward}` }, now)
     }
+    case 'driver-claim':
+      return claimDriverLevel(config, userId, body.level, now)
     case 'paint-convert': {
       const command = decodePaintConversion(body)
       return changeProgressWithReceipt(config, userId, current => exchangePaint(current, command),
@@ -110,7 +114,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal', 'driver-claim'] as const) {
   app.http(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),

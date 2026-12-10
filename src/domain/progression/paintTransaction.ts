@@ -1,7 +1,14 @@
 import { isCarId } from '../carId.js'
 import { PAINT_CONVERSION_COST, nextPaintRarity, PAINT_IDS, isPaintColor, type PaintColor, type PaintInventory } from './carPaint.js'
 
-const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion'] as const
+import { driverLevel, driverLevelRewardCans } from './driverXp.js'
+
+export interface DriverRewardLevels {
+  readonly from: number
+  readonly to: number
+}
+
+const PAINT_TRANSACTION_TYPES = ['opening-balance', 'quest-reward', 'paint-purchase', 'inbox-gift', 'paint-conversion', 'driver-level-reward'] as const
 export type PaintTransactionType = typeof PAINT_TRANSACTION_TYPES[number]
 
 function isTransactionType(value: unknown): value is PaintTransactionType {
@@ -19,6 +26,7 @@ export interface PaintTransaction {
   readonly sourceId: string
   readonly economyVersion: 1
   readonly delta: Readonly<Partial<Record<PaintColor, number>>>
+  readonly driverLevels?: DriverRewardLevels
   readonly legacyImported?: boolean
 }
 
@@ -49,6 +57,28 @@ function decodePaintDelta(raw: unknown, type: PaintTransaction['type']): PaintTr
   return delta
 }
 
+function decodeDriverRewardLevels(value: unknown): DriverRewardLevels | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as Record<string, unknown>
+  if (!integerInRange(v.from, 0) || !integerInRange(v.to, v.from + 1, driverLevel(Number.MAX_SAFE_INTEGER).level)) return undefined
+  return { from: v.from, to: v.to }
+}
+
+export function validDriverLevelReward(sourceId: string, delta: PaintTransaction['delta'], levels: unknown): boolean {
+  const range = decodeDriverRewardLevels(levels)
+  if (!range || range.from !== range.to - 1 || sourceId !== 'driver:level:' + range.to) return false
+  const amounts = Object.values(delta)
+  return amounts.every(amount => typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0) &&
+    amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) === driverLevelRewardCans(range.from, range.to)
+}
+
+function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delta: PaintTransaction['delta'], rawLevels: unknown): Pick<PaintTransaction, 'driverLevels'> | null {
+  if (type === 'paint-conversion' && !validPaintConversion(sourceId, delta)) return null
+  const driverLevels = decodeDriverRewardLevels(rawLevels)
+  if (type === 'driver-level-reward' && !validDriverLevelReward(sourceId, delta, driverLevels)) return null
+  return driverLevels ? { driverLevels } : {}
+}
+
 export function decodePaintTransaction(value: unknown): PaintTransaction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
@@ -60,9 +90,11 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.sourceId !== 'string' || !v.sourceId ||
       !isTransactionType(v.type)) return null
   const delta = decodePaintDelta(v.delta, v.type)
-  if (!delta || (v.type === 'paint-conversion' && !validPaintConversion(v.sourceId, delta))) return null
+  if (!delta) return null
+  const metadata = decodeRewardMetadata(v.type, v.sourceId, delta, v.driverLevels)
+  if (!metadata) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
-    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
+    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...metadata, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
 
 

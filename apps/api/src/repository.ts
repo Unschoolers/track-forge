@@ -1,3 +1,4 @@
+import { decodeDriverProgress } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
@@ -28,6 +29,16 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 type StoredProgress = PlayerProgress & { _etag?: string };
+function validateStoredCollections(resource: StoredProgress): void {
+  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+  if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
+  if (resource.racerCards !== undefined) {
+    const cards = decodeRacerCardAwards(resource.racerCards);
+    if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
+  }
+  if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
+}
+
 export async function readProgress(config: ApiConfig, userId: string): Promise<StoredProgress | null> {
   try {
     const { resource } = await withCosmosRetry(() => container(config).item("progress", userId).read<StoredProgress>());
@@ -35,12 +46,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
     if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag || !Number.isSafeInteger(resource.revision) || resource.revision < 1) {
       throw new Error("Invalid Track Forge progress document.");
     }
-    if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
-    if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
-    if (resource.racerCards !== undefined) {
-      const cards = decodeRacerCardAwards(resource.racerCards);
-      if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
-    }
+    validateStoredCollections(resource);
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -67,7 +73,7 @@ export async function initializeProgress(config: ApiConfig, userId: string, now:
 }
 
 type StoredPaintTransaction = PaintTransaction & { userId: string };
-type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string };
+type EconomyCommand = { type: 'quest-reward'; sourceId: string; earnedAt?: number } | { type: 'paint-purchase'; sourceId: string } | { type: 'inbox-gift'; sourceId: string } | { type: 'paint-conversion'; sourceId: string } | { type: 'driver-level-reward'; sourceId: string; level: number };
 
 type LedgerEntryCommand = EconomyCommand | { type: 'opening-balance'; sourceId: 'opening' };
 
@@ -78,6 +84,10 @@ function entry(current: PlayerProgress, next: PlayerProgress, now: number, comma
   return { id: `paint:${sourceId}`, userId: current.userId, kind: 'paint-transaction', schemaVersion: 1,
     economyVersion: 1, sequence, timestamp: now, type, sourceId,
     ...(earnedAt === undefined ? {} : { earnedAt }),
+    ...(type === 'driver-level-reward' ? { driverLevels: {
+      from: command.level - 1,
+      to: command.level,
+    } } : {}),
     delta: paintDelta(type === 'opening-balance' ? createPaintInventory() : current.ledger.inventory, next.ledger.inventory),
     ...(type === 'opening-balance' && current.legacyImported ? { legacyImported: true } : {}) };
 }
@@ -264,6 +274,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };

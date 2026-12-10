@@ -147,6 +147,7 @@ export class RaceSession implements RaceSessionPort {
   private readonly step: RaceStep
   private current = EMPTY_RACE
   private runId = 0
+  private playerRecovered = false
   private recoveryCooldownUntilTick = 0
   private lastPositionCueAt = Number.NEGATIVE_INFINITY
   private remainder = 0
@@ -189,6 +190,7 @@ export class RaceSession implements RaceSessionPort {
     if (!prepared) return
     setup = prepared
     this.recoveryCooldownUntilTick = 0
+    this.playerRecovered = false
     this.proofCapture = proofCapture ?? null
     this.previousPresentationTick = null
     this.completedGhost = null
@@ -392,6 +394,7 @@ export class RaceSession implements RaceSessionPort {
     const before = state.vehicles.find((vehicle) => vehicle.player)
     const after = recovered.vehicles.find((vehicle) => vehicle.player)
     if (!before || !after) return
+    this.playerRecovered = true
     this.recording?.recover(before, after, state.elapsed)
     this.proofCapture?.acceptedRecovery()
     this.diagnostics?.manualReset(recovered, after.id)
@@ -625,6 +628,7 @@ export class RaceSession implements RaceSessionPort {
       if (event.type !== 'vehicle-recovered' && event.type !== 'gate-crossed') continue
       if (event.vehicleId !== player?.id) continue
       if (event.type === 'vehicle-recovered') {
+        this.playerRecovered = true
         this.timing.recover()
         nearby?.recovered()
         if (before && player) this.recording?.recover(before, player, state.elapsed)
@@ -734,6 +738,7 @@ export class RaceSession implements RaceSessionPort {
     const elapsed = this.snapshotElapsed(setup, state, result)
     return {
       runId: this.runId,
+      playerRecovered: this.playerRecovered,
       recoveryCooldownUntilTick: this.recoveryCooldownUntilTick,
       track,
       setup,

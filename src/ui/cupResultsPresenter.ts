@@ -1,3 +1,4 @@
+import { appendCareerRaceResult } from './careerPresenter'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
@@ -248,6 +249,7 @@ export class CupResultsPresenter {
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
+    appendCareerRaceResult(modal, state.careerRun)
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {
       let previous = result

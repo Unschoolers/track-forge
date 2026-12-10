@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriverLevel } from './driverProgressRepository.js'
 import type { PlayerProgress } from './progress.js'
 import { claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from './progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
@@ -326,4 +327,38 @@ it('returns the exact conversion receipt when a competing request commits betwee
     expect(retry.progress.revision).toBe(2)
     expect(retry.progress.ledger.inventory).toMatchObject({ cyan: 0, turquoise: 101 })
   } finally { spy.mockRestore() }
+})
+
+it('persists XP atomically, preserves mastery through quest writes, and isolates accounts', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  await initializeProgress(config, '111', now)
+  await initializeProgress(config, '222', now)
+  const ticket = await authorizeDriverRace(config, '111', {
+    course: 'v3:0123456789abcdef', masteryEligible: true, car: 'blue', difficulty: 'hard', mode: 'normal', personalGhost: false,
+  }, now)
+  await expect(readDriverReceipt(config, '222', ticket.id)).rejects.toMatchObject({ status: 404 })
+  const finish = { elapsedMs: 20_000, competitiveWin: true, recoveryFree: true, ghostBeaten: false }
+  const results = await Promise.allSettled([
+    recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
+    recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
+  ])
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  expect(await readDriverReceipt(config, '111', ticket.id)).toMatchObject({ xp: 865, totalXp: 865, newStars: 3 })
+  expect((await readProgress(config, '111'))?.ledger.balance).toBe(0)
+  await expect(claimDriverLevel(config, '111', 2, now + 25_000)).rejects.toMatchObject({ status: 409 })
+  await expect(claimDriverLevel(config, '222', 1, now + 25_000)).rejects.toMatchObject({ status: 409 })
+  const claims = await Promise.all([claimDriverLevel(config, '111', 1, now + 25_000),
+    claimDriverLevel(config, '111', 1, now + 25_000)])
+  expect(claims[0].transaction).toEqual(claims[1].transaction)
+  expect((await claimDriverLevel(config, '111', 1, now + 86400000)).transaction).toEqual(claims[0].transaction)
+  expect((await readProgress(config, '111'))?.ledger.balance).toBe(5)
+  expect((await readProgress(config, '111'))?.driverProgress?.claimedLevels).toEqual([1])
+  expect((await readProgress(config, '222'))?.ledger.balance).toBe(0)
+  expect(fake.receipts.get('111:paint:driver:level:1')).toMatchObject({
+    type: 'driver-level-reward', driverLevels: { from: 0, to: 1 },
+  })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
+  await commitVerifiedActivity(config, '111', now + 26_000, verifiedWin('unrelated-quest'))
+  expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(865)
+  expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
 })

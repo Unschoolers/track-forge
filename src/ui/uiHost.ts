@@ -1,3 +1,4 @@
+import { CareerPresenter } from './careerPresenter'
 import { createGarageModal, refreshGarageModal } from '@/ui/modals/garageModal'
 import { createPaintRewardReveal } from '@/ui/components/paintRewardReveal'
 import { createRacerReveal } from '@/ui/components/racerReveal'
@@ -65,6 +66,7 @@ export class DomUiHost implements UiHost {
   private victoryCleanup: (() => void) | undefined
   private materialCleanup: (() => void) | undefined
   private touchCleanup: (() => void) | undefined
+  private readonly careerPresenter = new CareerPresenter()
   private paintReceipt: readonly PaintReward[] | undefined
   private racePreparation: { track: Track; lighting: LightingMode; snow: boolean; cancel: () => void } | undefined
   private readonly flyover = new RaceFlyoverLifecycle()
@@ -385,6 +387,7 @@ export class DomUiHost implements UiHost {
   }
 
   private reuseExistingUi(previous: AppSnapshot | undefined, state: AppSnapshot): boolean {
+    if (this.careerPresenter.canReuse(previous, state, this.root)) return true
     if (this.canReuseMarket(previous, state) || this.canReuseRacerReward(previous, state)) return true
     if (this.refreshExistingGarage(previous, state)) return true
     return this.refreshExistingRaceSetup(previous, state)
@@ -450,7 +453,6 @@ export class DomUiHost implements UiHost {
     return lobbyTrack
   }
 
-
   private captureBufferedViewState(state: AppSnapshot, lobbyTrack: Track | undefined): void {
     this.captureTrackLibraryView(state)
     this.captureNearbyLobbyView(state, lobbyTrack)
@@ -507,18 +509,14 @@ export class DomUiHost implements UiHost {
     if (overlay) nodes.push(overlay)
     nodes.push(this.toastStack)
     this.root.replaceChildren(...nodes)
-    if (overlay && state.overlay.type === 'results' && this.runtime.playVictoryFireworks) {
-      this.victoryCleanup = this.victoryCelebration.attach(
-        overlay, this.runtime.raceSession.snapshot().runId,
-        state.preferences.graphicsQuality ?? 'medium', this.runtime.playVictoryFireworks,
-      )
-    }
+    this.victoryCleanup = this.victoryCelebration.attachForResults(overlay, state, this.runtime.raceSession.snapshot().runId, this.runtime.playVictoryFireworks)
     this.materialCleanup = !overlay && state.mode === 'editor'
       ? attachEditorGlass(this.root, screen)
       : attachMenuGlass(this.root, overlay ?? (state.mode === 'home' ? screen : undefined))
     this.dialogs.afterRender(this.root, state.overlay, () =>
       this.controller.dispatch({ type: 'close-overlay' }),
     )
+    this.victoryCleanup ??= this.careerPresenter.attach(overlay, state, this.previousOverlayType, this.runtime.playVictoryFireworks)
     // Apply modal-owned scroll after attachment and dialog focus management.
     if (state.overlay.type === 'track-library' && this.trackLibraryViewState) {
       const library = this.root.querySelector<HTMLElement>('.track-library-modal')
@@ -531,23 +529,34 @@ export class DomUiHost implements UiHost {
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
 
+  private isProgressOverlay(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'career' | 'quests' | 'cup-final' | 'results' }> {
+    return overlay.type === 'career' || overlay.type === 'quests' || overlay.type === 'cup-final' || overlay.type === 'results'
+  }
+
+  private renderProgressOverlay(state: AppSnapshot, close: () => void): HTMLElement | undefined {
+    switch (state.overlay.type) {
+      case 'career': return this.careerPresenter.render(state, this.controller, close)
+      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
+      case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
+      case 'results': return this.cupResults.renderResultsOverlay(state)
+      default: throw new Error('Unexpected progression overlay.')
+    }
+  }
 
   private renderOverlay(state: AppSnapshot, existingRaceSetup?: HTMLElement): HTMLElement | undefined {
     const close = () => this.controller.dispatch({ type: 'close-overlay' })
     if (isTrackOverlay(state.overlay)) return this.renderTrackOverlay(state, close)
+    if (this.isProgressOverlay(state.overlay)) return this.renderProgressOverlay(state, close)
     switch (state.overlay.type) {
       case 'none': return undefined
       case 'garage': return this.renderGarageOverlay(state, state.overlay, close)
       case 'racer-reward': return this.renderRacerRewardOverlay(state, state.overlay, close)
       case 'inbox': return this.renderInboxOverlay(close)
       case 'friends': return this.renderFriendsOverlay(close)
-      case 'quests': return this.renderQuestsOverlay(state, state.overlay, close)
       case 'account-welcome': return this.renderAccountWelcomeOverlay(close)
       case 'app-exit': return this.renderAppExitOverlay(close)
       case 'nearby': return this.renderNearbyOverlay(state, state.overlay, close)
       case 'cup': return this.cupResults.renderCupOverlay(state, state.overlay, close)
-      case 'cup-final': return this.cupResults.renderCupFinalOverlay(state)
-      case 'results': return this.cupResults.renderResultsOverlay(state)
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
       case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
       case 'options': return this.renderOptionsOverlay(state, state.overlay, close)

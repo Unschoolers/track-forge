@@ -1,3 +1,4 @@
+import { createCareerShortcut } from '@/ui/components/careerShortcut'
 import { attachAvatarPlacement } from '@/ui/components/avatarStickerEditor'
 import type { AvatarPlacement } from '@/application/avatarPlacement'
 import { createAvatarSticker } from '@/ui/components/avatarSticker'
@@ -20,6 +21,7 @@ interface HomeActions {
   readonly friends?: (() => void) | undefined
   readonly unreadInbox?: number
   readonly quests?: () => void
+  readonly career?: () => void
   readonly cup?: () => void
   readonly resumeCup?: () => void
   readonly placeRacer?: (placement: AvatarPlacement) => boolean
@@ -68,6 +70,7 @@ export function createHomeScreen(
     element('h2', 'home-track-name', track?.name ?? 'No track selected'),
   )
   content.prepend(details)
+  if (state.career && actions.career) content.prepend(createCareerShortcut(state.career.progress, actions.career))
 
   appendHomeNavigation(footer, state, actions)
   return screen

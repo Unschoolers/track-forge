@@ -1,3 +1,5 @@
+import type { CareerRaceStart, CareerRaceFinish, CareerRaceReceipt } from './driverRaceTransport'
+import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
 import type { ReplayControl } from '@/domain/race/replayContract'
@@ -22,6 +24,7 @@ import { defaultOutfitSelections, isCollectibleOutfit, MAX_COLLECTIBLE_OUTFITS, 
 import { QUEST_KINDS, QUEST_REWARDS, QUEST_RULES, type QuestPeriod, type QuestClaim, type QuestLedger, type QuestEvent } from '@/domain/progression/quests'
 
 export interface CloudProgress {
+  readonly driverProgress?: DriverProgressSnapshot
   readonly ledger: QuestLedger
   readonly racerCards?: readonly RacerCardAward[]
   readonly avatarRewards?: readonly AvatarReward[]
@@ -230,6 +233,10 @@ export interface CloudProgressPort {
   equipOutfit(car: CarId, outfitId: string, revealWeek?: number): Promise<CloudAccount>
   snapshot(): CloudAccount | undefined
   claim(claim: QuestClaim): Promise<CloudAccount>
+  claimDriverLevel?(level: number): Promise<CloudAccount>
+  startCareerRace?(setup: CareerRaceStart, signal?: AbortSignal): Promise<string>
+  finishCareerRace?(finish: CareerRaceFinish): Promise<CareerRaceReceipt>
+  readCareerReceipt?(raceId: string): Promise<CareerRaceReceipt>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
   convertPaint?(car: CarId, color: PaintColor): Promise<CloudAccount>
   signOut(): Promise<void>
@@ -265,9 +272,9 @@ export async function decodeAccountResponse(response: Response, action: string, 
 }
 
 function decodeAccountTransaction(raw: unknown, action: string, progress: CloudProgress | null): PaintTransaction | undefined {
-  if (raw === undefined && action !== 'paint-convert') return undefined
+  if (raw === undefined && action !== 'paint-convert' && action !== 'driver-claim') return undefined
   const transaction = decodePaintTransaction(raw)
-  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : undefined
+  const expectedType = action === 'claim' ? 'quest-reward' : action === 'paint' ? 'paint-purchase' : action === 'paint-convert' ? 'paint-conversion' : action === 'driver-claim' ? 'driver-level-reward' : undefined
   if (!transaction || !progress || transaction.type !== expectedType) throw new Error('Invalid cloud paint transaction.')
   return transaction
 }
@@ -389,6 +396,12 @@ function validQuestLedger(ledger: Record<string, unknown>): boolean {
     (ledger.paintGarage === undefined || Boolean(decodePaintGarage(ledger.paintGarage)))
 }
 
+function decodeOptionalCareer(value: unknown): Pick<CloudProgress, 'driverProgress'> | undefined {
+  if (value === undefined) return {}
+  const driverProgress = decodeDriverProgress(value)
+  return driverProgress ? { driverProgress } : undefined
+}
+
 /** Treat the server snapshot as untrusted wire data; never replace local storage. */
 function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (value === null) return null
@@ -403,7 +416,10 @@ function decodeProgress(value: unknown): CloudProgress | null | undefined {
   if (!cards || cards.some(card => !ownedOutfits.includes(awardOutfit(card)))) return undefined
   const avatarRewards = value.avatarRewards === undefined ? [] : decodeAvatarRewards(value.avatarRewards, ownedOutfits)
   if (!avatarRewards) return undefined
+  const career = decodeOptionalCareer(value.driverProgress)
+  if (!career) return undefined
   return { ledger: ledger as unknown as QuestLedger, ownedOutfits,
+    ...career,
     ...(cards.length ? { racerCards: cards } : {}),
     ...(avatarRewards.length ? { avatarRewards } : {}),
     equippedOutfits: defaultOutfitSelections(equipped, value.ownedOutfits),
