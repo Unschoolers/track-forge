@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import type { DifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
-import { HttpError } from './http.js'
+import { HttpError } from './httpError.js'
 
 export const DRIVER_SESSION_MS = 30 * 60_000
 const MAX_RECENT_RECEIPTS = 32
