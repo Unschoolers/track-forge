@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { driverRaceAward, emptyTrackMastery, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
+import type { PaintReward } from '../../../src/domain/progression/carPaint.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import type { DifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from './http.js'
@@ -36,6 +37,7 @@ export interface DriverReceipt {
   readonly xp: number
   readonly newStars: number
   readonly totalXp: number
+  readonly paintRewards?: readonly PaintReward[]
 }
 
 export interface DriverProgress extends DriverProgressSnapshot {
