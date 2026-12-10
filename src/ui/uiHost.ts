@@ -40,6 +40,7 @@ import { createAppExitModal } from '@/ui/modals/appExitModal'
 import { createNameModal } from '@/ui/modals/nameModal'
 import { createPlayerNameModal } from '@/ui/modals/playerNameModal'
 import { createOptionsModal } from '@/ui/modals/optionsModal'
+import { garagePauseAvailable } from '@/application/race/raceSetup'
 import { createPauseModal } from '@/ui/modals/pauseModal'
 import { createRaceSetupModal } from '@/ui/modals/raceSetupModal'
 import { captureTrackLibraryViewState, createTrackLibraryModal, restoreTrackLibraryViewState, type TrackLibraryViewState } from '@/ui/modals/trackLibraryModal'
@@ -550,7 +551,7 @@ export class DomUiHost implements UiHost {
       case 'player-name': return this.renderPlayerNameOverlay(state, close)
       case 'race-setup': return this.renderRaceSetupOverlay(state, close, existingRaceSetup)
       case 'options': return this.renderOptionsOverlay(state, state.overlay, close)
-      case 'pause': return this.renderPauseOverlay()
+      case 'pause': return this.renderPauseOverlay(state)
       case 'editor-exit': return this.renderEditorExitOverlay(state)
       case 'editor-menu': return this.renderEditorMenuOverlay(state, close)
     }
@@ -644,7 +645,7 @@ export class DomUiHost implements UiHost {
       revealCard: week => this.controller.dispatch({ type: 'racer-card-revealed', week }),
       ...(this.runtime.cloudProgress?.paintHistory ? { history: (before?: number, signal?: AbortSignal) => this.runtime.cloudProgress!.paintHistory!(before, signal) } : {}),
       registerCleanup: cleanup => { this.overlayCleanup = cleanup },
-    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, overlay.returnTo === 'results')
+    }, state.notice, state.quests, overlay.showCards, state.preferences.neonColor, overlay.returnTo === 'pause' ? 'pause' : overlay.returnTo === 'results')
   }
   private renderRacerRewardOverlay(state: AppSnapshot, overlay: Extract<AppSnapshot['overlay'], { type: 'racer-reward' }>, close: () => void): HTMLElement | undefined {
     const { week } = overlay
@@ -915,9 +916,10 @@ export class DomUiHost implements UiHost {
       enableDeviceSync: this.runtime.enableDeviceSync,
     })
   }
-  private renderPauseOverlay(): HTMLElement | undefined {
+  private renderPauseOverlay(state: AppSnapshot): HTMLElement | undefined {
     const nearby = this.runtime.nearby
-    if (this.runtime.raceSession.snapshot().setup?.mode === 'nearby') {
+    const race = this.runtime.raceSession.snapshot()
+    if (race.setup?.mode === 'nearby') {
       return createNearbyRaceMenu(
         () => this.controller.dispatch({ type: 'resume-race' }),
         () => this.controller.dispatch({ type: 'leave-nearby' }),
@@ -925,6 +927,8 @@ export class DomUiHost implements UiHost {
       )
     }
     return createPauseModal({
+      garage: state.paused && !state.cup && !state.rankedRun && garagePauseAvailable(race)
+        ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'pause' }) : undefined,
       resume: () =>
         this.controller.dispatch({ type: 'resume-race' }),
       restart: () =>

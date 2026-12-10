@@ -4,6 +4,7 @@ import { createModalFrame } from '@/ui/modals/modalFrame'
 export function createPauseModal(actions: {
   readonly resume: () => void
   readonly restart: () => void
+  readonly garage?: (() => void) | undefined
   readonly options: () => void
   readonly abandon: () => void
   readonly exportRace?: (() => void) | undefined
@@ -23,6 +24,7 @@ export function createPauseModal(actions: {
       'button button-primary',
     ),
     button('RESTART RACE', 'restart-race', actions.restart, 'button'),
+    ...(actions.garage ? [button('RETURN TO GARAGE', 'pause-garage', actions.garage, 'button')] : []),
     button('OPTIONS', 'race-options', actions.options, 'button'),
     ...(actions.exportRace ? [button('EXPORT DIAGNOSTICS', 'export-race-diagnostics', actions.exportRace, 'button')] : []),
     button(

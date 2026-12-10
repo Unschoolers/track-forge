@@ -163,7 +163,8 @@ export class RaceGameCoordinator {
     if (this.state.mode !== 'race') return false
     const overlay = this.state.overlay
     switch (overlay.type) {
-      case 'results': return false
+      case 'results':
+      case 'garage': return false
       case 'track-share': return overlay.returnTo.type !== 'results'
       case 'nearby': return overlay.shareReturnTo?.type !== 'results'
       default: return true
@@ -193,7 +194,7 @@ export class RaceGameCoordinator {
         this.abandonPausedRace()
         break
       case 'resume-race':
-              if (this.state.mode === 'race' && this.state.overlay.type !== 'results') {
+              if (this.state.mode === 'race' && this.state.overlay.type !== 'results' && this.state.overlay.type !== 'garage') {
                 this.dependencies.raceSession.setPaused(false)
                 this.dependencies.update({
                   ...this.state,
@@ -221,7 +222,7 @@ export class RaceGameCoordinator {
   dispatchRaceRestart(command: AppCommand): boolean {
     switch (command.type) {
       case 'restart-race':
-  if (this.state.mode === 'race' && !this.dependencies.nearbyActive()) {
+  if (this.state.mode === 'race' && this.state.overlay.type !== 'garage' && !this.dependencies.nearbyActive()) {
     const cup = this.state.cup ? retryCupRace(this.state.cup) : null
     const savedCup = cup ? this.dependencies.cupFlow().persistCup(cup) : null
     this.dependencies.raceSession.restart()

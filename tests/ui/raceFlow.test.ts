@@ -918,6 +918,28 @@ describe('race UI flow', () => {
     expect(root.querySelector('[data-action="quit-race"]')).toBeNull()
   })
 
+  it('opens the race car garage from pause and hides the action in locked modes', () => {
+    const { root, controller, updateApp, updateRace } = setup()
+    const paused = appSnapshot({ type: 'pause' })
+    updateApp(paused)
+    const garage = requiredElement(root, '[data-action="pause-garage"]')
+    expect(garage.textContent).toBe('RETURN TO GARAGE')
+    garage.click()
+    expect(controller.dispatch).toHaveBeenCalledWith({ type: 'open-garage', returnTo: 'pause' })
+    updateApp({ ...paused, overlay: { type: 'garage', returnTo: 'pause', car: 'blue' } })
+    expect(requiredElement(root, '[data-action="garage-race-again"]').textContent).toBe('Retry')
+    updateRace({ ...raceSnapshot(), track: { ...track,
+      inboxChallengeOrigin: { id: 'message', owner: 'recipient' },
+      creatorChallenge: { car: 'blue', laps: 3, time: 10, frames: [] },
+    }, setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'ghost' } })
+    updateApp(paused)
+    expect(root.querySelector('[data-action="pause-garage"]')).not.toBeNull()
+    updateApp({ ...paused, overlay: { type: 'none' }, paused: false })
+    updateRace({ ...raceSnapshot(), setup: { car: 'blue', difficulty: 'normal', laps: 3, mode: 'boost-practice' } })
+    updateApp(paused)
+    expect(root.querySelector('[data-action="pause-garage"]')).toBeNull()
+  })
+
   it('shows the exact water result headline', () => {
     const { root, updateApp, updateRace } = setup()
     updateRace({

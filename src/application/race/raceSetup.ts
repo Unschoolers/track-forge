@@ -52,6 +52,12 @@ export function garageRematchAvailable(race: RaceSessionSnapshot | undefined): b
     !race.setup.previewSkin && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
 }
 
+/** Solo retries include friend ghosts: their race conditions stay frozen while the local build can change. */
+export function garagePauseAvailable(race: RaceSessionSnapshot): boolean {
+  return Boolean(race.track && race.setup && !race.result && !race.setup.previewSkin &&
+    race.setup.weeklyGhost === undefined && race.setup.mode !== 'nearby' && race.setup.mode !== 'boost-practice')
+}
+
 /** Retry the exact same event, replacing only the player's tuning. Factory resets remove the old override. */
 export function retuneRaceSetup(setup: RaceSetup, preferences: Preferences): RaceSetup {
   const next = { ...setup }

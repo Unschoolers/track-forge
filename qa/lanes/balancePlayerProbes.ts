@@ -18,7 +18,7 @@ export interface PlayerBalanceProbe {
   readonly cornering: { readonly forwardDistance: number; readonly lateralDistance: number; readonly finalSpeed: number; readonly yawRate: number; readonly meanSlipAngle: number }
 }
 
-function context(surface: ProbeSurface): VehicleStepContext {
+export function probeContext(surface: ProbeSurface): VehicleStepContext {
   return {
     nearest: { index: 0, point: { x: 0, y: 0, surface: surface === 'grass' ? 'street' : surface, distance: 0, segment: 0, sectionId: 'probe', structure: 'surface' }, distance: 0 },
     onRoad: surface !== 'grass', onCurb: false, surface,
@@ -28,7 +28,7 @@ function context(surface: ProbeSurface): VehicleStepContext {
   }
 }
 
-function player(car: CarId, surface: ProbeSurface, speed = 0): RaceVehicle {
+export function probePlayer(car: CarId, surface: ProbeSurface, speed = 0): RaceVehicle {
   return {
     id: 'player', car, player: true, x: 0, y: 0, angle: 0,
     vx: speed, vy: 0, yawRate: 0, speed, slip: 0, braking: false,
@@ -42,9 +42,9 @@ function player(car: CarId, surface: ProbeSurface, speed = 0): RaceVehicle {
 
 /** Controlled open-plane characterization; this does not model a track or race. */
 export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics?: PlayerPhysicsOverride): PlayerBalanceProbe {
-  const road = context(surface)
+  const road = probeContext(surface)
   const throttle: DriverInput = { steering: 0, throttle: 1, braking: false }
-  let vehicle = player(car, surface)
+  let vehicle = probePlayer(car, surface)
   let distanceAt1_5s = 0
   let distanceAt8s = 0
   let speedAt8s = 0
@@ -58,7 +58,7 @@ export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics
   }
   const acceleration = { distanceAt1_5s, distanceAt8s, speedAt8s, speedAt20s: vehicle.speed }
 
-  vehicle = player(car, surface, 170)
+  vehicle = probePlayer(car, surface, 170)
   const brake: DriverInput = { steering: 0, throttle: 0, braking: true }
   let frames = 0
   while (frames < 720 && vehicle.speed > 0.5) {
@@ -67,7 +67,7 @@ export function runPlayerBalanceProbe(car: CarId, surface: ProbeSurface, physics
   }
   const braking = { distance: vehicle.x, seconds: frames * DT, stopped: vehicle.speed <= 0.5 }
 
-  vehicle = player(car, surface, 135)
+  vehicle = probePlayer(car, surface, 135)
   const steer: DriverInput = { steering: 0.65, throttle: 0, braking: false }
   let slipAngleSum = 0
   for (let frame = 0; frame < 50; frame += 1) {

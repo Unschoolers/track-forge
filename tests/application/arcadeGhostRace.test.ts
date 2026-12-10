@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { asTrackId } from '@/domain/model'
 import { createStarterTrack } from '@/domain/track/starterTrack'
 import { RaceSession } from '@/application/race/raceSession'
+import { garagePauseAvailable, retuneRaceSetup } from '@/application/race/raceSetup'
+import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { ghostPoseAt, MAX_GHOST_FRAMES, type GhostFrame } from '@/application/race/ghostReplay'
 import { BrowserGhostRepository } from '@/infrastructure/storage/ghostRepository'
 import { GhostRecording } from '@/application/race/ghostRecording'
@@ -277,6 +279,23 @@ it('reapplies the signed friend setup at session start and restart', () => {
   expect(race.snapshot().ghostTime).toBe(1)
   race.restart()
   expect(race.snapshot().setup).toEqual(expected)
+  const before = race.snapshot()
+  race.setPaused(true)
+  expect(garagePauseAvailable(race.snapshot())).toBe(true)
+  const builds = { ...DEFAULT_PLAYER_BUILDS, red: { ...DEFAULT_PLAYER_BUILDS.red, speed: 6, braking: 4 } }
+  const tuned = retuneRaceSetup(before.setup!, {
+    car: 'green', difficulty: 'easy', raceLaps: 3, raceMode: 'normal',
+    audioEnabled: true, hapticsEnabled: true, dynamicZoomEnabled: true, playerBuilds: builds,
+  })
+  race.start(before.track!, tuned)
+  expect(race.snapshot().setup).toEqual({ ...expected, playerTuning: tuned.playerTuning })
+  expect(race.snapshot().setup?.playerTuning?.allocation).toEqual(builds.red)
+  expect(race.snapshot().track?.inboxChallengeOrigin).toEqual(shared.inboxChallengeOrigin)
+  expect(race.snapshot().track?.creatorChallenge).toEqual(shared.creatorChallenge)
+  expect(race.snapshot().ghostTime).toBe(1)
+  expect(race.snapshot().ghost?.car).toBe('red')
+  expect(race.snapshot().runId).not.toBe(before.runId)
+  expect(race.snapshot().result).toBeNull()
 })
 it('stores the recorded weather and lighting rather than the later sharing preferences', () => {
   const store = new BrowserGhostRepository(memory())
