@@ -87,3 +87,18 @@ it('audits equivalent signed imports independently of replay and inbox marker', 
   expect(a).toMatchObject({ inbox: 'canonical', signedFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) })
   expect(b).toMatchObject({ inbox: 'none', numbered: true, signedFingerprint: a?.signedFingerprint })
 })
+
+it('resolves canonical Career course identity and compiled length from an actual track export', async () => {
+  const { validateCareerTrack } = await import(compiled)
+  const { parseSharedTrackImport } = await import('../../../src/application/library/trackImport.js')
+  const { courseIdentity } = await import('../../../src/domain/track/courseIdentity.js')
+  const { isDriverXpCourseLengthEligible } = await import('../../../src/domain/progression/driverXp.js')
+  const { TrackGeometryService } = await import('../../../src/domain/track/trackGeometryService.js')
+  const raw = await readFile(source('desertSandAi.trackforge.json'), 'utf8')
+  const parsed = await parseSharedTrackImport(raw)
+  if (!parsed.ok) throw new Error(parsed.message)
+  const length = new TrackGeometryService().get(parsed.track).path.totalLength
+  const result = await validateCareerTrack(raw)
+  expect(result).toMatchObject({ valid: true, course: courseIdentity(parsed.track), length })
+  expect(isDriverXpCourseLengthEligible(length)).toBe(true)
+})
