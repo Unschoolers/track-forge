@@ -72,6 +72,13 @@ export function validDriverLevelReward(sourceId: string, delta: PaintTransaction
     amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) === driverLevelRewardCans(range.from, range.to)
 }
 
+function decodeRewardMetadata(type: PaintTransactionType, sourceId: string, delta: PaintTransaction['delta'], rawLevels: unknown): Pick<PaintTransaction, 'driverLevels'> | null {
+  if (type === 'paint-conversion' && !validPaintConversion(sourceId, delta)) return null
+  const driverLevels = decodeDriverRewardLevels(rawLevels)
+  if (type === 'driver-level-reward' && !validDriverLevelReward(sourceId, delta, driverLevels)) return null
+  return driverLevels ? { driverLevels } : {}
+}
+
 export function decodePaintTransaction(value: unknown): PaintTransaction | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const v = value as Record<string, unknown>
@@ -83,11 +90,11 @@ export function decodePaintTransaction(value: unknown): PaintTransaction | null 
       typeof v.sourceId !== 'string' || !v.sourceId ||
       !isTransactionType(v.type)) return null
   const delta = decodePaintDelta(v.delta, v.type)
-  if (!delta || (v.type === 'paint-conversion' && !validPaintConversion(v.sourceId, delta))) return null
-  const driverLevels = decodeDriverRewardLevels(v.driverLevels)
-  if (v.type === 'driver-level-reward' && !validDriverLevelReward(v.sourceId, delta, driverLevels)) return null
+  if (!delta) return null
+  const metadata = decodeRewardMetadata(v.type, v.sourceId, delta, v.driverLevels)
+  if (!metadata) return null
   return { id: v.id, kind: 'paint-transaction', schemaVersion: 1, economyVersion: 1, sequence: v.sequence,
-    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...(driverLevels ? { driverLevels } : {}), ...(v.legacyImported === true ? { legacyImported: true } : {}) }
+    timestamp: v.timestamp, ...(typeof v.earnedAt === 'number' ? { earnedAt: v.earnedAt } : {}), type: v.type, sourceId: v.sourceId, delta, ...metadata, ...(v.legacyImported === true ? { legacyImported: true } : {}) }
 }
 
 
