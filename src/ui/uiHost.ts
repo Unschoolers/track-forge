@@ -453,7 +453,6 @@ export class DomUiHost implements UiHost {
     return lobbyTrack
   }
 
-
   private captureBufferedViewState(state: AppSnapshot, lobbyTrack: Track | undefined): void {
     this.captureTrackLibraryView(state)
     this.captureNearbyLobbyView(state, lobbyTrack)
@@ -534,7 +533,6 @@ export class DomUiHost implements UiHost {
     this.previousOverlayType = state.overlay.type
     if (state.mode === 'home' && state.overlay.type === 'none') this.checkForUpdates()
   }
-
 
   private isProgressOverlay(overlay: AppSnapshot['overlay']): overlay is Extract<AppSnapshot['overlay'], { type: 'career' | 'quests' | 'cup-final' | 'results' }> {
     return overlay.type === 'career' || overlay.type === 'quests' || overlay.type === 'cup-final' || overlay.type === 'results'
