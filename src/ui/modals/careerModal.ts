@@ -2,7 +2,7 @@ import type { AppSnapshot } from '@/application/appState'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
 import { CAR_IDS, type Track } from '@/domain/model'
-import { claimableDriverLevels, driverLevel, driverLevelRewardCans, emptyTrackMastery, masteryStars, type DriverProgressSnapshot, type TrackMastery } from '@/domain/progression/driverXp'
+import { claimableDriverLevels, driverLevel, driverLevelRewardCans, MAX_DRIVER_MASTERY_COURSES, emptyTrackMastery, masteryStars, type DriverProgressSnapshot, type TrackMastery } from '@/domain/progression/driverXp'
 import { createCareerProgressBar } from '@/ui/components/careerShortcut'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -109,7 +109,9 @@ function masteryPath(progress: DriverProgressSnapshot, tracks: readonly Track[])
     item.append(summary, masteryObjectives(mastery))
     section.append(item)
   }
-  const missing = Object.keys(progress.mastery).filter(identity => !known.has(identity)).length
+  const savedCourses = Object.keys(progress.mastery)
+  if (savedCourses.length >= MAX_DRIVER_MASTERY_COURSES) section.prepend(element('p', 'career-section-caption', 'Mastery storage is full. Existing mastery and regular XP remain available.'))
+  const missing = savedCourses.filter(identity => !known.has(identity)).length
   if (missing) section.append(element('p', 'career-section-caption', missing + ' saved course masteries are not in this device’s library.'))
   return section
 }
