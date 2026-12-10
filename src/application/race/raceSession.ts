@@ -61,6 +61,7 @@ export interface RaceSessionPort {
   proofCaptureResult?(): ProofCaptureResult | null
   start(track: Track, setup: RaceSetup, startsAt?: number): void
   scheduleNearbyStart?(startsAt: number): void
+  setStartGate?(pending: (runId: number) => boolean): void
   restart(): void
   abandon(): void
   stop(): void
@@ -147,6 +148,7 @@ export class RaceSession implements RaceSessionPort {
   private readonly step: RaceStep
   private current = EMPTY_RACE
   private runId = 0
+  private startGate?: (runId: number) => boolean
   private playerRecovered = false
   private recoveryCooldownUntilTick = 0
   private lastPositionCueAt = Number.NEGATIVE_INFINITY
@@ -428,12 +430,25 @@ export class RaceSession implements RaceSessionPort {
     )
   }
 
+  setStartGate(pending: (runId: number) => boolean): void {
+    this.startGate = pending
+  }
+
+  private isStartBlocked(state: RaceState): boolean {
+    return state.phase === 'countdown' && this.current.setup?.mode !== 'nearby' && !!this.startGate?.(this.runId)
+  }
+
   advance(deltaSeconds: number, input: DriverInput): void {
     let state = this.current.state
     if (!state || state.paused || this.destroyed ||
         !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return
     if (state.phase === 'finished') {
       this.advanceFinishingRivals(state, deltaSeconds)
+      return
+    }
+    if (this.isStartBlocked(state)) {
+      if (!this.current.telemetry.waitingForStart) this.publish({ ...this.current,
+        telemetry: { ...this.current.telemetry, waitingForStart: true } })
       return
     }
     const nearby = this.current.setup?.mode === 'nearby' ? this.dependencies.nearby : undefined
