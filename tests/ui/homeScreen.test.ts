@@ -81,6 +81,15 @@ describe('home screen', () => {
     }
   })
 
+  it('shows only the current track name in the home summary, even with Cup progress', () => {
+    const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn() }
+    const screen = createHomeScreen({ ...state, cupProgress: { checkpoint: createCup(), bestPlacement: 1 } }, actions)
+    const summary = screen.querySelector('[aria-label="Current track"]')
+    expect(Array.from(summary?.children ?? [], child => child.textContent)).toEqual(['CURRENT TRACK', track.name])
+    const empty = createHomeScreen({ ...state, currentTrack: null }, actions)
+    expect(empty.querySelector('.home-track-name')?.textContent).toBe('No track selected')
+  })
+
   it('names unfinished Cups and keeps racing primary; completed Cups do not offer Resume', () => {
     const resumeCup = vi.fn()
     const actions = { race: vi.fn(), raceAgain: vi.fn(), edit: vi.fn(), options: vi.fn(), resumeCup }
