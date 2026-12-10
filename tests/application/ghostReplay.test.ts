@@ -1,3 +1,4 @@
+import { decodeCreatorGhostChallenge } from '@/domain/track/creatorGhostChallenge'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
 import { DEFAULT_PLAYER_BUILDS } from '@/domain/race/playerStatAllocation'
 import { describe, expect, it } from 'vitest'
@@ -108,8 +109,10 @@ describe('personal-best ghost replay', () => {
       },
       events: [{ type: 'race-finished', reason: 'finished' }],
     })
+    let paint: 'silver' | 'cyan' = 'silver'
     const session = new RaceSession({
       ghostStore: store,
+      captureAppearance: () => ({ paint, neonColor: 'cyan' }),
       scoreStore: { forTrack: () => [], record: () => true, removeTrack: () => true },
       random: { next: () => 0.5 },
       feedback: { unlock() {}, setEnabled() {}, handle() {}, silenceContinuous() {}, destroy() {} },
@@ -117,13 +120,17 @@ describe('personal-best ghost replay', () => {
     })
     const input = { steering: 0, throttle: 1, braking: false }
     session.start(track, setup)
+    paint = 'cyan'
     session.advance(3.7, input)
     session.advance(1 / 60, input)
     expect(store.load(track, setup)?.frames.length).toBeGreaterThan(1)
+    expect(store.load(track, setup)?.appearance).toEqual({ paint: 'silver', neonColor: 'cyan' })
+    expect(session.creatorGhostChallenge(track, setup, true)?.appearance).toEqual({ paint: 'silver', neonColor: 'cyan' })
     session.start(track, { ...setup, mode: 'ghost', lighting: 'night' })
     expect(session.snapshot().setup?.lighting).toBe('night')
     expect(session.snapshot().ghost).not.toBeNull()
     expect(session.snapshot().ghost?.car).toBe('blue')
+    expect(session.snapshot().ghost?.appearance).toEqual({ paint: 'silver', neonColor: 'cyan' })
     session.destroy()
   })
 })
@@ -170,4 +177,18 @@ describe('private cloud ghost roundtrip', () => {
     expect(() => target.mergeCloudRun(key, { ...run, frames: [] })).toThrow('Invalid cloud ghost')
     expect(target.cloudRuns()).toEqual({})
   })
+})
+
+it('preserves skin and paint in shared replays and keeps legacy replays without appearance', () => {
+  const legacy = { car: 'yellow', laps: 1, time: 1, frames }
+  const appearance = { paint: 'black', skin: 'yellow:vintage', neonColor: 'red' }
+  const decoded = decodeCreatorGhostChallenge({ ...legacy, appearance })
+  expect(decoded?.appearance).toEqual(appearance)
+  if (!decoded) throw new Error('Expected valid replay')
+  expect(ghostPoseAt(decoded, 0)?.appearance).toEqual(appearance)
+  expect(ghostPoseAt(decoded, .5)?.appearance).toEqual(appearance)
+  expect(ghostPoseAt(decoded, 1)?.appearance).toEqual(appearance)
+  expect(decodeCreatorGhostChallenge(legacy)?.appearance).toBeUndefined()
+  expect(decodeCreatorGhostChallenge({ ...legacy, appearance: { ...appearance, paint: 'invalid' } })).toBeUndefined()
+  expect(decodeCreatorGhostChallenge({ ...legacy, car: 'blue', appearance })).toBeUndefined()
 })

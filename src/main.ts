@@ -39,6 +39,8 @@ import { DomUiHost } from '@/ui/uiHost'
 import { RaceFrameDiagnostics } from '@/infrastructure/qa/raceFrameDiagnostics'
 import { installRacePerformance } from '@/infrastructure/qa/racePerformance'
 import '@/styles/app.css'
+import { getCarPaint } from '@/domain/progression/carPaint'
+import { VINTAGE_SKIN_ID } from '@/domain/progression/vehicleSkins'
 import { RaceSession } from '@/application/race/raceSession'
 import { selectSoundtrack } from '@/application/soundtrack'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
@@ -132,6 +134,12 @@ const raceSession = new RaceSession({
   nearby,
   scoreStore,
   ghostStore,
+  captureAppearance: car => {
+    const { quests, preferences } = controller.snapshot()
+    return { paint: getCarPaint(quests?.ledger.paintGarage, car).equipped,
+      ...(car === 'yellow' && quests?.vintageSkin === 'equipped' ? { skin: VINTAGE_SKIN_ID } : {}),
+      ...(preferences.neonColor ? { neonColor: preferences.neonColor } : {}) }
+  },
   random: mathRandom,
   feedback,
   geometry,

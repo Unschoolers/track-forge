@@ -1,6 +1,7 @@
 import { getCarPaint, type PaintGarage, type PaintChoice, type PaintColor } from '@/domain/progression/carPaint'
 import { createPaintedVehicleBitmap } from '@/presentation/vehiclePaintArt'
 import type Phaser from 'phaser'
+import type { GhostPose } from '@/application/race/ghostReplay'
 import type { RaceSun } from './raceSun'
 import type { PaintRarityEffects } from './paintRarityEffects'
 import { VehicleMetallicReflections, type MetallicReflectionLight } from './vehicleMetallicReflections'
@@ -9,7 +10,10 @@ import { getVehicleBitmap, vehicleBitmapBounds, type SeasonalVehicleBitmap } fro
 import { seasonalVehicleBitmap } from '@/presentation/vehicleBitmapArt'
 import { VINTAGE_SKIN_ID, type VehicleSkinId } from '@/domain/progression/vehicleSkins'
 
+export const REPLAY_GHOST_ALPHA = .65
+
 export interface VehicleBodyPainter {
+  drawGhost?(pose: GhostPose, scale: number, depth: number): boolean
   draw(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number): boolean
   drawPaint?(car: CarId, paint: PaintChoice, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, skin?: VehicleSkinId, neonColor?: PaintColor): boolean
   drawPlayer?(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, moving?: boolean): boolean
@@ -118,7 +122,16 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     return this.drawBody(car, x, y, angle, scaleX, scaleY, depth, skin ? skinTextureKey(skin) : this.playerPaintKeys.get(car) ?? textureKey(car), skin ? 'factory' : this.playerPaints.get(car) ?? 'factory', moving, this.neonColor)
   }
 
-  private drawBody(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, key: string, paint: PaintChoice = 'factory', moving = false, neonColor?: PaintColor): boolean {
+  drawGhost(pose: GhostPose, scale: number, depth: number): boolean {
+    const appearance = pose.appearance
+    if (!appearance) return false
+    const { paint, skin: skinId, neonColor } = appearance
+    const skin = skinId ? this.skins.get(skinId) : undefined
+    const key = skin?.car === pose.car ? skinTextureKey(skin) : paint === 'factory' ? textureKey(pose.car) : paintTextureKey(pose.car, paint)
+    return this.drawBody(pose.car, pose.x, pose.y, pose.angle, scale, scale, depth, key, paint, false, neonColor, REPLAY_GHOST_ALPHA)
+  }
+
+  private drawBody(car: CarId, x: number, y: number, angle: number, scaleX: number, scaleY: number, depth: number, key: string, paint: PaintChoice = 'factory', moving = false, neonColor?: PaintColor, alpha = 1): boolean {
     if (!this.available.has(car)) return false
     if (!this.scene.textures.exists(key)) throw new Error(`Missing staged vehicle texture for ${car}`)
     const renderedSkin = this.skinByTexture.get(key)
@@ -133,17 +146,18 @@ export class VehicleSpriteRenderer implements VehicleBodyPainter {
     }
     // Keep all bodies below their overlay graphics but above the same bridge
     // layer's shadows. Monotonic depth retains the established player-last order.
-    const spriteDepth = depth - 0.1 / (this.used + 1)
+    const spriteDepth = alpha < 1 ? depth - .12 : depth - 0.1 / (this.used + 1)
     this.used++
     if (sprite.depth !== spriteDepth) sprite.setDepth(spriteDepth)
     if (sprite.texture.key !== renderedKey) sprite.setTexture(renderedKey)
     sprite.setOrigin(-bounds.x / bounds.width, 0.5)
       .setPosition(x, y).setRotation(angle)
       .setDisplaySize(bounds.width * scaleX, bounds.height * scaleY)
-      .setVisible(true)
-    this.metallic?.draw(key, sprite, depth - 0.1 / (this.used + 0.5))
+      .setAlpha(alpha).setVisible(true)
+    this.metallic?.draw(key, sprite, alpha < 1 ? depth - .11 : depth - 0.1 / (this.used + 0.5), alpha)
     const effectPose = { x: x + Math.cos(angle) * (bounds.x + bounds.width / 2) * scaleX, y: y + Math.sin(angle) * (bounds.x + bounds.width / 2) * scaleX, angle, width: bounds.width * scaleX, height: bounds.height * scaleY, rear: -bounds.width * scaleX / 2, depth }
     if (renderedSkin?.id === VINTAGE_SKIN_ID) this.rarityEffects?.drawLegendarySkin(effectPose, moving)
+    else if (alpha < 1) this.rarityEffects?.draw(car, paint, effectPose, false, neonColor, alpha)
     else this.rarityEffects?.draw(car, paint, effectPose, moving, neonColor)
     return true
   }

@@ -1,3 +1,5 @@
+import { decodeGhostAppearance } from '@/domain/race/ghostAppearance'
+import { isCarId } from '@/domain/carId'
 import { decodeGhostRaceConditions } from '@/domain/race/ghostRaceConditions'
 import { isRaceLapCount, RACE_LAP_COUNTS } from '@/domain/race/raceLaps'
 import { createPlayerTuning } from '@/domain/race/playerTuning'
@@ -20,6 +22,7 @@ const MAX_RUNS = 20
 function cloneGhostRun(run: GhostRun): GhostRun {
   return {
     car: run.car,
+    ...(run.appearance ? { appearance: { ...run.appearance } } : {}),
     ...(run.conditions ? { conditions: { ...run.conditions } } : {}),
     time: run.time,
     frames: run.frames.map(frame => ({
@@ -41,6 +44,7 @@ function validSplits(value: GhostRun['splits'], duration: number): boolean {
 function validRun(value: unknown): value is GhostRun {
   if (!value || typeof value !== 'object') return false
   const run = value as Partial<GhostRun>
+  if (!isCarId(run.car) || (run.appearance !== undefined && !decodeGhostAppearance(run.appearance, run.car))) return false
   if (run.conditions !== undefined && !decodeGhostRaceConditions(run.conditions)) return false
   const duration = run.time
   if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return false
@@ -49,7 +53,6 @@ function validRun(value: unknown): value is GhostRun {
     catch { return false } // Do not reinterpret malformed tuning as factory physics.
   }
   return (
-    ['blue', 'red', 'green', 'yellow'].includes(run.car ?? '') &&
     Array.isArray(run.frames) && run.frames.length >= 2 &&
     run.frames.length <= MAX_GHOST_FRAMES &&
     run.frames[0]?.t === 0 && run.frames.at(-1)?.t === run.time &&
@@ -248,6 +251,7 @@ export class BrowserGhostRepository implements GhostStore {
   record(track: Track, setup: GhostSetup, time: number, frames: readonly GhostFrame[], splits?: readonly number[]): boolean {
     const run = { car: setup.car, time, frames, ...(splits ? { splits } : {}),
       ...(setup.conditions ? { conditions: setup.conditions } : {}),
+      ...(setup.appearance ? { appearance: setup.appearance } : {}),
       ...(setup.playerTuning ? { playerTuning: setup.playerTuning } : {}) }
     if (!validRun(run)) return false
     const { runs, migrationPending } = this.all()

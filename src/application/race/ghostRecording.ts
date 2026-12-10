@@ -1,3 +1,4 @@
+import type { GhostAppearance } from '@/domain/race/ghostAppearance'
 import type { RaceVehicle } from '@/domain/race/raceState'
 import { captureGhost, MAX_GHOST_FRAMES, type GhostFrame } from './ghostReplay'
 
@@ -6,7 +7,7 @@ export class GhostRecording {
   private frames: GhostFrame[]
   private interval = 0.1
 
-  constructor(player: RaceVehicle) {
+  constructor(player: RaceVehicle, readonly appearance?: GhostAppearance) {
     this.frames = [captureGhost(player, 0)]
   }
 
