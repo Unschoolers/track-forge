@@ -117,6 +117,17 @@ export class CloudGameCoordinator {
           this.dependencies.update({ ...this.state, overlay: { type: 'account-welcome' }, notice: null })
         }
         break
+      case 'open-quests':
+        this.openQuests()
+        break
+      default:
+        return false
+    }
+    return true
+  }
+
+  dispatchCareer(command: AppCommand): boolean {
+    switch (command.type) {
       case 'open-career':
         this.openCareer()
         break
@@ -133,11 +144,7 @@ export class CloudGameCoordinator {
       case 'dismiss-career-reward':
         if (this.state.overlay.type === 'career') this.dependencies.update({ ...this.state, careerRedemption: undefined })
         break
-      case 'open-quests':
-        this.openQuests()
-        break
-      default:
-        return false
+      default: return false
     }
     return true
   }
