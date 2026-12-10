@@ -142,7 +142,9 @@ describe('RaceSession', () => {
     expect(session.snapshot().setup).toMatchObject({ car: 'blue', difficulty: 'normal', mode: 'time-trial', laps: 1 })
     expect(session.snapshot().state?.vehicles).toHaveLength(1)
     expect(session.proofCaptureResult()).toEqual({ status: 'recording' })
+    expect(session.snapshot().playerRecovered).toBe(false)
     session.resetPlayer()
+    expect(session.snapshot().playerRecovered).toBe(false)
     session.advance(3.7, noInput)
     for (let i = 0; i < 45; i++) session.advance(1 / 60, noInput)
     session.setPaused(true)
@@ -153,6 +155,7 @@ describe('RaceSession', () => {
     session.setPaused(false)
     session.resetPlayer()
     session.resetPlayer() // ignored while recovery is already pending in physics
+    expect(session.snapshot().playerRecovered).toBe(true)
     for (let i = 0; i < 3600 && !session.snapshot().result; i++) {
       session.advance(i % 2 === 0 ? 1 / 30 : 1 / 120, noInput)
     }
@@ -329,6 +332,9 @@ describe('RaceSession', () => {
       .map(([event]) => event)
       .filter((event) => event.type === 'boost-ignition')
     expect(ignitionEvents).toEqual([])
+    expect(session.snapshot().playerRecovered).toBe(true)
+    session.restart()
+    expect(session.snapshot().playerRecovered).toBe(false)
   })
 
   it('gives each rematch a fresh run identity without changing it during Nearby staging', () => {
