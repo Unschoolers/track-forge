@@ -1,3 +1,4 @@
+import type { CareerRaceStart, CareerRaceFinish, CareerRaceReceipt } from './driverRaceTransport'
 import { decodeDriverProgress, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import type { RankedRaceRequest, RankedRaceTicket, RankedRaceReceipt } from './rankedRaceTransport'
@@ -233,6 +234,9 @@ export interface CloudProgressPort {
   snapshot(): CloudAccount | undefined
   claim(claim: QuestClaim): Promise<CloudAccount>
   claimDriverLevel?(level: number): Promise<CloudAccount>
+  startCareerRace?(setup: CareerRaceStart, signal?: AbortSignal): Promise<string>
+  finishCareerRace?(finish: CareerRaceFinish): Promise<CareerRaceReceipt>
+  readCareerReceipt?(raceId: string): Promise<CareerRaceReceipt>
   paint(car: CarId, choice: PaintChoice): Promise<CloudAccount>
   convertPaint?(car: CarId, color: PaintColor): Promise<CloudAccount>
   signOut(): Promise<void>
