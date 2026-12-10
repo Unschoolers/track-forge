@@ -294,6 +294,7 @@ export class CloudProgressClient implements CloudProgressPort {
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }
+  claimDriverLevel(level: number) { return this.request('driver-claim', { level }) }
   async paint(car: CarId, choice: PaintChoice) {
     return this.request('paint', { car, choice, expectedRevision: this.revision() })
   }
