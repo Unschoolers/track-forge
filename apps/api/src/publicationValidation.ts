@@ -45,7 +45,9 @@ interface ValidatorModule {
 export async function validatePublication(content: string) {
   const module = await validator()
   const result = await module.validateTrack(content)
-  return { ...result, revision: digest(content), publishable: false as const }
+  if (!result.valid) return { ...result, revision: digest(content), publishable: false as const }
+  const { course: _course, length: _length, ...metadata } = result
+  return { ...metadata, revision: digest(content), publishable: false as const }
 }
 
 
