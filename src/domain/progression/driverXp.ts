@@ -59,6 +59,7 @@ export interface DriverRaceFacts {
 export interface DriverRaceAward {
   readonly mastery: TrackMastery
   readonly newStars: number
+  readonly masteryBonus: number
   readonly xp: number
 }
 
@@ -76,9 +77,9 @@ export function driverRaceAward(previous: TrackMastery, race: DriverRaceFacts): 
   const before = masteryStars(previous)
   const after = masteryStars(mastery)
   const newStars = after - before
+  const masteryBonus = newStars * DRIVER_XP.masteryStar + (before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0)
   const xp = DRIVER_XP.finish + (race.competitiveWin ? DRIVER_XP.win : 0) +
     (hardWin ? DRIVER_XP.hardWin : 0) + (race.recoveryFree ? DRIVER_XP.cleanFinish : 0) +
-    (race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0) + newStars * DRIVER_XP.masteryStar +
-    (before < 5 && after === 5 ? DRIVER_XP.fullMastery : 0)
-  return { mastery, newStars, xp }
+    (race.beatPersonalGhost ? DRIVER_XP.beatPersonalGhost : 0) + masteryBonus
+  return { mastery, newStars, masteryBonus, xp }
 }
