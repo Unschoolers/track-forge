@@ -174,7 +174,7 @@ it('keeps local edits and a newer cloud version separate after another device ch
   await expect(f.reopen().sync()).resolves.toContain('1 track conflict(s)')
   expect(f.current()?.name).toBe('Local edit')
   expect(f.uploadPersonal).toHaveBeenCalledOnce()
-  expect(f.downloadPersonal).toHaveBeenLastCalledWith('track', remote.id, undefined)
+  expect(f.downloadPersonal).toHaveBeenLastCalledWith('track', remote.id, undefined, remote.key)
 })
 
 it('coalesces same-account requests without attaching a different owner or recovery mode', async () => {
