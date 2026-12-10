@@ -248,6 +248,14 @@ export class CupResultsPresenter {
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
+    const career = state.careerRun
+    if (career) {
+      const xp = element('p', 'career-result-xp', career.kind === 'confirmed'
+        ? '+' + career.receipt.xp + ' XP · ' + career.receipt.newStars + ' mastery stars earned'
+        : career.kind === 'pending' ? 'Confirming Career XP…' : career.message)
+      xp.setAttribute('role', 'status')
+      modal.querySelector('.modal-body')?.prepend(xp)
+    }
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {
       let previous = result
