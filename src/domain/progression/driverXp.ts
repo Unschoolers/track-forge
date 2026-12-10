@@ -53,7 +53,7 @@ export interface TrackMastery {
   readonly beatPersonalGhost: boolean
 }
 
-export const MAX_DRIVER_MASTERY_COURSES = 512
+export const MAX_DRIVER_MASTERY_COURSES = 4096
 
 export interface DriverProgressSnapshot {
   readonly totalXp: number
