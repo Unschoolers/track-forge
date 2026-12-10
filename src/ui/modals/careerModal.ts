@@ -1,8 +1,8 @@
 import type { AppSnapshot } from '@/application/appState'
-import { courseIdentity } from '@/application/race/raceRecords'
-import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import { CAR_IDS, type Track } from '@/domain/model'
-import { claimableDriverLevels, driverLevel, driverLevelRewardCans, MAX_DRIVER_MASTERY_COURSES, emptyTrackMastery, masteryStars, type DriverProgressSnapshot, type TrackMastery } from '@/domain/progression/driverXp'
+import { type TrackId } from '@/domain/model'
+import type { MasteryOverview } from '@/application/progression/masteryRecommendations'
+import { createMasteryChallenges } from '@/ui/components/masteryChallenges'
+import { claimableDriverLevels, driverLevel, driverLevelRewardCans, MAX_DRIVER_MASTERY_COURSES, type DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import { createCareerProgressBar } from '@/ui/components/careerShortcut'
 import { createSprayCanIcon } from '@/ui/components/sprayCanIcon'
 import { createMenuAction } from '@/ui/menu/menuControls'
@@ -16,6 +16,7 @@ interface CareerActions {
   readonly select: (tab: Tab) => void
   readonly claim: (level: number) => void
   readonly refresh?: () => void
+  readonly race?: (trackId: TrackId) => void
 }
 
 function careerHero(progress: DriverProgressSnapshot): HTMLElement {
@@ -79,44 +80,7 @@ function rewardPath(career: Career, claim: CareerActions['claim']): HTMLElement 
   return section
 }
 
-function masteryObjectives(mastery: TrackMastery): HTMLElement {
-  const list = element('ul', 'career-objectives')
-  const objectives: readonly [string, boolean][] = [
-    ['Win a race', mastery.winningCars.length > 0],
-    ['Win on Hard', mastery.hardWin],
-    ['Finish without recovery', mastery.cleanFinish],
-    ['Beat your personal ghost', mastery.beatPersonalGhost],
-    ['Win with all four cars (' + mastery.winningCars.length + '/' + CAR_IDS.length + ')', CAR_IDS.every(car => mastery.winningCars.includes(car))],
-  ]
-  for (const [label, complete] of objectives) {
-    const item = element('li', undefined, (complete ? '✓ ' : '○ ') + label)
-    item.dataset.complete = String(complete)
-    list.append(item)
-  }
-  return list
-}
-
-function masteryPath(progress: DriverProgressSnapshot, tracks: readonly Track[]): HTMLElement {
-  const section = createUiSurface('section', 'career-mastery', 'dense')
-  const known = new Map<string, Track>()
-  for (const track of [...OFFICIAL_COURSES.map(course => course.track), ...tracks]) known.set(courseIdentity(track), track)
-  const entries = [...known].sort((a, b) => masteryStars(progress.mastery[b[0]] ?? emptyTrackMastery()) - masteryStars(progress.mastery[a[0]] ?? emptyTrackMastery()))
-  for (const [identity, track] of entries) {
-    const mastery = progress.mastery[identity] ?? emptyTrackMastery()
-    const item = element('details', 'career-mastery-track')
-    const summary = element('summary')
-    summary.append(element('strong', undefined, track.name), element('span', 'career-mastery-stars', '★'.repeat(masteryStars(mastery)) + '☆'.repeat(5 - masteryStars(mastery))))
-    item.append(summary, masteryObjectives(mastery))
-    section.append(item)
-  }
-  const savedCourses = Object.keys(progress.mastery)
-  if (savedCourses.length >= MAX_DRIVER_MASTERY_COURSES) section.prepend(element('p', 'career-section-caption', 'Mastery storage is full. Existing mastery and regular XP remain available.'))
-  const missing = savedCourses.filter(identity => !known.has(identity)).length
-  if (missing) section.append(element('p', 'career-section-caption', missing + ' saved course masteries are not in this device’s library.'))
-  return section
-}
-
-export function createCareerModal(career: Career, tracks: readonly Track[], tab: Tab, actions: CareerActions): HTMLElement {
+export function createCareerModal(career: Career, overview: MasteryOverview | undefined, tab: Tab, actions: CareerActions): HTMLElement {
   const frame = createModalFrame('Career', 'The road to mastery', actions.close, 'career-modal')
   frame.overlay.dataset.modal = 'career'
   const tabs = element('nav', 'career-tabs')
@@ -126,11 +90,14 @@ export function createCareerModal(career: Career, tracks: readonly Track[], tab:
     control.setAttribute('aria-pressed', String(tab === choice))
     tabs.append(control)
   }
-  frame.body.append(careerHero(career.progress), tabs)
+  if (tab === 'rewards') frame.body.append(careerHero(career.progress))
+  frame.body.append(tabs)
   if (career.readOnly) {
     frame.body.append(element('p', 'career-section-caption', career.error ?? 'Connect or wait for inventory synchronization to claim rewards.'))
     if (actions.refresh) frame.body.append(createMenuAction('Refresh Career', 'refresh-career', actions.refresh))
   }
-  frame.body.append(tab === 'rewards' ? rewardPath(career, actions.claim) : masteryPath(career.progress, tracks))
+  if (tab === 'mastery' && Object.keys(career.progress.mastery).length >= MAX_DRIVER_MASTERY_COURSES)
+    frame.body.append(element('p', 'career-section-caption', 'Mastery storage is full. Existing mastery and regular XP remain available.'))
+  frame.body.append(tab === 'rewards' ? rewardPath(career, actions.claim) : createMasteryChallenges(overview, career.readOnly, actions.race))
   return frame.overlay
 }
