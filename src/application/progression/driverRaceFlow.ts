@@ -19,12 +19,8 @@ function raceRequest(snapshot: RaceSessionSnapshot): CareerRaceStart | undefined
   if (!track || !setup || setup.previewSkin) return undefined
   const mode = setup.mode ?? 'normal'
   if (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') return undefined
-  const exported = { ...track }
-  delete exported.signedSource
-  delete exported.signedChallengeSource
-  delete exported.inboxCourse
-  delete exported.inboxChallengeOrigin
-  delete exported.creatorChallenge
+  const { signedSource: _signedSource, signedChallengeSource: _signedChallengeSource, inboxCourse: _inboxCourse,
+    inboxChallengeOrigin: _inboxChallengeOrigin, creatorChallenge: _creatorChallenge, ...exported } = track
   return { content: JSON.stringify({ format: TRACK_EXPORT_FORMAT, formatVersion: trackExportFormatVersion(exported), track: exported }),
     car: setup.car, difficulty: setup.difficulty, mode, laps: setup.laps,
     personalGhost: mode === 'ghost' && setup.weeklyGhost === undefined && !track.creatorChallenge && !track.inboxChallengeOrigin }
