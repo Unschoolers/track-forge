@@ -269,7 +269,7 @@ export class PersonalSync {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
         if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !await mustInspectRemote(kind, item)) continue
-        const value = await downloadPersonal(kind, item.id, signal)
+        const value = await downloadPersonal(kind, item.id, signal, item.key)
         check()
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
         const decoded: unknown = JSON.parse(value.content)
