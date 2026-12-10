@@ -55,7 +55,8 @@ export class DialogController {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
       const switchedQuestPeriod = changedQuestPeriod(this.previousOverlay, next, active)
       const switchedCupView = changedCupView(this.previousOverlay, next)
-      this.dialogScroll = switchedQuestPeriod || switchedCupView ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
+      const switchedCareerTab = this.previousOverlay.type === 'career' && next.type === 'career' && this.previousOverlay.tab !== next.tab
+      this.dialogScroll = switchedQuestPeriod || switchedCupView || switchedCareerTab ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
       }
