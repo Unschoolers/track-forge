@@ -299,3 +299,45 @@ it('preserves the cloud legacy snapshot during normal sync after local canonical
   expect(f.received.put).toHaveBeenCalled()
   expect(f.uploadPersonal).not.toHaveBeenCalled()
 })
+
+it('downloads records in bounded parallel windows but merges and checkpoints in listing order', async () => {
+  const f = fixture(undefined, 'score')
+  const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', 'record-' + i)))
+  // The fixture inserts rows after asynchronous hashing; control listing order explicitly.
+  f.listPersonal.mockImplementation(async kind => ({ items: kind === 'score' ? rows : [] }))
+  let release = () => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  f.downloadPersonal.mockImplementation(async (_kind, version) => {
+    const row = rows.find(item => item.id === version)
+    if (!row) throw new Error('Unexpected version')
+    if (row === rows[0]) await gate
+    return row
+  })
+  const pending = f.reopen().sync(true, true)
+  try {
+    await vi.waitFor(() => expect(f.downloadPersonal).toHaveBeenCalledTimes(4))
+    expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
+  } finally { release() }
+  await expect(pending).resolves.toContain('6 restored')
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(6)
+  expect(f.scores.mergeCloudScores.mock.calls.map(call => call[0])).toEqual(rows.map(row => row.key))
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(manifest.seen).toEqual(rows.map(row => row.id))
+})
+
+it('checkpoints earlier successful reads but does not apply later reads after a failed version', async () => {
+  const f = fixture(undefined, 'score')
+  const a = await f.put('[]', 'score', 'first')
+  const b = await f.put('[]', 'score', 'second')
+  const c = await f.put('[]', 'score', 'third')
+  f.downloadPersonal.mockImplementation(async (_kind, version) => {
+    if (version === b.id) throw new Error('Version changed')
+    return version === a.id ? a : c
+  })
+  await expect(f.reopen().sync(true, true)).rejects.toThrow('Version changed')
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledExactlyOnceWith(a.key, [])
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(manifest.seen).toEqual([a.id])
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
