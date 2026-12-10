@@ -43,7 +43,7 @@ export class DriverRaceFlow {
 
   isStartPending(runId: number): boolean {
     const run = this.run
-    return !!run && run.id === runId && run.authorizationPending && !run.finished && this.current(run) && this.online()
+    return !!run && run.id === runId && run.authorizationPending && !run.finished && this.current(run)
   }
 
   observe(snapshot: RaceSessionSnapshot): void {
