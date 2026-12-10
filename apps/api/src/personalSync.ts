@@ -59,7 +59,7 @@ async function getItem(store: SyncStore, id: string, key: string | null, origin:
   return response(200, { ...info, content }, origin)
 }
 
-async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize = 25) {
+async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize: number, context: InvocationContext) {
   const { container, scope, filter, partition, userId, kind } = store
   if (cursor && (!cursor.startsWith('latest:') || cursor.length > 519 || cursor.length === 7)) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
   // Order by key so all versions of a key are contiguous across Cosmos pages.
@@ -69,15 +69,22 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
     parameters: [...scope, ...(cursor ? [{ name: '@after', value: cursor.slice(7) }] : [])],
   }, { partitionKey: partition, maxItemCount: 100 })
   const latest = new Map<string, SyncRow>()
+  const started = performance.now()
+  let cosmosPages = 0, retrievedRows = 0, requestCharge: number | null = 0
   let more = false
   do {
     const page = await iterator.fetchNext()
+    cosmosPages++
+    retrievedRows += page.resources.length
+    requestCharge = requestCharge !== null && Number.isFinite(page.requestCharge) ? requestCharge + page.requestCharge : null
     more = foldSyncPage(page.resources, latest, userId, kind, pageSize)
   } while (!more && iterator.hasMoreResults())
   const rows = [...latest.values()]
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
   const retirements = rows.flatMap(row => row.retirement ? [{ key: row.key, retirement: row.retirement, sourceHash: row.retiredSourceHash }] : [])
   const last = rows.at(-1)
+  context.log?.('Personal sync listing metrics', { kind, pageSize, cosmosPages, retrievedRows,
+    returnedKeys: rows.length, requestCharge, durationMs: Math.round(performance.now() - started) })
   return response(200, { items, ...(retirements.length ? { retirements } : {}), ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
 }
 
@@ -163,7 +170,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
       }
       const id = request.query.get('id')
       return await (id ? getItem(store, id, request.query.get('key'), origin)
-        : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25))
+        : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const action = request.query.get('action')
