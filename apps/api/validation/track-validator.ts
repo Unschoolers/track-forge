@@ -1,4 +1,4 @@
-import { courseIdentity } from '@/application/race/raceRecords'
+import { courseIdentity } from '@/domain/track/courseIdentity'
 import { isSeededTrack } from '@/domain/track/trackCreator'
 import { proveInboxRetirement, flattenInboxRetirements, validRetirement, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
 import { decodeTrack } from '@/domain/track/trackCodec'
