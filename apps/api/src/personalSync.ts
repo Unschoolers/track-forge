@@ -22,9 +22,15 @@ async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ ke
   return { key: body.key, content: body.content, ...(body.baseHash === undefined ? {} : { baseHash: body.baseHash as string | null }) }
 }
 
-async function getItem(store: SyncStore, id: string, origin: string | undefined) {
-  const { read, readCurrent, latestLegacy, container, scope, filter, partition, userId, kind, maximum } = store
+async function findVersion(store: SyncStore, id: string, key: string | null) {
+  const { read, readCurrent, latestLegacy, container, scope, filter, partition, userId, kind } = store
   if (!isDigest(id)) throw new HttpError(400, 'Invalid sync ID.')
+  // New clients already know the logical key from the metadata listing.
+  if (key !== null) {
+    if (!key || key.length > 512) throw new HttpError(400, 'Invalid sync key.')
+    const current = await readCurrent(key)
+    if (current) return current // The caller still verifies the exact requested version.
+  }
   // Public IDs remain version-specific for old APK checkpoints; the physical Cosmos ID stays fixed.
   let row = await read(id)
   if (row) {
@@ -39,15 +45,21 @@ async function getItem(store: SyncStore, id: string, origin: string | undefined)
     const match = result.resources[0]
     if (match) row = await read(match.id)
   }
+  return row
+}
+
+async function getItem(store: SyncStore, id: string, key: string | null, origin: string | undefined) {
+  const { userId, kind, maximum } = store
+  const row = await findVersion(store, id, key)
   if (!row || row.retirement) throw new HttpError(404, 'Sync item not found.')
   const info = metadata(row, userId, kind)
-  if (info.id !== id) throw new HttpError(404, 'Sync version changed; retry synchronization.')
+  if (info.id !== id || (key !== null && info.key !== key)) throw new HttpError(404, 'Sync version changed; retry synchronization.')
   const content = decodeContent(row.payload, maximum)
   if (digest(content) !== info.hash) throw new Error('Corrupted sync item.')
   return response(200, { ...info, content }, origin)
 }
 
-async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined) {
+async function listItems(store: SyncStore, cursor: string | null, origin: string | undefined, pageSize = 25) {
   const { container, scope, filter, partition, userId, kind } = store
   if (cursor && (!cursor.startsWith('latest:') || cursor.length > 519 || cursor.length === 7)) throw new HttpError(400, 'Invalid sync cursor; restart synchronization.')
   // Order by key so all versions of a key are contiguous across Cosmos pages.
@@ -60,7 +72,7 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   let more = false
   do {
     const page = await iterator.fetchNext()
-    more = foldSyncPage(page.resources, latest, userId, kind)
+    more = foldSyncPage(page.resources, latest, userId, kind, pageSize)
   } while (!more && iterator.hasMoreResults())
   const rows = [...latest.values()]
   const items = rows.filter(row => !row.retirement).map(row => metadata(row, userId, kind))
@@ -69,11 +81,11 @@ async function listItems(store: SyncStore, cursor: string | null, origin: string
   return response(200, { items, ...(retirements.length ? { retirements } : {}), ...(more && last ? { cursor: `latest:${last.key}` } : {}) }, origin)
 }
 
-function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind']): boolean {
+function foldSyncPage(rows: readonly SyncRow[], latest: Map<string, SyncRow>, userId: string, kind: SyncStore['kind'], pageSize: number): boolean {
   for (const row of rows) {
     metadata(row, userId, kind)
     const previous = latest.get(row.key)
-    if (!previous && latest.size === 25) return true
+    if (!previous && latest.size === pageSize) return true
     if (newer(row, previous)) latest.set(row.key, row)
   }
   return false
@@ -150,7 +162,8 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
         return response(200, archive, origin)
       }
       const id = request.query.get('id')
-      return await (id ? getItem(store, id, origin) : listItems(store, request.query.get('cursor'), origin))
+      return await (id ? getItem(store, id, request.query.get('key'), origin)
+        : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25))
     }
     if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed.')
     const action = request.query.get('action')
