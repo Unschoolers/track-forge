@@ -113,13 +113,6 @@
   overflow-wrap: anywhere;
   letter-spacing: -.025em;
 }
-.home-track-credit, .home-track-best, .home-track-progress {
-  margin: .25rem 0 0;
-  color: #e5ebf0;
-  font: 500 .82rem/1.35 system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-.home-track-best { font-variant-numeric: tabular-nums; }
 .home-screen .tf-menu-actions {
   align-self: end;
   justify-items: stretch;
