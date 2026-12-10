@@ -13,7 +13,7 @@ function fixture() {
     fillRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
     closePath: vi.fn(), fill: vi.fn(), stroke: vi.fn(),
   }
-  const pools: { depth: number; births: { x: number; y: number }[]; preUpdate: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
+  const pools: { depth: number; births: { x: number; y: number; scale: number }[]; preUpdate: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[] = []
   const images: { depth: number; visible: boolean; destroy: ReturnType<typeof vi.fn> }[] = []
   const scene = {
     textures: {
@@ -33,14 +33,14 @@ function fixture() {
         images.push(sprite)
         return sprite
       }),
-      particles: vi.fn(() => {
-        const births: { x: number; y: number }[] = []
+      particles: vi.fn((_x: number, _y: number, _key: string, config: { scale: () => number }) => {
+        const births: { x: number; y: number; scale: number }[] = []
         const emitter = {
           depth: 0, births,
           setDepth(depth: number) { this.depth = depth; return this },
           setActive: () => emitter,
           getAliveParticleCount: () => births.length,
-          emitParticleAt: (x: number, y: number) => { births.push({ x, y }); return { velocityX: 0, velocityY: 0 } },
+          emitParticleAt: (x: number, y: number) => { births.push({ x, y, scale: config.scale() }); return { velocityX: 0, velocityY: 0 } },
           preUpdate: vi.fn(), destroy: vi.fn(),
         }
         pools.push(emitter)
@@ -133,9 +133,28 @@ describe('equipped paint effects', () => {
     expect(pools[0]?.births[0]?.x).toBeLessThan(78)
     expect(pools[0]?.births[0]?.y).toBeGreaterThan(42.5)
     expect(pools[0]?.births[0]?.y).toBeLessThan(57.5)
+    expect(pools[0]?.births).toHaveLength(2)
+    expect(pools[0]?.births[0]?.y).toBeLessThan(pose.y)
+    expect(pools[0]?.births[1]?.y).toBeGreaterThan(pose.y)
+    expect(pools[0]?.births.every(birth => birth.scale * 24 >= pose.height * .6)).toBe(true)
     fx.beginFrame(.12, false)
     fx.drawLegendarySkin(pose, true)
-    expect(pools[0]?.births).toHaveLength(1)
+    expect(pools[0]?.births).toHaveLength(2)
+    fx.destroy()
+  })
+
+  it.each([['low', 8], ['medium', 16], ['high', 32]] as const)('keeps Legendary and Super rare stars within the shared %s budget', (quality, budget) => {
+    const { phaser, pools } = fixture()
+    const fx = new PaintRarityEffects(phaser, quality, false, false, true)
+    for (let i = 0; i < 40; i++) {
+      fx.beginFrame(.1, true)
+      fx.drawLegendarySkin(pose, true)
+      fx.draw('red', 'gold', { ...pose, depth: 15 }, true)
+      fx.endFrame()
+    }
+    expect(pools.flatMap(pool => pool.births)).toHaveLength(budget)
+    expect(pools[0]?.births.every(birth => birth.scale >= .52)).toBe(true)
+    expect(pools[1]?.births.every(birth => birth.scale >= .13 && birth.scale <= .23)).toBe(true)
     fx.destroy()
   })
 
@@ -144,6 +163,7 @@ describe('equipped paint effects', () => {
     const fx = new PaintRarityEffects(phaser, 'high', false, reducedMotion, nativeParticles)
     fx.beginFrame(.1, true)
     fx.draw('red', 'gold', pose, true)
+    fx.drawLegendarySkin(pose, true)
     fx.endFrame()
     expect(images).toHaveLength(1)
     expect(pools).toHaveLength(0)
