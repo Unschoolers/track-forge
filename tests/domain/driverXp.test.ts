@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
-import { driverLevelRewardCans, isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
+import { claimableDriverLevels, decodeDriverProgress, driverLevelRewardCans, isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
 
 const finish: DriverRaceFacts = {
   car: 'blue', competitiveWin: false, hardDifficulty: false, recoveryFree: false, beatPersonalGhost: false,
 }
 
 describe('driver lifetime XP', () => {
+  it('keeps each earned reward claimable until its own permanent receipt exists', () => {
+    const progress = { totalXp: 3500, mastery: {}, claimedLevels: [2] }
+    expect(claimableDriverLevels(progress)).toEqual([1, 3])
+    expect(decodeDriverProgress(progress)).toEqual(progress)
+    expect(decodeDriverProgress({ ...progress, claimedLevels: [4] })).toBeUndefined()
+    expect(decodeDriverProgress({ ...progress, claimedLevels: [2, 2] })).toBeUndefined()
+  })
+
   it('requires at least 3000 world units of compiled course length', () => {
     for (const length of [NaN, Infinity, -1, 900, 2999.99]) {
       expect(isDriverXpCourseLengthEligible(length)).toBe(false)
