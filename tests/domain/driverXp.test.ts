@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { CAR_IDS } from '@/domain/carId'
-import { driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
+import { isDriverXpCourseLengthEligible, driverLevel, driverRaceAward, emptyTrackMastery, masteryStars, type DriverRaceFacts } from '@/domain/progression/driverXp'
 
 const finish: DriverRaceFacts = {
   car: 'blue', competitiveWin: false, hardDifficulty: false, recoveryFree: false, beatPersonalGhost: false,
 }
 
 describe('driver lifetime XP', () => {
+  it('requires at least 3000 world units of compiled course length', () => {
+    for (const length of [NaN, Infinity, -1, 900, 2999.99]) {
+      expect(isDriverXpCourseLengthEligible(length)).toBe(false)
+    }
+    expect(isDriverXpCourseLengthEligible(3000)).toBe(true)
+    expect(isDriverXpCourseLengthEligible(3540)).toBe(true)
+  })
+
   it('doubles each incremental level cost with carryover', () => {
     expect(driverLevel(0)).toEqual({ level: 0, xp: 0, required: 500 })
     expect(driverLevel(499)).toEqual({ level: 0, xp: 499, required: 500 })
