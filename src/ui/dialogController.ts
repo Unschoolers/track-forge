@@ -30,6 +30,10 @@ function changedCupView(previous: AppOverlay, next: AppOverlay): boolean {
   return next.type === 'cup' && previous.type === 'cup' && next.view !== previous.view
 }
 
+function changedCareerTab(previous: AppOverlay, next: AppOverlay): boolean {
+  return previous.type === 'career' && next.type === 'career' && previous.tab !== next.tab
+}
+
 function cupReturnAction(previous: AppOverlay, next: AppOverlay): string | undefined {
   if (previous.type !== 'cup' || next.type !== 'cup' || next.view || previous.view === next.view) return undefined
   return 'cup-select-' + previous.view
@@ -55,7 +59,7 @@ export class DialogController {
       const dialog = root.querySelector<HTMLElement>('[role="dialog"], [data-navigation-screen]')
       const switchedQuestPeriod = changedQuestPeriod(this.previousOverlay, next, active)
       const switchedCupView = changedCupView(this.previousOverlay, next)
-      const switchedCareerTab = this.previousOverlay.type === 'career' && next.type === 'career' && this.previousOverlay.tab !== next.tab
+      const switchedCareerTab = changedCareerTab(this.previousOverlay, next)
       this.dialogScroll = switchedQuestPeriod || switchedCupView || switchedCareerTab ? 0 : dialog?.querySelector('.modal-body')?.scrollTop ?? 0
       if (active instanceof HTMLElement && dialog?.contains(active)) {
         this.dialogAction = active.dataset.action
