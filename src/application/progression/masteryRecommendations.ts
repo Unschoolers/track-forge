@@ -1,6 +1,6 @@
 import type { Track } from '@/domain/model'
 import { CAR_IDS } from '@/domain/model'
-import { DRIVER_XP, emptyTrackMastery, isDriverXpCourseLengthEligible, masteryStars, type DriverProgressSnapshot, type TrackMastery } from '@/domain/progression/driverXp'
+import { DRIVER_XP, driverRaceAward, emptyTrackMastery, isDriverXpCourseLengthEligible, masteryStars, type DriverProgressSnapshot, type TrackMastery } from '@/domain/progression/driverXp'
 import type { Preferences } from '@/application/ports/storage'
 import { courseIdentity } from '@/application/race/raceRecords'
 import type { GhostSetup } from '@/application/race/ghostReplay'
@@ -14,6 +14,7 @@ type RaceSelection = Pick<Preferences, 'car' | 'difficulty' | 'raceMode' | 'race
 export interface MasteryChallenge {
   readonly track: Track
   readonly stars: number
+  readonly winningCars: TrackMastery['winningCars']
   readonly goal: string
   readonly action: string
   readonly bonus: number
@@ -32,11 +33,11 @@ function nextChallenge(track: Track, mastery: TrackMastery, preferences: Prefere
   const missingCar = CAR_IDS.find(car => !mastery.winningCars.includes(car))
   const setup: RaceSelection = { car: missingCar ?? preferences.car, difficulty: preferences.difficulty,
     raceMode: 'normal', raceLaps: track.routeKind === 'point-to-point' ? 1 : preferences.raceLaps ?? 2 }
-  const base = { track, stars, bonus: DRIVER_XP.masteryStar + (stars === 4 ? DRIVER_XP.fullMastery : 0) }
-  if (!mastery.hardWin) return { ...base, goal: 'Win on Hard', action: 'Race Hard', setup: { ...setup, difficulty: 'hard' } }
+  const base = { track, stars, winningCars: mastery.winningCars, bonus: DRIVER_XP.masteryStar + (stars === 4 ? DRIVER_XP.fullMastery : 0) }
+  if (!mastery.hardWin) return { ...base, goal: 'Win on Hard', action: 'Race Hard', bonus: driverRaceAward(mastery, { car: setup.car, competitiveWin: true, hardDifficulty: true, recoveryFree: false, beatPersonalGhost: false }).masteryBonus, setup: { ...setup, difficulty: 'hard' } }
   if (missingCar) {
     const name = missingCar[0]!.toUpperCase() + missingCar.slice(1)
-    return { ...base, goal: 'Win with ' + name, action: 'Race ' + name, setup }
+    return { ...base, goal: 'Win with ' + name, action: 'Race ' + name, bonus: driverRaceAward(mastery, { car: missingCar, competitiveWin: true, hardDifficulty: setup.difficulty === 'hard', recoveryFree: false, beatPersonalGhost: false }).masteryBonus, setup }
   }
   if (!mastery.cleanFinish) return { ...base, goal: 'Finish without recovery', action: 'Race clean', setup }
   const ghost = ghosts(track).find(candidate => isRaceLapCount(candidate.laps))
@@ -79,8 +80,7 @@ export class MasteryRecommendations {
     const recommendations = unfinished.slice(0, 10).map(({ track, mastery }) => {
       // Ordinary Career racing uses the player's own ghost, not a published
       // creator's replay. Keep the stored track and external challenge intact.
-      const solo = { ...track }
-      delete solo.creatorChallenge
+      const { creatorChallenge: _creatorChallenge, ...solo } = track
       return nextChallenge(solo, mastery, preferences, this.ghosts)
     })
     return { mastered: entries.length - unfinished.length, total: entries.length, recommendations }
