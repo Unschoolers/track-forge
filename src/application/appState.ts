@@ -1,4 +1,4 @@
-import type { CareerRunStatus } from '@/application/progression/driverRaceFlow'
+import type { CareerRunStatus } from '@/application/progression/driverRaceTransport'
 import type { DriverProgressSnapshot } from '@/domain/progression/driverXp'
 import type { RankedRunStatus } from '@/application/race/rankedRaceFlow'
 import type { InboxAction } from '@/domain/progression/inbox'
@@ -169,6 +169,7 @@ export type AppCommand =
   | { readonly type: 'select-career-tab'; readonly tab: 'rewards' | 'mastery' }
   | { readonly type: 'claim-driver-level'; readonly level: number }
   | { readonly type: 'dismiss-career-reward' }
+  | { readonly type: 'refresh-career' }
   | { readonly type: 'open-account-welcome' }
   | { readonly type: 'claim-quest'; readonly claim: QuestClaim }
   | { readonly type: 'claim-cloud-quests'; readonly claims: readonly QuestClaim[]; readonly period?: QuestPeriod | undefined }
