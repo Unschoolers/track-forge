@@ -19,7 +19,8 @@ describe('driver race facts', () => {
     expect(driverRaceFacts(base)).toMatchObject({ car: 'blue', elapsedMs: 20000, competitiveWin: true,
       hardDifficulty: true, recoveryFree: true, beatPersonalGhost: false })
     expect(driverRaceFacts({ ...base, playerRecovered: true })?.recoveryFree).toBe(false)
-    expect(driverRaceFacts({ ...base, playerRecovered: undefined })).toBeNull()
+    const { playerRecovered: _playerRecovered, ...missingRecovery } = base
+    expect(driverRaceFacts(missingRecovery)).toBeNull()
   })
 
   it('does not award facts for abandoned or non-scoring modes', () => {
