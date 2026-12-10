@@ -69,11 +69,7 @@
 .career-node-status { font-size: .72rem; color: #bec9d4; white-space: nowrap; }
 .career-node[data-reward-state='claimed'] .career-node-status { color: #a2e1bc; }
 .career-reward-row .tf-menu-action { min-width: 64px; min-height: 44px; padding-inline: .7rem; }
-.career-mastery-track { border-bottom: 1px solid #9cb3cb30; padding: .65rem 0; }
-.career-mastery-track summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; cursor: pointer; }
 .career-mastery-stars { color: #ffd0a9; white-space: nowrap; letter-spacing: .08em; }
-.career-objectives { list-style: none; display: grid; gap: .45rem; margin: .4rem 0; padding: 0; font-size: .85rem; color: #b9c7d6; }
-.career-objectives [data-complete='true'] { color: #a2e1bc; }
 .career-reveal .paint-reward-reveal { position: relative; isolation: isolate; }
 .career-fireworks { position: absolute; inset: 0 0 auto; height: min(320px, 100%); width: 100%; z-index: -1; overflow: hidden; pointer-events: none; }
 .career-fireworks canvas { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
@@ -114,3 +110,25 @@
   .career-can-stack { width:3.3rem; }
   .career-can-stack .quest-can-icon { width:1.4rem; height:2rem; }
 }
+
+/* Mastery: one destination at a time, not a second statistics dashboard. */
+.career-mastery-progress { display:grid; gap:.35rem; margin:.25rem 0; }
+.career-mastery-progress .career-progress { height:.3rem; }
+.career-mastery-progress-copy { color:#e9e2d8; font:650 .85rem/1.4 system-ui,sans-serif; }
+.career-mastery-heading { margin:.35rem 0 0; font:italic 800 1.15rem/1.1 'Track Forge Title',system-ui,sans-serif; }
+.career-mastery-track { position:relative; display:grid; gap:.5rem; padding:.85rem 0; border-bottom:1px solid #8293aa3a; }
+.career-mastery-track:first-of-type { border-top:1px solid #8293aa3a; }
+.career-mastery-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+.career-mastery-title h4 { font:italic 750 1.12rem/1.2 'Track Forge Title',system-ui,sans-serif; margin:0; overflow-wrap:anywhere; }
+.career-mastery-goal { margin:0; font-size:.85rem; color:#dfebf4; }
+.career-mastery-action { display:flex; gap:.65rem; align-items:center; justify-content:space-between; }
+.career-mastery-bonus { color:#ffc595; font-size:.75rem; font-weight:700; }
+.career-mastery-action .tf-menu-action { min-height:44px; min-width:104px; }
+.career-mastery-cars { display:flex; gap:.55rem; align-items:center; }
+.career-mastery-car { position:relative; display:grid; place-items:center; min-width:2.6rem; height:2.4rem; border-radius:.4rem; background:#b5c4d011; border:1px solid #7a8c9d36; }
+.career-mastery-car img { width:2rem; height:1.65rem; object-fit:contain; opacity:.45; }
+.career-mastery-car[data-mastered='true'] { border-color:#f2b86b80; background:#e9b56c17; }
+.career-mastery-car[data-mastered='true'] img { opacity:1; }
+.car-choice { position:relative; }
+.setup-mastery-indicator { position:absolute; left:.35rem; top:.35rem; z-index:2; line-height:1; font-size:1.05rem; color:#ffd080; text-shadow:0 1px 3px #12100e,0 0 8px #e7a65065; pointer-events:none; }
+.career-mastery-car .setup-mastery-indicator { left:auto; top:auto; right:-.17rem; bottom:-.15rem; font-size:.85rem; }
