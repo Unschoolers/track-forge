@@ -47,6 +47,19 @@ function readHashes(value: unknown): Map<string, string> {
   return hashes
 }
 
+// Download bounded windows, but apply and checkpoint in listing order.
+// All in-flight reads settle before propagating a failure; no abandoned work
+// or unhandled rejection can outlive this sync pass.
+async function* downloadWindows<T, U>(items: readonly T[], limit: number, fetchItem: (item: T) => Promise<U>) {
+  for (let offset = 0; offset < items.length; offset += limit) {
+    const results = await Promise.allSettled(items.slice(offset, offset + limit).map(async item => ({ item, value: await fetchItem(item) })))
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+      yield result.value
+    }
+  }
+}
+
 /** Private device sync. Conditional saves preserve conflicting local edits.
  * Interactive Google connection authorizes device sync; silent restoration never changes consent. */
 export class PersonalSync {
@@ -265,12 +278,17 @@ export class PersonalSync {
     const mergeRemote = async (kind: PersonalSyncKind, latest: Map<string, PersonalSyncItem>, conflicted: Set<string>, emit: (fraction: number, phase: string) => void, label: string): Promise<void> => {
       const candidates = [...latest.values()]
       let checked = 0
-      for (const item of candidates) {
+      const fetchItem = async (item: PersonalSyncItem) => {
+        check()
+        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !await mustInspectRemote(kind, item)) return undefined
+        check()
+        return downloadPersonal(kind, item.id, signal, item.key)
+      }
+      // Tracks can carry much larger payloads; bound memory and network pressure.
+      for await (const { item, value } of downloadWindows(candidates, kind === 'track' ? 2 : 4, fetchItem)) {
         emit(.5 * checked++ / candidates.length, 'Checking ' + label + ' · ' + checked + '/' + candidates.length)
         check()
-        if (seen.has(item.id) && !recoverMissing && !pending[kind].has(item.key) && !await mustInspectRemote(kind, item)) continue
-        const value = await downloadPersonal(kind, item.id, signal, item.key)
-        check()
+        if (!value) continue
         if (value.key !== item.key || value.hash !== item.hash) throw new Error('Cloud sync item changed.')
         const decoded: unknown = JSON.parse(value.content)
         if (kind === 'track') {
