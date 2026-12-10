@@ -29,6 +29,16 @@ export async function checkPlayersConnectivity(config: ApiConfig): Promise<void>
 }
 
 type StoredProgress = PlayerProgress & { _etag?: string };
+function validateStoredCollections(resource: StoredProgress): void {
+  if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
+  if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
+  if (resource.racerCards !== undefined) {
+    const cards = decodeRacerCardAwards(resource.racerCards);
+    if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
+  }
+  if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
+}
+
 export async function readProgress(config: ApiConfig, userId: string): Promise<StoredProgress | null> {
   try {
     const { resource } = await withCosmosRetry(() => container(config).item("progress", userId).read<StoredProgress>());
@@ -36,13 +46,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
     if (resource.schemaVersion !== 1 || resource.userId !== userId || resource.id !== "progress" || !resource._etag || !Number.isSafeInteger(resource.revision) || resource.revision < 1) {
       throw new Error("Invalid Track Forge progress document.");
     }
-    if (resource.paintSequence !== undefined && (!Number.isSafeInteger(resource.paintSequence) || resource.paintSequence < 1)) throw new Error("Invalid paint ledger sequence.");
-    if (resource.vintageSkin !== undefined && resource.vintageSkin !== 'owned' && resource.vintageSkin !== 'equipped') throw new Error('Invalid vehicle skin state.');
-    if (resource.racerCards !== undefined) {
-      const cards = decodeRacerCardAwards(resource.racerCards);
-      if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
-    }
-    if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
+    validateStoredCollections(resource);
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
