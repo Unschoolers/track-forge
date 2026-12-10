@@ -72,3 +72,19 @@ it('shows the confirmed result immediately in reduced motion', () => {
   expect(root.querySelector('.mastery-animating')).toBeNull()
   expect(root.querySelectorAll('[data-new="true"]')).toHaveLength(3)
 })
+
+it('shows the confirmed total alongside new stars without relabeling the individual unlocks', () => {
+  const root = modal()
+  new MasteryResultPresenter().append(root, confirmed,
+    { winningCars: ['blue'], hardWin: true, cleanFinish: true, beatPersonalGhost: true }, vi.fn())
+  expect(root.querySelectorAll('[data-new="true"]')).toHaveLength(3)
+  expect(root.querySelector('.mastery-star-compact')?.getAttribute('aria-label')).toBe('4 of five mastery stars')
+  expect(root.textContent).toContain('4/5 mastered')
+})
+
+it('does not invent a mastery total before a matching account refresh', () => {
+  const root = modal()
+  new MasteryResultPresenter().append(root, { kind: 'confirmed', receipt: { ...confirmed.receipt, newStars: 0, xp: 25 } }, undefined, vi.fn())
+  expect(root.querySelector('.mastery-result-heading')?.textContent).toBe('CAREER XP')
+  expect(root.querySelector('.mastery-star-strip')).toBeNull()
+})
