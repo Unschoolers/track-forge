@@ -177,3 +177,37 @@ it('refuses to overwrite a current legacy inbox challenge before archival, inclu
   expect((await f.get(saved.id)).jsonBody).toEqual({ ...saved, content: legacy })
   expect(f.replace).not.toHaveBeenCalled()
 })
+
+it('uses the logical key for a current download without a Cosmos query and rejects stale or mismatched versions', async () => {
+  const f = fixture()
+  const a = (await f.post('local', '{"value":1}', null)).jsonBody as Item
+  const b = (await f.post('local', '{"value":2}', a.hash)).jsonBody as Item
+  f.query.mockClear()
+  const get = (id: string, key: string) => personalSyncHandler(request('GET', { kind: 'track', id, key }), context)
+  expect((await get(b.id, b.key)).jsonBody).toEqual({ ...b, content: '{"value":2}' })
+  expect((await get(a.id, a.key)).status).toBe(404)
+  expect(f.query).not.toHaveBeenCalled()
+  expect((await get(b.id, 'other')).status).toBe(404)
+  const legacy = f.legacy('legacy', '{}', 1)
+  expect((await get(legacy.id, legacy.key)).jsonBody).toEqual({ ...legacy, content: '{}' })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  expect((await get(b.id, b.key)).status).toBe(404)
+})
+
+it('allows opt-in 100-key pages while retaining the old APK limit', async () => {
+  const f = fixture('ghost')
+  for (let i = 0; i < 103; i++) {
+    const key = 'key-' + String(i).padStart(3, '0')
+    f.legacy(key, '{}', 1)
+    f.legacy(key, '{"v":2}', 2)
+  }
+  expect(((await f.list()).jsonBody as Page).items).toHaveLength(25)
+  const list = (cursor?: string) => personalSyncHandler(request('GET', { kind: 'ghost', pageSize: '100', ...(cursor ? { cursor } : {}) }), context)
+  const first = (await list()).jsonBody as Page
+  expect(first.items).toHaveLength(100)
+  expect(first.cursor).toBe('latest:key-099')
+  expect(first.items.every(item => item.hash === digest('{"v":2}'))).toBe(true)
+  const second = (await list(first.cursor)).jsonBody as Page
+  expect(second.items.map(item => item.key)).toEqual(['key-100', 'key-101', 'key-102'])
+  expect(second.cursor).toBeUndefined()
+})
