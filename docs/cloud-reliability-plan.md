@@ -80,3 +80,8 @@ Native session operations expose a bounded, metadata-only history of storage, Go
 ### Lifecycle pause classification
 
 Automatic synchronization pauses on navigation, backgrounding, offline transitions or account changes. Record the last pause phase, timestamp and reason independently of the current error; a deliberate pause must not create an error or overwrite a prior genuine failure. The existing pending-work coordinator resumes at the next eligible home/online/foreground transition. The transport continues to record cancelled requests.
+
+
+### Personal sync request classification
+
+The metadata-only transport history distinguishes personal-sync list, download, upload and retirement archive operations and the fixed track/score/ghost categories. It still excludes all identifiers, cursor values and credentials. This allows a device export to distinguish repeated payload restoration from listing round trips. The rolling history remains bounded; Cosmos request charge and per-operation server time are not yet included.

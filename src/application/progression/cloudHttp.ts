@@ -9,8 +9,11 @@ export class CloudHttpError extends Error {
       `Cloud request failed (HTTP ${status}).`, options)
   }
 }
+type PersonalSyncOperation = 'list' | 'download' | 'upload' | 'retirement-archive'
 export interface CloudHttpDiagnostic {
   readonly route: string
+  readonly syncKind?: 'track' | 'score' | 'ghost'
+  readonly syncOperation?: PersonalSyncOperation
   readonly method: string
   readonly status: number | null
   readonly category: CloudHttpCategory | 'success'
@@ -102,6 +105,17 @@ const safeRoute = (path: string) => {
   const route = path.split('?')[0] ?? ''
   return routes.has(route) ? route : 'other'
 }
+// Only fixed operation/category labels are exported; never copy query values.
+function personalSyncDiagnostic(path: string, route: string, method: string): Pick<CloudHttpDiagnostic, 'syncKind' | 'syncOperation'> {
+  if (route !== 'personal-sync') return {}
+  const query = new URLSearchParams(path.split('?')[1])
+  const kind = query.get('kind')
+  const syncKind = kind === 'track' || kind === 'score' || kind === 'ghost' ? kind : undefined
+  const syncOperation: PersonalSyncOperation = method === 'POST' ? 'upload'
+    : query.get('action') === 'inbox-retirement-archive' ? 'retirement-archive'
+    : query.has('id') ? 'download' : 'list'
+  return { ...(syncKind ? { syncKind } : {}), syncOperation }
+}
 export class CloudHttpTransport {
   private recent: CloudHttpDiagnostic[] = []
   private lastSuccessAt: number | null = null
@@ -127,12 +141,13 @@ export class CloudHttpTransport {
     const method = (init.method ?? 'GET').toUpperCase()
     const maxAttempts = ['GET', 'HEAD'].includes(method) ? this.maxAttempts : 1
     const route = safeRoute(path)
+    const syncDiagnostic = personalSyncDiagnostic(path, route, method)
     const started = this.now()
     const epoch = this.epoch
     const record = (attempts: number, status: number | null, category: CloudHttpDiagnostic['category'], nextRetryAt: number | null) => {
       if (epoch !== this.epoch) return
       const at = this.now()
-      this.recent = [...this.recent.slice(-15), { route, method, attempts, status, category,
+      this.recent = [...this.recent.slice(-15), { route, ...syncDiagnostic, method, attempts, status, category,
         durationMs: Math.max(0, at - started), nextRetryAt, at }]
       if (category === 'success') this.lastSuccessAt = at
     }

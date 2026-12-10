@@ -174,7 +174,7 @@ it('keeps local edits and a newer cloud version separate after another device ch
   await expect(f.reopen().sync()).resolves.toContain('1 track conflict(s)')
   expect(f.current()?.name).toBe('Local edit')
   expect(f.uploadPersonal).toHaveBeenCalledOnce()
-  expect(f.downloadPersonal).toHaveBeenLastCalledWith('track', remote.id, undefined)
+  expect(f.downloadPersonal).toHaveBeenLastCalledWith('track', remote.id, undefined, remote.key)
 })
 
 it('coalesces same-account requests without attaching a different owner or recovery mode', async () => {
@@ -297,5 +297,51 @@ it('preserves the cloud legacy snapshot during normal sync after local canonical
   await f.reopen().sync(true)
   await f.reopen().sync(true)
   expect(f.received.put).toHaveBeenCalled()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('downloads records in bounded parallel windows but merges and checkpoints in listing order', async () => {
+  const f = fixture(undefined, 'score')
+  const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', 'record-' + i)))
+  // The fixture inserts rows after asynchronous hashing; control listing order explicitly.
+  f.listPersonal.mockImplementation(async kind => ({ items: kind === 'score' ? rows : [] }))
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  f.downloadPersonal.mockImplementation(async (_kind, version) => {
+    const row = rows.find(item => item.id === version)
+    if (!row) throw new Error('Unexpected version')
+    if (row === rows[0]) await gate
+    return row
+  })
+  const pending = f.reopen().sync(true, true)
+  try {
+    await vi.waitFor(() => expect(f.downloadPersonal).toHaveBeenCalledTimes(4))
+    expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
+  } finally { release?.() }
+  await expect(pending).resolves.toContain('6 restored')
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(6)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(rows.length)
+  for (const [index, row] of rows.entries()) {
+    expect(f.scores.mergeCloudScores).toHaveBeenNthCalledWith(index + 1, row.key, [])
+  }
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(manifest.seen).toEqual(rows.map(row => row.id))
+})
+
+it('checkpoints earlier successful reads but does not apply later reads after a failed version', async () => {
+  const f = fixture(undefined, 'score')
+  const a = await f.put('[]', 'score', 'first')
+  const b = await f.put('[]', 'score', 'second')
+  const c = await f.put('[]', 'score', 'third')
+  f.downloadPersonal.mockImplementation(async (_kind, version) => {
+    if (version === b.id) throw new Error('Version changed')
+    return version === a.id ? a : c
+  })
+  await expect(f.reopen().sync(true, true)).rejects.toThrow('Version changed')
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(1)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(a.key, [])
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
+  const manifest = JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!)
+  expect(manifest.seen).toEqual([a.id])
   expect(f.uploadPersonal).not.toHaveBeenCalled()
 })

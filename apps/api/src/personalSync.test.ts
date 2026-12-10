@@ -13,7 +13,7 @@ vi.mock('./cloudCosmos.js', () => ({ cosmosContainer: vi.fn() }))
 vi.mock('./config.js', () => ({ getConfig: vi.fn() }))
 vi.mock('./auth.js', () => ({ gameUser: vi.fn() }))
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks() })
-const context = { error: vi.fn() } as unknown as InvocationContext
+const context = { error: vi.fn(), log: vi.fn() } as unknown as InvocationContext
 const request = (method: string, query: Record<string, string>, body?: unknown) => ({
   method, headers: new Headers(), query: new URLSearchParams(query), text: async () => JSON.stringify(body),
 }) as unknown as HttpRequest
@@ -54,7 +54,7 @@ function fixture(kind: Kind = 'track') {
     // Deliberately split versions of the same key across Cosmos pages.
     let offset = 0
     return { fetchAll: async () => ({ resources: selected }), hasMoreResults: () => offset < selected.length,
-      fetchNext: async () => ({ resources: selected.slice(offset, ++offset) }) }
+      fetchNext: async () => ({ resources: selected.slice(offset, ++offset), requestCharge: 1.5 }) }
   })
   vi.mocked(cosmosContainer).mockReturnValue({
     items: { create, query },
@@ -176,4 +176,50 @@ it('refuses to overwrite a current legacy inbox challenge before archival, inclu
   expect((await f.post('legacy', '{"inboxCourse":true}')).status).toBe(409)
   expect((await f.get(saved.id)).jsonBody).toEqual({ ...saved, content: legacy })
   expect(f.replace).not.toHaveBeenCalled()
+})
+
+it('uses the logical key for a current download without a Cosmos query and rejects stale or mismatched versions', async () => {
+  const f = fixture()
+  const a = (await f.post('local', '{"value":1}', null)).jsonBody as Item
+  const b = (await f.post('local', '{"value":2}', a.hash)).jsonBody as Item
+  f.query.mockClear()
+  const get = (id: string, key: string) => personalSyncHandler(request('GET', { kind: 'track', id, key }), context)
+  expect((await get(b.id, b.key)).jsonBody).toEqual({ ...b, content: '{"value":2}' })
+  expect((await get(a.id, a.key)).status).toBe(404)
+  expect(f.query).not.toHaveBeenCalled()
+  expect((await get(b.id, 'other')).status).toBe(404)
+  const legacy = f.legacy('legacy', '{}', 1)
+  expect((await get(legacy.id, legacy.key)).jsonBody).toEqual({ ...legacy, content: '{}' })
+  vi.mocked(gameUser).mockResolvedValue('222')
+  expect((await get(b.id, b.key)).status).toBe(404)
+})
+
+it('allows opt-in 100-key pages while retaining the old APK limit', async () => {
+  const f = fixture('ghost')
+  for (let i = 0; i < 103; i++) {
+    const key = 'key-' + String(i).padStart(3, '0')
+    f.legacy(key, '{}', 1)
+    f.legacy(key, '{"v":2}', 2)
+  }
+  expect(((await f.list()).jsonBody as Page).items).toHaveLength(25)
+  const list = (cursor?: string) => personalSyncHandler(request('GET', { kind: 'ghost', pageSize: '100', ...(cursor ? { cursor } : {}) }), context)
+  const first = (await list()).jsonBody as Page
+  expect(first.items).toHaveLength(100)
+  expect(first.cursor).toBe('latest:key-099')
+  expect(first.items.every(item => item.hash === digest('{"v":2}'))).toBe(true)
+  const second = (await list(first.cursor)).jsonBody as Page
+  expect(second.items.map(item => item.key)).toEqual(['key-100', 'key-101', 'key-102'])
+  expect(second.cursor).toBeUndefined()
+})
+
+it('reports aggregate listing cost and page counts without exposing keys or account identifiers', async () => {
+  const f = fixture()
+  f.legacy('private-track', '{}', 1)
+  f.legacy('private-track', '{"v":2}', 2)
+  await f.list()
+  expect(context.log).toHaveBeenCalledWith('Personal sync listing metrics', {
+    kind: 'track', pageSize: 25, cosmosPages: 2, retrievedRows: 2, returnedKeys: 1,
+    requestCharge: 3, durationMs: expect.any(Number),
+  })
+  expect(JSON.stringify(vi.mocked(context.log).mock.calls)).not.toContain('private-track')
 })
