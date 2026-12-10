@@ -1,3 +1,4 @@
+import { decodeDriverProgress } from '../../../src/domain/progression/driverXp.js';
 import { awardOutfit, decodeRacerCardAwards } from '../../../src/domain/progression/racerCards.js';
 import { auditPaintWallet, summarizePaintEconomy, type PaintWalletAudit, type PaintEconomyTotals } from '../../../src/domain/progression/paintEconomyAudit.js';
 import { paintDelta, decodePaintTransaction, type PaintTransaction, type PaintHistoryPage } from '../../../src/domain/progression/paintTransaction.js';
@@ -41,6 +42,7 @@ export async function readProgress(config: ApiConfig, userId: string): Promise<S
       const cards = decodeRacerCardAwards(resource.racerCards);
       if (!cards || cards.some(card => !resource.ownedOutfits.includes(awardOutfit(card)))) throw new Error("Invalid racer card collection.");
     }
+    if (resource.driverProgress !== undefined && !decodeDriverProgress(resource.driverProgress)) throw new Error('Invalid driver progression.');
     return resource;
   } catch (error) {
     if (isNotFoundError(error)) return null;
@@ -264,6 +266,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
     ...(current.paintSequence === undefined ? {} : { paintSequence: current.paintSequence }) };
