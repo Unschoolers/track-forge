@@ -1,3 +1,4 @@
+import { createMapMastery, trackMastery } from '@/ui/components/masteryStars'
 import { courseIdentity } from '@/application/race/raceRecords'
 import { createFriendChallengeModal } from './friendChallengeModal'
 import { MAX_RACE_LAPS, RACE_LAP_COUNTS, stepRaceLaps } from '@/domain/race/raceLaps'
@@ -28,6 +29,7 @@ type Actions = {
   readonly startRanked?: (() => void) | undefined
   readonly options: () => void
   readonly garage?: () => void
+  readonly masteryEligible?: boolean
   readonly previewSkin?: (id: VehicleSkinId) => void
 }
 
@@ -214,6 +216,7 @@ function createSoloRaceSetupModal(
   }
 
   let previousPickerKey: string | undefined
+  let previousMasteryKey: string | undefined
   const update: Update = (snapshot, availability, preview, availableSetups) => {
     state = snapshot
     syncFeatureLab()
@@ -289,6 +292,24 @@ function createSoloRaceSetupModal(
       if (previousPreview) previousPreview.replaceWith(preview)
       else frame.body.prepend(preview)
     } else if (!preview) previousPreview?.remove()
+
+    function updateMastery(): void {
+      if (!preview) return
+      const mastery = trackMastery(state.career, state.currentTrack)
+      const key = JSON.stringify([mastery, state.career?.readOnly, actions.masteryEligible, raceMode])
+      if (previousMasteryKey === key && preview.querySelector('.map-mastery')) return
+      previousMasteryKey = key
+      preview.querySelector('.map-mastery')?.remove()
+      if (!mastery) return
+      if (actions.masteryEligible === false || raceMode === 'boost-practice') {
+        const note = element('p', 'map-mastery mastery-next-goal', actions.masteryEligible === false
+          ? 'Course too short for Career mastery' : 'Practice does not earn mastery')
+        preview.prepend(note)
+        return
+      }
+      preview.prepend(createMapMastery(mastery, state.career?.readOnly ?? true))
+    }
+    updateMastery()
 
     function updateCarPicker(): void {
     const vintage = state.quests?.vintageSkin === 'equipped'
