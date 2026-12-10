@@ -104,6 +104,38 @@ describe('Shared race preparation', () => {
     expect(blue?.hasAttribute('aria-description')).toBe(false)
   })
 
+  it('refreshes map mastery without replacing the preview or leaving another account’s stars', () => {
+    const callbacks = { ...actions(), masteryEligible: true }
+    const preview = document.createElement('div')
+    preview.className = 'race-flyover-panel'
+    const career: NonNullable<AppSnapshot['career']> = {
+      owner: 'player', readOnly: false, error: null,
+      progress: { totalXp: 865, mastery: { [courseIdentity(track)]: {
+        winningCars: ['blue'], hardWin: true, cleanFinish: true, beatPersonalGhost: false,
+      } } },
+    }
+    const modal = createRaceSetupModal({ ...state, career }, callbacks, null, preview)
+    const stars = preview.querySelector('.map-mastery')
+    expect(stars?.querySelectorAll('[data-earned="true"]')).toHaveLength(3)
+    expect(stars?.querySelectorAll('.mastery-star-slot')).toHaveLength(5)
+    createRaceSetupModal({ ...state, career }, callbacks, null, preview, undefined, modal)
+    expect(preview.querySelector('.map-mastery')).toBe(stars)
+    createRaceSetupModal({ ...state, career: { ...career, owner: 'other', progress: { totalXp: 0, mastery: {} } } }, callbacks, null, preview, undefined, modal)
+    expect(preview.querySelectorAll('[data-earned="true"]')).toHaveLength(0)
+    createRaceSetupModal(state, callbacks, null, preview, undefined, modal)
+    expect(preview.querySelector('.map-mastery')).toBeNull()
+    expect(modal.querySelector('.race-flyover-panel')).toBe(preview)
+  })
+
+  it('does not promise mastery on short courses', () => {
+    const preview = document.createElement('div')
+    preview.className = 'race-flyover-panel'
+    const career = { owner: 'player', readOnly: false, error: null, progress: { totalXp: 0, mastery: {} } }
+    createRaceSetupModal({ ...state, career }, { ...actions(), masteryEligible: false }, null, preview)
+    expect(preview.textContent).toContain('Course too short for Career mastery')
+    expect(preview.querySelector('.mastery-star-slot')).toBeNull()
+  })
+
   it('uses identical preview and car picker structure with distinct mode controls', () => {
     const preview = () => {
       const panel = document.createElement('div')
