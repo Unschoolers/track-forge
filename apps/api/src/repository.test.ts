@@ -342,8 +342,18 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
     recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
     recordDriverFinish(config, '111', ticket.id, finish, now + 25_000),
   ])
-  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-  expect(await readDriverReceipt(config, '111', ticket.id)).toMatchObject({ xp: 865, totalXp: 865, newStars: 3 })
+  expect(results.some(result => result.status === 'fulfilled')).toBe(true)
+  const receipt = await readDriverReceipt(config, '111', ticket.id)
+  expect(receipt).toMatchObject({ xp: 865, totalXp: 865, newStars: 3 })
+  expect(receipt.paintRewards?.reduce((sum, reward) => sum + reward.count, 0)).toBe(5)
+  for (const result of results) if (result.status === 'fulfilled') expect(result.value).toEqual(receipt)
+  expect(await recordDriverFinish(config, '111', ticket.id, finish, now + 25_000)).toEqual(receipt)
+  expect((await readProgress(config, '111'))?.ledger.balance).toBe(5)
+  expect((await readProgress(config, '222'))?.ledger.balance).toBe(0)
+  expect(fake.receipts.get('111:paint:driver:' + ticket.id)).toMatchObject({
+    type: 'driver-level-reward', driverLevels: { from: 0, to: 1 },
+  })
+  expect(await inspectPaintWallet(config, '111')).toMatchObject({ complete: true, matches: true, totals: { issues: {} } })
   await commitVerifiedActivity(config, '111', now + 26_000, verifiedWin('unrelated-quest'))
   expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(865)
   expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
