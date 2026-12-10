@@ -425,6 +425,82 @@ pilot study before these data can support point prices.
 The AI optimization and matched-physics workflows exclude only the two cloud authentication/inventory transport modules (`src/application/progression/cloudProgress.ts` and `src/infrastructure/auth/nativeCloudProgress.ts`) from their otherwise conservative source-path triggers. Neither is imported by the simulation harness or race engine. Mixed changes touching racing code, fixtures, or optimization tooling still trigger the existing studies. API checks, game build, unit tests, and mobile gameplay QA remain unchanged. Manual AI optimization dispatch remains available. Revisit these exclusions if either transport becomes a simulator dependency.
 
 
+## Garage Physics Lab (current player garage study)
+
+`npm run qa:garage` runs the production player physics adapter at 60 Hz on an
+isolated flat plane. In Actions, choose `garage` for the standalone study;
+`balance` runs stock AI balance and the garage matrix as separate jobs. The
+old optional `--player-laps --tune-player-pilot` diagnostic remains available
+for investigating automated pilot behavior, but no longer runs garage builds
+or determines garage point values. Stock AI gates are unchanged.
+
+The matrix covers every car, street/dirt/ice/grass and all ten values of each
+attribute, plus the true factory build. For a legal single-attribute sweep,
+other attributes stay fixed at 3/4/4/4 throughout that sweep. The factory
+25-point budget cannot support a 10/5/5/5/5 test; compare adjacent values in
+the same sweep, not different donor configurations. No physics parameters,
+garage mapping, save format or runtime UI change in this experiment.
+
+Eight controlled experiments per row: 20s straight throttle (max/final speed,
+time to 50/100/150); straight and turning brakes at 80/170 units/s (up to
+12s, actual stopping distance/time, signed/net and absolute rotation,
+lateral displacement, slip); 5s fixed 0.65 steering at 50/150 units/s without
+throttle; and 150-unit/s street entry onto the destination with throttle,
+sampled at 1/3/5s. Dirt and ice are on-road in steady-state tests; entry onto
+loose surfaces is off-road. Street entry is the control. Grass is off-road.
+Turning radius is an effective path-length/absolute-heading-change proxy,
+not a fitted tire trajectory; interpret alongside slip and speed loss.
+Unreached speed thresholds and invalid radii are null, and incomplete stops
+are flagged, not treated as stopping distances. Every step rejects nonfinite
+state. Raw rotation is unwrapped across ticks in degrees. Schema v2 measures slip only
+at speed ≥10 units/s; peak and mean are null if no samples qualify. Near-stop
+rotation is still measured independently. Do not mix schema-v1 slip statistics
+with schema-v2 results.
+
+The JSON artifact records the commit, active garage revision, 816 rows,
+6,528 experiments, adjacent-point differences, startup and execution timing.
+No AI, recovery, gates, traffic, or lap timing is involved. This is a physical
+characterization, not a measure of fun or an automatic balance optimizer.
+Compare its observed runtime to the historical pilot workflow rather than
+assuming a speedup. Full production regression checks remain mandatory.
+
+### DuckDB analysis and revision diagnostics
+
+After `npm run qa:garage`, run:
+
+```sh
+python3 -m pip install 'duckdb>=1.4,<2'
+python3 qa/optimization/analyze_garage.py qa/results/garage-physics
+```
+
+CI runs this automatically and publishes analysis.md in its job summary.
+The artifact includes a portable garage.duckdb, raw summary.json and Parquet
+tables for factory comparisons, per-car point curves, fleet spread, marginal
+effects by point, surface scope and braking overlap. SQL lives in
+qa/optimization/garage-analysis.sql. No DuckDB dependency ships in the game.
+
+Use the same surface and metric to compare cars; relative point effectiveness
+uses the point-five control of the same legal sweep. Raw changes retain units,
+sample counts and unreachable values. Rotation and effective turn radius are
+not scored alone. There is no weighted overall balance score or automatic
+physics change. Use the evidence to prioritize chassis and point calibration
+while preserving distinct car specialties.
+
+For revision comparison, retain a previous schema-v2 analysis folder:
+
+```sh
+python3 qa/optimization/analyze_garage.py qa/results/garage-physics --baseline path/to/previous
+```
+
+The comparison validates matching measurement settings and allocations, reports
+every changed, unchanged, newly measured or no-longer-measured metric, and
+exports revision_changes.parquet. It uses an absolute reporting tolerance of
+1e-6, not a gameplay acceptance threshold. Intentional tuning changes need
+review, not automatic rejection. Baseline selection is explicit; a schema
+change requires regenerating both datasets with a compatible harness.
+Future CI regression gates should use approved metric-specific tolerances and
+keep stock AI and human-playtesting contracts separate.
+
 ## Current CI layout
 
 The Frontend workflow automatically runs deterministic lane and matched-physics regression checks on relevant PRs. Expensive candidate tuning (optimization, passing, jumps, balance) is now explicitly selected in AI & Physics Lab, not triggered by unrelated changes. Lab also exposes lane telemetry, reliability, fast experiment and Hard AI diagnostics. Run relevant seeded optimization before promoting improvements to car times. The former separate workflow names above describe historical runs.

@@ -158,7 +158,9 @@ Legacy v1–v4 race snapshots keep their conversion; saved preferences keep
 their points. Garage labels show configured values in simulation units and
 coefficients instead of a Blue-car index. Off-road displays the mean
 configured maximum speed over dirt, grass and ice. Existing Liquid Glass
-layout remains unchanged. Values require AI Lab balance and device checks.
+layout remains unchanged. Values are shipped as provisional and can be characterized with the standalone
+Garage Physics Lab (`npm run qa:garage`); human playtesting determines fun and
+competitive balance. No automated point-weight changes are made.
 
 ## Pause → garage → retry
 
