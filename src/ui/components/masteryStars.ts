@@ -1,6 +1,6 @@
 import type { AppSnapshot } from '@/application/appState'
 import { courseIdentity } from '@/application/race/raceRecords'
-import { emptyTrackMastery, masteryStars, type TrackMastery } from '@/domain/progression/driverXp'
+import { emptyTrackMastery, masteryObjectiveStates, masteryStars, type TrackMastery } from '@/domain/progression/driverXp'
 import type { Track } from '@/domain/model'
 import { button, element } from '@/ui/dom'
 
@@ -10,12 +10,13 @@ export function trackMastery(career: AppSnapshot['career'], track: Track | null)
 }
 
 export function masteryObjectives(mastery: TrackMastery) {
+  const states = masteryObjectiveStates(mastery)
   return [
-    { label: 'Win a race', short: 'Win', earned: mastery.winningCars.length > 0 },
-    { label: 'Win on Hard', short: 'Hard', earned: mastery.hardWin },
-    { label: 'Finish without recovery', short: 'Clean', earned: mastery.cleanFinish },
-    { label: 'Beat your personal ghost', short: 'Ghost', earned: mastery.beatPersonalGhost },
-    { label: `Win with all four cars (${mastery.winningCars.length}/4)`, short: `${mastery.winningCars.length}/4 cars`, earned: mastery.winningCars.length === 4 },
+    { label: 'Win a race', short: 'Win', earned: states.win },
+    { label: 'Win on Hard', short: 'Hard', earned: states.hard },
+    { label: 'Finish without recovery', short: 'Clean', earned: states.clean },
+    { label: 'Beat your personal ghost', short: 'Ghost', earned: states.ghost },
+    { label: `Win with all four cars (${mastery.winningCars.length}/4)`, short: `${mastery.winningCars.length}/4 cars`, earned: states.allCars },
   ]
 }
 
