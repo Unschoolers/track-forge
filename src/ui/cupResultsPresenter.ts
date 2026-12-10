@@ -1,4 +1,4 @@
-import { appendCareerRaceResult } from './careerPresenter'
+import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
@@ -53,6 +53,7 @@ function pendingCupLabel(run: NonNullable<ReturnType<typeof completedCupSubmissi
 /** Owns Cup publication and race results presentation; the host retains overlay lifecycle. */
 export class CupResultsPresenter {
   readonly inboxReply = new InboxGhostReply()
+  private readonly masteryResults = new MasteryResultPresenter()
   constructor(
     private readonly controller: Pick<UiControllerPort, 'snapshot' | 'dispatch'>,
     private readonly runtime: Pick<UiRuntime, 'cloudProgress' | 'nearby' | 'geometry' | 'cloudSyncInfo' | 'raceSession' | 'feedback'>,
@@ -249,7 +250,16 @@ export class CupResultsPresenter {
       garage: !state.rankedRun && !state.cup && garageRematchAvailable(this.runtime.raceSession.snapshot())
         ? () => this.controller.dispatch({ type: 'open-garage', returnTo: 'results' }) : undefined,
     }, state.cup ? { cup: state.cup, next: () => this.finishCup(state) } : undefined, state.newTimeMedal, state.preferences.displayName)
-    appendCareerRaceResult(modal, state.careerRun)
+    const receipt = state.careerRun?.kind === 'confirmed' ? state.careerRun.receipt : undefined
+    const mastery = receipt && state.career && state.career.progress.totalXp >= receipt.totalXp
+      ? trackMastery(state.career, track ?? null) : undefined
+    this.masteryResults.append(modal, state.careerRun, mastery, () => this.runtime.feedback.handle({ type: 'ui', emphasis: 'confirm' }))
+    if (mastery && !mastery.beatPersonalGhost && !track?.creatorChallenge && !track?.inboxChallengeOrigin &&
+        setup?.mode === 'ghost' && setup.weeklyGhost === undefined && result.outcome === 'finished' &&
+        result.ghostTime !== undefined && result.playerTime !== null && result.playerTime > result.ghostTime) {
+      modal.querySelector('.mastery-result')?.append(element('p', 'mastery-next-goal',
+        `${formatRaceTime(result.playerTime - result.ghostTime)} away from beating your personal ghost`))
+    }
     const standings = modal.querySelector<HTMLElement>('[data-results-standings]')
     if (standings && result.rivalsFinishing) {
       let previous = result
