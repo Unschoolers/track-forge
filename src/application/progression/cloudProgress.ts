@@ -353,11 +353,11 @@ export class CloudProgressClient implements CloudProgressPort {
   }
 
   async listPersonal(kind: PersonalSyncKind, cursor?: string, signal?: AbortSignal): Promise<PersonalSyncPage> {
-    return this.personalRequest(kind, cursor ? { cursor } : {}, { method: 'GET' }, async (response, owner) => {
+    return this.personalRequest(kind, { pageSize: '100', ...(cursor ? { cursor } : {}) }, { method: 'GET' }, async (response, owner) => {
       const value: unknown = await response.json()
-      if (!object(value) || !Array.isArray(value.items) || value.items.length > 25 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
+      if (!object(value) || !Array.isArray(value.items) || value.items.length > 100 || (value.cursor !== undefined && typeof value.cursor !== 'string')) throw new Error('Invalid sync page.')
       const retirements = value.retirements
-      if (retirements !== undefined && (kind !== 'track' || !Array.isArray(retirements) || retirements.length + value.items.length > 25)) throw new Error('Invalid sync retirements.')
+      if (retirements !== undefined && (kind !== 'track' || !Array.isArray(retirements) || retirements.length + value.items.length > 100)) throw new Error('Invalid sync retirements.')
       return { items: value.items.map(decodePersonalItem), ...(Array.isArray(retirements) ? { retirements: retirements.map(row => decodePersonalRetirement(row, owner)) } : {}),
         ...(typeof value.cursor === 'string' && value.cursor ? { cursor: value.cursor } : {}) }
     }, signal)
@@ -529,11 +529,11 @@ export class CloudProgressClient implements CloudProgressPort {
   async uploadPersonal(kind: PersonalSyncKind, key: string, content: string, signal?: AbortSignal, baseHash?: string | null): Promise<PersonalSyncItem> {
     return this.personalRequest(kind, {}, { method: 'POST', body: JSON.stringify({ key, content, ...(baseHash === undefined ? {} : { baseHash }) }), headers: { 'Content-Type': 'application/json' } }, async response => decodePersonalItem(await response.json()), signal)
   }
-  async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal): Promise<PersonalSyncItem & { content: string }> {
-    return this.personalRequest(kind, { id }, { method: 'GET' }, async response => {
+  async downloadPersonal(kind: PersonalSyncKind, id: string, signal?: AbortSignal, key?: string): Promise<PersonalSyncItem & { content: string }> {
+    return this.personalRequest(kind, { id, ...(key === undefined ? {} : { key }) }, { method: 'GET' }, async response => {
       const value: unknown = await response.json()
       const item = decodePersonalItem(value)
-      if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || item.id !== id || await personalHash(value.content) !== item.hash) throw new Error('Corrupted personal sync content.')
+      if (!object(value) || typeof value.content !== 'string' || value.content.length > 6_000_000 || item.id !== id || (key !== undefined && item.key !== key) || await personalHash(value.content) !== item.hash) throw new Error('Corrupted personal sync content.')
       return { ...item, content: value.content }
     }, signal)
   }
