@@ -218,3 +218,41 @@ test('arcade advances with minimap hit testing and simultaneous steering/braking
   })
 })
 
+
+test('taller button steering fits manual pedals on narrow and landscape screens', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('trackforge-steering-layout', 'buttons')
+    localStorage.setItem('trackforge-control-size', 'large')
+    localStorage.setItem('trackforge-pedal-mode', 'manual')
+  })
+  await launch(page)
+  await enterRace(page, { fastCountdown: true })
+  const left = page.getByRole('button', { name: 'Steer left', exact: true })
+  const right = page.getByRole('button', { name: 'Steer right', exact: true })
+  const brake = page.getByRole('button', { name: 'Brake', exact: true })
+  const throttle = page.locator('[data-action="throttle"]')
+  for (const [width, height, oldSize] of [[320, 680, 60], [390, 844, 60], [780, 360, 72]]) {
+    await page.setViewportSize({ width, height })
+    for (const control of [left, right]) {
+      await expect(control).toBeVisible()
+      await expect(control).toHaveCSS('height', `${oldSize * 2}px`)
+      const bounds = await control.boundingBox()
+      expect(bounds.width).toBeGreaterThan(oldSize)
+      expect(bounds.y).toBeGreaterThanOrEqual(0)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(height)
+      // The newly enlarged upper half must be an actual touch target.
+      expect(await control.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 4))
+      })).toBe(true)
+    }
+    const rightBounds = await right.boundingBox()
+    for (const pedal of [brake, throttle]) {
+      await expect(pedal).toBeVisible()
+      const bounds = await pedal.boundingBox()
+      expect(bounds.x).toBeGreaterThanOrEqual(rightBounds.x + rightBounds.width)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + .5)
+      expect(bounds.width).toBeGreaterThanOrEqual(44)
+    }
+  }
+})

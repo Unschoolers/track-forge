@@ -61,7 +61,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 .race-pedals.manual { grid-template-columns: repeat(2, auto); }
 .race-controls[data-layout='buttons'] .race-pedals.manual {
   /* Leave room for both steering buttons and the three horizontal gaps. */
-  --fitted-pedal-size: min(var(--pedal-size), calc((100cqi - 2 * var(--steer-button-size) - 3 * var(--race-control-gap)) / 2));
+  --fitted-pedal-size: min(var(--pedal-size), calc((100cqi - 2 * var(--steer-button-width) - 3 * var(--race-control-gap)) / 2));
 }
 .race-pedals.manual .recover-button { grid-column: 1 / -1; }
 .modal-overlay { position: absolute; z-index: 20; inset: 0; display: grid; place-items: center; padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); background: rgb(3 6 10 / 78%); pointer-events: auto; }
