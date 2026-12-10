@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { driverRaceAward, emptyTrackMastery, type TrackMastery } from '../../../src/domain/progression/driverXp.js'
+import { driverRaceAward, emptyTrackMastery, MAX_DRIVER_MASTERY_COURSES, validDriverCourse, type DriverProgressSnapshot } from '../../../src/domain/progression/driverXp.js'
 import type { CarId } from '../../../src/domain/carId.js'
 import type { DifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
 import { HttpError } from './http.js'
 
 export const DRIVER_SESSION_MS = 30 * 60_000
-const MAX_MASTERED_COURSES = 512
 const MAX_RECENT_RECEIPTS = 32
 
 /** Trusted course resolution and setup are supplied by the authenticated start
@@ -39,9 +38,7 @@ export interface DriverReceipt {
   readonly totalXp: number
 }
 
-export interface DriverProgress {
-  readonly totalXp: number
-  readonly mastery: Readonly<Record<string, TrackMastery>>
+export interface DriverProgress extends DriverProgressSnapshot {
   readonly active?: DriverRaceTicket
   readonly receipts: readonly DriverReceipt[]
 }
@@ -50,12 +47,12 @@ export function emptyDriverProgress(): DriverProgress {
   return { totalXp: 0, mastery: {}, receipts: [] }
 }
 
-export function publicDriverProgress(progress: DriverProgress) {
+export function publicDriverProgress(progress: DriverProgress): DriverProgressSnapshot {
   return { totalXp: progress.totalXp, mastery: progress.mastery }
 }
 
 export function issueDriverRace(progress: DriverProgress, setup: DriverRaceSetup, now: number): DriverProgress {
-  if (!/^v3:(?:point-to-point:)?[a-f0-9]{16}$/.test(setup.course)) throw new HttpError(400, 'Invalid course identity.')
+  if (!validDriverCourse(setup.course)) throw new HttpError(400, 'Invalid course identity.')
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid race authorization time.')
   return { ...progress, active: { ...setup, id: randomUUID(), issuedAt: now, expiresAt: now + DRIVER_SESSION_MS } }
 }
@@ -84,7 +81,7 @@ export function finishDriverRace(progress: DriverProgress, raceId: string, finis
   if (!ticket || ticket.id !== raceId) throw new HttpError(409, 'No active XP race authorization.')
   validateFinish(ticket, finish, now)
   const previous = progress.mastery[ticket.course]
-  const eligible = ticket.masteryEligible && (previous !== undefined || Object.keys(progress.mastery).length < MAX_MASTERED_COURSES)
+  const eligible = ticket.masteryEligible && (previous !== undefined || Object.keys(progress.mastery).length < MAX_DRIVER_MASTERY_COURSES)
   const award = driverRaceAward(previous ?? emptyTrackMastery(), {
     car: ticket.car, competitiveWin: finish.competitiveWin, hardDifficulty: ticket.difficulty === 'hard',
     recoveryFree: finish.recoveryFree, beatPersonalGhost: finish.ghostBeaten,
