@@ -2,7 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { isCarId } from '../../../src/domain/carId.js'
 import { isDifficultyId } from '../../../src/domain/race/ghostRaceConditions.js'
 import { isDriverXpCourseLengthEligible } from '../../../src/domain/progression/driverXp.js'
-import { MAX_TRACK_EXPORT_CHARS } from '../../../src/domain/track/trackCodec.js'
+import { MAX_TRACK_CHARS } from './trackBackup.js'
 import { getConfig, type ApiConfig } from './config.js'
 import { gameUser } from './auth.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
@@ -13,7 +13,7 @@ type Action = 'start' | 'finish' | 'receipt'
 
 async function start(config: ApiConfig, owner: string, body: Record<string, unknown>, now: number) {
   const { content, car, difficulty, mode, personalGhost, laps } = body
-  if (typeof content !== 'string' || content.length > MAX_TRACK_EXPORT_CHARS ||
+  if (typeof content !== 'string' || content.length > MAX_TRACK_CHARS ||
       !isCarId(car) || !isDifficultyId(difficulty) ||
       (mode !== 'normal' && mode !== 'ghost' && mode !== 'time-trial') ||
       typeof personalGhost !== 'boolean' || (personalGhost && mode !== 'ghost') ||
@@ -54,7 +54,7 @@ export function driverRaceHandler(action: Action) {
       const owner = await gameUser(request, config.googleClientId)
       const now = Date.now()
       if (action === 'receipt') return response(200, await readDriverReceipt(config, owner, raceId(request.query.get('raceId'))), origin)
-      const body = await readBody(request, action === 'start' ? MAX_TRACK_EXPORT_CHARS * 2 + 1024 : 16384)
+      const body = await readBody(request, action === 'start' ? MAX_TRACK_CHARS * 2 + 1024 : 16384)
       const result = action === 'start' ? await start(config, owner, body, now) : await finish(config, owner, body, now)
       return response(200, result, origin)
     } catch (error) {
