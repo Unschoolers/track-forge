@@ -33,11 +33,11 @@ to use it for either suite.
 
 ## Functional and visual pixel density
 
-All development and production Playwright scenarios use the shared Pixel 7 profile with `deviceScaleFactor: 1`. Mobile viewport dimensions, touch support, user agent, actual browser rendering and application graphics settings are unchanged. The existing storm fixture retains High effects and pixel assertions. This also applies to opt-in browser performance captures; label their pixel density and do not compare them directly with historical high-DPI captures. High-DPI-specific rendering regressions require separate physical device verification. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 20 development scenarios still pass.
+All development and production Playwright scenarios use the shared Pixel 7 profile with `deviceScaleFactor: 1`. Mobile viewport dimensions, touch support, user agent, actual browser rendering and application graphics settings are unchanged. The existing storm fixture retains High effects and pixel assertions. This also applies to opt-in browser performance captures; label their pixel density and do not compare them directly with historical high-DPI captures. High-DPI-specific rendering regressions require separate physical device verification. Never lower production graphics quality or pixel thresholds to improve CI timing. Refresh the duration snapshot from a successful run only after checking all 21 development scenarios still pass.
 
-## Required browser suite: 20 scenarios
+## Required browser suite: 21 scenarios
 
-The default CI discovery targets 20 scenarios across two duration-balanced shards.
+The default CI discovery targets 21 scenarios across two duration-balanced shards.
 Consolidate related journeys into named Playwright steps so that they share application
 startup, while keeping browser-only assertions on touch input, rendering, persistence,
 navigation, audio, downloads, and responsive layout.
@@ -113,3 +113,7 @@ same command. Continue recording physical Android results through
 ## Configurable race length
 
 Casual circuit races support one through ten laps using the shared `raceLaps.ts` contract. Preferences, race-again shortcuts, local ghosts, signed creator challenges and Nearby race preparation preserve the selected lap count. Point-to-point races remain single runs, and official solo Cups and ranked races retain their prescribed lengths. The Nearby wire representation is unchanged; both peers need the updated client for lengths above the previous receiver limit of five. Older clients may also reject shared creator ghosts above three laps. Keep ghost frame and storage budgets unchanged; long ghost recordings use the existing compaction policy. Verify ten-lap selection, persistence, ghost discovery/sharing, Nearby Cup propagation and rejection of invalid lap counts.
+
+### Button steering target size
+
+Button steering uses twice the previous height (capped at 40% of the small viewport height for unusually short screens) and 12.5% more width for Standard and Large. Both buttons remain bottom-aligned and mirror with the existing steering-hand preference. Manual pedal fitting reserves the new button width. The paint-only live HUD material and all input bindings remain unchanged. Browser geometry checks cover the enlarged upper hit region and manual-pedal separation at 320px, 390px and short landscape. Physical Android ergonomic review remains required.
