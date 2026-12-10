@@ -190,6 +190,9 @@ it('renders Legendary star trails for both local and nearby Vintage skins', () =
   renderer.drawPlayer('yellow', 0, 0, 0, 1, 1, 5, true)
   renderer.drawPaint('yellow', 'blue', 10, 0, 0, 1, 1, 5, 'yellow:vintage', 'cyan')
   expect(effects.drawLegendarySkin).toHaveBeenCalledTimes(2)
+  renderer.drawGhost({ car: 'yellow', t: 0, x: 10, y: 20, z: 0, angle: 1, structureRunId: null,
+    appearance: { paint: 'factory', skin: 'yellow:vintage' } }, 1, 5)
+  expect(effects.drawLegendarySkin).toHaveBeenLastCalledWith(expect.any(Object), false)
   expect(effects.draw).not.toHaveBeenCalled()
   renderer.destroy()
 })
