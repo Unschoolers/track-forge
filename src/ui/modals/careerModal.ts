@@ -15,6 +15,7 @@ interface CareerActions {
   readonly close: () => void
   readonly select: (tab: Tab) => void
   readonly claim: (level: number) => void
+  readonly refresh?: () => void
 }
 
 function careerHero(progress: DriverProgressSnapshot): HTMLElement {
@@ -23,7 +24,7 @@ function careerHero(progress: DriverProgressSnapshot): HTMLElement {
   const marker = createUiSurface('div', 'career-hero-level', 'dense')
   marker.append(element('span', 'career-kicker', 'DRIVER LEVEL'), element('strong', undefined, String(level)))
   const info = createUiSurface('div', 'career-hero-info', 'dense')
-  info.append(element('span', 'career-kicker', 'YOUR NEXT MILESTONE'),
+  info.append(element('span', 'career-kicker', 'NEXT CHECKPOINT'),
     element('h3', undefined, 'Level ' + (level + 1)),
     createCareerProgressBar(xp, required),
     element('p', 'career-xp-copy', xp.toLocaleString() + ' / ' + required.toLocaleString() + ' XP'))
@@ -39,11 +40,13 @@ function rewardNode(level: number, current: number, career: Career, claim: Caree
   node.dataset.level = String(level)
   const marker = element('span', 'career-node-marker', String(level).padStart(2, '0'))
   const row = createUiSurface('article', 'career-reward-row', 'dense')
-  const art = element('div', 'career-reward-art')
-  art.append(createSprayCanIcon(), element('strong', undefined, '×' + driverLevelRewardCans(level - 1, level)))
+  const art = createUiSurface('div', 'career-reward-art', 'artwork')
+  const cans = element('span', 'career-can-stack')
+  cans.append(createSprayCanIcon('cyan'), createSprayCanIcon('silver'), createSprayCanIcon('turquoise'))
+  art.append(cans, element('strong', undefined, '×' + driverLevelRewardCans(level - 1, level)))
   const info = element('div', 'career-reward-info')
-  info.append(element('strong', undefined, 'Random paint cans'),
-    element('small', undefined, (500 * (2 ** level - 1)).toLocaleString() + ' lifetime XP'))
+  info.append(element('strong', undefined, 'Paint drop'),
+    element('small', undefined, (500 * (2 ** level - 1)).toLocaleString() + ' lifetime XP · random cans'))
   row.append(art, info)
   if (ready) {
     const control = createMenuAction('Claim', 'claim-driver-level-' + level, () => claim(level), 'primary')
@@ -112,7 +115,7 @@ function masteryPath(progress: DriverProgressSnapshot, tracks: readonly Track[])
 }
 
 export function createCareerModal(career: Career, tracks: readonly Track[], tab: Tab, actions: CareerActions): HTMLElement {
-  const frame = createModalFrame('Career', 'Every race leaves a mark.', actions.close, 'career-modal')
+  const frame = createModalFrame('Career', 'The road to mastery', actions.close, 'career-modal')
   frame.overlay.dataset.modal = 'career'
   const tabs = element('nav', 'career-tabs')
   tabs.setAttribute('aria-label', 'Career view')
@@ -122,7 +125,10 @@ export function createCareerModal(career: Career, tracks: readonly Track[], tab:
     tabs.append(control)
   }
   frame.body.append(careerHero(career.progress), tabs)
-  if (career.readOnly) frame.body.append(element('p', 'career-section-caption', career.error ?? 'Connect or wait for inventory synchronization to claim rewards.'))
+  if (career.readOnly) {
+    frame.body.append(element('p', 'career-section-caption', career.error ?? 'Connect or wait for inventory synchronization to claim rewards.'))
+    if (actions.refresh) frame.body.append(createMenuAction('Refresh Career', 'refresh-career', actions.refresh))
+  }
   frame.body.append(tab === 'rewards' ? rewardPath(career, actions.claim) : masteryPath(career.progress, tracks))
   return frame.overlay
 }
