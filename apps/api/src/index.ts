@@ -29,12 +29,12 @@ import { getConfig, type ApiConfig } from './config.js'
 import { checkItemConnectivity, itemConnectivityContainers } from './itemConnectivity.js'
 import type { PaintTransaction } from '../../../src/domain/progression/paintTransaction.js'
 import { changeProgressWithReceipt, ensurePaintLedger, listPaintTransactions, initializeProgress, readProgress, checkPlayersConnectivity, commitVerifiedActivity } from './repository.js'
-import { acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
+import { acceptCommunityPolicy, acknowledgeRacerCard, claimReward, decodeQuestClaim, decodePaintConversion, exchangePaint, equipPaint, equipOutfit, publicProgress, refreshProgress, requireRevision } from './progress.js'
 
 import { decodeCasualActivity } from './verifiedActivity.js'
 import { readSeasonalCatalog, seasonalStatus } from './seasonal.js'
 
-type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal' | 'driver-claim'
+type Action = 'inventory' | 'initialize' | 'claim' | 'paint' | 'paint-convert' | 'outfit' | 'events' | 'activity' | 'paint-history' | 'card-reveal' | 'driver-claim' | 'accept-community-policy'
 type ProgressResponse = { progress: Awaited<ReturnType<typeof readProgress>>; transaction?: PaintTransaction }
 
 async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history'>, request: HttpRequest,
@@ -50,6 +50,8 @@ async function resolveProgress(action: Exclude<Action, 'events' | 'paint-history
     case 'activity':
       if (body.economyProtocol !== 1) throw new HttpError(426, 'Update Track Forge to earn online missions.')
       return { progress: await commitVerifiedActivity(config, userId, now, decodeCasualActivity(body, now), true) }
+    case 'accept-community-policy':
+      return { progress: (await changeProgressWithReceipt(config, userId, current => acceptCommunityPolicy(current, body.policyVersion, now), undefined, now)).progress }
     case 'card-reveal':
       return { progress: (await changeProgressWithReceipt(config, userId, current => acknowledgeRacerCard(current, body), undefined, now)).progress }
     case 'claim': {
@@ -85,6 +87,7 @@ function progressionResponse(userId: string, progress: Awaited<ReturnType<typeof
   return { userId, progress: progress ? publicProgress(refreshProgress(progress, now)) : null,
         ...(isFeatureLabOwner(userId) ? { featureLab: true } : {}),
         ...(transaction ? { transaction } : {}),
+        ...(progress?.communityPolicyAcceptance ? { acceptedCommunityPolicyVersion: progress.communityPolicyAcceptance.version } : {}),
         trackBackupsAllowed: true, personalRecordsAllowed: true, inboxAllowed: true, trackChallengesAllowed: true, friendsAllowed: true, ...(rankedSubmissionEnabled() ? { rankedRacingAllowed: true } : {}), ...(accountDeletionEnabled() ? { accountDeletionAllowed: true } : {}) }
 }
 
@@ -114,7 +117,7 @@ export function handler(action: Action) {
   }
 }
 
-for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal', 'driver-claim'] as const) {
+for (const action of ['inventory', 'initialize', 'claim', 'paint', 'paint-convert', 'outfit', 'events', 'activity', 'paint-history', 'card-reveal', 'driver-claim', 'accept-community-policy'] as const) {
   app.http(`trackForge${action}`, {
     methods: [action === 'inventory' || action === 'events' || action === 'paint-history' ? 'GET' : 'POST', 'OPTIONS'],
     authLevel: 'anonymous', route: `trackforge/${action}`, handler: handler(action),
