@@ -19,3 +19,30 @@ it('starts private and never exposes a publish action; rejects deletion without 
     expect(request).toHaveBeenCalledOnce()
   } finally { confirmation.mockRestore() }
 })
+
+it('shows drafts in schedule order and downloads frozen practice tracks in round order', async () => {
+  const id = 'b'.repeat(64)
+  const tracks = ['one', 'two', 'three'].map((name, index) => ({ name, revision: String(index + 1).repeat(64) }))
+  const row = (date: string, title: string) => ({ id: id, definition: { title, id: title.toLowerCase(), date, car: 'green' }, tracks })
+  const request = vi.fn(async (body?: Record<string, unknown>) => body?.action === 'open'
+    ? { files: ['track-one', 'track-two', 'track-three'] }
+    : { items: [row('2027-02-01', 'Later Cup'), row('2027-01-04', 'Earlier Cup')] })
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:practice')
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    const panel = createCupDraftPanel(request, () => true)
+    await panel.refresh()
+    const dates = [...panel.element.querySelectorAll<HTMLElement>('[data-date]')].map(slot => slot.dataset.date)
+    expect(dates).toEqual(['2027-01-04', '2027-02-01'])
+    expect(panel.element.textContent).toContain('3 frozen exports validated · practice: not recorded')
+    panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice"]')?.click()
+    await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
+    expect(request).toHaveBeenCalledWith({ action: 'open', id })
+    expect(panel.element.textContent).toContain('Download requests sent in Cup order.')
+    expect(panel.element.textContent).toContain('If your browser blocks multiple downloads, use the individual round buttons above.')
+    expect(panel.element.querySelectorAll('[data-action^="admin-cup-download-"]')).toHaveLength(6)
+    expect(click.mock.instances.map(anchor => (anchor as HTMLAnchorElement).download)).toEqual([
+      'round-1-111111111111.trackforge.json', 'round-2-222222222222.trackforge.json', 'round-3-333333333333.trackforge.json',
+    ])
+  } finally { createUrl.mockRestore(); click.mockRestore() }
+})

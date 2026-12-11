@@ -1,3 +1,7 @@
+import './adminPlayersRoutes.js'
+import './adminHealthRoutes.js'
+import './adminAnalyticsRoutes.js'
+import './adminMarketRoutes.js'
 import './driverRaceRoutes.js'
 import './clientVersionRoutes.js'
 import { claimDriverLevel } from './driverProgressRepository.js'

@@ -65,6 +65,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
   status.setAttribute('role', 'status')
   const review = element('div')
   const history = element('div', 'admin-list')
+  const schedule = element('div', 'admin-list')
   let busy = false
   let prepared: { row: Summary; draft: Record<string, unknown> } | undefined
   function resetReview() { prepared = undefined; review.replaceChildren(); save.hidden = true }
@@ -88,7 +89,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     ...files.map((file, index) => field('Round ' + (index + 1) + ' · Track Forge export', file)),
     field('Extra podium skin', skin), field('Podium placement', rank), preview, review, save)
   panel.append(element('p', 'admin-muted', 'Private staging. No player can see or race these drafts. Publishing is not enabled until the game supports private testing and versioned Cups.'),
-    status, form, element('h2', '', 'Saved private drafts'), history)
+    status, form, element('h2', '', 'Draft schedule'), schedule, element('h2', '', 'Saved private drafts'), history)
   function setBusy(value: boolean) {
     busy = value
     for (const control of controls) control.disabled = value
@@ -153,6 +154,18 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
         download(value.files[index], 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
       }) }, 'tf-menu-action'))
     }
+    actions.append(button('Download ordered practice set', 'admin-cup-practice', () => { void run(async () => {
+      const value = await request({ action: 'open', id: row.id }) as { files?: unknown }
+      if (!current()) return
+      if (!Array.isArray(value.files) || value.files.length !== 3 || value.files.some(file => typeof file !== 'string'))
+        throw new Error('Missing frozen track exports.')
+      for (const [index, track] of row.tracks.entries()) {
+        const content = value.files[index]
+        if (typeof content !== 'string') throw new Error('Missing frozen track export for round ' + (index + 1) + '.')
+        download(content, 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
+      }
+      status.textContent = 'Download requests sent in Cup order. If your browser blocks multiple downloads, use the individual round buttons above. Practice each round manually; no completion is recorded.'
+    }) }, 'tf-menu-action'))
     actions.append(button('Delete draft', 'admin-cup-delete', () => {
       if (busy || !current() || !window.confirm('Permanently delete private draft ' + row.definition.title + '?')) return
       void run(async () => {
@@ -169,6 +182,17 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
     if (!Array.isArray(result.items)) throw new Error('Invalid draft list.')
     const items = result.items.map(summary)
     history.replaceChildren(...items.map(showDraft))
+    const scheduled = [...items].sort((a, b) => a.definition.date.localeCompare(b.definition.date) || a.definition.title.localeCompare(b.definition.title))
+    schedule.replaceChildren(...scheduled.map(row => {
+      const slot = createUiSurface('article', 'admin-case', 'dense')
+      slot.dataset.date = row.definition.date
+      slot.append(element('time', 'admin-muted', row.definition.date + ' · Monday UTC'),
+        element('h3', '', row.definition.title),
+        element('p', '', 'Track readiness: 3 frozen exports validated · practice: not recorded'),
+        element('p', 'admin-muted', row.tracks.map((track, index) => (index + 1) + '. ' + track.name).join(' → ')))
+      return slot
+    }))
+    if (!scheduled.length) schedule.append(element('p', 'admin-empty', 'No scheduled drafts.'))
     if (!items.length) history.append(element('p', 'admin-empty', 'No saved drafts.'))
   }
   return { element: panel, refresh: () => run(load) }
