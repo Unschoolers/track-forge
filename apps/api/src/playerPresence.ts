@@ -4,6 +4,13 @@ import { isConflictError, isNotFoundError, isPreconditionFailedError, withCosmos
 
 const DAY = 86_400_000
 type Presence = { id: 'inbox-presence'; kind: 'inbox-presence'; userId: string; lastConnectedAt: number; _etag?: string }
+type ActivityRow = { userId?: string; lastConnectedAt?: number; _ts?: number }
+
+type ActivityQueryContainer = ReturnType<typeof cosmosContainer>['items']
+
+async function readActivityRows<T>(items: ActivityQueryContainer, query: string, parameter?: { name: string; value: number }): Promise<T[]> {
+  return (await withCosmosRetry(() => items.query<T>({ query, ...(parameter ? { parameters: [parameter] } : {}) }).fetchAll())).resources
+}
 
 function validatePresence(row: Presence, userId: string): void {
   if (row.userId !== userId || row.kind !== 'inbox-presence' || !row._etag || !Number.isSafeInteger(row.lastConnectedAt)) {
@@ -45,29 +52,33 @@ export async function notePlayerConnection(config: ApiConfig, userId: string, no
 }
 
 /** Historical fallback is explicitly approximate: progress/session modification is evidence of recent activity, not a login ledger. */
-export async function activePlayerIds(config: ApiConfig, now: number): Promise<string[]> {
+export async function activePlayerActivity(config: ApiConfig, now: number): Promise<{ userId: string; lastActivityAt: number }[]> {
   const cutoff = now - 90 * DAY
   const players = cosmosContainer(config, 'players')
   const cutoffParam = { name: '@cutoff', value: cutoff }
   const secondsParam = { name: '@seconds', value: Math.floor(cutoff / 1000) }
   const [presence, progress, sessions, deleting] = await Promise.all([
-    withCosmosRetry(() => players.items.query<string>({
-      query: 'SELECT VALUE c.userId FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff',
-      parameters: [cutoffParam],
-    }).fetchAll()),
-    withCosmosRetry(() => players.items.query<string>({
-      query: 'SELECT VALUE c.userId FROM c WHERE c.id = "progress" AND c._ts >= @seconds',
-      parameters: [secondsParam],
-    }).fetchAll()),
-    process.env.TRACKFORGE_SESSIONS_ENABLED === 'true' ? withCosmosRetry(() => cosmosContainer(config, 'sessions').items.query<string>({
-      query: 'SELECT VALUE c.userId FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds',
-      parameters: [secondsParam],
-    }).fetchAll()).then(page => page.resources) : Promise.resolve([] as string[]),
-    withCosmosRetry(() => players.items.query<string>({
-      query: 'SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"',
-    }).fetchAll()),
+    readActivityRows<ActivityRow>(players.items, 'SELECT c.userId,c.lastConnectedAt FROM c WHERE c.kind = "inbox-presence" AND c.lastConnectedAt >= @cutoff', cutoffParam),
+    readActivityRows<ActivityRow>(players.items, 'SELECT c.userId,c._ts FROM c WHERE c.id = "progress" AND c._ts >= @seconds', secondsParam),
+    process.env.TRACKFORGE_SESSIONS_ENABLED === 'true'
+      ? readActivityRows<ActivityRow>(cosmosContainer(config, 'sessions').items, 'SELECT c.userId,c._ts FROM c WHERE c.kind = "device-session" AND c._ts >= @seconds', secondsParam)
+      : Promise.resolve([] as ActivityRow[]),
+    readActivityRows<string | { userId?: string }>(players.items, 'SELECT VALUE c.userId FROM c WHERE c.kind = "account-deletion-job"'),
   ])
-  const excluded = new Set(deleting.resources)
-  return [...new Set([...presence.resources, ...progress.resources, ...sessions])]
-    .filter(id => typeof id === 'string' && /^[0-9]{1,128}$/.test(id) && !excluded.has(id)).sort()
+  const lastActivity = new Map<string, number>()
+  const include = (row: ActivityRow, timestamp: number) => {
+    if (typeof row.userId !== 'string' || !/^[0-9]{1,128}$/.test(row.userId) || !Number.isSafeInteger(timestamp)) return
+    lastActivity.set(row.userId, Math.max(lastActivity.get(row.userId) ?? 0, timestamp))
+  }
+  for (const row of presence) if (typeof row.lastConnectedAt === 'number') include(row, row.lastConnectedAt)
+  for (const row of [...progress, ...sessions]) if (typeof row._ts === 'number') include(row, row._ts * 1000)
+  const excluded = new Set(deleting.map(row => typeof row === 'string' ? row : row.userId).filter((id): id is string => typeof id === 'string'))
+  return [...lastActivity].filter(([id]) => !excluded.has(id))
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([userId, lastActivityAt]) => ({ userId, lastActivityAt }))
+}
+
+/** Stable notification audience contract: unique, numeric IDs sorted lexicographically. */
+export async function activePlayerIds(config: ApiConfig, now: number): Promise<string[]> {
+  return (await activePlayerActivity(config, now)).map(row => row.userId).sort()
 }
