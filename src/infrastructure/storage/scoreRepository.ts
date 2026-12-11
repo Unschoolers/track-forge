@@ -88,6 +88,9 @@ function decodedScores(raw: unknown): ScoreEntry[] {
 }
 
 export class BrowserScoreRepository implements ScoreStore {
+  private revision = 0
+
+  syncRevision(): number { return this.revision }
   constructor(private readonly storage: KeyValueStore) {}
 
   forTrack(trackId: TrackId): readonly ScoreEntry[] {
@@ -132,7 +135,9 @@ export class BrowserScoreRepository implements ScoreStore {
   // The migration flag is committed atomically with the records. A separate
   // marker could fail after a deletion and resurrect old scores on next load.
   private write(records: Record<string, unknown>): boolean {
-    return this.storage.set(STORAGE_KEYS.scores, JSON.stringify({ version: 3, records }))
+    const committed = this.storage.set(STORAGE_KEYS.scores, JSON.stringify({ version: 3, records }))
+    if (committed) this.revision++
+    return committed
   }
 
   private read(): Record<string, unknown> {

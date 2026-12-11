@@ -104,6 +104,9 @@ function mergeGhostBanks(current: Record<string, unknown>, legacy: Record<string
 
 /** Best ghost for each exact car, track revision, direction and laps. */
 export class BrowserGhostRepository implements GhostStore {
+  private revision = 0
+
+  syncRevision(): number { return this.revision }
   private cache: {
     readonly source: string | null
     readonly legacySource?: string | null
@@ -120,6 +123,7 @@ export class BrowserGhostRepository implements GhostStore {
     // A normal write invalidates the prior snapshot; the next read validates
     // the exact durable value without copying the whole bank here.
     this.cache = undefined
+    this.revision++
     return true
   }
 
@@ -145,6 +149,7 @@ export class BrowserGhostRepository implements GhostStore {
     const serialized = shouldPersistMigration ? JSON.stringify({ version: 2, runs }) : null
     const migrationPending = serialized !== null && !this.storage.set(STORAGE_KEY, serialized)
     if (migrationPending) console.warn('Track Forge: ghost migration not yet persisted.')
+    if (serialized !== null && !migrationPending) this.revision++
     const cacheSource = serialized !== null && !migrationPending ? serialized : source
     this.cache = {
       source: cacheSource,
@@ -166,6 +171,7 @@ export class BrowserGhostRepository implements GhostStore {
       if (cache.migrationPending && legacySource === cache.legacySource) {
         const serialized = JSON.stringify({ version: 2, runs: cache.runs })
         if (this.storage.set(STORAGE_KEY, serialized)) {
+          this.revision++
           this.cache = { source: serialized, runs: cache.runs, migrationPending: false, legacyDependent: false }
           return { runs: cache.runs, migrationPending: false }
         }

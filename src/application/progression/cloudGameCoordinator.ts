@@ -18,7 +18,7 @@ interface CloudGameDependencies {
   readonly cloudProgress: CloudProgressPort | undefined
   readonly cloudActivityQueue: CloudActivityQueue | undefined
   readonly cloudRewardQueue: CloudRewardQueue | undefined
-  readonly personalSync: Pick<PersonalSync, 'enabled' | 'sync'> | undefined
+  readonly personalSync: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>> | undefined
   readonly isOnline: (() => boolean) | undefined
   readonly now: () => number
   readonly snapshot: () => AppSnapshot
@@ -410,8 +410,24 @@ export class CloudGameCoordinator {
   }
 
   private shouldRequestStartupFollowup(): boolean {
-    return this.usesCloudProgress() && Boolean(
-      this.dependencies.cloudActivityQueue || this.dependencies.cloudRewardQueue || this.dependencies.personalSync,
-    )
+    const { cloudProgress: cloud, personalSync } = this.dependencies
+    if (!this.usesCloudProgress() || !(this.dependencies.cloudActivityQueue ||
+        this.dependencies.cloudRewardQueue || personalSync)) return false
+    // Unknown adapters retain the original conservative scheduling policy.
+    if (!personalSync?.needsSync || cloud?.needsRefresh?.() !== false) return true
+    const owner = this.cloudOwner()
+    return this.hasPendingCloudWork(owner) || personalSync.needsSync() || !this.hasFreshCloudSync(owner)
+  }
+
+  private hasPendingCloudWork(owner: string | undefined): boolean {
+    const queues = this.pendingCloudQueueCounts(owner)
+    return Boolean(queues.queueError || (queues.pendingActivities ?? 0) > 0 || (queues.pendingRewards ?? 0) > 0)
+  }
+
+  private hasFreshCloudSync(owner: string | undefined): boolean {
+    const history = this.accountSync.historyFor(owner)
+    if (!history || history.lastError || history.lastSuccess === null) return false
+    const age = this.dependencies.now() - history.lastSuccess
+    return age >= 0 && age < 5 * 60_000
   }
 }
