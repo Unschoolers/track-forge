@@ -28,7 +28,23 @@ export interface DeviceSessionDiagnostics {
   readonly accessExpiresAt: number | null
   readonly lastFailure: SessionDiagnosticEvent | null
   readonly recent: readonly SessionDiagnosticEvent[]
+  readonly lastRefreshTiming?: RefreshTiming
 }
+interface RefreshTiming {
+  readonly requestMs: number
+  readonly serverMs: Partial<Record<'session-read' | 'deletion-check' | 'session-replace' | 'refresh-total', number>>
+}
+
+function refreshServerTiming(header: string | null): RefreshTiming['serverMs'] {
+  const result: RefreshTiming['serverMs'] = {}
+  for (const metric of ['session-read', 'deletion-check', 'session-replace', 'refresh-total'] as const) {
+    const value = header?.split(',').find(part => part.trim().startsWith(metric + ';dur='))?.trim().slice(metric.length + 5)
+    if (value === undefined || !/^\d{1,7}$/.test(value)) continue
+    result[metric] = Number(value)
+  }
+  return result
+}
+
 interface Rotation {
   nextRefreshToken: string
   nextAccessToken: string
@@ -75,13 +91,15 @@ export class DeviceSessionClient {
   private mode: DeviceSessionDiagnostics['mode'] = 'unknown'
   private recent: SessionDiagnosticEvent[] = []
   private lastFailure: SessionDiagnosticEvent | null = null
+  private lastRefreshTiming: RefreshTiming | undefined
   constructor(private readonly baseUrl: string, private readonly storage: DeviceSessionStorage,
     private readonly fetcher: typeof fetch = fetch, private readonly now = Date.now,
     private readonly allowLegacy = true) {}
 
   diagnostics(): DeviceSessionDiagnostics {
     return { mode: this.mode, accessExpiresAt: this.access?.accessExpiresAt ?? null,
-      lastFailure: this.lastFailure, recent: [...this.recent] }
+      lastFailure: this.lastFailure, recent: [...this.recent],
+      ...(this.lastRefreshTiming ? { lastRefreshTiming: this.lastRefreshTiming } : {}) }
   }
 
   /** Only fixed metadata is recorded, never exception messages, credentials or account IDs. */
@@ -154,6 +172,14 @@ export class DeviceSessionClient {
       typeof value.userId === 'string' && /^[0-9]{1,128}$/.test(value.userId) &&
       (expected === undefined || value.userId === expected) && value.deviceSessionsEnabled === undefined
   }
+  private async refreshRequest(body: object): Promise<Response> {
+    const start = this.now()
+    this.lastRefreshTiming = undefined
+    const response = await this.post('refresh', body)
+    this.lastRefreshTiming = { requestMs: Math.max(0, this.now() - start),
+      serverMs: refreshServerTiming(response.headers.get('Server-Timing')) }
+    return response
+  }
   private assertResponse(response: Response): void {
     if (response.status === 401) throw new SessionRejected()
     if (!response.ok) throw new SessionUnavailable(response.status, response.headers.get('Retry-After'))
@@ -200,7 +226,7 @@ export class DeviceSessionClient {
         const pending = stored.pending ?? { nextRefreshToken: `tf1r.${id}.${randomSecret()}`,
           nextAccessToken: `tf1a.${id}.${randomSecret()}` }
         await this.write(JSON.stringify({ ...stored, pending }))
-        const response = await this.post('refresh', { refreshToken: stored.refreshToken, ...pending })
+        const response = await this.refreshRequest({ refreshToken: stored.refreshToken, ...pending })
         this.assertResponse(response)
         const access = decodeAccess(await response.json(), pending.nextAccessToken, stored.userId)
         stored = { userId: stored.userId, refreshToken: pending.nextRefreshToken }
@@ -266,6 +292,7 @@ export class DeviceSessionClient {
     return this.run(async () => {
       this.access = undefined
       this.mode = 'unknown'
+      this.lastRefreshTiming = undefined
       let stored: StoredSession | undefined
       try { stored = await this.load() }
       catch (error) {
