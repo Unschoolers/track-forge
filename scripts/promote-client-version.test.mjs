@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { canPromoteClientRelease } from './check-client-release.mjs'
 
 function runPromotion(scenario) {
   const dir = mkdtempSync(join(tmpdir(), 'release-policy-'))
@@ -30,4 +31,53 @@ test('rejects an invalid endpoint or missing CORS header with actionable errors'
   const cors = runPromotion('missing-header')
   assert.notEqual(cors.status, 0)
   assert.match(cors.stderr, /CORS preflight/)
+})
+
+function publishedRelease(tag, overrides = {}) {
+  return {
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    assets: ['trackforge-debug.apk', 'trackforge-preview.apk', 'TrackForge.exe'].map(name => ({ name, state: 'uploaded' })),
+    ...overrides,
+  }
+}
+
+test('a complete manual build can become latest without consulting current main or the latest marker', () => {
+  const old = publishedRelease('android-build-3665-1')
+  const current = publishedRelease('android-build-3673-1')
+  assert.equal(canPromoteClientRelease([[old], [current]], current.tag_name), true)
+})
+
+test('a higher published run or retry attempt prevents a downgrade regardless of page order', () => {
+  const current = publishedRelease('android-build-3673-2')
+  for (const newer of ['android-build-3674-1', 'android-build-3673-10']) {
+    assert.equal(canPromoteClientRelease([[publishedRelease(newer)], [current]], current.tag_name), false)
+  }
+  assert.equal(canPromoteClientRelease([[publishedRelease('android-build-3673-1'), current]], current.tag_name), true)
+})
+
+test('draft, prerelease and unrelated tags cannot supersede a stable client release', () => {
+  const current = publishedRelease('android-build-3673-1')
+  const ignored = [
+    publishedRelease('android-build-3674-1', { draft: true }),
+    publishedRelease('android-build-3675-1', { prerelease: true }),
+    publishedRelease('other-release'),
+  ]
+  assert.equal(canPromoteClientRelease([[...ignored, current]], current.tag_name), true)
+})
+
+test('publication fails closed if the requested release is absent or an asset is missing or not uploaded', () => {
+  const tag = 'android-build-3673-1'
+  assert.throws(() => canPromoteClientRelease([[]], tag), /Missing published/)
+  const current = publishedRelease(tag)
+  assert.throws(() => canPromoteClientRelease([[{ ...current, assets: current.assets.slice(1) }]], tag), /Incomplete/)
+  current.assets[0].state = 'starter'
+  assert.throws(() => canPromoteClientRelease([[current]], tag), /Incomplete/)
+})
+
+test('an incomplete higher published build still prevents downgrading the latest marker', () => {
+  const current = publishedRelease('android-build-3673-1')
+  const incomplete = publishedRelease('android-build-3674-1', { assets: [] })
+  assert.equal(canPromoteClientRelease([[current, incomplete]], current.tag_name), false)
 })
