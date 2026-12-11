@@ -16,6 +16,7 @@ import type { GhostRun } from '@/application/race/ghostReplay'
 import { CloudHttpError } from './cloudHttp'
 
 interface SyncRevisionSource { syncRevision?(): number }
+interface KindCheckpoint { owner: string; epoch: number | undefined; local: string; remote: string }
 
 interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'>, SyncRevisionSource {
   mergeCloudScores(trackId: Track['id'], value: unknown): boolean
@@ -65,21 +66,35 @@ async function* downloadWindows<T, U>(items: readonly T[], limit: number, fetchI
 /** Private device sync. Conditional saves preserve conflicting local edits.
  * Interactive Google connection authorizes device sync; silent restoration never changes consent. */
 export class PersonalSync {
+  private readonly kindCheckpoints = new Map<PersonalSyncKind, KindCheckpoint>()
   private clean: { owner: string; epoch: number | undefined; revisions: string } | undefined
   private pending: { owner: string; epoch: number | undefined; recover: boolean; explicit: boolean; promise: Promise<string> } | undefined
   constructor(private readonly cloud: CloudProgressPort, private readonly storage: KeyValueStore,
     private readonly tracks: TrackStore & SyncRevisionSource, private readonly scores: SyncScoreStore,
     private readonly ghosts: SyncGhostStore, private readonly canApply: () => boolean,
     private readonly reconcileInboxTracks?: (owner: string, pinned: ReadonlySet<string>) => Promise<unknown>,
-    private readonly receivedGhosts?: ReceivedChallengeGhostStore,
+    private readonly receivedGhosts?: ReceivedChallengeGhostStore & SyncRevisionSource,
     private readonly consolidateRetiredTracks?: (merges: readonly { canonical: Track; duplicate: Track }[], owner: string) => Promise<void>) {}
 
   private localRevisions(): string | undefined {
     const track = this.tracks.syncRevision?.()
     if (track === undefined) return undefined
-    if (!this.cloud.snapshot()?.personalRecordsAllowed) return String(track)
+    const received = this.receivedGhosts ? this.receivedGhosts.syncRevision?.() : 0
+    if (received === undefined) return undefined
+    const owner = this.cloud.snapshot()?.userId
+    if (!owner) return undefined
+    const aliases = readAccountInboxRetirements(this.storage, owner)
+    if (!this.cloud.snapshot()?.personalRecordsAllowed) return JSON.stringify([track, received, aliases])
     const score = this.scores.syncRevision?.(), ghost = this.ghosts.syncRevision?.()
-    return score === undefined || ghost === undefined ? undefined : JSON.stringify([track, score, ghost])
+    return score === undefined || ghost === undefined ? undefined : JSON.stringify([track, received, score, ghost, aliases])
+  }
+
+  private kindRevision(kind: PersonalSyncKind, owner: string): string | undefined {
+    const track = this.tracks.syncRevision?.()
+    const revision = kind === 'track' ? (this.receivedGhosts ? this.receivedGhosts.syncRevision?.() : 0)
+      : kind === 'score' ? this.scores.syncRevision?.() : this.ghosts.syncRevision?.()
+    if (track === undefined || revision === undefined) return undefined
+    return JSON.stringify([track, revision, readAccountInboxRetirements(this.storage, owner)])
   }
 
   /** Only a completed, unchanged local pass proves there is no known local work. */
@@ -100,6 +115,7 @@ export class PersonalSync {
   disable(): void {
     if (!this.storage.remove(consentKey)) throw new Error('Could not disable device synchronization.')
     this.clean = undefined
+    this.kindCheckpoints.clear()
   }
 
   enabled(): boolean {
@@ -123,8 +139,9 @@ export class PersonalSync {
     const epoch = this.cloud.accountEpoch?.()
     const revisions = this.localRevisions()
     this.clean = undefined
+    if (recoverMissing) this.kindCheckpoints.clear()
     const pending = Promise.resolve().then(async () => {
-      const result = await this.run(owner, epoch, recoverMissing, signal, report)
+      const result = await this.run(owner, epoch, recoverMissing, signal, report, !explicit)
       if (!recoverMissing && !result.includes('conflict(s)') && revisions !== undefined &&
           revisions === this.localRevisions() && this.cloud.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch) {
         this.clean = { owner, epoch, revisions }
@@ -147,7 +164,7 @@ export class PersonalSync {
     }
   }
 
-  private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
+  private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress, incremental = false): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
     const key = `trackforge-personal-sync-manifest-v1:${owner}`
@@ -392,6 +409,17 @@ export class PersonalSync {
       emit(0, `Checking ${label}`)
       const latest = await listLatest(kind)
       reconcilePending(kind, latest)
+      const remote = await personalHash(JSON.stringify([Array.from(latest.values()), kind === 'track' ? remoteRetirements : []]))
+      check()
+      const local = this.kindRevision(kind, owner)
+      const previous = this.kindCheckpoints.get(kind)
+      this.kindCheckpoints.delete(kind)
+      if (incremental && !recoverMissing && local !== undefined && previous?.owner === owner &&
+          previous.epoch === epoch && previous.local === local && previous.remote === remote && !pending[kind].size) {
+        this.kindCheckpoints.set(kind, previous)
+        emit(1, `Synchronized ${label}`)
+        continue
+      }
       const conflicted = new Set<string>()
       await mergeRemote(kind, latest, conflicted, emit, label)
       if (kind === 'track') {
@@ -401,8 +429,13 @@ export class PersonalSync {
         check()
       }
       if (recoverMissing) continue // Explicit recovery never pushes local data.
+      const conflictCount = conflicts
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()
+      if (local !== undefined && local === this.kindRevision(kind, owner) && !conflicted.size &&
+          conflicts === conflictCount && !pending[kind].size && !oversized[kind]) {
+        this.kindCheckpoints.set(kind, { owner, epoch, local, remote })
+      }
       emit(1, `Synchronized ${label}`)
     }
     const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
