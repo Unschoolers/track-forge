@@ -3,7 +3,7 @@ import { canonicalChallengeTrack } from '@/application/library/canonicalChalleng
 import { createTrackSigningKey, serializeSignedTrack } from '@/application/library/trackSignature'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { createInboxRetirement, INBOX_RETIREMENTS_KEY } from '@/application/library/inboxTrackRetirements'
-import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
+import type { ReceivedChallengeGhost, ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { PersonalSync } from '@/application/progression/personalSync'
 import { personalHash, type CloudProgressPort, type PersonalSyncItem, type PersonalSyncKind, type PersonalSyncPage } from '@/application/progression/cloudProgress'
 import type { ScoreEntry } from '@/application/ports/storage'
@@ -71,7 +71,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     items: [...remote.values()].filter(row => row.kind === kind),
     ...(kind === 'track' && remoteRetirements.length ? { retirements: remoteRetirements } : {}),
   }))
-  const downloadRetiredTrack = vi.fn(async () => { throw new Error('Unexpected retirement archive download') })
+  const downloadRetiredTrack = vi.fn<NonNullable<CloudProgressPort['downloadRetiredTrack']>>(async () => { throw new Error('Unexpected retirement archive download') })
   const cloud = {
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
     accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadRetiredTrack,
@@ -80,7 +80,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
-  return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values, received,
+  return { reopen, tracks, put, uploadPersonal, downloadPersonal, downloadRetiredTrack, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
     touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ },
@@ -456,4 +456,45 @@ it('reconciles unchanged score and ghost versions when the remote retirement gra
   expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(canonical.id, [])
   expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', ghost.id, undefined, legacyGhostKey)
   expect(f.ghosts.mergeCloudRun).toHaveBeenCalledWith(canonicalGhostKey, expect.any(Object))
+})
+
+it('downloads unresolved retirement archives concurrently and reuses durable receipts on a reopened sync', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const other = { ...legacy, id: asTrackId('other-retired'), inboxChallengeOrigin: { owner: 'player', id: '1796688000001:' + 'b'.repeat(64) } }
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const f = fixture(canonical)
+  const archives = await Promise.all([legacy, other].map(async source => ({
+    key: source.id, retirement: await createInboxRetirement(source, canonical),
+    sourceHash: await personalHash(JSON.stringify(source)), content: JSON.stringify(source),
+  })))
+  f.setRemoteRetirements(archives)
+  const received = new Map<string, ReceivedChallengeGhost>()
+  vi.mocked(f.received.put).mockImplementation(async ghost => { received.set(ghost.messageId, ghost) })
+  vi.spyOn(f.received, 'list').mockImplementation(async () => [...received.values()])
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  f.downloadRetiredTrack.mockImplementation(async key => {
+    const archive = archives.find(row => row.key === key)
+    if (!archive) throw new Error('Unexpected archive')
+    if (archive === archives[0]) await gate
+    return archive
+  })
+  const pending = f.reopen().sync(true)
+  try {
+    await vi.waitFor(() => expect(f.downloadRetiredTrack).toHaveBeenCalledTimes(2))
+    expect(f.received.put).not.toHaveBeenCalled()
+  } finally { release?.() }
+  await pending
+  expect(f.received.put).toHaveBeenCalledTimes(2)
+  expect(f.received.put).toHaveBeenNthCalledWith(1, expect.objectContaining({ messageId: legacy.inboxChallengeOrigin!.id }))
+  await f.reopen().sync(true)
+  expect(f.downloadRetiredTrack).toHaveBeenCalledTimes(2)
+  // Missing replay invalidates only its receipt, including after process restart.
+  received.delete(other.inboxChallengeOrigin.id)
+  await f.reopen().sync(true)
+  expect(f.downloadRetiredTrack).toHaveBeenCalledTimes(3)
+  expect(f.downloadRetiredTrack).toHaveBeenLastCalledWith(other.id, undefined)
+  // Explicit recovery bypasses the optimization.
+  await f.reopen().sync(true, true)
+  expect(f.downloadRetiredTrack).toHaveBeenCalledTimes(5)
 })

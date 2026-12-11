@@ -1,6 +1,7 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
 import type { PersonalSyncRetirement } from './cloudProgressWire'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
+import { downloadWindows } from './personalSyncWindows'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
 import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
@@ -38,7 +39,7 @@ function decodeManifest(raw: string | null | undefined): Manifest {
   return manifest
 }
 
-interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string>; pendingWrites?: PendingWrites }
+interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string>; pendingWrites?: PendingWrites; retirementReceipts?: Record<string, string> }
 function readHashes(value: unknown): Map<string, string> {
   if (value === undefined) return new Map()
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sync checkpoint; local data kept.')
@@ -48,19 +49,6 @@ function readHashes(value: unknown): Map<string, string> {
     hashes.set(key, hash)
   }
   return hashes
-}
-
-// Download bounded windows, but apply and checkpoint in listing order.
-// All in-flight reads settle before propagating a failure; no abandoned work
-// or unhandled rejection can outlive this sync pass.
-async function* downloadWindows<T, U>(items: readonly T[], limit: number, fetchItem: (item: T) => Promise<U>) {
-  for (let offset = 0; offset < items.length; offset += limit) {
-    const results = await Promise.allSettled(items.slice(offset, offset + limit).map(async item => ({ item, value: await fetchItem(item) })))
-    for (const result of results) {
-      if (result.status === 'rejected') throw result.reason
-      yield result.value
-    }
-  }
 }
 
 /** Private device sync. Conditional saves preserve conflicting local edits.
@@ -187,6 +175,7 @@ export class PersonalSync {
     const manifest = decodeManifest(this.storage.get(key))
     const seen = new Set(manifest.seen)
     const baseline = readHashes(manifest.tracks)
+    const retirementReceipts = new Map(Object.entries(manifest.retirementReceipts ?? {}))
     const pending: Record<PersonalSyncKind, Map<string, string>> = {
       track: readHashes(manifest.pendingWrites?.track ?? manifest.pendingTracks),
       score: readHashes(manifest.pendingWrites?.score),
@@ -202,7 +191,7 @@ export class PersonalSync {
     }
     const checkpoint = () => {
       check()
-      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline), pendingTracks: Object.fromEntries(pending.track), pendingWrites: { track: Object.fromEntries(pending.track), score: Object.fromEntries(pending.score), ghost: Object.fromEntries(pending.ghost) } }))) {
+      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline), retirementReceipts: Object.fromEntries(retirementReceipts), pendingTracks: Object.fromEntries(pending.track), pendingWrites: { track: Object.fromEntries(pending.track), score: Object.fromEntries(pending.score), ghost: Object.fromEntries(pending.ghost) } }))) {
         throw new Error('Could not save sync checkpoint.')
       }
     }
@@ -244,6 +233,8 @@ export class PersonalSync {
       if (!download) throw new Error('Cloud retirement recovery unavailable.')
       await recoverCloudInboxRetirements({
         owner, storage: this.storage, tracks: this.tracks, decode: decodePrivateTrack,
+        receipts: retirementReceipts, recoverMissing, checkpoint,
+        ...(this.receivedGhosts ? { received: this.receivedGhosts } : {}),
         download: key => download(key, signal), check,
         restoreGhost: (track, id) => restoreReceivedGhost(this.receivedGhosts, track, id),
         ...(this.consolidateRetiredTracks ? { consolidate: this.consolidateRetiredTracks } : {}),
