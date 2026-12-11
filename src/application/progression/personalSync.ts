@@ -1,5 +1,6 @@
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
-import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncKindDiagnostics, PersonalSyncDownloadReason } from './cloudProgressWire'
+import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncDownloadReason } from './cloudProgressWire'
+import { createPersonalSyncDiagnostics, recordPersonalSyncMerge } from './personalSyncDiagnostics'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import { settledWindows } from './personalSyncWindows'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
@@ -80,12 +81,6 @@ function pruneReconciliationProofs(
   return changed
 }
 
-function kindDiagnostics(): PersonalSyncKindDiagnostics {
-  return { listed: 0, metadataPages: 0, payloadDownloads: 0, payloadChars: 0, skippedSeen: 0,
-    skippedReconciled: 0, kindCheckpointHit: false, restored: 0, unchangedMerges: 0,
-    unverifiedMerges: 0, trackNotRestored: 0, uploaded: 0, conflicts: 0,
-    downloadReasons: { newVersion: 0, pendingWrite: 0, explicitRecovery: 0, reconciliationMissing: 0, reconciliationChanged: 0 } }
-}
 function readHashes(value: unknown): Map<string, string> {
   if (value === undefined) return new Map()
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sync checkpoint; local data kept.')
@@ -189,9 +184,7 @@ export class PersonalSync {
     const revisions = this.localRevisions()
     this.clean = undefined
     if (recoverMissing) this.kindCheckpoints.clear()
-    const diagnostics: PersonalSyncDiagnostics = { status: 'running', explicit, recoverMissing,
-      manifestSeen: 0, reconciliationProofs: 0, checkpointWrites: 0, retirementRows: 0, pinnedTracks: 0, receivedReplayDownloads: 0,
-      kinds: { track: kindDiagnostics(), score: kindDiagnostics(), ghost: kindDiagnostics() } }
+    const diagnostics = createPersonalSyncDiagnostics(explicit, recoverMissing)
     this.diagnosticRun = { owner, data: diagnostics }
     const pending = Promise.resolve().then(async () => {
       const result = await this.run(owner, epoch, recoverMissing, diagnostics, signal, report)
@@ -447,12 +440,7 @@ export class PersonalSync {
     }
     const recordMerge = (kind: 'score' | 'ghost', before: number | undefined, after: number | undefined) => {
       const stats = diagnostics.kinds[kind]
-      if (before === undefined || after === undefined) stats.unverifiedMerges++
-      else if (before === after) stats.unchangedMerges++
-      else {
-        stats.restored++
-        downloaded++
-      }
+      if (recordPersonalSyncMerge(stats, before, after) === 'restored') downloaded++
     }
     const rememberReconciliation = async (kind: PersonalSyncKind, item: PersonalSyncItem) => {
       const revision = this.kindRevision(kind, owner)
