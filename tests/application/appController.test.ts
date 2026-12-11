@@ -2430,7 +2430,7 @@ describe('cloud gameplay inventory', () => {
 
 
 describe('startup cloud lifecycle', () => {
-  function startupFixture(consent = true) {
+  function startupFixture(consent = true, needsSync?: () => boolean) {
     let remembered = 'player'
     const rewardResponse = () => Response.json({
       recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
@@ -2456,7 +2456,7 @@ describe('startup cloud lifecycle', () => {
       report?.(.8, 'Checking ghosts')
       return 'Cloud sync: 0 uploaded, 0 restored.'
     })
-    const personalSync = { enabled: () => consent, sync }
+    const personalSync = { enabled: () => consent, sync, ...(needsSync ? { needsSync } : {}) }
     const quests = new QuestService({ load: () => newQuestLedger(500), save: () => true })
     return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync), transport, cloud, sync, google }
   }
@@ -2477,6 +2477,28 @@ describe('startup cloud lifecycle', () => {
     expect(controller.cloudSyncInfo().rewardIntegrity).toMatchObject({ recovered: 0, pending: 0 })
     expect(controller.cloudSyncInfo().phaseDurationsMs).toMatchObject({ account: 0, quests: 0, rewards: 0, library: 0, tracks: 0, records: 0, ghosts: 0 })
     expect(controller.cloudSyncInfo().lastError).toBeNull()
+  })
+
+  it('skips clean home re-entry but synchronizes when local changes are pending', async () => {
+    let dirty = false
+    const { controller, sync, transport } = startupFixture(true, () => dirty)
+    onTestFinished(() => controller.destroy())
+    await controller.syncStartupCloud(new AbortController().signal, vi.fn())
+    controller.requestStartupFollowup()
+    await vi.waitFor(() => expect(controller.cloudSyncInfo()).toMatchObject({ busy: false, lastResult: 'Cloud sync: 0 uploaded, 0 restored.' }))
+    const calls = transport.mock.calls.length
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'go-home' })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(controller.snapshot().mode).toBe('home')
+    expect(sync).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledTimes(calls)
+    dirty = true
+    controller.dispatch({ type: 'open-editor' })
+    controller.dispatch({ type: 'go-home' })
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
   })
 
   it('keeps deferred sync pending until the player leaves Options', async () => {
