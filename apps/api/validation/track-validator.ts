@@ -66,3 +66,16 @@ export function resolvePrivateRetirements(entries: Readonly<Record<string, unkno
   }
   return flattenInboxRetirements(rows)
 }
+
+/** Validate against the final destination once, retaining only the exact signed replay. */
+export async function extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string) {
+  const proof = await verifyPrivateTrackRetirement(source, target, owner, sourceKey, targetKey)
+  if (!proof) return { valid: false as const }
+  const from = decodeTrack(JSON.parse(source) as unknown, 0)
+  if (!from) return { valid: false as const }
+  const origin = from.inboxChallengeOrigin
+  if (!origin) return { valid: true as const, proof }
+  const content = from.signedChallengeSource ?? from.signedSource
+  if (!content || origin.owner !== owner) return { valid: false as const }
+  return { valid: true as const, proof, replay: { messageId: origin.id, content } }
+}

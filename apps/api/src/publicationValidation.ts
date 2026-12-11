@@ -21,6 +21,8 @@ export interface InboxRetirementProof {
   readonly ghostKeys: Readonly<Record<string, string>>
 }
 
+export type RetiredReplayExtraction = { readonly valid: false } | { readonly valid: true; readonly proof: InboxRetirementProof; readonly replay?: { readonly messageId: string; readonly content: string } }
+
 export interface PrivateTrackInspection {
   readonly imported: boolean
   readonly inbox: 'canonical' | 'legacy' | 'none'
@@ -34,6 +36,7 @@ export interface PrivateTrackInspection {
 }
 
 interface ValidatorModule {
+  extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<RetiredReplayExtraction>
   verifyPrivateTrackRetirement(source: string, target: string, owner: string, sourceKey: string, targetKey: string): Promise<InboxRetirementProof | undefined>
   resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>): Record<string, InboxRetirementProof>
   inspectPrivateTrack(content: string, key: string, owner: string): Promise<PrivateTrackInspection | undefined>
@@ -70,4 +73,8 @@ export async function verifyPrivateTrackRetirement(source: string, target: strin
 }
 export async function resolvePrivateRetirements(entries: Readonly<Record<string, unknown>>) {
   return (await validator()).resolvePrivateRetirements(entries)
+}
+
+export async function extractRetiredReplay(source: string, target: string, owner: string, sourceKey: string, targetKey: string) {
+  return (await validator()).extractRetiredReplay(source, target, owner, sourceKey, targetKey)
 }
