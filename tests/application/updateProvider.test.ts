@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { GitHubUpdateProvider, isNewerRelease, parseReleaseChanges } from '@/application/updates/updateProvider'
+import { GitHubUpdateProvider, PlayUpdateProvider, isNewerRelease, parseReleaseChanges } from '@/application/updates/updateProvider'
 
 describe('GitHub update checks', () => {
   it('compares run and attempt numerically', () => {
@@ -134,4 +134,20 @@ it('never falls back to production if a preview asset is missing or mismatched',
   for (const assets of [[production], [production, { name: 'trackforge-preview.apk', browser_download_url: base + 'trackforge-debug.apk' }]]) {
     await expect(new GitHubUpdateProvider(534, 1, request(assets), 'android', 'preview').check()).rejects.toThrow('no verified preview APK')
   }
+})
+
+it('uses the independent published Play minimum, never a GitHub APK', async () => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify({ required: true, minimum: '1235' })))
+  const provider = new PlayUpdateProvider('https://example.test/api', 1234, fetcher as typeof fetch)
+  expect(await provider.check()).toEqual({
+    version: 'play-1235', store: 'play', url: 'https://play.google.com/store/apps/details?id=io.trackforge.app',
+  })
+  expect(fetcher).toHaveBeenCalledWith('https://example.test/api/trackforge/client-version',
+    expect.objectContaining({ headers: { 'X-TrackForge-Client': 'play/1234' } }))
+})
+
+it('does not offer an unpublished Play update', async () => {
+  const provider = new PlayUpdateProvider('https://example.test/api', 1234,
+    async () => new Response(JSON.stringify({ required: false })))
+  expect(await provider.check()).toBeNull()
 })

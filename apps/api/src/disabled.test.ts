@@ -112,14 +112,14 @@ it('keeps deployment CORS restricted to native WebView origins, with desktop opt
   expect(accepted.status).toBe(204)
   expect(accepted.headers).toMatchObject({
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client',
   })
   expect((await sessionHandler(preflight('https://untrusted.example'), context)).status).toBe(403)
   expect((await handler('inventory')(preflight(origin), context)).status).toBe(204)
   expect((await sessionHandler(preflight(desktopOrigin), context)).status).toBe(403)
   vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', `${origin},${desktopOrigin}`)
   expect(await sessionHandler(preflight(desktopOrigin), context)).toMatchObject({
-    status: 204, headers: { 'Access-Control-Allow-Origin': desktopOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type' },
+    status: 204, headers: { 'Access-Control-Allow-Origin': desktopOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-TrackForge-Client' },
   })
   expect((await handler('inventory')(preflight(desktopOrigin), context)).status).toBe(204)
   expect((await sessionHandler(preflight(origin), context)).status).toBe(204)

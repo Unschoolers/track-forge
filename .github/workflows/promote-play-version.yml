@@ -1,0 +1,45 @@
+name: Promote Play version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Version code already available to all supported Play users'
+        type: string
+        required: true
+      published:
+        description: 'Confirmed full Google Play availability (not an AAB artifact or staged rollout)'
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trackforge-api-prod
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main' && inputs.published
+    runs-on: ubuntu-latest
+    environment: azure-prod
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP_NAME: trackforge-api-prod
+      RESOURCE_GROUP: DefaultResourceGroup-CCAN
+      VERSION_CODE: ${{ inputs.version_code }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Enforce the published Play version
+        run: bash scripts/promote-client-version.sh play "$VERSION_CODE"

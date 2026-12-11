@@ -22,7 +22,7 @@ function request(token: string) {
 beforeEach(() => {
   vi.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({ certs: { test: cert }, format: 'PEM' } as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 describe('Google ID token validation (real RSA signature checks)', () => {
   it('accepts the exact Track Forge audience and stable Google subject', async () => {
@@ -49,4 +49,13 @@ describe('Google ID token validation (real RSA signature checks)', () => {
     vi.mocked(OAuth2Client.prototype.getFederatedSignonCertsAsync).mockRejectedValueOnce(new Error('offline'))
     await expect(gameUser(request(jwt()), audience)).rejects.toMatchObject({ status: 503 })
   })
+})
+
+it('enforces the published minimum on valid credentials, without blocking account deletion', async () => {
+  vi.stubEnv('TRACKFORGE_MIN_GITHUB_BUILD', '3648.2')
+  const old = request(jwt())
+  await expect(gameUser(old, audience)).rejects.toMatchObject({ status: 426 })
+  await expect(gameUser(old, audience, { allowDeletionPending: true })).resolves.toBe('1234567')
+  old.headers.set('X-TrackForge-Client', 'github/3648.2')
+  await expect(gameUser(old, audience)).resolves.toBe('1234567')
 })
