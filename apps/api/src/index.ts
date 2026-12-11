@@ -1,4 +1,5 @@
 import './driverRaceRoutes.js'
+import './clientVersionRoutes.js'
 import { claimDriverLevel } from './driverProgressRepository.js'
 import './accountDeletionRoutes.js'
 import { accountDeletionEnabled } from './accountDeletionStore.js'

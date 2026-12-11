@@ -406,3 +406,21 @@ it('keeps the Options shell stable, restores tab scroll and exposes race setting
   expect(paused.querySelector('input[aria-label="Sound Effects"]')).not.toBeNull()
   expect(paused.querySelector('[data-action="pedalMode-manual"]')).not.toBeNull()
 })
+
+it('exposes only installation controls when an update is mandatory', async () => {
+  native.current.mockReset().mockResolvedValue({ state: 'none' })
+  const modal = createOptionsModal({
+    overlay: { type: 'none' }, preferences: { difficulty: 'normal' },
+  } as AppSnapshot, {
+    close: vi.fn(), editPlayerName: vi.fn(), preferences: vi.fn(), previewVolume: vi.fn(), setVolume: vi.fn(),
+  }, { requiredUpdate: true, availableUpdate: {
+    version: 'android-build-999-1', url: 'https://github.com/Unschoolers/track-forge/releases/latest',
+    apkUrl: 'https://github.com/Unschoolers/track-forge/releases/download/android-build-999-1/trackforge-debug.apk',
+  } })
+  document.body.replaceChildren(modal)
+  await vi.waitFor(() => expect(modal.querySelector('[data-action="download-update"]')).not.toBeNull())
+  expect(modal.dataset.requiredUpdate).toBe('android-build-999-1')
+  expect(modal.querySelector('[data-action="close-dialog"]')).toBeNull()
+  expect(modal.querySelector('[data-action="options-done"]')).toBeNull()
+  expect(modal.querySelector('[data-action="options-tab-profile"]')).toBeNull()
+})

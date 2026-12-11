@@ -261,8 +261,8 @@ jobs:
               exit 1
             fi
           done
-          status=$(curl --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' -D "$RUNNER_TEMP/preflight-headers" -o /dev/null -w '%{http_code}' "$base_url/api/trackforge/session")
-          if [[ "$status" != 200 && "$status" != 204 ]] || ! grep -Eiq '^access-control-allow-origin: https://trackforge\.local[[:space:]]*$' "$RUNNER_TEMP/preflight-headers" || ! grep -Eiq '^access-control-allow-headers: .*authorization' "$RUNNER_TEMP/preflight-headers"; then
+          status=$(curl --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization,x-trackforge-client' -D "$RUNNER_TEMP/preflight-headers" -o /dev/null -w '%{http_code}' "$base_url/api/trackforge/session")
+          if [[ "$status" != 200 && "$status" != 204 ]] || ! grep -Eiq '^access-control-allow-origin: https://trackforge\.local[[:space:]]*$' "$RUNNER_TEMP/preflight-headers" || ! grep -Eiq '^access-control-allow-headers: .*authorization' "$RUNNER_TEMP/preflight-headers" || ! grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' "$RUNNER_TEMP/preflight-headers"; then
             echo "::error::Android session preflight failed (HTTP $status)."
             exit 1
           fi

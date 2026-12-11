@@ -4,6 +4,7 @@ export interface UpdateInfo {
   readonly url: string
   readonly apkUrl?: string
   readonly exeUrl?: string
+  readonly store?: 'play'
 }
 export interface UpdateProvider {
   check(): Promise<UpdateInfo | null>
@@ -75,6 +76,7 @@ interface GithubRelease {
   readonly body?: string | null
   readonly published_at?: string | null
   readonly draft?: boolean
+  readonly prerelease?: boolean
 }
 
 function isGithubRelease(value: unknown): value is GithubRelease {
@@ -110,7 +112,7 @@ export class GitHubUpdateProvider implements UpdateProvider {
   async check(): Promise<UpdateInfo | null> {
     this.installedVersion()
     const release = await this.getJson(`${RELEASES_API}/latest`)
-    if (!isGithubRelease(release)) throw new Error('Invalid update response.')
+    if (!isGithubRelease(release) || release.draft || release.prerelease || !buildId(release.tag_name)) throw new Error('Invalid update response.')
     if (!isNewerRelease(release.tag_name, this.run, this.attempt)) return null
     const assetName = this.platform === 'windows' ? 'TrackForge.exe' : this.channel === 'preview' ? 'trackforge-preview.apk' : 'trackforge-debug.apk'
     const downloadUrl = `https://github.com/Unschoolers/track-forge/releases/download/${release.tag_name}/${assetName}`
@@ -164,4 +166,25 @@ function appendReleasePage(data: readonly unknown[], fromVersion: string, target
     })
   }
   return reachedInstalled
+}
+
+/** Play availability is promoted independently of sideload releases. */
+export class PlayUpdateProvider implements UpdateProvider {
+  constructor(private readonly baseUrl: string, private readonly versionCode: number,
+    private readonly fetchVersion: typeof fetch = (...args) => globalThis.fetch(...args)) {}
+
+  async check(): Promise<UpdateInfo | null> {
+    if (!Number.isSafeInteger(this.versionCode) || this.versionCode < 1) throw new Error('Installed Play version is unavailable.')
+    const response = await this.fetchVersion(`${this.baseUrl}/trackforge/client-version`, {
+      headers: { 'X-TrackForge-Client': 'play/' + this.versionCode },
+      cache: 'no-store', signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok) throw new Error(`Update check failed (HTTP ${response.status}).`)
+    const value: unknown = await response.json()
+    if (!value || typeof value !== 'object' || !('required' in value) || typeof value.required !== 'boolean') throw new Error('Invalid update response.')
+    if (!value.required) return null
+    if (!('minimum' in value) || typeof value.minimum !== 'string' || !/^[1-9]\d{0,9}$/.test(value.minimum) ||
+        Number(value.minimum) <= this.versionCode) throw new Error('Invalid Play minimum version.')
+    return { version: 'play-' + value.minimum, url: 'https://play.google.com/store/apps/details?id=io.trackforge.app', store: 'play' }
+  }
 }
