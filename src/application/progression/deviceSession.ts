@@ -1,6 +1,6 @@
 import { withCloudDeadline } from './cloudHttp'
 
-/** Native durable credentials; the application receives only a memory-only access token.
+/** Native durable credentials; access and refresh tokens share the encrypted native store.
  * A pending rotation is persisted before transmission so a lost response is replayable. */
 export interface DeviceSessionStorage {
   read(): Promise<string | undefined>
@@ -53,6 +53,7 @@ interface StoredSession {
   userId: string
   refreshToken: string
   pending?: Rotation
+  access?: Access
 }
 interface Access {
   userId: string
@@ -74,7 +75,13 @@ function decodeStored(raw: string): StoredSession {
         family(p.nextRefreshToken, REFRESH) !== id || family(p.nextAccessToken) !== id) throw new Error('Invalid pending device session.')
     return { userId: value.userId, refreshToken: value.refreshToken, pending: { nextRefreshToken: p.nextRefreshToken, nextAccessToken: p.nextAccessToken } }
   }
-  return { userId: value.userId, refreshToken: value.refreshToken }
+  const stored: StoredSession = { userId: value.userId, refreshToken: value.refreshToken }
+  if (value.access !== undefined) {
+    if (!object(value.access) || typeof value.access.accessToken !== 'string' ||
+        family(value.access.accessToken) !== id) throw new Error('Invalid stored device access.')
+    stored.access = decodeAccess(value.access, value.access.accessToken, stored.userId)
+  }
+  return stored
 }
 function randomSecret(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -201,7 +208,7 @@ export class DeviceSessionClient {
       if (!object(value) || typeof value.accessToken !== 'string' || typeof value.refreshToken !== 'string' ||
           !family(value.accessToken) || family(value.accessToken) !== family(value.refreshToken, REFRESH)) throw new Error('Invalid device session response.')
       const access = decodeAccess(value, value.accessToken, expected)
-      await this.write(JSON.stringify({ userId: access.userId, refreshToken: value.refreshToken }))
+      await this.write(JSON.stringify({ userId: access.userId, refreshToken: value.refreshToken, access }))
       this.access = access
       this.mode = 'device'
       return access.accessToken
@@ -218,18 +225,22 @@ export class DeviceSessionClient {
   }
   private async ensureAccess(stored: StoredSession, force = false): Promise<Access> {
     const id = family(stored.refreshToken, REFRESH)
-    if (!force && !stored.pending && this.access?.userId === stored.userId &&
-        family(this.access.accessToken) === id && this.access.accessExpiresAt > this.now() + 60_000) return this.access
+    const cached = this.access ?? stored.access
+    if (!force && !stored.pending && cached?.userId === stored.userId &&
+        family(cached.accessToken) === id && cached.accessExpiresAt > this.now() + 60_000) {
+      this.access = cached
+      return cached
+    }
     this.access = undefined
     return this.observe('refresh', async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const pending = stored.pending ?? { nextRefreshToken: `tf1r.${id}.${randomSecret()}`,
           nextAccessToken: `tf1a.${id}.${randomSecret()}` }
-        await this.write(JSON.stringify({ ...stored, pending }))
+        await this.write(JSON.stringify({ userId: stored.userId, refreshToken: stored.refreshToken, pending }))
         const response = await this.refreshRequest({ refreshToken: stored.refreshToken, ...pending })
         this.assertResponse(response)
         const access = decodeAccess(await response.json(), pending.nextAccessToken, stored.userId)
-        stored = { userId: stored.userId, refreshToken: pending.nextRefreshToken }
+        stored = { userId: stored.userId, refreshToken: pending.nextRefreshToken, access }
         await this.write(JSON.stringify(stored))
         this.access = access
         if (access.accessExpiresAt > this.now()) return access
