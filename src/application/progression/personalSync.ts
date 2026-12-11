@@ -139,11 +139,7 @@ export class PersonalSync {
 
   sync(explicit = false, recoverMissing = false, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const owner = this.cloud.snapshot()?.userId
-    if (this.pending) {
-      if (this.pending.owner === owner && this.pending.epoch === this.cloud.accountEpoch?.() &&
-          this.pending.recover === recoverMissing && (!explicit || this.pending.explicit)) return this.pending.promise
-      return Promise.reject(new Error('Synchronization already in progress; retry when it completes.'))
-    }
+    if (this.pending) return this.joinPendingSync(this.pending, owner, explicit, recoverMissing)
     if (!owner || !this.cloud.snapshot()?.trackBackupsAllowed) return Promise.reject(new Error('Cloud track synchronization is disabled.'))
     if (!explicit && !this.enabled()) return Promise.resolve('')
     if (explicit && !recoverMissing) {
@@ -166,6 +162,12 @@ export class PersonalSync {
     void pending.then(() => { if (this.pending?.promise === pending) this.pending = undefined },
       () => { if (this.pending?.promise === pending) this.pending = undefined })
     return pending
+  }
+
+  private joinPendingSync(pending: NonNullable<PersonalSync['pending']>, owner: string | undefined, explicit: boolean, recoverMissing: boolean): Promise<string> {
+    if (pending.owner === owner && pending.epoch === this.cloud.accountEpoch?.() &&
+        pending.recover === recoverMissing && (!explicit || pending.explicit)) return pending.promise
+    return Promise.reject(new Error('Synchronization already in progress; retry when it completes.'))
   }
 
   private localSyncEntries(kind: PersonalSyncKind, owner: string): [string, unknown][] {
