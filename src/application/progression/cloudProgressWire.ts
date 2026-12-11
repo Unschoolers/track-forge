@@ -7,7 +7,7 @@ import type { InboxPage } from '@/domain/progression/inbox'
 import type { Friend, FriendAction } from '@/domain/progression/friends'
 import type { AvatarReward } from '@/domain/progression/seasonalFeature'
 import { decodeAvatarRewards } from '@/domain/progression/seasonalQuest'
-import type { BlockedCreator, CommunityReportKind, CommunityReportReason } from '@/domain/community/publicContentPolicy'
+import { COMMUNITY_POLICY_VERSION, type BlockedCreator, type CommunityReportKind, type CommunityReportReason } from '@/domain/community/publicContentPolicy'
 import { isVintageSkinState, type VintageSkinState } from '@/domain/progression/vehicleSkins'
 import { awardOutfit, decodeRacerCardAwards, type RacerCardAward } from '@/domain/progression/racerCards'
 import type { WeeklyLeaderGhost, WeeklyRoundGhost } from '@/domain/race/weeklyCupGhost'
@@ -36,6 +36,7 @@ export interface CloudProgress {
 }
 export interface CloudAccount {
   readonly userId: string
+  readonly acceptedCommunityPolicyVersion?: string
   readonly featureLab?: boolean
   readonly authOnly?: boolean
   readonly inventoryEnabled?: boolean
@@ -168,6 +169,7 @@ export interface CloudConnectionDiagnostics {
 }
 
 export interface CloudProgressPort {
+  acceptCommunityPolicy?(): Promise<void>
   issueOwnedGhostRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
   submitOwnedGhostRace?(ticket: RankedRaceTicket, controls: readonly ReplayControl[], signal?: AbortSignal): Promise<RankedRaceReceipt>
   issueRankedRace?(input: RankedRaceRequest, signal?: AbortSignal): Promise<RankedRaceTicket>
@@ -253,7 +255,9 @@ export function buildCloudAccount(action: string, discover: boolean, { value, us
   const inventory = action === 'session' ? {} : enabledAccountFlags(value, ['featureLab', 'trackBackupsAllowed', 'rankedRacingAllowed', 'personalRecordsAllowed'])
   const legacy = action !== 'session' && !progress ? enabledAccountFlags(value, ['legacyImportAllowed']) : {}
   const session = action === 'session' ? { authOnly: true, ...(discover ? enabledAccountFlags(value, ['inventoryEnabled']) : {}) } : {}
-  return { userId, progress, ...common, ...inventory, ...legacy, ...session, ...(transaction ? { transaction } : {}) }
+  return { userId, progress, ...common, ...inventory, ...legacy, ...session,
+    ...(value.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION ? { acceptedCommunityPolicyVersion: COMMUNITY_POLICY_VERSION } : {}),
+    ...(transaction ? { transaction } : {}) }
 }
 
 export async function decodeAccountResponse(response: Response, action: string, readExpectedUserId: () => string | undefined) {
