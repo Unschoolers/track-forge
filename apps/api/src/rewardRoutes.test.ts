@@ -3,6 +3,7 @@ import type { HttpRequest, InvocationContext } from '@azure/functions'
 import { rewardHandler } from './rewardRoutes.js'
 import { gameUser } from './auth.js'
 import { getConfig } from './config.js'
+import { reconcilePodiumCandidates } from './cupPodium.js'
 import { recordWeeklyCupEntitlement, reconcileRewardEntitlements } from './repository.js'
 import { weeklyCupId } from '../../../src/domain/race/cupLeaderboard.js'
 
@@ -41,4 +42,29 @@ it('does not touch the ledger while the cloud feature is disabled', async () => 
   expect(gameUser).not.toHaveBeenCalled()
   expect(recordWeeklyCupEntitlement).not.toHaveBeenCalled()
   expect(reconcileRewardEntitlements).not.toHaveBeenCalled()
+})
+
+it('reports bounded reconciliation timings without changing reward results or CORS', async () => {
+  vi.stubEnv('TRACKFORGE_ENABLED', 'true')
+  const origin = 'https://game.example'
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
+  const config = { cosmosEndpoint: 'https://example.com/', databaseId: 'trackforge-prod', googleClientId: 'test' }
+  vi.mocked(getConfig).mockReturnValue(config)
+  vi.mocked(gameUser).mockResolvedValue('111')
+  vi.mocked(reconcilePodiumCandidates).mockResolvedValue(2)
+  const integrity: Awaited<ReturnType<typeof reconcileRewardEntitlements>> = {
+    recovered: 1, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
+    audited: false, missingReceipts: null, missingOutfits: null, inventoryRevision: 4,
+    currentQuestEntitlements: 0, completedSeasonal: 0, recent: [],
+  }
+  vi.mocked(reconcileRewardEntitlements).mockResolvedValue(integrity)
+  const req = { method: 'POST', headers: new Headers({ origin }) } as HttpRequest
+  const result = await rewardHandler('reconcile')(req, context)
+  expect(result.status).toBe(200)
+  expect(result.jsonBody).toEqual({ ...integrity, recovered: 3 })
+  const headers = new Headers(result.headers)
+  expect(headers.get('Access-Control-Allow-Origin')).toBe(origin)
+  expect(headers.get('Access-Control-Expose-Headers')).toBe('Server-Timing')
+  expect(headers.get('Server-Timing')).toMatch(/^reward-auth;dur=\d+, reward-podium;dur=\d+, reward-entitlements;dur=\d+, reward-total;dur=\d+$/)
+  expect(vi.mocked(reconcilePodiumCandidates).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(reconcileRewardEntitlements).mock.invocationCallOrder[0]!)
 })
