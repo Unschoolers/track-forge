@@ -323,12 +323,16 @@ it('downloads records in bounded parallel windows but merges and checkpoints in 
     if (row === rows[0]) await gate
     return row
   })
-  const pending = f.reopen().sync(true, true)
+  const sync = f.reopen()
+  const pending = sync.sync(true, true)
   try {
     await vi.waitFor(() => expect(f.downloadPersonal).toHaveBeenCalledTimes(4))
     expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
   } finally { release?.() }
-  await expect(pending).resolves.toContain('6 restored')
+  // The empty payloads are successful no-op merges, not restored records.
+  await expect(pending).resolves.toContain('0 restored')
+  expect(sync.diagnostics('player')?.kinds.score).toMatchObject({ payloadDownloads: 6, unchangedMerges: 6, restored: 0,
+    downloadReasons: { explicitRecovery: 6 } })
   expect(f.downloadPersonal).toHaveBeenCalledTimes(6)
   expect(f.scores.mergeCloudScores).toHaveBeenCalledTimes(rows.length)
   for (const [index, row] of rows.entries()) {
@@ -565,4 +569,70 @@ it('keeps a migrated retired-ID mapping without a replay or archive download', a
   await f.reopen().sync(true)
   expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(canonical.id, [])
   expect(f.downloadReceivedReplay).not.toHaveBeenCalled()
+})
+
+it('persists reconciliation proofs for canonical tracks and rechecks a missing received replay after restart', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(canonicalChallengeTrack(legacy))
+  const cached: ReceivedChallengeGhost[] = []
+  vi.spyOn(f.received, 'list').mockImplementation(async () => cached)
+  vi.mocked(f.received.put).mockImplementation(async ghost => { cached.push(ghost) })
+  const remote = await f.put(JSON.stringify(legacy))
+  await f.reopen().sync(true)
+  expect(cached).toHaveLength(1)
+  f.downloadPersonal.mockClear()
+  const restarted = f.reopen()
+  await expect(restarted.sync()).resolves.toContain('0 restored')
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+  expect(restarted.diagnostics('player')?.kinds.track).toMatchObject({ skippedReconciled: 1, payloadDownloads: 0 })
+  expect(restarted.diagnostics('other')).toBeNull()
+  cached.length = 0
+  const recovery = f.reopen()
+  await recovery.sync()
+  expect(f.downloadPersonal).toHaveBeenCalledWith('track', remote.id, undefined, id)
+  expect(cached).toHaveLength(1)
+  expect(recovery.diagnostics('player')?.kinds.track.downloadReasons.reconciliationChanged).toBe(1)
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+})
+
+it('skips already reconciled retired scores and ghosts after restart but rechecks a changed destination', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const next = { ...canonical, id: asTrackId('canonical-next') }
+  const alias = await createInboxRetirement(legacy, canonical)
+  const f = fixture(canonical, 'both')
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: alias }))
+  const score = await f.put('[]', 'score', id)
+  const [legacyGhostKey] = Object.keys(alias.ghostKeys)
+  if (!legacyGhostKey) throw new Error('Expected a retired ghost key')
+  const ghost = await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', legacyGhostKey)
+  await f.reopen().sync(true)
+  f.downloadPersonal.mockClear()
+  const restarted = f.reopen()
+  await restarted.sync()
+  expect(f.downloadPersonal.mock.calls.filter(([kind]) => kind !== 'track')).toEqual([])
+  expect(restarted.diagnostics('player')?.kinds.score.skippedReconciled).toBe(1)
+  expect(restarted.diagnostics('player')?.kinds.ghost.skippedReconciled).toBe(1)
+
+  f.addTrack(next)
+  const changedAlias = await createInboxRetirement(legacy, next)
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: changedAlias }))
+  await f.reopen().sync()
+  expect(f.downloadPersonal).toHaveBeenCalledWith('score', score.id, undefined, id)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(next.id, [])
+  expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', ghost.id, undefined, legacyGhostKey)
+  expect(f.ghosts.mergeCloudRun).toHaveBeenCalledWith(changedAlias.ghostKeys[legacyGhostKey], expect.any(Object))
+})
+
+it('reports real storage mutations separately from successful unchanged merges', async () => {
+  const f = fixture(undefined, 'score')
+  await f.put('[]', 'score', 'first')
+  await f.put('[]', 'score', 'second')
+  f.scores.mergeCloudScores.mockImplementationOnce(() => { f.touchScore(); return true })
+  const sync = f.reopen()
+  await expect(sync.sync(true, true)).resolves.toContain('1 restored')
+  expect(sync.diagnostics('player')).toMatchObject({ status: 'completed',
+    kinds: { score: { listed: 2, metadataPages: 1, payloadDownloads: 2, restored: 1, unchangedMerges: 1,
+      downloadReasons: { explicitRecovery: 2 } } } })
 })
