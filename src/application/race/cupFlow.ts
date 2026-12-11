@@ -1,6 +1,7 @@
 import { decodeWeeklySubmissionGhosts } from '@/domain/race/weeklyCupGhost'
 import type { NearbyRace } from '@/application/multiplayer/nearbyRace'
 import type { AppCommand, AppSnapshot } from '@/application/appState'
+import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { isCupMutationAcknowledgement, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import type { CupStore } from '@/application/ports/storage'
 import type { RaceSessionPort } from '@/application/race/raceSession'
@@ -438,6 +439,9 @@ case 'cup-discard-publication': {
     const name = validCupName(request.name) ? request.name : 'Player'
     const publish = request.cloud.publishCupResult
     if (!publish) throw new Error('Cup publication is unavailable.')
+    await rememberCommunityPolicy(request.cloud)
+    request.controller.signal.throwIfAborted()
+    if (request.cloud.snapshot()?.userId !== request.owner || request.cloud.accountEpoch?.() !== request.epoch) throw new Error('Account changed during publication.')
     const result = ghosts
       ? await publish.call(request.cloud, request.run, name, request.controller.signal, ghosts)
       : await publish.call(request.cloud, request.run, name, request.controller.signal)
