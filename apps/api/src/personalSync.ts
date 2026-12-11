@@ -7,7 +7,6 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { isConflictError, isPreconditionFailedError } from './cosmosErrors.js'
 import { decodeContent } from './compressedContent.js'
 import { digest, isDigest } from './trackBackup.js'
-import { recoverInboxRetirementArchive } from './inboxRetirementArchive.js'
 import { readReceivedReplay } from './receivedReplay.js'
 
 async function readSaveBody(request: HttpRequest, maximum: number): Promise<{ key: string; content: string; baseHash?: string | null }> {
@@ -170,10 +169,7 @@ export async function personalSyncHandler(request: HttpRequest, context: Invocat
         const replay = await readReceivedReplay(store, request.query.get('key') ?? '')
         return response(200, replay, origin)
       }
-      if (kind === 'track' && request.query.get('action') === 'inbox-retirement-archive') {
-        const archive = await recoverInboxRetirementArchive({ ...store, latest: store.readCurrent }, request.query.get('key') ?? '')
-        return response(200, archive, origin)
-      }
+      if (request.query.has('action')) throw new HttpError(400, 'Unknown private sync action.')
       const id = request.query.get('id')
       return await (id ? getItem(store, id, request.query.get('key'), origin)
         : listItems(store, request.query.get('cursor'), origin, request.query.get('pageSize') === '100' ? 100 : 25, context))
