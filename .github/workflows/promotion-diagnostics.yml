@@ -1,0 +1,17 @@
+name: Promotion preflight diagnostics
+on:
+  pull_request:
+    paths:
+      - .github/workflows/promotion-diagnostics.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect public version endpoint and CORS
+        run: |
+          set -euo pipefail
+          url=https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api/trackforge/client-version
+          curl --fail --silent --show-error --max-time 15 -H 'X-TrackForge-Client: github/3665.1' "$url" | jq .
+          curl --fail --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization,x-trackforge-client' -D - -o /dev/null "$url"
