@@ -49,7 +49,7 @@ export interface AppControllerDependencies {
   readonly cloudProgress?: CloudProgressPort
   readonly cloudActivityQueue?: CloudActivityQueue
   readonly cloudRewardQueue?: CloudRewardQueue
-  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>
+  readonly personalSync?: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>>
   readonly receivedGhosts?: ReceivedChallengeGhostStore
   readonly localSigner?: () => Promise<string>
   readonly trackStore: TrackStore
