@@ -274,6 +274,7 @@ function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProg
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(next.communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance: next.communityPolicyAcceptance }),
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),
