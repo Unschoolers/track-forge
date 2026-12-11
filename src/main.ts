@@ -453,9 +453,10 @@ const unlockAudio = (): void => {
 }
 
 let gameEntered = false
-function requestStartupFollowupWhenOnline(): void {
+function requestStartupFollowupWhenOnline(initialEntry = false): void {
   if (!gameEntered || document.hidden || nativePaused || !navigator.onLine || (!cloudProgress?.snapshot() && !cloudProgress?.canRestore?.())) return
-  controller.requestStartupFollowup()
+  if (initialEntry) controller.requestStartupFollowup()
+  else controller.requestLifecycleFollowup()
 }
 
 export function enterGame(): void {
@@ -464,7 +465,7 @@ export function enterGame(): void {
   feedback.handle({ type: 'ui', emphasis: 'confirm' })
   document.addEventListener('pointerup', unlockAudio)
   document.addEventListener('keydown', unlockAudio)
-  requestStartupFollowupWhenOnline()
+  requestStartupFollowupWhenOnline(true)
 }
 
 function background(): void {
