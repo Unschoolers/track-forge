@@ -611,20 +611,6 @@ jobs:
         run: |
           tag="android-build-${BUILD_RUN}-${BUILD_ATTEMPT}"
           gh api "repos/$GH_REPO/releases?per_page=100" --paginate --slurp > releases.json
-          highest_build=$(jq -r '[.[][] | select(.draft == false) | .tag_name | capture("^android-build-(?<run>[0-9]+)-[0-9]+$")? | .run | tonumber] | max // 0' releases.json)
-          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
-          latest=(--latest=false)
-          current_product=false
-          if [ "$GITHUB_SHA" = "$main_sha" ]; then
-            current_product=true
-          elif gh api "repos/$GH_REPO/compare/$GITHUB_SHA...$main_sha" > "$RUNNER_TEMP/main-comparison.json"; then
-            current_product=$(node scripts/android-ci-native-required.mjs compare "$RUNNER_TEMP/main-comparison.json")
-          else
-            echo '::warning::Could not verify whether main advanced only through test/documentation changes. Publishing this verified build without promoting it to latest.'
-          fi
-          if (( BUILD_RUN >= highest_build )) && [ "$current_product" = true ]; then
-            latest=(--latest)
-          fi
           if gh release view "$tag" --repo "$GH_REPO" --json targetCommitish,assets > existing-release.json 2>/dev/null; then
             if [ "$(jq -r '.targetCommitish' existing-release.json)" != "$GITHUB_SHA" ]; then
               echo 'Existing release has a different source commit; refusing replacement.' >&2
@@ -672,7 +658,7 @@ jobs:
               printf 'Both Android APKs are signed with the fixed original TrackForge certificate. trackforge-debug.apk includes optional Google account sign-in and server-controlled cloud sync. trackforge-preview.apk remains a separate compatibility update channel. Normal players should download trackforge-debug.apk. Windows portable EXE is unsigned and requires WebView2. Nearby LAN multiplayer supports Windows and Android on the same local network; Android Nearby wireless mode is still available.\n\nCommit: `%s`.\n\nVerified build: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             } > release-notes.md
             for attempt in 1 2 3; do
-              if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md "${latest[@]}"; then
+              if gh release create "$tag" trackforge-debug.apk windows-exe/TrackForge.exe trackforge-preview.apk --repo "$GH_REPO" --target "$GITHUB_SHA" --title "TrackForge ${VERSION_NAME}" --notes-file release-notes.md --latest=false; then
                 break
               fi
               # A 502 can happen after GitHub committed the release. Confirm all three assets
@@ -692,6 +678,15 @@ jobs:
               fi
               sleep "$((attempt * 3))"
             done
+          fi
+          # Publication is serialized; only a complete, numerically newest build can become latest.
+          gh api "repos/$GH_REPO/releases?per_page=100" --paginate --slurp > releases.json
+          eligible=$(node scripts/check-client-release.mjs releases.json "$tag")
+          if [ "$eligible" = true ]; then
+            gh release edit "$tag" --repo "$GH_REPO" --latest
+            echo "Marked $tag as the latest release." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Published $tag without changing latest: a newer build exists." >> "$GITHUB_STEP_SUMMARY"
           fi
           printf '## Android + Windows release\n\nVersion %s (Android code %s).\n\n[Download Android APK](%s/%s/releases/download/%s/trackforge-debug.apk)\n' "$VERSION_NAME" "$VERSION_CODE" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
           printf '[Download Android cloud account preview APK](%s/%s/releases/download/%s/trackforge-preview.apk)\\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"
@@ -724,14 +719,32 @@ jobs:
         id: published
         run: |
           tag="android-build-${BUILD_RUN}-${BUILD_ATTEMPT}"
-          gh api "repos/$GH_REPO/releases/latest" > "$RUNNER_TEMP/client-release.json"
-          if [ "$(jq -r .tag_name "$RUNNER_TEMP/client-release.json")" != "$tag" ]; then
-            echo 'This build is not the latest release; leaving the minimum unchanged.'
+          gh api "repos/$GH_REPO/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/client-releases.json"
+          eligible=$(node scripts/check-client-release.mjs "$RUNNER_TEMP/client-releases.json" "$tag")
+          if [ "$eligible" = false ]; then
+            echo "Skipped $tag: a newer published build exists; leaving the minimum unchanged." | tee -a "$GITHUB_STEP_SUMMARY"
             echo 'promote=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          jq -e '.draft == false and .prerelease == false and ([.assets[] | select(.state == "uploaded") | .name] | index("trackforge-debug.apk") != null and index("trackforge-preview.apk") != null and index("TrackForge.exe") != null)' "$RUNNER_TEMP/client-release.json" >/dev/null
-          echo 'promote=true' >> "$GITHUB_OUTPUT"
+          # Do not require an update that users cannot obtain through the latest download.
+          for attempt in 1 2 3 4 5; do
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')
+            if [ "$latest" = "$tag" ]; then
+              echo 'promote=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if (( attempt < 5 )); then sleep 3; fi
+          done
+          # A newer publication may have completed while waiting for GitHub's latest pointer.
+          gh api "repos/$GH_REPO/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/client-releases.json"
+          eligible=$(node scripts/check-client-release.mjs "$RUNNER_TEMP/client-releases.json" "$tag")
+          if [ "$eligible" = false ]; then
+            echo "Skipped $tag: superseded during latest verification." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo 'promote=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Expected latest release $tag, but GitHub reports $latest. Refusing to enforce an unavailable update."
+          exit 1
       - uses: azure/login@v2
         if: steps.published.outputs.promote == 'true'
         with:
@@ -740,4 +753,6 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Enforce the published GitHub build
         if: steps.published.outputs.promote == 'true'
-        run: bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT"
+        run: |
+          bash scripts/promote-client-version.sh github "$BUILD_RUN.$BUILD_ATTEMPT"
+          echo "Verified production GitHub minimum: $BUILD_RUN.$BUILD_ATTEMPT." >> "$GITHUB_STEP_SUMMARY"
