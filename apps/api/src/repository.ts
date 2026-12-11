@@ -508,9 +508,14 @@ async function rewardRows(config: ApiConfig, userId: string, pendingOnly: boolea
   return result.resources.map(row => validateReward(row, userId, row.id));
 }
 export async function inspectRewardIntegrity(config: ApiConfig, userId: string, audit = true, now = Date.now()) {
-  const current = await readProgress(config, userId);
-  const rows = await rewardRows(config, userId, false);
-  const pending = await rewardRows(config, userId, true, now);
+  // These are independent, partition-scoped reads of the post-delivery state.
+  // Do not serialize them; receipt delivery and expired-quest preservation
+  // have already finished before reconciliation calls this inspector.
+  const [current, rows, pending] = await Promise.all([
+    readProgress(config, userId),
+    rewardRows(config, userId, false),
+    rewardRows(config, userId, true, now),
+  ]);
   const missing = audit ? await auditRewardReceipts(config, userId, current, rows.slice(0, 25)) : null;
   return { sampled: Math.min(rows.length, 25), complete: rows.length <= 25, pending: Math.min(pending.length, 25),
     pendingMore: pending.length > 25, audited: audit, missingReceipts: missing?.missingReceipts ?? null, missingOutfits: missing?.missingOutfits ?? null,
