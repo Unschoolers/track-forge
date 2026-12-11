@@ -2561,10 +2561,13 @@ describe('startup cloud lifecycle', () => {
     await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2))
     await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     dirty = false
-    vi.spyOn(cloud, 'needsRefresh').mockReturnValue(true)
-    controller.requestLifecycleFollowup()
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
-    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    vi.spyOn(cloud, 'needsRefresh').mockReturnValue(false)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
+    try {
+      controller.requestLifecycleFollowup()
+      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
+      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
+    } finally { clock.mockRestore() }
   })
 
   it('does not reconcile rewards during inventory-only navigation', async () => {
