@@ -24,6 +24,8 @@ interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'>, SyncRevisionSourc
 }
 interface SyncGhostStore extends SyncRevisionSource {
   cloudRuns(): Readonly<Record<string, GhostRun>>
+  /** Optional for older adapters; avoids cloning the full bank for one reconciliation key. */
+  cloudRun?(key: string): GhostRun | null
   mergeCloudRun(key: string, value: unknown): boolean
 }
 
@@ -427,7 +429,10 @@ export class PersonalSync {
       }
       const alias = [...aliases.values()].find(row => Object.hasOwn(row.ghostKeys, item.key))
       const destination = alias?.ghostKeys[item.key]
-      return destination && alias ? personalHash(JSON.stringify([destination, alias.layoutHash, this.ghosts.cloudRuns()[destination]])) : undefined
+      const run = destination && alias
+        ? (this.ghosts.cloudRun ? this.ghosts.cloudRun(destination) : this.ghosts.cloudRuns()[destination])
+        : undefined
+      return destination && alias ? personalHash(JSON.stringify([destination, alias.layoutHash, run])) : undefined
     }
     const downloadReason = async (kind: PersonalSyncKind, item: PersonalSyncItem): Promise<PersonalSyncDownloadReason | undefined> => {
       const stats = diagnostics.kinds[kind]

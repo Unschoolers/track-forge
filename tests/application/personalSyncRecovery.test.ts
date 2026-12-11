@@ -77,7 +77,10 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadReceivedReplay,
   } as unknown as CloudProgressPort
   const scores = { syncRevision: () => scoreRevision, forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
-  const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
+  const ghosts = { syncRevision: () => ghostRevision,
+    cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {},
+    cloudRun: (key: string): GhostRun | null => key === ghostKey && (recordKind === 'ghost' || recordKind === 'both') ? structuredClone(ghost) : null,
+    mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
   return { reopen, tracks, put, uploadPersonal, downloadPersonal, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
@@ -609,20 +612,43 @@ it('skips already reconciled retired scores and ghosts after restart but recheck
   const ghost = await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', legacyGhostKey)
   await f.reopen().sync(true)
   f.downloadPersonal.mockClear()
+  const cloudRuns = vi.spyOn(f.ghosts, 'cloudRuns')
+  const cloudRun = vi.spyOn(f.ghosts, 'cloudRun')
   const restarted = f.reopen()
   await restarted.sync()
   expect(f.downloadPersonal.mock.calls.filter(([kind]) => kind !== 'track')).toEqual([])
+  expect(cloudRun).toHaveBeenCalledWith(alias.ghostKeys[legacyGhostKey])
+  // The bank is still enumerated once for normal upload collection, not again per retired key.
+  expect(cloudRuns).toHaveBeenCalledTimes(1)
   expect(restarted.diagnostics('player')?.kinds.score.skippedReconciled).toBe(1)
   expect(restarted.diagnostics('player')?.kinds.ghost.skippedReconciled).toBe(1)
 
   f.addTrack(next)
   const changedAlias = await createInboxRetirement(legacy, next)
   f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: changedAlias }))
+  cloudRuns.mockClear()
+  cloudRun.mockClear()
   await f.reopen().sync()
   expect(f.downloadPersonal).toHaveBeenCalledWith('score', score.id, undefined, id)
   expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(next.id, [])
   expect(f.downloadPersonal).toHaveBeenCalledWith('ghost', ghost.id, undefined, legacyGhostKey)
   expect(f.ghosts.mergeCloudRun).toHaveBeenCalledWith(changedAlias.ghostKeys[legacyGhostKey], expect.any(Object))
+  expect(cloudRun).toHaveBeenCalledWith(changedAlias.ghostKeys[legacyGhostKey])
+  expect(cloudRuns).toHaveBeenCalledTimes(1)
+})
+
+it('retains reconciliation compatibility with ghost stores that only expose cloudRuns', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const alias = await createInboxRetirement(legacy, canonical)
+  const f = fixture(canonical, 'both')
+  f.values.set(INBOX_RETIREMENTS_KEY, JSON.stringify({ [id]: alias }))
+  const [legacyGhostKey] = Object.keys(alias.ghostKeys)
+  if (!legacyGhostKey) throw new Error('Expected a retired ghost key')
+  await f.put(JSON.stringify(Object.values(f.ghosts.cloudRuns())[0]), 'ghost', legacyGhostKey)
+  delete (f.ghosts as Partial<{ cloudRun: (key: string) => GhostRun | null }>).cloudRun
+  await expect(f.reopen().sync(true)).resolves.toContain('Cloud sync:')
+  expect(f.ghosts.mergeCloudRun).toHaveBeenCalledWith(alias.ghostKeys[legacyGhostKey], expect.any(Object))
 })
 
 it('reports real storage mutations separately from successful unchanged merges', async () => {
