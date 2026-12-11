@@ -709,6 +709,7 @@ jobs:
     env:
       APP_NAME: trackforge-api-prod
       RESOURCE_GROUP: DefaultResourceGroup-CCAN
+      TRACKFORGE_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
       BUILD_RUN: ${{ needs.android.outputs.build_run }}
       BUILD_ATTEMPT: ${{ needs.android.outputs.build_attempt }}
       GH_TOKEN: ${{ github.token }}
