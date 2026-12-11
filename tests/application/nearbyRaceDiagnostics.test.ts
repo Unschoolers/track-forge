@@ -46,7 +46,8 @@ describe('NearbyRaceDiagnostics', () => {
           { slot: 1, local: false, car: 'red', name: 'Guest',
             receive: { pose: { accepted: 1 }, progress: { accepted: 1 } } },
         ] },
-      lastFailure: { source: 'test_failure', phase: 'lobby', error: 'flow_error' },
+      lastFailure: { source: 'test_failure', phase: 'lobby', error: 'flow_error', atMs: 100 },
+      droppedTimelineEvents: 0, droppedCompletedRounds: 0,
     })
     diagnostics.finishRoom()
     lobby.reset()
@@ -68,12 +69,13 @@ describe('NearbyRaceDiagnostics', () => {
     change({ round: 1 })
     const next = diagnostics.report(counters)
     expect(next.timeline).toHaveLength(100)
+    expect(next.droppedTimelineEvents).toBe(20)
     expect(next.race).toMatchObject({ round: 1, players: [
       { slot: 0 }, { slot: 1, receive: { pose: { accepted: 0 } } },
     ] })
     diagnostics.failure('test_failure', 'flow_error')
     diagnostics.begin()
-    expect(diagnostics.report(counters)).toMatchObject({ timeline: [], lastFailure: null })
+    expect(diagnostics.report(counters)).toMatchObject({ timeline: [], droppedTimelineEvents: 0, droppedCompletedRounds: 0, lastFailure: null })
   })
 })
 
@@ -97,8 +99,11 @@ it('keeps the last five actual rounds when the lobby selects a different track',
   })
   const rounds = report.completedRounds as { race: { round: number } }[]
   expect(rounds.map(item => item.race.round)).toEqual([1, 2, 3, 4, 5])
+  expect(report.droppedCompletedRounds).toBe(1)
   diagnostics.finishRoom()
   expect(diagnostics.report(counters).completedRounds).toEqual(rounds)
+  diagnostics.begin()
+  expect(diagnostics.report(counters).droppedCompletedRounds).toBe(0)
   change({ phase: 'racing', round: 6 })
   expect(diagnostics.report(counters).race).toMatchObject({ round: 6, players: [{ slot: 0 }, { slot: 1, receive: { pose: { accepted: 0 } } }] })
 })

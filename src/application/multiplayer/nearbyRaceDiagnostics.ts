@@ -40,12 +40,14 @@ interface DiagnosticCounters {
 /** Owns bounded diagnostic state, not room membership or race decisions. */
 export class NearbyRaceDiagnostics {
   private readonly timeline: Record<string, unknown>[] = []
+  private droppedTimelineEvents = 0
   private diagnosticStart = 0
   private diagnosticStartedAtUtc: string | null = null
   private networkTelemetry = new NearbyNetworkTelemetry()
   private readonly replayTrace = new NearbyReplayTrace()
   private lastRaceDiagnostics: Record<string, unknown> | null = null
   private readonly completedRounds: Record<string, unknown>[] = []
+  private droppedCompletedRounds = 0
   private archivedRound: number | null = null
   private static readonly HISTORY_LIMIT = 5
   private lastFailure: Record<string, unknown> | null = null
@@ -56,10 +58,12 @@ export class NearbyRaceDiagnostics {
 
   begin(): void {
     this.timeline.length = 0
+    this.droppedTimelineEvents = 0
     this.diagnosticStart = this.now()
     this.diagnosticStartedAtUtc = new Date().toISOString()
     this.lastRaceDiagnostics = null
     this.completedRounds.length = 0
+    this.droppedCompletedRounds = 0
     this.archivedRound = null
     this.replayTrace.reset()
     this.networkTelemetry = new NearbyNetworkTelemetry()
@@ -84,7 +88,10 @@ export class NearbyRaceDiagnostics {
     if (!race) return
     this.lastRaceDiagnostics = race
     this.completedRounds.push({ ...details(), race })
-    if (this.completedRounds.length > NearbyRaceDiagnostics.HISTORY_LIMIT) this.completedRounds.shift()
+    if (this.completedRounds.length > NearbyRaceDiagnostics.HISTORY_LIMIT) {
+      this.completedRounds.shift()
+      this.droppedCompletedRounds++
+    }
     this.archivedRound = context.round
   }
 
@@ -114,12 +121,16 @@ export class NearbyRaceDiagnostics {
     const context = this.context()
     this.timeline.push({ atMs: Math.max(0, Math.round(this.now() - this.diagnosticStart)), event,
       phase: context.phase, counts: this.counts(context), ...details })
-    if (this.timeline.length > NearbyRaceDiagnostics.TIMELINE_LIMIT) this.timeline.shift()
+    if (this.timeline.length > NearbyRaceDiagnostics.TIMELINE_LIMIT) {
+      this.timeline.shift()
+      this.droppedTimelineEvents++
+    }
   }
 
   failure(source: string, error: string): void {
     const context = this.context()
-    this.lastFailure = { source, error, phase: context.phase, counts: this.counts(context) }
+    this.lastFailure = { source, error, phase: context.phase, counts: this.counts(context),
+      atMs: Math.max(0, Math.round(this.now() - this.diagnosticStart)) }
     this.record('failure', { source, error })
   }
 
@@ -145,9 +156,11 @@ export class NearbyRaceDiagnostics {
       phase: context.phase,
       counts: this.counts(context),
       timeline: this.timeline.map(entry => ({ ...entry })),
+      droppedTimelineEvents: this.droppedTimelineEvents,
       ...counters,
       race: archived?.race ?? this.captureRaceDiagnostics() ?? this.lastRaceDiagnostics,
       completedRounds: [...this.completedRounds],
+      droppedCompletedRounds: this.droppedCompletedRounds,
       ...(archived ?? {}),
       lastFailure: this.lastFailure && { ...this.lastFailure },
     }
