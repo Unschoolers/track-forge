@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { authorizeDriverRace, recordDriverFinish, readDriverReceipt, claimDriverLevel } from './driverProgressRepository.js'
 import type { PlayerProgress } from './progress.js'
-import { claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from './progress.js'
+import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js'
+import { acceptCommunityPolicy, claimReward, equipPaint, requireRevision, exchangePaint, decodePaintConversion } from './progress.js'
 import { initializeProgress, readProgress, changeProgress, commitVerifiedOutfit, commitVerifiedActivity, ensurePaintLedger, changeProgressWithReceipt, listPaintTransactions, inspectPaintWallet, recordWeeklyCupEntitlement, deliverWeeklyCupEntitlement, reconcileRewardEntitlements, inspectRewardIntegrity } from './repository.js'
 import { periodIds } from '../../../src/domain/progression/quests.js'
 import { createPaintInventory } from '../../../src/domain/progression/carPaint.js'
@@ -361,4 +362,17 @@ it('persists XP atomically, preserves mastery through quest writes, and isolates
   await commitVerifiedActivity(config, '111', now + 26_000, verifiedWin('unrelated-quest'))
   expect((await readProgress(config, '111'))?.driverProgress?.totalXp).toBe(865)
   expect((await readProgress(config, '222'))?.driverProgress).toBeUndefined()
+})
+
+it('remembers versioned consent per account without adding paint transactions', async () => {
+  await initializeProgress(config, '111', now, legacy)
+  await initializeProgress(config, '222', now, legacy)
+  const accept = (time: number) => changeProgress(config, '111', current => acceptCommunityPolicy(current, COMMUNITY_POLICY_VERSION, time), undefined, time)
+  const first = await accept(now)
+  expect(first.communityPolicyAcceptance).toEqual({ version: COMMUNITY_POLICY_VERSION, acceptedAt: now })
+  expect((await accept(now + 1000)).revision).toBe(first.revision)
+  await changeProgress(config, '111', current => equipPaint(current, { car: 'blue', choice: 'violet' }))
+  expect((await readProgress(config, '111'))?.communityPolicyAcceptance).toEqual(first.communityPolicyAcceptance)
+  expect((await readProgress(config, '222'))?.communityPolicyAcceptance).toBeUndefined()
+  await expect(changeProgress(config, '111', current => acceptCommunityPolicy(current, 'obsolete', now))).rejects.toThrow(/community rules/i)
 })

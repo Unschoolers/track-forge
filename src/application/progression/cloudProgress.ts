@@ -292,6 +292,11 @@ export class CloudProgressClient implements CloudProgressPort {
     return this.request('inventory', undefined, signal)
   }
   snapshot() { return this.account }
+  async acceptCommunityPolicy(): Promise<void> {
+    if (this.account?.acceptedCommunityPolicyVersion === COMMUNITY_POLICY_VERSION) return
+    const account = await this.request('accept-community-policy', { policyVersion: COMMUNITY_POLICY_VERSION })
+    if (account.acceptedCommunityPolicyVersion !== COMMUNITY_POLICY_VERSION) throw new Error('Community rules acceptance was not confirmed.')
+  }
   initialize(legacy?: QuestLedger) { return this.request('initialize', legacy ? { legacy } : {}) }
   recordActivity(activity: CasualActivity, signal?: AbortSignal) { return this.request('activity', { ...activity, economyProtocol: 1 }, signal) }
   claim(claim: QuestClaim) { return this.request('claim', claim) }

@@ -1260,7 +1260,7 @@ describe('AppController', () => {
     expect(publish).not.toHaveBeenCalled()
     controller.dispatch({ type: 'next-cup-race' })
     controller.dispatch({ type: 'next-cup-race' })
-    expect(publish).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1))
     expect(publish).toHaveBeenCalledWith(completedCupSubmission(cup), 'Player', expect.any(AbortSignal))
     await vi.waitFor(() => expect(controller.snapshot().overlay.type).toBe('none'))
     expect(store.load().lastCompleted).toEqual({ ...cup, publicationOwner: '111' })

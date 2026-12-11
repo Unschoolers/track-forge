@@ -684,3 +684,27 @@ it.each([CHALLENGE_SEND_LIMIT_MESSAGE, CHALLENGE_RECEIVE_LIMIT_MESSAGE])('retain
   await expect(client.sendTrackChallenge('b4311ce9-984a-4f0a-9158-1e7b91a0b307', '{}', COMMUNITY_POLICY_VERSION)
     .catch(challengeDeliveryMessage)).resolves.toBe(message)
 })
+
+it('loads and persists current community consent without repeating the acceptance request', async () => {
+  const accepted = (userId: string, version: string = COMMUNITY_POLICY_VERSION) => new Response(JSON.stringify({
+    userId, progress: { ledger: newQuestLedger(0), revision: 2, ownedOutfits: [], legacyImported: false },
+    acceptedCommunityPolicyVersion: version,
+  }))
+  const transport = vi.fn<typeof fetch>(async () => progressReply(1))
+  const client = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await client.signIn()
+  expect(client.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
+  transport.mockResolvedValueOnce(accepted('player'))
+  await client.acceptCommunityPolicy()
+  expect(transport).toHaveBeenLastCalledWith('https://game.example/api/trackforge/accept-community-policy',
+    expect.objectContaining({ method: 'POST', body: JSON.stringify({ policyVersion: COMMUNITY_POLICY_VERSION }) }))
+  await client.acceptCommunityPolicy()
+  expect(transport).toHaveBeenCalledTimes(2)
+  transport.mockResolvedValueOnce(accepted('player'))
+  const reopened = new CloudProgressClient('https://game.example/api', identity(), transport)
+  await reopened.signIn()
+  expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBe(COMMUNITY_POLICY_VERSION)
+  transport.mockResolvedValueOnce(accepted('other', 'obsolete'))
+  await reopened.signIn()
+  expect(reopened.snapshot()?.acceptedCommunityPolicyVersion).toBeUndefined()
+})

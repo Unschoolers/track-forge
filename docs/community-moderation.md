@@ -2,10 +2,16 @@
 
 The marketplace stays enabled and public to signed-in players. Downloading, voting,
 sharing nearby and the rules for publishing a signed, raceable track with a creator
-ghost are unchanged. A new publication or update requires accepting the current
-community rules in the publish dialog. The API rejects missing or older versions,
-so using an old client does not bypass acceptance; older clients can still browse,
-download and unpublish. Existing publications stay readable and reportable.
+ghost are unchanged. A signed-in player with initialized cloud progress accepts the current
+community rules once, on the first affirmative sharing or publishing action (including friend
+challenges, winning ghost replies, marketplace tracks and Cup results). The authenticated
+accept-community-policy action stores the version and timestamp on the existing player progress
+record; subsequent account snapshots carry the accepted version across devices. The write is
+idempotent, uses the existing ETag guard and does not change currency. No extra read is needed
+on the regular inventory sync. A policy version change requires new acceptance; existing accounts
+without a receipt are prompted once. Authentication-only previews and uninitialized inventories
+retain per-action consent. All existing submission endpoints still reject missing or older versions;
+older clients retain their existing prompts. Existing publications stay readable and reportable.
 
 ## Player controls
 
@@ -19,7 +25,8 @@ tracks, then choose **Blocked creators** to view the list and unblock.
 Blocking filters catalog results, including search, and rejects downloads and votes
 for that creator, even by direct link. Existing offline copies are not erased.
 
-Cup results remain public after the racer accepts the same rules at publication.
+Cup results remain public after the racer explicitly chooses publication. After the current rules
+are accepted, finishing a Cup asks only whether to publish the result, not to accept the rules again.
 Declining saves the result locally; Completed Cups allows publishing later. New
 publications (including retries) need an up-to-date client. Use **Report or block**
 on a public standings row to report the result or racer, or block the racer.

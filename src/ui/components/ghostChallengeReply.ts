@@ -2,6 +2,7 @@ import { challengeDeliveryMessage } from '@/application/progression/challengeDel
 import { beatsGhost, matchesChallengeSettings } from '@/domain/track/creatorGhostChallenge'
 import type { RaceResult } from '@/application/race/raceSession'
 import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { hasAcceptedCommunityPolicy, rememberCommunityPolicy } from '@/application/progression/communityConsent'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import type { Track, CreatorGhostChallenge } from '@/domain/model'
 import { RACE_REACTIONS, isRaceReaction, type RaceReaction } from '@/domain/progression/trackChallenge'
@@ -12,6 +13,7 @@ export interface GhostReplyAction {
   reaction: RaceReaction | undefined
   status: 'ready' | 'sending' | 'sent' | 'failed'
   errorMessage?: string
+  policyAccepted?(): boolean
   send(): Promise<void>
 }
 
@@ -37,11 +39,14 @@ export class InboxGhostReply {
     let submittedReaction: RaceReaction | undefined
     const action: GhostReplyAction = {
       reaction: undefined, status: 'ready',
+      policyAccepted: () => current() && hasAcceptedCommunityPolicy(cloud),
       async send() {
         if (!action.reaction || action.status === 'sending' || action.status === 'sent') return
         if (action.status === 'ready') submittedReaction = action.reaction
         action.status = 'sending'
         try {
+          if (!current()) throw new Error('Challenge account changed.')
+          await rememberCommunityPolicy(cloud)
           if (!current()) throw new Error('Challenge account changed.')
           content ??= await serializeSharedTrack(track, ghost)
           if (!current()) throw new Error('Challenge account changed.')
@@ -90,9 +95,10 @@ export function createGhostReplyControls(action: GhostReplyAction, onSent: () =>
     }
     send.disabled = !action.reaction || action.status === 'sending' || action.status === 'sent'
     label.textContent = action.status === 'sent' ? 'SENT' : action.status === 'sending' ? 'SENDING…' : action.status === 'failed' ? 'RETRY SEND' : 'SEND BACK MY TIME'
+    rules.hidden = action.policyAccepted?.() === true
     status.textContent = action.status === 'failed' ? (action.errorMessage ?? 'Could not send. Tap to retry.') :
       action.status === 'sent' ? 'Your winning ghost was sent.' : action.status === 'sending' ? 'Sending your ghost…' :
-      'Choose a reaction to send your winning ghost. Sending accepts the community rules.'
+      (rules.hidden ? 'Choose a reaction to send your winning ghost.' : 'Choose a reaction to send your winning ghost. Sending accepts the community rules.')
   }
   async function submit(): Promise<void> {
     if (send.disabled) return

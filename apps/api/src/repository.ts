@@ -270,10 +270,12 @@ async function commitInventoryChange(config: ApiConfig, current: StoredProgress,
 }
 
 function nextDocument(current: PlayerProgress, next: PlayerProgress): PlayerProgress {
+  const communityPolicyAcceptance = next.communityPolicyAcceptance ?? current.communityPolicyAcceptance;
   return { id: next.id, userId: next.userId, schemaVersion: next.schemaVersion,
     ledger: next.ledger, ownedOutfits: next.ownedOutfits, equippedOutfits: next.equippedOutfits,
     legacyImported: next.legacyImported, revision: current.revision + 1,
     activityWeek: next.activityWeek, activityIds: next.activityIds, seasonalProgress: next.seasonalProgress,
+    ...(communityPolicyAcceptance === undefined ? {} : { communityPolicyAcceptance }),
     ...(next.driverProgress === undefined ? {} : { driverProgress: next.driverProgress }),
     ...(next.racerCards === undefined ? {} : { racerCards: next.racerCards }),
     ...(next.vintageSkin === undefined ? {} : { vintageSkin: next.vintageSkin }),

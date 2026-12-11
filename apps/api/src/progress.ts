@@ -1,3 +1,4 @@
+import { COMMUNITY_POLICY_VERSION } from '../../../src/domain/community/publicContentPolicy.js';
 import { VINTAGE_SKIN_ID, STOCK_VEHICLE_ID, type VintageSkinState } from '../../../src/domain/progression/vehicleSkins.js';
 import { awardOutfit, type RacerCardAward } from '../../../src/domain/progression/racerCards.js';
 import { randomInt } from "node:crypto";
@@ -27,6 +28,7 @@ export interface PlayerProgress {
   paintSequence?: number;
   racerCards?: RacerCardAward[];
   driverProgress?: DriverProgress;
+  communityPolicyAcceptance?: { version: string; acceptedAt: number };
 }
 
 export function object(value: unknown): value is Record<string, unknown> {
@@ -163,6 +165,12 @@ export function recordVerifiedActivity(current: PlayerProgress, now: number, act
   const ledger = advanceQuests(refreshed.ledger, now, event);
   if (ledger === refreshed.ledger) return refreshed;
   return { ...refreshed, ledger, activityIds: [...refreshed.activityIds, activityId] };
+}
+
+export function acceptCommunityPolicy(current: PlayerProgress, version: unknown, now: number): PlayerProgress {
+  if (version !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge.');
+  if (current.communityPolicyAcceptance?.version === version) return current;
+  return { ...current, communityPolicyAcceptance: { version, acceptedAt: now } };
 }
 
 export function publicProgress(current: PlayerProgress) {
