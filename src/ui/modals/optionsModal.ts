@@ -133,6 +133,7 @@ export function createOptionsModal(
   }
   appendProfile()
   let cloudPanelMounted = false
+  function appendRaceOptions(): void {
   const raceStart = frame.body.children.length
   if (!inRace) {
     const raceSettings = element('section', 'options-race-settings')
@@ -169,6 +170,8 @@ export function createOptionsModal(
     frame.body.append(raceSettings)
     capture('race', raceStart)
   }
+  }
+  appendRaceOptions()
   const audioStart = frame.body.children.length
   const volumes = audioVolumes(state.preferences)
   for (const [setting, label] of [['musicVolume', 'Music'], ['soundEffectsVolume', 'Sound Effects']] as const) {
@@ -249,6 +252,7 @@ export function createOptionsModal(
   capture('display', displayStart)
   }
   appendDisplayOptions()
+  function appendControlOptions(): void {
   const controlsStart = frame.body.children.length
   const controlChoices = <K extends 'steeringLayout' | 'steeringHand' | 'controlSize' | 'pedalMode'>(
     title: string, key: K, values: readonly NonNullable<AppSnapshot['preferences'][K]>[], fallback: NonNullable<AppSnapshot['preferences'][K]>,
@@ -291,6 +295,8 @@ export function createOptionsModal(
   steering.append(choices)
   if (state.preferences.steeringLayout !== 'buttons') frame.body.append(steering)
   capture('controls', controlsStart)
+  }
+  appendControlOptions()
   function appendUpdateOptions(): void {
   const updatesStart = frame.body.children.length
   if (navigation.requiredUpdate && navigation.availableUpdate?.store === 'play') {
