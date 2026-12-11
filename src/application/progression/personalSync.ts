@@ -40,7 +40,7 @@ function decodeManifest(raw: string | null | undefined): Manifest {
   return manifest
 }
 
-interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string>; pendingWrites?: PendingWrites; retirementReceipts?: Record<string, string> }
+interface Manifest { seen: string[]; tracks: Record<string, string>; pendingTracks?: Record<string, string>; pendingWrites?: PendingWrites }
 function readHashes(value: unknown): Map<string, string> {
   if (value === undefined) return new Map()
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sync checkpoint; local data kept.')
@@ -176,7 +176,6 @@ export class PersonalSync {
     const manifest = decodeManifest(this.storage.get(key))
     const seen = new Set(manifest.seen)
     const baseline = readHashes(manifest.tracks)
-    const retirementReceipts = new Map(Object.entries(manifest.retirementReceipts ?? {}))
     const pending: Record<PersonalSyncKind, Map<string, string>> = {
       track: readHashes(manifest.pendingWrites?.track ?? manifest.pendingTracks),
       score: readHashes(manifest.pendingWrites?.score),
@@ -192,7 +191,7 @@ export class PersonalSync {
     }
     const checkpoint = () => {
       check()
-      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline), retirementReceipts: Object.fromEntries(retirementReceipts), pendingTracks: Object.fromEntries(pending.track), pendingWrites: { track: Object.fromEntries(pending.track), score: Object.fromEntries(pending.score), ghost: Object.fromEntries(pending.ghost) } }))) {
+      if (!this.storage.set(key, JSON.stringify({ seen: [...seen].slice(-10000), tracks: Object.fromEntries(baseline), pendingTracks: Object.fromEntries(pending.track), pendingWrites: { track: Object.fromEntries(pending.track), score: Object.fromEntries(pending.score), ghost: Object.fromEntries(pending.ghost) } }))) {
         throw new Error('Could not save sync checkpoint.')
       }
     }
@@ -230,15 +229,11 @@ export class PersonalSync {
     }
     const restoreRetiredTracks = async () => {
       if (!remoteRetirements.length) return
-      const download = cloud.downloadRetiredTrack?.bind(cloud)
       const downloadReplay = cloud.downloadReceivedReplay?.bind(cloud)
       await recoverCloudInboxRetirements({
-        owner, storage: this.storage, tracks: this.tracks, decode: decodePrivateTrack,
-        receipts: retirementReceipts, recoverMissing, checkpoint,
+        owner, storage: this.storage, tracks: this.tracks,
         ...(this.receivedGhosts ? { received: this.receivedGhosts } : {}),
-        ...(download ? { download: (key: string) => download(key, signal) } : {}),
         ...(downloadReplay ? { downloadReplay: (reference: NonNullable<PersonalSyncRetirement['replay']>) => downloadReplay(reference, signal) } : {}), check,
-        restoreGhost: (track, id) => restoreReceivedGhost(this.receivedGhosts, track, id),
         ...(this.consolidateRetiredTracks ? { consolidate: this.consolidateRetiredTracks } : {}),
       }, remoteRetirements)
     }

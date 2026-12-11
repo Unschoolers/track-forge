@@ -9,7 +9,7 @@ export class CloudHttpError extends Error {
       status === 426 ? 'Update Track Forge to the latest version (HTTP 426).' : `Cloud request failed (HTTP ${status}).`, options)
   }
 }
-type PersonalSyncOperation = 'list' | 'download' | 'upload' | 'retirement-archive' | 'received-replay'
+type PersonalSyncOperation = 'list' | 'download' | 'upload' | 'received-replay'
 export interface CloudHttpDiagnostic {
   readonly route: string
   readonly syncKind?: 'track' | 'score' | 'ghost'
@@ -112,7 +112,6 @@ function personalSyncDiagnostic(path: string, route: string, method: string): Pi
   const kind = query.get('kind')
   const syncKind = kind === 'track' || kind === 'score' || kind === 'ghost' ? kind : undefined
   const syncOperation: PersonalSyncOperation = method === 'POST' ? 'upload'
-    : query.get('action') === 'inbox-retirement-archive' ? 'retirement-archive'
     : query.get('action') === 'received-challenge' ? 'received-replay'
     : query.has('id') ? 'download' : 'list'
   return { ...(syncKind ? { syncKind } : {}), syncOperation }

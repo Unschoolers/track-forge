@@ -28,7 +28,9 @@ it('registers a function-key authenticated POST route', () => {
 
 it('refuses completed and unknown migration IDs without invoking a registered handler', async () => {
   const f = fixture()
-  expect((await f.invoke({ mode: 'dry-run' }, 'inbox-challenges-v1')).status).toBe(410)
+  for (const id of ['inbox-challenges-v1', 'track-library-repair-v2', 'track-archives-v1']) {
+    expect((await f.invoke({ mode: 'dry-run' }, id)).status).toBe(410)
+  }
   expect((await f.invoke({ mode: 'dry-run' }, 'unknown')).status).toBe(404)
   expect(f.migration.plan).not.toHaveBeenCalled()
   expect(f.migration.apply).not.toHaveBeenCalled()
