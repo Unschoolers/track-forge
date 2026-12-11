@@ -79,6 +79,10 @@ it('decodes one stable ghost bank once, isolates references, and observes other 
   returnedFrame.x = 900
   const cloudRuns = reader.cloudRuns() as unknown as Record<string, { frames: { x: number }[] }>
   cloudRuns[ghostRaceKey(track, setup)]!.frames[0]!.x = 901
+  const oneCloudRun = reader.cloudRun(ghostRaceKey(track, setup))
+  expect(oneCloudRun?.frames[0]?.x).toBe(0)
+  expect(reader.cloudRun('missing-cloud-ghost')).toBeNull()
+  if (oneCloudRun) (oneCloudRun.frames[0] as { x: number }).x = 902
   expect(reader.load(track, setup)?.frames[0]?.x).toBe(0)
 
   expect(firstWriter.record(track, setup, 0.8, fasterFrames)).toBe(true)

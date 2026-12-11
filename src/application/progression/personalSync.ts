@@ -1,5 +1,8 @@
+import { createActiveRetirements } from './activeRetirements'
+import { type SyncGhostStore, ghostRetirement, createReconciliationContext, pruneReconciliationProofs, readProtectedVersions } from './personalSyncReconciliation'
 import type { KeyValueStore, TrackStore, ScoreStore } from '@/application/ports/storage'
-import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncKindDiagnostics, PersonalSyncDownloadReason } from './cloudProgressWire'
+import type { PersonalSyncRetirement, PersonalSyncDiagnostics, PersonalSyncDownloadReason } from './cloudProgressWire'
+import { createPersonalSyncDiagnostics, recordPersonalSyncMerge } from './personalSyncDiagnostics'
 import { recoverCloudInboxRetirements } from './cloudInboxRetirementRecovery'
 import { settledWindows } from './personalSyncWindows'
 import type { CloudProgressPort, PersonalSyncItem, PersonalSyncKind, CloudSyncProgress } from './cloudProgress'
@@ -7,13 +10,12 @@ import { personalHash } from './cloudProgress'
 import { asTrackId, type Track } from '@/domain/model'
 import { decodeTrack, TRACK_EXPORT_FORMAT, trackExportFormatVersion } from '@/domain/track/trackCodec'
 import { isSeededTrack } from '@/domain/track/trackCreator'
-import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements, type InboxTrackRetirement } from '@/application/library/inboxTrackRetirements'
-import { challengeCourseLayout, hashCourseLayout, matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
+import { INBOX_RETIREMENTS_KEY, inboxRetirementsForOwnerKey, readAccountInboxRetirements } from '@/application/library/inboxTrackRetirements'
+import { matchingChallengeCourse, signedCourseFingerprint, verifiedChallengeCourse } from '@/application/library/challengeCourseIdentity'
 import type { ReceivedChallengeGhostStore } from '@/application/library/receivedChallengeGhosts'
 import { canonicalChallengeTrack } from '@/application/library/canonicalChallengeTrack'
 import { parseSharedTrackImport } from '@/application/library/trackImport'
 import { OFFICIAL_COURSES } from '@/domain/track/officialCircuits'
-import type { GhostRun } from '@/application/race/ghostReplay'
 import { CloudHttpError } from './cloudHttp'
 
 interface SyncRevisionSource { syncRevision?(): number }
@@ -22,11 +24,6 @@ interface KindCheckpoint { owner: string; epoch: number | undefined; local: stri
 interface SyncScoreStore extends Pick<ScoreStore, 'forTrack'>, SyncRevisionSource {
   mergeCloudScores(trackId: Track['id'], value: unknown): boolean
 }
-interface SyncGhostStore extends SyncRevisionSource {
-  cloudRuns(): Readonly<Record<string, GhostRun>>
-  mergeCloudRun(key: string, value: unknown): boolean
-}
-
 const consentKey = 'trackforge-personal-sync-owner-v1'
 type PendingWrites = Partial<Record<PersonalSyncKind, Record<string, string>>>
 type UploadOutcome = { type: 'saved'; hash: string; item: PersonalSyncItem } | { type: 'oversized' }
@@ -49,43 +46,6 @@ interface Manifest {
   protectedLegacyVersions?: string[]
 }
 
-function readProtectedVersions(value: unknown): Set<string> {
-  if (value === undefined) return new Set()
-  if (!Array.isArray(value) || value.some(id => typeof id !== 'string')) {
-    throw new Error('Invalid sync checkpoint; local data kept.')
-  }
-  return new Set<string>(value)
-}
-
-/** Keep only proofs for currently authoritative remote versions. */
-function pruneReconciliationProofs(
-  latest: ReadonlyMap<string, PersonalSyncItem>,
-  proofs: Map<string, string>,
-  protectedVersions?: Set<string>,
-): boolean {
-  const currentIds = new Set([...latest.values()].map(item => item.id))
-  let changed = false
-  for (const id of proofs.keys()) {
-    if (!currentIds.has(id)) {
-      proofs.delete(id)
-      changed = true
-    }
-  }
-  if (protectedVersions) for (const id of protectedVersions) {
-    if (!currentIds.has(id)) {
-      protectedVersions.delete(id)
-      changed = true
-    }
-  }
-  return changed
-}
-
-function kindDiagnostics(): PersonalSyncKindDiagnostics {
-  return { listed: 0, metadataPages: 0, payloadDownloads: 0, payloadChars: 0, skippedSeen: 0,
-    skippedReconciled: 0, kindCheckpointHit: false, restored: 0, unchangedMerges: 0,
-    unverifiedMerges: 0, trackNotRestored: 0, uploaded: 0, conflicts: 0,
-    downloadReasons: { newVersion: 0, pendingWrite: 0, explicitRecovery: 0, reconciliationMissing: 0, reconciliationChanged: 0 } }
-}
 function readHashes(value: unknown): Map<string, string> {
   if (value === undefined) return new Map()
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sync checkpoint; local data kept.')
@@ -189,9 +149,7 @@ export class PersonalSync {
     const revisions = this.localRevisions()
     this.clean = undefined
     if (recoverMissing) this.kindCheckpoints.clear()
-    const diagnostics: PersonalSyncDiagnostics = { status: 'running', explicit, recoverMissing,
-      manifestSeen: 0, reconciliationProofs: 0, checkpointWrites: 0, retirementRows: 0, pinnedTracks: 0, receivedReplayDownloads: 0,
-      kinds: { track: kindDiagnostics(), score: kindDiagnostics(), ghost: kindDiagnostics() } }
+    const diagnostics = createPersonalSyncDiagnostics(explicit, recoverMissing)
     this.diagnosticRun = { owner, data: diagnostics }
     const pending = Promise.resolve().then(async () => {
       const result = await this.run(owner, epoch, recoverMissing, diagnostics, signal, report)
@@ -326,17 +284,9 @@ export class PersonalSync {
         }
       }
     }
-    const activeRetirements = async (): Promise<Map<string, InboxTrackRetirement>> => {
-      const active = new Map<string, InboxTrackRetirement>()
-      for (const [id, retirement] of Object.entries(readAccountInboxRetirements(this.storage, owner))) {
-        if (retirement.owner !== owner || this.tracks.find(asTrackId(id))) continue
-        if (pinned.has(id) || remoteRetirements.some(row => row.key === retirement.canonicalId)) continue
-        const target = this.tracks.find(retirement.canonicalId)
-        const layout = target && challengeCourseLayout(target)
-        if (layout && await hashCourseLayout(layout) === retirement.layoutHash) active.set(id, retirement)
-      }
-      return active
-    }
+    const activeRetirements = createActiveRetirements({
+      owner, storage: this.storage, tracks: this.tracks, pinned, remoteRetirements: () => remoteRetirements,
+    })
     const restoreRetiredSource = async (track: Track, item: PersonalSyncItem): Promise<boolean> => {
       const retired = (await activeRetirements()).get(track.id)
       if (!retired || track.origin !== 'imported' || (track.inboxChallengeOrigin && track.inboxChallengeOrigin.owner !== owner)) return false
@@ -383,9 +333,8 @@ export class PersonalSync {
       }
       if (decision === 'deleted') {
         diagnostics.kinds.track.trackNotRestored++
-        seen.add(item.id)
-        checkpoint()
-        return false
+        // The common success path records the new context and checkpoints once.
+        return true
       }
       if (decision === 'restore') {
         // Hash the intended normalized save, never a subsequent local edit
@@ -406,29 +355,10 @@ export class PersonalSync {
       }
       return true
     }
-    // The durable proof is based on actual persisted data, not process-local revisions.
-    // A different destination, local deletion, or changed replay cache invalidates it.
-    const reconciliationContext = async (kind: PersonalSyncKind, item: PersonalSyncItem): Promise<string | undefined> => {
-      if (kind === 'track') {
-        const existing = this.tracks.find(asTrackId(item.key))
-        const alias = existing ? undefined : (await activeRetirements()).get(item.key)
-        if (!pinned.has(item.key) && !existing?.inboxCourse && !alias) return undefined
-        const target = existing ?? (alias && this.tracks.find(alias.canonicalId))
-        const received = target && this.receivedGhosts ? await this.receivedGhosts.list(owner, target.id) : []
-        const replayState = [...received].sort((a, b) => a.messageId.localeCompare(b.messageId))
-          .map(ghost => [ghost.messageId, ghost.content])
-        return personalHash(JSON.stringify([target, alias, pinned.has(item.key), replayState,
-          readAccountInboxRetirements(this.storage, owner)[item.key], remoteRetirements.filter(row => row.retirement.canonicalId === item.key)]))
-      }
-      const aliases = await activeRetirements()
-      if (kind === 'score') {
-        const alias = aliases.get(item.key)
-        return alias && personalHash(JSON.stringify([alias.canonicalId, alias.layoutHash, this.scores.forTrack(alias.canonicalId)]))
-      }
-      const alias = [...aliases.values()].find(row => Object.hasOwn(row.ghostKeys, item.key))
-      const destination = alias?.ghostKeys[item.key]
-      return destination && alias ? personalHash(JSON.stringify([destination, alias.layoutHash, this.ghosts.cloudRuns()[destination]])) : undefined
-    }
+    const reconciliationContext = createReconciliationContext({
+      owner, storage: this.storage, tracks: this.tracks, scores: this.scores, ghosts: this.ghosts,
+      receivedGhosts: this.receivedGhosts, pinned, remoteRetirements, protectedVersions, activeRetirements,
+    })
     const downloadReason = async (kind: PersonalSyncKind, item: PersonalSyncItem): Promise<PersonalSyncDownloadReason | undefined> => {
       const stats = diagnostics.kinds[kind]
       if (recoverMissing) return 'explicitRecovery'
@@ -447,12 +377,7 @@ export class PersonalSync {
     }
     const recordMerge = (kind: 'score' | 'ghost', before: number | undefined, after: number | undefined) => {
       const stats = diagnostics.kinds[kind]
-      if (before === undefined || after === undefined) stats.unverifiedMerges++
-      else if (before === after) stats.unchangedMerges++
-      else {
-        stats.restored++
-        downloaded++
-      }
+      if (recordPersonalSyncMerge(stats, before, after) === 'restored') downloaded++
     }
     const rememberReconciliation = async (kind: PersonalSyncKind, item: PersonalSyncItem) => {
       const revision = this.kindRevision(kind, owner)
@@ -497,7 +422,7 @@ export class PersonalSync {
           if (!this.scores.mergeCloudScores(retired?.canonicalId ?? asTrackId(item.key), decoded)) throw new Error('Could not merge cloud scores.')
           recordMerge('score', before, this.scores.syncRevision?.())
         } else {
-          const retiredKey = [...(await activeRetirements()).values()].map(retirement => retirement.ghostKeys[item.key]).find(key => !!key)
+          const retiredKey = ghostRetirement(await activeRetirements(), item.key)?.ghostKeys[item.key]
           check()
           const before = this.ghosts.syncRevision?.()
           if (!this.ghosts.mergeCloudRun(retiredKey ?? item.key, decoded)) throw new Error('Could not restore cloud ghost: device storage may be full.')

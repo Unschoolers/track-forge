@@ -194,6 +194,12 @@ export class BrowserGhostRepository implements GhostStore {
     return Object.fromEntries(Object.entries(this.all().runs).map(([key, run]) => [key, cloneGhostRun(run)]))
   }
 
+  /** Read one reconciliation key without cloning every replay in the bank. */
+  cloudRun(key: string): GhostRun | null {
+    const run = this.all().runs[key]
+    return run ? cloneGhostRun(run) : null
+  }
+
   mergeCloudRun(key: string, value: unknown): boolean {
     if (!validRun(value) || !validCloudGhostKey(key, value)) throw new Error('Invalid cloud ghost.')
     const { runs } = this.all()
