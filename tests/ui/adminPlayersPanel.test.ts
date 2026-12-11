@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from 'vitest'
+import { createPlayersPanel } from '@/ui/admin/playersPanel'
+
+describe('admin player lookup', () => {
+  it('posts the entered ID and displays progress as read-only text', async () => {
+    const request = vi.fn().mockResolvedValue({ displayName: 'Driver Name', progress: {
+      inventory: { balance: 12, items: [{ color: 'blue', label: 'Blue', quantity: 12 }] }, ownedOutfits: ['car'],
+    } })
+    const panel = createPlayersPanel(request, () => true)
+    const input = panel.querySelector<HTMLInputElement>('input')
+    if (!input) throw new Error('Missing player ID input')
+    input.value = 'Driver Name'
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ mode: 'name', value: 'Driver Name' }))
+    await vi.waitFor(() => expect(panel.textContent).toContain('Total · 12 cans'))
+    expect(panel.textContent).toContain('Blue · 12')
+    expect(panel.querySelector('pre')).toBeNull()
+    expect(panel.querySelector('img')).toBeNull()
+  })
+
+  it('ignores stale lookups and reports request failures', async () => {
+    let current = true
+    const request = vi.fn().mockRejectedValue(new Error('Player not found.'))
+    const panel = createPlayersPanel(request, () => current)
+    const input = panel.querySelector<HTMLInputElement>('input')
+    if (!input) throw new Error('Missing player ID input')
+    input.value = 'player-1'
+    current = false
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
+    expect(request).not.toHaveBeenCalled()
+    current = true
+    panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
+    await vi.waitFor(() => expect(panel.textContent).toContain('Player not found.'))
+  })
+})

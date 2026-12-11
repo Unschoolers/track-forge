@@ -12,6 +12,7 @@ import { cosmosContainer } from './cloudCosmos.js'
 import { cupRevision, hideCupContent, readCupContent } from './cupContentSafety.js'
 import { decodeContent } from './compressedContent.js'
 import { normalizeTrackTags } from '../../../src/domain/track/trackDiscovery.js'
+import { readMarketplaceCursor } from './marketplaceCursor.js'
 
 export function assertCommunityPolicy(value: unknown): void {
   if (value !== COMMUNITY_POLICY_VERSION) throw new HttpError(409, 'Accept the current community rules in the latest Track Forge before publishing.')
@@ -107,8 +108,7 @@ async function listMarketplaceTracks(request: HttpRequest, origin: string | unde
   if (request.method !== 'GET') throw new HttpError(405, 'Method not allowed.')
   const localTrackId = request.query.get('localTrackId')
   if (localTrackId !== null) return response(200, await marketplace.findOwned(userId, localTrackId), origin)
-  const cursor = request.query.get('cursor') ?? undefined
-  if (cursor && cursor.length > 8192) throw new HttpError(400, 'Invalid marketplace cursor.')
+  const cursor = readMarketplaceCursor(request.query.get('cursor') ?? undefined)
   const sort = request.query.get('sort') ?? 'new'
   if (sort !== 'new' && sort !== 'top') throw new HttpError(400, 'Invalid market sort.')
   const search = request.query.get('q')?.trim() ?? ''

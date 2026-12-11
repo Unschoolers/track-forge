@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { createMarketPanel } from '@/ui/admin/marketPanel'
+
+afterEach(() => { document.body.replaceChildren() })
+
+it('lists metadata and fetches inspection only when expanded', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce({ items: [{ trackId: 'id', revision: 'rev', name: 'Harbor', author: 'Driver', publishedAt: 1, score: 2, hidden: false }] })
+    .mockResolvedValueOnce({ name: 'Harbor', author: 'Driver', content: '{"track":true}' })
+  const root = createMarketPanel(request, () => true)
+  document.body.append(root)
+  await vi.waitFor(() => expect(root.textContent).toContain('Harbor'))
+  expect(request).toHaveBeenCalledWith({ action: 'list', q: '' })
+  expect(request).toHaveBeenCalledTimes(1)
+  const disclosure = root.querySelector('details')!
+  disclosure.open = true
+  disclosure.dispatchEvent(new Event('toggle'))
+  await vi.waitFor(() => expect(root.textContent).toContain('{"track":true}'))
+  expect(request).toHaveBeenLastCalledWith({ action: 'inspect', trackId: 'id', revision: 'rev' })
+})
+
+it('ignores results after the admin view is no longer current', async () => {
+  let resolve!: (value: unknown) => void
+  const request = vi.fn(() => new Promise(resolveRequest => { resolve = resolveRequest }))
+  const current = vi.fn(() => false)
+  const root = createMarketPanel(request, current)
+  resolve({ items: [{ trackId: 'id', revision: 'rev', name: 'Stale', author: 'Driver', publishedAt: 1, score: 0, hidden: false }] })
+  await Promise.resolve()
+  expect(root.textContent).not.toContain('Stale')
+})
+
+it('retains the query and current page while detached and refreshes that page', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce({ items: [], cursor: 'next-2' })
+    .mockResolvedValue({ items: [{ name: 'Harbor 2', author: 'A', publishedAt: 1, score: 0 }] })
+  const root = createMarketPanel(request, () => true)
+  document.body.append(root)
+  const search = root.querySelector('input')
+  if (!search) throw new Error('Missing search field')
+  search.value = 'harbor'
+  root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(root.querySelector('[data-action="admin-market-next"]')).toBeTruthy())
+  root.querySelector<HTMLButtonElement>('[data-action="admin-market-next"]')?.click()
+  await vi.waitFor(() => expect(root.textContent).toContain('Harbor 2'))
+  root.remove()
+  document.body.append(root)
+  expect(search.value).toBe('harbor')
+  expect(request).toHaveBeenCalledTimes(3)
+  await root.refresh()
+  expect(request).toHaveBeenLastCalledWith({ action: 'list', q: 'harbor', cursor: 'next-2' })
+})

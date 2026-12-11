@@ -1,0 +1,24 @@
+import { app } from '@azure/functions'
+import { createAdminRouteHandler } from './adminRoute.js'
+import { getConfig } from './config.js'
+import { response } from './http.js'
+import { activePlayerActivity } from './playerPresence.js'
+
+const DAY = 86_400_000
+
+/** Approximate engagement from existing daily presence and modification timestamps. */
+export async function adminActivity(config: ReturnType<typeof getConfig>, now: number) {
+  const activity = await activePlayerActivity(config, now)
+  const counts = [7, 30, 90].map(days => ({ days, count: activity.filter(row => row.lastActivityAt >= now - days * DAY).length }))
+  return { windows: counts, caveat: 'Approximate activity: daily presence is recorded at most once per UTC day; historical progress and device-session timestamps are proxies, not a complete login or race-event history.' }
+}
+
+export const adminAnalyticsHandler = createAdminRouteHandler({
+  methods: ['GET'],
+  errorMessage: 'Admin analytics unavailable.',
+  handle: async (_request, _context, origin) => {
+    return response(200, await adminActivity(getConfig(), Date.now()), origin)
+  },
+})
+
+app.http('trackForgeAdminAnalytics', { methods: ['GET', 'OPTIONS'], authLevel: 'anonymous', route: 'trackforge/admin/analytics', handler: adminAnalyticsHandler })
