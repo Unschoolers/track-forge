@@ -1,6 +1,7 @@
 import { MasteryResultPresenter, trackMastery } from '@/ui/components/masteryStars'
 import { InboxGhostReply } from '@/ui/components/ghostChallengeReply'
 import { beatsGhost } from '@/domain/track/creatorGhostChallenge'
+import { hasAcceptedCommunityPolicy } from '@/application/progression/communityConsent'
 import { COMMUNITY_POLICY } from '@/domain/community/publicContentPolicy'
 import { createNearbyRaceResults } from '@/ui/modals/nearbyRaceModal'
 import { formatRaceTime } from '@/ui/format'
@@ -78,7 +79,7 @@ export class CupResultsPresenter {
   }
 
   private publishCompletedCup(index?: number): void {
-    if (window.confirm('Publish this Cup result and accept the community rules?\n\n' + COMMUNITY_POLICY))
+    if (hasAcceptedCommunityPolicy(this.runtime.cloudProgress) || window.confirm('Publish this Cup result and accept the community rules?\n\n' + COMMUNITY_POLICY))
       this.controller.dispatch({ type: 'cup-publish-completed', ...(index === undefined ? {} : { index }) })
   }
 
@@ -89,7 +90,9 @@ export class CupResultsPresenter {
     const canPublish = cup && completedCupSubmission(cup) && cupPublicationOpen(cup) &&
       cup.index === cupRoundCount(cup) - 1 && owner && cloud?.publishCupResult && !cloud.requiresReconnect?.() &&
       (!cupPublicationOwner(cup) || cupPublicationOwner(cup) === owner)
-    const localOnly = canPublish && !window.confirm('Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n' + COMMUNITY_POLICY)
+    const prompt = hasAcceptedCommunityPolicy(cloud) ? 'Publish this Cup result? Cancel to finish without posting.' :
+      'Publish this Cup result and accept the community rules? Cancel to finish without posting.\n\n' + COMMUNITY_POLICY
+    const localOnly = canPublish && !window.confirm(prompt)
     this.controller.dispatch({ type: 'next-cup-race', ...(localOnly ? { localOnly: true } : {}) })
   }
 
