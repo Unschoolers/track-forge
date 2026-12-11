@@ -20,7 +20,7 @@ interface ArchivePlan {
   outcome: 'migrated' | 'no-replay' | 'invalid' | 'missing'
   replay?: Replay
   createReplay?: boolean
-  target?: { id: string; etag: string }
+  target?: { id: string; etag: string; hash: string }
 }
 
 function sameMapping(a: InboxRetirementProof, b: InboxRetirementProof): boolean {
@@ -71,13 +71,13 @@ async function planArchive(store: SyncStore, source: SyncDocument, proof: InboxR
   const content = archiveContent(archive, store.maximum)
   if (!content || !target) return plan
   if (!target._etag) throw new Error('Missing private migration ETag.')
-  return planReplay(store, { ...plan, target: { id: target.id, etag: target._etag } }, content, target, proof, source.key)
+  return planReplay(store, { ...plan, target: { id: target.id, etag: target._etag, hash: target.hash } }, content, target, proof, source.key)
 }
 
 export function archiveOperations(store: SyncStore, plan: ArchivePlan): OperationInput[] {
   const operations: OperationInput[] = []
   if (plan.target) operations.push({ operationType: 'Patch', id: plan.target.id, ifMatch: plan.target.etag,
-    resourceBody: { operations: [{ op: PatchOperationType.set, path: '/archiveMigrationVerified', value: true }] } })
+    resourceBody: { operations: [{ op: PatchOperationType.set, path: '/hash', value: plan.target.hash }] } })
   const replay = plan.replay ? receivedReplayDocument(store, plan.replay.messageId, plan.replay.content) : undefined
   if (replay && plan.createReplay) operations.push({ operationType: 'Create', resourceBody: replay })
   operations.push({ operationType: 'Patch', id: plan.sourceId, ifMatch: plan.sourceEtag,

@@ -231,12 +231,13 @@ export class PersonalSync {
     const restoreRetiredTracks = async () => {
       if (!remoteRetirements.length) return
       const download = cloud.downloadRetiredTrack?.bind(cloud)
-      if (!download) throw new Error('Cloud retirement recovery unavailable.')
+      const downloadReplay = cloud.downloadReceivedReplay?.bind(cloud)
       await recoverCloudInboxRetirements({
         owner, storage: this.storage, tracks: this.tracks, decode: decodePrivateTrack,
         receipts: retirementReceipts, recoverMissing, checkpoint,
         ...(this.receivedGhosts ? { received: this.receivedGhosts } : {}),
-        download: key => download(key, signal), check,
+        ...(download ? { download: (key: string) => download(key, signal) } : {}),
+        ...(downloadReplay ? { downloadReplay: (reference: NonNullable<PersonalSyncRetirement['replay']>) => downloadReplay(reference, signal) } : {}), check,
         restoreGhost: (track, id) => restoreReceivedGhost(this.receivedGhosts, track, id),
         ...(this.consolidateRetiredTracks ? { consolidate: this.consolidateRetiredTracks } : {}),
       }, remoteRetirements)
