@@ -47,12 +47,12 @@ Deployment verification: sign in on the real Pages site, close/reopen and reload
 
 ## Overview and operator tools
 
-Overview opens on sign-in with moderation counts and shortcuts. Compact screens scroll the navigation horizontally. Deploy the API before the Pages bundle. All new routes use the existing owner session and exact admin origin.
+Overview opens with moderation counts, report queue request time, current and upcoming featured Cup cars, and shortcuts. Cup details follow the bundled calendar and UTC week. Reading the queue does not block navigation. Compact screens scroll the navigation horizontally. Deploy the API before the Pages bundle. All new routes use the existing owner session and exact admin origin.
 
-- Players looks up one account ID on demand and shows selected cloud progression fields. It cannot grant or change inventory.
+- Players looks up an exact registered display name or an account ID and shows paint quantities and progression. Name searches keep the underlying account ID private. It cannot grant or change inventory.
 - Health measures a round trip to the authenticated API. This does not test every storage dependency.
 - Activity estimates unique accounts over 7, 30 and 90 days from daily presence, progress and enabled device-session timestamps. Accounts pending deletion are excluded. These estimates cannot measure race completion or retention.
-- Marketplace searches published tracks. Expanding a listing retrieves the selected revision and uses the moderation preview. Decisions stay in Moderation.
+- Marketplace searches published tracks. The selected page and search are scoped to the owner session. Both the game and admin accept catalog cursors up to 8,192 characters. Expanding a listing retrieves the selected revision and uses the moderation preview. Decisions stay in Moderation.
 - Cup Studio sorts private drafts by UTC date and offers the three frozen practice exports in order. Browsers can restrict multiple downloads. Individual round downloads remain available. Practice does not produce completion receipts or publish events.
 
 No data migration is needed. Revert the Pages bundle first if rolling back. Verify owner sign-in, non-owner denial, narrow-screen navigation and a real signed publication on the deployed site.

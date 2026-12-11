@@ -38,6 +38,9 @@ it('shows drafts in schedule order and downloads frozen practice tracks in round
     panel.element.querySelector<HTMLButtonElement>('[data-action="admin-cup-practice"]')?.click()
     await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(3))
     expect(request).toHaveBeenCalledWith({ action: 'open', id })
+    expect(panel.element.textContent).toContain('Download requests sent in Cup order.')
+    expect(panel.element.textContent).toContain('If your browser blocks multiple downloads, use the individual round buttons above.')
+    expect(panel.element.querySelectorAll('[data-action^="admin-cup-download-"]')).toHaveLength(6)
     expect(click.mock.instances.map(anchor => (anchor as HTMLAnchorElement).download)).toEqual([
       'round-1-111111111111.trackforge.json', 'round-2-222222222222.trackforge.json', 'round-3-333333333333.trackforge.json',
     ])

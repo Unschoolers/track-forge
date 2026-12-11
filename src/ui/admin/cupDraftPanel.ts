@@ -164,7 +164,7 @@ export function createCupDraftPanel(request: Request, current: () => boolean) {
         if (typeof content !== 'string') throw new Error('Missing frozen track export for round ' + (index + 1) + '.')
         download(content, 'round-' + (index + 1) + '-' + track.revision.slice(0, 12) + '.trackforge.json')
       }
-      status.textContent = 'Downloaded the three frozen tracks in Cup order. Practice each round manually; no completion is recorded.'
+      status.textContent = 'Download requests sent in Cup order. If your browser blocks multiple downloads, use the individual round buttons above. Practice each round manually; no completion is recorded.'
     }) }, 'tf-menu-action'))
     actions.append(button('Delete draft', 'admin-cup-delete', () => {
       if (busy || !current() || !window.confirm('Permanently delete private draft ' + row.definition.title + '?')) return
