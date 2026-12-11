@@ -107,6 +107,14 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin-navigation .tf-menu-action { flex: 0 0 auto; min-width: 7.25rem; scroll-snap-align: start; }
 }
 
-.admin-player-data { white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-player-form { display:flex; gap:.5rem; flex-wrap:wrap; }
 .admin-player-form input, .admin-market-search { min-width:0; max-width:100%; flex:1 1 12rem; }
+.admin-summary .admin-metric { min-width: 0; overflow-wrap: anywhere; }
+.admin-summary .admin-metric strong { text-transform: capitalize; }
+.admin-analytics-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; }
+.admin-market-inspection svg { display: block; width: 100%; max-height: 18rem; }
+.admin-player-fields { margin: .35rem 0; }
+.admin-player-fields dt { font-size: .85rem; color: var(--color-muted); }
+.admin-player-fields dd { margin: .15rem 0 .6rem; font-variant-numeric: tabular-nums; }
+.admin-player-list { padding-inline-start: 1.2rem; margin-block: .4rem; }
+.admin-player-form select { max-width: 100%; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: .5rem; }

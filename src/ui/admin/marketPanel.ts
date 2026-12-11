@@ -3,10 +3,11 @@ import { button, createUiSurface, element } from '@/ui/dom'
 interface MarketItem { trackId: string; revision: string; name: string; author: string; publishedAt: number; shortCode?: string; score: number; hidden: boolean }
 interface MarketPage { items: MarketItem[]; cursor?: string }
 type Request = (body?: Record<string, unknown>) => Promise<unknown>
+export interface MarketPanelElement extends HTMLElement { refresh(): Promise<void> }
 
 /** Owner-only, metadata-first catalog review; inspection is fetched only on demand. */
-export function createMarketPanel(request: Request, isCurrent: () => boolean, preview?: (content: string, target: HTMLElement) => Promise<void>): HTMLElement {
-  const root = element('section', 'admin-list')
+export function createMarketPanel(request: Request, isCurrent: () => boolean, preview?: (content: string, target: HTMLElement) => Promise<void>): MarketPanelElement {
+  const root = createUiSurface('section', 'admin-list', 'dense')
   const form = element('form', 'admin-actions')
   const search = element('input', 'admin-market-search')
   search.type = 'search'; search.maxLength = 128; search.placeholder = 'Search track or creator'
@@ -19,6 +20,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   status.setAttribute('role', 'status')
   root.append(form, status, results)
   let cursor: string | undefined
+  let pageCursor: string | undefined
   let query = ''
   const inspect = async (item: MarketItem, target: HTMLElement) => {
     target.replaceChildren(element('p', 'admin-muted', 'Loading current publication…'))
@@ -40,6 +42,7 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
   let sequence = 0
   const load = async (next?: string) => {
     const ticket = ++sequence
+    pageCursor = next
     status.textContent = 'Loading marketplace…'
     try {
       const page = await request({ action: 'list', q: query, ...(next ? { cursor: next } : {}) }) as MarketPage
@@ -65,7 +68,9 @@ export function createMarketPanel(request: Request, isCurrent: () => boolean, pr
       if (isCurrent() && ticket === sequence) status.textContent = error instanceof Error ? error.message : 'Marketplace unavailable.'
     }
   }
-  form.addEventListener('submit', event => { event.preventDefault(); query = search.value.trim(); cursor = undefined; void load() })
+  form.addEventListener('submit', event => { event.preventDefault(); query = search.value.trim(); cursor = undefined; pageCursor = undefined; void load() })
   void load()
-  return root
+  const panel = root as MarketPanelElement
+  panel.refresh = () => load(pageCursor)
+  return panel
 }
