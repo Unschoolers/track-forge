@@ -64,3 +64,7 @@ Cosmos account discovery treats undefined `fetchNext().resources` as an empty pa
 ## Production completion and compatibility
 
 The production apply (run 48227818656) succeeded for five accounts, created five canonical tracks, retired six old track IDs and reported zero remaining operations, zero deferred groups and zero historical deletes. The cloud writer, planner and their tests are retired. See [Database migrations](database-migrations.md) for the reusable operator. Existing archive reads, stale-write fences, local migration and sync remapping remain necessary for offline or late-updating devices and clean-device restoration. They must not be removed just because the cloud apply finished.
+
+## Archive cleanup follow-up
+
+The next operator migration extracts verified signed received replays from retired snapshots into separate private replay documents and removes legacy archives. Invalid archive payloads are intentionally discardable, but temporary failures and changed data stop the migration. Existing alias tombstones and personal-record remapping remain. See [Database migrations](database-migrations.md#legacy-archive-cleanup-v1) for rollout gates; do not apply while older clients requiring full archives remain supported.

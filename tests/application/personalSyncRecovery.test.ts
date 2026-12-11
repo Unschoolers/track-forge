@@ -72,15 +72,16 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
     ...(kind === 'track' && remoteRetirements.length ? { retirements: remoteRetirements } : {}),
   }))
   const downloadRetiredTrack = vi.fn<NonNullable<CloudProgressPort['downloadRetiredTrack']>>(async () => { throw new Error('Unexpected retirement archive download') })
+  const downloadReceivedReplay = vi.fn<NonNullable<CloudProgressPort['downloadReceivedReplay']>>(async () => { throw new Error('Unexpected received replay download') })
   const cloud = {
     snapshot: () => ({ userId: owner, trackBackupsAllowed: true, personalRecordsAllowed: Boolean(recordKind), progress: null }),
-    accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadRetiredTrack,
+    accountEpoch: () => epoch, listPersonal, uploadPersonal, downloadPersonal, downloadRetiredTrack, downloadReceivedReplay,
   } as unknown as CloudProgressPort
   const scores = { syncRevision: () => scoreRevision, forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
   const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
   const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
-  return { reopen, tracks, put, uploadPersonal, downloadPersonal, downloadRetiredTrack, listPersonal, scores, ghosts, ghostKey, values, received,
+  return { reopen, tracks, put, uploadPersonal, downloadPersonal, downloadRetiredTrack, downloadReceivedReplay, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
     setWritable: (value: boolean) => { writable = value }, current: () => local, edit: (track: Track) => { local = track; trackRevision++ }, addTrack: (track: Track) => { additional.push(track); trackRevision++ },
     touchScore: () => { scoreRevision++ }, touchGhost: () => { ghostRevision++ },
@@ -529,4 +530,37 @@ it('overlaps independent ghost uploads with durable pending markers and reconcil
   await expect(f.reopen().sync(true)).resolves.toContain('0 uploaded')
   expect(f.uploadPersonal).toHaveBeenCalledTimes(2)
   expect(JSON.parse(f.values.get('trackforge-personal-sync-manifest-v1:player')!).pendingWrites.ghost).toEqual({})
+})
+
+it('restores migrated signed challenge replays without requesting legacy archives, including on a clean device', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const f = fixture(canonical)
+  const content = legacy.signedSource!
+  const reference = { messageId: legacy.inboxChallengeOrigin!.id, hash: await personalHash(content) }
+  f.setRemoteRetirements([{ key: legacy.id, sourceHash: await personalHash(JSON.stringify(legacy)),
+    retirement: await createInboxRetirement(legacy, canonical), migrated: true, replay: reference }])
+  const received: ReceivedChallengeGhost[] = []
+  vi.mocked(f.received.put).mockImplementation(async ghost => { received.push(ghost) })
+  vi.spyOn(f.received, 'list').mockImplementation(async () => received)
+  f.downloadReceivedReplay.mockResolvedValue(content)
+  await f.reopen().sync(true)
+  expect(f.downloadRetiredTrack).not.toHaveBeenCalled()
+  expect(f.received.put).toHaveBeenCalledWith({ owner: 'player', trackId: canonical.id, messageId: reference.messageId, content })
+  await f.reopen().sync(true)
+  expect(f.downloadReceivedReplay).toHaveBeenCalledOnce()
+  expect(f.downloadRetiredTrack).not.toHaveBeenCalled()
+})
+
+it('keeps a migrated retired-ID mapping without a replay or archive download', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const canonical = { ...canonicalChallengeTrack(legacy), id: asTrackId('canonical') }
+  const f = fixture(canonical, 'both')
+  f.setRemoteRetirements([{ key: legacy.id, sourceHash: await personalHash(JSON.stringify(legacy)),
+    retirement: await createInboxRetirement(legacy, canonical), migrated: true }])
+  await f.put('[]', 'score', legacy.id)
+  await f.reopen().sync(true)
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(canonical.id, [])
+  expect(f.downloadRetiredTrack).not.toHaveBeenCalled()
+  expect(f.downloadReceivedReplay).not.toHaveBeenCalled()
 })
