@@ -141,7 +141,32 @@ export interface PersonalSyncRetirement { readonly key: string; readonly sourceH
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
+export type PersonalSyncDownloadReason = 'newVersion' | 'pendingWrite' | 'explicitRecovery' | 'reconciliationChanged'
+export interface PersonalSyncKindDiagnostics {
+  listed: number
+  metadataPages: number
+  payloadDownloads: number
+  payloadChars: number
+  skippedSeen: number
+  skippedReconciled: number
+  kindCheckpointHit: boolean
+  restored: number
+  unchangedMerges: number
+  unverifiedMerges: number
+  trackNotRestored: number
+  uploaded: number
+  conflicts: number
+  downloadReasons: Record<PersonalSyncDownloadReason, number>
+}
+export interface PersonalSyncDiagnostics {
+  status: 'running' | 'completed' | 'failed'
+  explicit: boolean
+  recoverMissing: boolean
+  kinds: Record<PersonalSyncKind, PersonalSyncKindDiagnostics>
+}
+
 export interface CloudSyncInfo {
+  readonly personalSyncDiagnostics?: PersonalSyncDiagnostics | null
   readonly pendingRewards?: number | null
   readonly rewardIntegrity?: RewardIntegrity | null
   readonly enabled: boolean
