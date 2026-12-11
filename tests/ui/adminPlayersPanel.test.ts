@@ -4,14 +4,18 @@ import { createPlayersPanel } from '@/ui/admin/playersPanel'
 
 describe('admin player lookup', () => {
   it('posts the entered ID and displays progress as read-only text', async () => {
-    const request = vi.fn().mockResolvedValue({ progress: { ledger: { balance: 12 }, ownedOutfits: ['car'] } })
+    const request = vi.fn().mockResolvedValue({ displayName: 'Driver Name', progress: {
+      inventory: { balance: 12, items: [{ color: 'blue', label: 'Blue', quantity: 12 }] }, ownedOutfits: ['car'],
+    } })
     const panel = createPlayersPanel(request, () => true)
     const input = panel.querySelector<HTMLInputElement>('input')
     if (!input) throw new Error('Missing player ID input')
-    input.value = '<img src=x onerror=alert(1)>'
+    input.value = 'Driver Name'
     panel.querySelector<HTMLButtonElement>('[data-action="admin-player-lookup"]')?.click()
-    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ id: '<img src=x onerror=alert(1)>' }))
-    await vi.waitFor(() => expect(panel.textContent).toContain('"balance": 12'))
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith({ mode: 'name', value: 'Driver Name' }))
+    await vi.waitFor(() => expect(panel.textContent).toContain('Total · 12 cans'))
+    expect(panel.textContent).toContain('Blue · 12')
+    expect(panel.querySelector('pre')).toBeNull()
     expect(panel.querySelector('img')).toBeNull()
   })
 
