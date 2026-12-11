@@ -72,7 +72,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin .tf-menu-header { grid-column: 1 / -1; grid-row: 1; }
   .admin .tf-menu-content { grid-column: 2; grid-row: 2; }
   .admin .tf-menu-actions { grid-column: 1; grid-row: 2; align-content: start; }
-  .admin-navigation { grid-template-columns: minmax(0, 1fr); }
+  .admin-navigation { grid-template-columns: minmax(0, 1fr); max-height: calc(100dvh - 8rem); overflow-y: auto; overscroll-behavior: contain; }
   .admin-navigation .tf-menu-action { justify-content: flex-start; padding-inline: .8rem; }
   .admin-lab-grid { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
   .admin-lab-vehicle-row { grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); }
@@ -94,6 +94,15 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
 .admin-message-preview .admin-kicker { font-size: .7rem; }
 .admin .admin-actions [aria-pressed='true'] { color: var(--tf-accent); }
 
+.admin-overview > .admin-kicker { margin-bottom: .2rem; }
+.admin-overview > h2 { font-size: 1.35rem; }
+.admin-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; margin-top: 1rem; }
+.admin-overview-card { display: grid; align-content: start; gap: .45rem; padding: 1rem; min-width: 0; }
+.admin-overview-card h3 { margin: 0; }
+.admin-overview-card p { min-height: 2.6em; margin: 0; font-size: .9rem; }
+.admin-overview-card .tf-menu-action { justify-self: start; min-height: 44px; }
+
 @media (max-width: 759px) {
-  .admin-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-navigation { display: flex; gap: .35rem; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .admin-navigation .tf-menu-action { flex: 0 0 auto; min-width: 7.25rem; scroll-snap-align: start; }
 }

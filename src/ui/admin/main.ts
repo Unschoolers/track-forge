@@ -6,6 +6,7 @@ import { createAnnouncementPanel } from './announcementPanel'
 import { createCupDraftPanel } from './cupDraftPanel'
 import { AdminSessionClient, AdminSessionError, AdminDeviceStorageError } from './adminSessionClient'
 import { createFeatureLabPanel } from './featureLabPanel'
+import { createAdminOverviewPanel } from './overviewPanel'
 import type { SeasonalFeature } from '@/domain/progression/seasonalFeature'
 import { decodeSeasonalQuestFeatures } from '@/domain/progression/seasonalQuest'
 import { button, createUiSurface, element } from '@/ui/dom'
@@ -47,6 +48,7 @@ const signout = button('Sign out', 'admin-signout', () => { void logout() }, 'tf
 const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 'tf-menu-action')
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
+  { id: 'overview', label: 'Overview', action: 'admin-overview' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
@@ -77,10 +79,11 @@ let authBusy = false
 let rememberWarning = ''
 let queue: ModerationQueue | undefined
 let showMonitoring = false
-let tab: 'moderation' | 'lab' | 'announcements' | 'cups' = 'moderation'
+let tab: 'overview' | 'moderation' | 'lab' | 'announcements' | 'cups' = 'overview'
 let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
+let overviewPanel: HTMLElement | undefined
 let busy = false
 let epoch = 0
 function renderModerationSummary(): void {
@@ -114,6 +117,16 @@ function render(): void {
 function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
+  if (tab === 'overview') {
+    overviewPanel ??= createAdminOverviewPanel([
+      { id: 'moderation', label: 'Moderation', description: 'Review reports and manage public content.' },
+      { id: 'lab', label: 'Feature Lab', description: 'Preview seasonal features and simulations.' },
+      { id: 'cups', label: 'Cup Studio', description: 'Review and edit weekly Cup drafts.' },
+      { id: 'announcements', label: 'Notifications', description: 'Compose and send player announcements.' },
+    ], id => { void switchTab(id as Exclude<typeof tab, 'overview'>) })
+    list.append(overviewPanel)
+    return
+  }
   if (tab === 'cups') {
     if (cupPanel) list.append(cupPanel.element)
     return
@@ -136,7 +149,8 @@ function resetDashboard(message: string): void {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
-  tab = 'moderation'
+  tab = 'overview'
+  overviewPanel = undefined
   busy = false
   refresh.disabled = false
   rememberWarning = ''
@@ -331,7 +345,8 @@ async function startDashboard(): Promise<void> {
   seasonalEvents = undefined
   announcementPanel = undefined
   cupPanel = undefined
-  tab = 'moderation'
+  tab = 'overview'
+  overviewPanel = undefined
   authBusy = false
   render()
   await loadQueue()
