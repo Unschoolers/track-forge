@@ -54,7 +54,7 @@ const preferences: Preferences = {
   dynamicZoomEnabled: true,
 }
 
-function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId; displayName?: string } = {}) {
+function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = false, cupStore?: CupStore, nearby?: NearbyRace, monotonicNow?: () => number, _quests?: QuestService, cloudProgress?: CloudProgressPort, personalSync?: Pick<PersonalSync, 'enabled' | 'sync'>, isOnline?: () => boolean, options: { createTrackId?: () => TrackId; displayName?: string; now?: () => number } = {}) {
   const trackStore = new TrackMemory()
   trackStore.tracks.set(track.id, track)
   const preferencesStore: PreferencesStore = {
@@ -101,7 +101,7 @@ function setup(track = createStarterTrack(asTrackId('starter'), 1), realRace = f
     raceSession: session,
     geometry: new TrackGeometryService(),
     createTrackId: options.createTrackId ?? (() => asTrackId('created')),
-    now: () => 500,
+    now: options.now ?? (() => 500),
   })
   return {
     controller,
@@ -2430,7 +2430,7 @@ describe('cloud gameplay inventory', () => {
 
 
 describe('startup cloud lifecycle', () => {
-  function startupFixture(consent = true, needsSync?: () => boolean) {
+  function startupFixture(consent = true, needsSync?: () => boolean, now?: () => number) {
     let remembered = 'player'
     const rewardResponse = () => Response.json({
       recovered: 0, failed: 0, sampled: 0, complete: true, pending: 0, pendingMore: false,
@@ -2458,7 +2458,7 @@ describe('startup cloud lifecycle', () => {
     })
     const personalSync = { enabled: () => consent, sync, ...(needsSync ? { needsSync } : {}) }
     const quests = new QuestService({ load: () => newQuestLedger(500), save: () => true })
-    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync), transport, cloud, sync, google }
+    return { ...setup(undefined, false, undefined, undefined, undefined, quests, cloud, personalSync, undefined, now ? { now } : {}), transport, cloud, sync, google }
   }
 
   it('makes the inventory available at boot without listing personal files and syncs once after entry', async () => {
@@ -2546,7 +2546,8 @@ describe('startup cloud lifecycle', () => {
 
   it('skips duplicate foreground requests but reconciles when the library changes or account freshness expires', async () => {
     let dirty = false
-    const { controller, sync, cloud } = startupFixture(true, () => dirty)
+    let now = 500
+    const { controller, sync, cloud } = startupFixture(true, () => dirty, () => now)
     onTestFinished(() => controller.destroy())
     await controller.syncStartupCloud(new AbortController().signal, vi.fn())
     controller.requestStartupFollowup()
@@ -2562,12 +2563,13 @@ describe('startup cloud lifecycle', () => {
     await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
     dirty = false
     vi.spyOn(cloud, 'needsRefresh').mockReturnValue(false)
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000)
-    try {
-      controller.requestLifecycleFollowup()
-      await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
-      await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
-    } finally { clock.mockRestore() }
+    now += 5 * 60_000 - 1
+    controller.requestLifecycleFollowup()
+    expect(sync).toHaveBeenCalledTimes(2)
+    now++
+    controller.requestLifecycleFollowup()
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3))
+    await vi.waitFor(() => expect(controller.cloudSyncInfo().busy).toBe(false))
   })
 
   it('does not reconcile rewards during inventory-only navigation', async () => {
