@@ -49,6 +49,37 @@ interface Manifest {
   protectedLegacyVersions?: string[]
 }
 
+function readProtectedVersions(value: unknown): Set<string> {
+  if (value === undefined) return new Set()
+  if (!Array.isArray(value) || value.some(id => typeof id !== 'string')) {
+    throw new Error('Invalid sync checkpoint; local data kept.')
+  }
+  return new Set<string>(value)
+}
+
+/** Keep only proofs for currently authoritative remote versions. */
+function pruneReconciliationProofs(
+  latest: ReadonlyMap<string, PersonalSyncItem>,
+  proofs: Map<string, string>,
+  protectedVersions?: Set<string>,
+): boolean {
+  const currentIds = new Set([...latest.values()].map(item => item.id))
+  let changed = false
+  for (const id of proofs.keys()) {
+    if (!currentIds.has(id)) {
+      proofs.delete(id)
+      changed = true
+    }
+  }
+  if (protectedVersions) for (const id of protectedVersions) {
+    if (!currentIds.has(id)) {
+      protectedVersions.delete(id)
+      changed = true
+    }
+  }
+  return changed
+}
+
 function kindDiagnostics(): PersonalSyncKindDiagnostics {
   return { listed: 0, metadataPages: 0, payloadDownloads: 0, payloadChars: 0, skippedSeen: 0,
     skippedReconciled: 0, kindCheckpointHit: false, restored: 0, unchangedMerges: 0,
@@ -212,11 +243,7 @@ export class PersonalSync {
       track: readHashes(manifest.reconciled?.track), score: readHashes(manifest.reconciled?.score),
       ghost: readHashes(manifest.reconciled?.ghost),
     }
-    const protectedVersions = new Set(manifest.protectedLegacyVersions ?? [])
-    if (manifest.protectedLegacyVersions !== undefined &&
-        (!Array.isArray(manifest.protectedLegacyVersions) || manifest.protectedLegacyVersions.some(id => typeof id !== 'string'))) {
-      throw new Error('Invalid sync checkpoint; local data kept.')
-    }
+    const protectedVersions = readProtectedVersions(manifest.protectedLegacyVersions)
     diagnostics.manifestSeen = seen.size
     diagnostics.reconciliationProofs = Object.values(reconciled).reduce((count, proofs) => count + proofs.size, 0)
     let uploaded = 0, downloaded = 0, conflicts = 0
@@ -553,15 +580,7 @@ export class PersonalSync {
       }
       this.kindCheckpoints.delete(kind)
       const conflicted = new Set<string>()
-      const currentIds = new Set([...latest.values()].map(item => item.id))
-      const proofCount = reconciled[kind].size + protectedVersions.size
-      for (const id of reconciled[kind].keys()) {
-        if (!currentIds.has(id)) reconciled[kind].delete(id)
-      }
-      if (kind === 'track') for (const id of protectedVersions) {
-        if (!currentIds.has(id)) protectedVersions.delete(id)
-      }
-      if (proofCount !== reconciled[kind].size + protectedVersions.size) checkpoint()
+      if (pruneReconciliationProofs(latest, reconciled[kind], kind === 'track' ? protectedVersions : undefined)) checkpoint()
       await mergeRemote(kind, latest, conflicted, emit, label)
       if (kind === 'track') {
         check()
