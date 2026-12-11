@@ -85,3 +85,15 @@ Automatic synchronization pauses on navigation, backgrounding, offline transitio
 ### Personal sync request classification
 
 The metadata-only transport history distinguishes personal-sync list, download, upload and retirement archive operations and the fixed track/score/ghost categories. It still excludes all identifiers, cursor values and credentials. This allows a device export to distinguish repeated payload restoration from listing round trips. The rolling history remains bounded; Cosmos request charge and per-operation server time are not yet included.
+
+### Refresh latency investigation (build 3628.1)
+
+A device export measured 4,997 ms for session restoration, including 4,875 ms in refresh and 65 ms in the two durable writes. The later full synchronization took 5,513 ms, including 0 ms in the account phase; do not conflate the two timings. Home entry queues the existing account/reward/library pipeline, and a fresh account does not skip the library phase.
+
+The refresh response adds fixed, integer-millisecond Server-Timing metrics for the session read, account-deletion check, conditional session replacement (when needed), and total rotation. Repeated stages accumulate across conditional-write retries. The client exports the most recent refresh request duration and only these allowlisted numeric metrics; older backends omit the header and remain compatible. Server total excludes request transit and work before the rotation handler; the difference is not proof of a cold start. No identifiers, raw headers, credentials or payloads are exported. Existing rotation, revocation and account-deletion policies are unchanged.
+
+Compare cold and warm device launches and repeated returns to home separately. Collect several samples and compare p50/p95 before optimizing the measured bottleneck. A recent successful home sync may still trigger a full library pass; reducing that work requires preserving local changes, remote updates and retry behavior. Do not suppress it just to hide the delay.
+
+### Secure access reuse
+
+Confirmed access credentials and their original expiry are now stored alongside the refresh credential in the existing native encrypted store (Android Keystore/no-backup file; Windows Credential Manager). Restore reuses only the same owner/family with more than one minute remaining; the server remains authoritative on every request. Pending rotations always take precedence and are persisted without the cached access credential before transmission. Legacy refresh-only records rotate once; older builds ignore the additive access field. Sign-out clears the entire native record. No Google credential is persisted, no token lifetime changes, and no new storage key or flag. Cached tokens avoid one refresh HTTP request and two durable writes on eligible restarts; cold/warm device timings remain to be measured.
