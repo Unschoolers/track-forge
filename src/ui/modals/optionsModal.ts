@@ -51,6 +51,7 @@ function optionsTabIcon(tab: OptionsTab): SVGSVGElement {
 interface OptionsNavigation {
   readonly initialTab?: 'updates' | 'profile' | undefined
   readonly availableUpdate?: UpdateInfo | null
+  readonly requiredUpdate?: boolean
   readonly cloudProgress?: CloudProgressPort | undefined
   readonly syncDevice?: ((recoverMissing?: boolean) => Promise<string>) | undefined
   readonly cloudSyncInfo?: (() => CloudSyncInfo) | undefined
@@ -73,10 +74,10 @@ export function createOptionsModal(
 ): HTMLElement {
   const inRace = state.overlay.type === 'options' && state.overlay.returnTo === 'race'
   const frame = createModalFrame(
-    'Options',
-    inRace ? 'Comfort and feedback settings.'
-      : 'Race, comfort, and feedback settings.',
-    actions.close,
+    navigation.requiredUpdate ? 'Update required' : 'Options',
+    navigation.requiredUpdate ? 'Install the latest version to continue online. Your saved data stays on this device.'
+      : inRace ? 'Comfort and feedback settings.' : 'Race, comfort, and feedback settings.',
+    navigation.requiredUpdate ? undefined : actions.close,
     'options-modal',
   )
   const tabSections = new Map<OptionsTab, HTMLElement>()
@@ -121,6 +122,14 @@ export function createOptionsModal(
   topper.prepend(element('h3', 'setup-label', 'YOUR TOPPER'))
   frame.body.append(topper)
   capture('profile', profileStart)
+  }
+  if (navigation.requiredUpdate && navigation.availableUpdate) {
+    frame.overlay.dataset.requiredUpdate = navigation.availableUpdate.version
+    appendUpdateOptions()
+    const panel = tabSections.get('updates')
+    if (panel) frame.body.append(panel)
+    else frame.body.append(element('p', 'modal-subtitle', 'Install the latest official Track Forge release.'))
+    return frame.overlay
   }
   appendProfile()
   let cloudPanelMounted = false
@@ -284,9 +293,22 @@ export function createOptionsModal(
   capture('controls', controlsStart)
   function appendUpdateOptions(): void {
   const updatesStart = frame.body.children.length
+  if (navigation.requiredUpdate && navigation.availableUpdate?.store === 'play') {
+    const status = element('p', 'modal-subtitle', 'Update Track Forge in Google Play, then reopen the game.')
+    status.setAttribute('role', 'status')
+    const open = button('OPEN GOOGLE PLAY', 'open-play-update', () => {
+      open.disabled = true
+      void registerPlugin<{ openPlayStore(): Promise<void> }>('TrackForgeApp').openPlayStore().catch((error: unknown) => {
+        status.textContent = error instanceof Error ? error.message : 'Could not open Google Play.'
+      }).finally(() => { open.disabled = false })
+    }, 'button button-primary')
+    frame.body.append(status, open)
+    capture('updates', updatesStart)
+    return
+  }
   const supportsApkUpdates = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL !== 'play' && Capacitor.isNativePlatform()
   if (supportsApkUpdates) {
-    const channel = import.meta.env.VITE_TRACKFORGE_CLOUD_PREVIEW === '1' ? 'preview' : 'production'
+    const channel = import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL === 'preview' ? 'preview' : 'production'
     const currentRun = Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN)
     const currentAttempt = Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT)
     const hasBuildId = Number.isSafeInteger(currentRun) && currentRun > 0 &&
