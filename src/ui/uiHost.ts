@@ -732,6 +732,7 @@ export class DomUiHost implements UiHost {
     }
     const epoch = cloud.accountEpoch?.()
     const sender = createTrackChallengeSender(overlay.track, overlay.challenge, {
+      cloud,
       send: cloud.sendTrackChallenge.bind(cloud),
       list: cloud.friends.bind(cloud),
       selectedId: overlay.friendId,
