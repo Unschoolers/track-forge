@@ -141,6 +141,23 @@ export interface PersonalSyncRetirement { readonly key: string; readonly sourceH
 export interface PersonalSyncPage { readonly items: readonly PersonalSyncItem[]; readonly cursor?: string; readonly retirements?: readonly PersonalSyncRetirement[] }
 export type CloudSyncProgress = (fraction: number, phase: string) => void
 
+export interface PersonalSyncDownloadCounts {
+  unseen: number
+  recovery: number
+  pending: number
+  pinned: number
+  inboxCourse: number
+  retirementAlias: number
+  skippedSeen: number
+  skippedCheckpoint: number
+}
+export interface PersonalSyncDiagnostics {
+  readonly startedAt: number
+  status: 'running' | 'completed' | 'failed'
+  readonly mode: 'automatic' | 'manual' | 'recovery'
+  readonly kinds: Record<PersonalSyncKind, PersonalSyncDownloadCounts>
+}
+
 export interface CloudSyncInfo {
   readonly pendingRewards?: number | null
   readonly rewardIntegrity?: RewardIntegrity | null
@@ -155,6 +172,7 @@ export interface CloudSyncInfo {
   readonly nextRetryAt?: number | null
   readonly phase?: string | null
   readonly errorPhase?: string | null
+  readonly personalSyncDiagnostics?: PersonalSyncDiagnostics | null
   readonly phaseDurationsMs?: Readonly<Record<string, number>>
   readonly lastPause?: { readonly at: number; readonly phase: string | null; readonly reason: 'background' | 'offline' | 'navigation' | 'account' } | null
 }

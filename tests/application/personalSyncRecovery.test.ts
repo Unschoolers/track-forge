@@ -564,3 +564,28 @@ it('keeps a migrated retired-ID mapping without a replay or archive download', a
   expect(f.downloadRetiredTrack).not.toHaveBeenCalled()
   expect(f.downloadReceivedReplay).not.toHaveBeenCalled()
 })
+
+it('reports why tracks are downloaded or skipped without exposing track identity', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(canonicalChallengeTrack(legacy))
+  await f.put(JSON.stringify(legacy))
+  const sync = f.reopen()
+  await sync.sync(true)
+  expect(sync.diagnosticsFor('player')).toMatchObject({ mode: 'manual', status: 'completed', kinds: { track: { unseen: 1 } } })
+  await sync.sync(true)
+  const report = sync.diagnosticsFor('player')
+  expect(report).toMatchObject({ mode: 'manual', kinds: { track: { inboxCourse: 1, unseen: 0 } } })
+  expect(JSON.stringify(report)).not.toContain(id)
+  expect(sync.diagnosticsFor('someone-else')).toBeNull()
+})
+
+it('reports skipped seen versions and recovery downloads on separate attempts', async () => {
+  const f = fixture(base)
+  await f.put(JSON.stringify(base))
+  const sync = f.reopen()
+  await sync.sync(true)
+  await sync.sync(true)
+  expect(sync.diagnosticsFor('player')).toMatchObject({ mode: 'manual', kinds: { track: { skippedSeen: 1, unseen: 0 } } })
+  await sync.sync(true, true)
+  expect(sync.diagnosticsFor('player')).toMatchObject({ mode: 'recovery', kinds: { track: { recovery: 1, skippedSeen: 0 } } })
+})

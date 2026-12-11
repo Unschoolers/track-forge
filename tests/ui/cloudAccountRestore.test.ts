@@ -86,7 +86,10 @@ it('shows one compact row when synced, with only Disconnect and Diagnostics in t
 })
 
 it('offers Sync only after a failure and exports diagnostics without credentials or account identifiers', async () => {
-  const { root, control, sync } = connectedPanel('HTTP 503; Bearer private-token')
+  const counts = { unseen: 0, recovery: 0, pending: 0, pinned: 0, inboxCourse: 2, retirementAlias: 0, skippedSeen: 3, skippedCheckpoint: 0 }
+  const personalSyncDiagnostics = { startedAt: 100, status: 'completed' as const, mode: 'manual' as const,
+    kinds: { track: counts, score: counts, ghost: counts } }
+  const { root, control, sync } = connectedPanel('HTTP 503; Bearer private-token', true, { personalSyncDiagnostics })
   await vi.waitFor(() => expect(root.textContent).toContain('Connected · Sync failed'))
   control('cloud-account-menu')!.click()
   expect(control('cloud-device-sync')?.textContent).toBe('Sync')
@@ -94,6 +97,7 @@ it('offers Sync only after a failure and exports diagnostics without credentials
   expect(root.querySelector('details')?.open).toBe(false)
   const report = JSON.parse(root.querySelector('pre')!.textContent!)
   expect(report).toMatchObject({ inventoryRevision: 7, pendingActivities: 0, lastError: 'HTTP 503; Bearer [redacted]' })
+  expect(report.personalSyncDiagnostics).toEqual(personalSyncDiagnostics)
   expect(JSON.stringify(report)).not.toContain('private-google-subject')
   expect(JSON.stringify(report)).not.toContain('private-token')
   expect(control('cloud-export-diagnostics')).not.toBeNull()
