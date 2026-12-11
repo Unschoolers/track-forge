@@ -35,7 +35,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   const remote = new Map<string, PersonalSyncItem & { content: string } & { kind: PersonalSyncKind }>()
   const tracks = {
     syncRevision: () => trackRevision,
-    list: () => [...(local ? [structuredClone(local)] : []), ...structuredClone(additional)],
+    list: vi.fn(() => [...(local ? [structuredClone(local)] : []), ...structuredClone(additional)]),
     find: (trackId: Track['id']) => {
       const found = local?.id === trackId ? local : additional.find(track => track.id === trackId)
       return found ? structuredClone(found) : undefined
@@ -73,7 +73,7 @@ function fixture(initial?: Track, recordKind?: 'score' | 'ghost' | 'both') {
   } as unknown as CloudProgressPort
   const scores = { syncRevision: () => scoreRevision, forTrack: (trackId: Track['id']) => (recordKind === 'score' || recordKind === 'both') && trackId === id ? [score] : [], mergeCloudScores: vi.fn(() => true) }
   const ghosts = { syncRevision: () => ghostRevision, cloudRuns: (): Record<string, GhostRun> => (recordKind === 'ghost' || recordKind === 'both') ? { [ghostKey]: ghost } : {}, mergeCloudRun: vi.fn(() => true) }
-  const received: ReceivedChallengeGhostStore = { put: vi.fn(async () => undefined), list: async () => [] }
+  const received: ReceivedChallengeGhostStore & { syncRevision(): number } = { syncRevision: () => 0, put: vi.fn(async () => undefined), list: async () => [] }
   const reopen = () => new PersonalSync(cloud, storage, tracks, scores, ghosts, () => true, undefined, received)
   return { reopen, tracks, put, uploadPersonal, downloadPersonal, listPersonal, scores, ghosts, ghostKey, values, received,
     changeEpoch: () => { epoch++ }, changeOwner: (value: string) => { owner = value; epoch++ },
@@ -382,4 +382,42 @@ it('does not mark a sync clean when a local change happens during the pass', asy
   })
   await sync.sync(true)
   expect(sync.needsSync()).toBe(true)
+})
+
+it('reconciles only the changed kind after verifying unchanged remote metadata', async () => {
+  const f = fixture(base, 'both')
+  const sync = f.reopen()
+  await sync.sync(true)
+  // Observe the new remote versions acknowledged by the initial upload.
+  await sync.sync()
+  f.tracks.list.mockClear()
+  f.listPersonal.mockClear()
+  f.downloadPersonal.mockClear()
+  await sync.sync()
+  expect(f.listPersonal).toHaveBeenCalledTimes(3)
+  expect(f.tracks.list).not.toHaveBeenCalled()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+  f.touchScore()
+  await sync.sync()
+  expect(f.tracks.list).toHaveBeenCalledTimes(1)
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+  const changed = { ...base, name: 'Other device edit' }
+  await f.put(JSON.stringify(changed))
+  await sync.sync()
+  expect(f.current()?.name).toBe(changed.name)
+  expect(f.downloadPersonal).toHaveBeenCalledWith('track', expect.any(String), undefined, id)
+})
+
+it('does not reuse incremental checkpoints for explicit recovery or another account epoch', async () => {
+  const f = fixture(base, 'both')
+  const sync = f.reopen()
+  await sync.sync(true)
+  await sync.sync()
+  f.tracks.list.mockClear()
+  f.changeEpoch()
+  await sync.sync()
+  expect(f.tracks.list).toHaveBeenCalledTimes(3)
+  f.downloadPersonal.mockClear()
+  await sync.sync(true, true)
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(3)
 })
