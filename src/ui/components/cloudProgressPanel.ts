@@ -41,9 +41,9 @@ function diagnosticSyncFields(info: CloudSyncInfo | undefined) {
   const sync = info ?? {}
   const { enabled = false, pendingActivities = null, pendingRewards = null, rewardIntegrity = null,
     startupFollowupPending = false, lastPause = null, phase = null, errorPhase = null,
-    phaseDurationsMs = {}, lastAttempt = null, lastSuccess = null } = sync as Partial<CloudSyncInfo>
+    phaseDurationsMs = {}, lastAttempt = null, lastSuccess = null, personalSyncDiagnostics = null } = sync as Partial<CloudSyncInfo>
   return { automaticSync: enabled, pendingActivities, pendingRewards, rewardIntegrity,
-    startupFollowupPending, lastPause, phase, errorPhase, phaseDurationsMs, lastAttempt, lastSuccess }
+    startupFollowupPending, lastPause, phase, errorPhase, phaseDurationsMs, lastAttempt, lastSuccess, personalSyncDiagnostics }
 }
 
 function diagnosticFailureFields(client: CloudProgressPort, info: CloudSyncInfo | undefined,

@@ -18,7 +18,7 @@ interface CloudGameDependencies {
   readonly cloudProgress: CloudProgressPort | undefined
   readonly cloudActivityQueue: CloudActivityQueue | undefined
   readonly cloudRewardQueue: CloudRewardQueue | undefined
-  readonly personalSync: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync'>> | undefined
+  readonly personalSync: Pick<PersonalSync, 'enabled' | 'sync'> & Partial<Pick<PersonalSync, 'needsSync' | 'diagnostics'>> | undefined
   readonly isOnline: (() => boolean) | undefined
   readonly now: () => number
   readonly snapshot: () => AppSnapshot
@@ -275,6 +275,7 @@ export class CloudGameCoordinator {
       phase,
       errorPhase,
       phaseDurationsMs,
+      personalSyncDiagnostics: this.dependencies.personalSync?.diagnostics?.(owner) ?? null,
       lastPause: lastPause ?? null,
     }
   }
