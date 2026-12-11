@@ -3,6 +3,7 @@ import type { KeyValueStore } from '@/application/ports/storage'
 import { STORAGE_KEYS } from '@/infrastructure/storage/storageKeys'
 import { CloudProgressClient, type CloudProgressPort } from '@/application/progression/cloudProgress'
 import { DeviceSessionClient, SessionRejected } from '@/application/progression/deviceSession'
+import { installedClientHeader } from '@/application/updates/clientBuild'
 
 interface NativeGoogleIdentity {
   requestCredential(options: { mode: 'interactive' | 'automatic' }): Promise<{ idToken?: string }>
@@ -43,11 +44,19 @@ export function createNativeCloudProgress(storage: KeyValueStore): CloudProgress
   if (!identity) return undefined
   const plugin: NativeGoogleIdentity = identity
   const api = 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net/api'
+  const build = installedClientHeader(import.meta.env.VITE_TRACKFORGE_UPDATE_CHANNEL,
+    Number(import.meta.env.VITE_TRACKFORGE_BUILD_RUN), Number(import.meta.env.VITE_TRACKFORGE_BUILD_ATTEMPT),
+    Number(import.meta.env.VITE_TRACKFORGE_PLAY_VERSION_CODE))
+  const versionedFetch: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers)
+    if (build) headers.set('X-TrackForge-Client', build)
+    return globalThis.fetch(input, { ...init, headers })
+  }
   const sessions = new DeviceSessionClient(api, {
     read: async () => (await plugin.readSession()).data,
     write: data => plugin.writeSession({ data }),
     clear: () => plugin.clearSession(),
-  }, undefined, undefined, android)
+  }, versionedFetch, undefined, android)
   let epoch = 0
   const remembered = () => storage.get(STORAGE_KEYS.rememberedCloudAccount)
   async function credential(mode: 'interactive' | 'automatic'): Promise<string> {

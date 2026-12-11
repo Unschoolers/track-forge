@@ -1,6 +1,7 @@
 import type { HttpRequest } from '@azure/functions'
 import { OAuth2Client } from 'google-auth-library'
 import { HttpError } from './http.js'
+import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from './config.js'
 import { sessionStore, sessionUser } from './deviceSessions.js'
 import { accountDeletionEnabled, requireAccountNotDeleting } from './accountDeletionStore.js'
@@ -15,11 +16,17 @@ export async function gameUser(request: HttpRequest, clientId: string, options?:
     if (process.env.TRACKFORGE_SESSIONS_ENABLED !== 'true') throw new HttpError(503, 'Device sessions temporarily unavailable.')
     const config = getConfig()
     const userId = await sessionUser(sessionStore(config), token)
-    if (!options?.allowDeletionPending) await requireAccountNotDeleting(config, userId)
+    if (!options?.allowDeletionPending) {
+      requireCurrentClient(request)
+      await requireAccountNotDeleting(config, userId)
+    }
     return userId
   }
   const userId = await verifyGoogleUser(request, clientId)
-  if (!options?.allowDeletionPending && accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
+  if (!options?.allowDeletionPending) {
+    requireCurrentClient(request)
+    if (accountDeletionEnabled()) await requireAccountNotDeleting(getConfig(), userId)
+  }
   return userId
 }
 

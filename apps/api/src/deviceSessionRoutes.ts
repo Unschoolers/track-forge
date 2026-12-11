@@ -1,6 +1,7 @@
 import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
+import { requireCurrentClient } from './clientVersion.js'
 import { getConfig } from './config.js'
 import { issueSession, rotateSession, revokeSession, sessionStore, type SessionStore } from './deviceSessions.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
@@ -43,6 +44,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         const desktopClientId = process.env.TRACKFORGE_GOOGLE_DESKTOP_CLIENT_ID?.trim()
         const audiences = desktopClientId ? [config.googleClientId, desktopClientId] : [config.googleClientId]
         const userId = await verifyGoogleUser(request, audiences)
+        requireCurrentClient(request)
         const body = await readBody(request)
         if (body.expectedUserId !== undefined && body.expectedUserId !== userId) throw new HttpError(403, 'Cloud account changed.')
         await requireAccountNotDeleting(config, userId)
