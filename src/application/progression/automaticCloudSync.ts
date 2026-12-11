@@ -40,6 +40,10 @@ export class AutomaticCloudSync {
     return this.startupFollowupPending && this.followupOwner === owner
   }
 
+  activeFor(owner: string | undefined): boolean {
+    return Boolean(this.automaticSync && !this.automaticSync.signal.aborted && this.followupOwner === owner)
+  }
+
   retryAtFor(owner: string | undefined): number | null {
     return this.followupOwner === owner ? this.followupRetryAt : null
   }
