@@ -383,9 +383,8 @@ export class PersonalSync {
       }
       if (decision === 'deleted') {
         diagnostics.kinds.track.trackNotRestored++
-        seen.add(item.id)
-        checkpoint()
-        return false
+        // The common success path records the new context and checkpoints once.
+        return true
       }
       if (decision === 'restore') {
         // Hash the intended normalized save, never a subsequent local edit
@@ -412,7 +411,14 @@ export class PersonalSync {
       if (kind === 'track') {
         const existing = this.tracks.find(asTrackId(item.key))
         const alias = existing ? undefined : (await activeRetirements()).get(item.key)
-        if (!pinned.has(item.key) && !existing?.inboxCourse && !alias) return undefined
+        if (!pinned.has(item.key) && !existing?.inboxCourse && !alias) {
+          // A protected legacy challenge may outlive an intentionally deleted
+          // canonical track. Persist that absence so ordinary sync does not
+          // repeatedly fetch an obsolete source; explicit recovery bypasses it.
+          return !existing && protectedVersions.has(item.id)
+            ? personalHash(JSON.stringify(['canonical-track-deleted', item.id]))
+            : undefined
+        }
         const target = existing ?? (alias && this.tracks.find(alias.canonicalId))
         const received = target && this.receivedGhosts ? await this.receivedGhosts.list(owner, target.id) : []
         const replayState = [...received].sort((a, b) => a.messageId.localeCompare(b.messageId))

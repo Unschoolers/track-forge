@@ -310,6 +310,29 @@ it('preserves the cloud legacy snapshot during normal sync after local canonical
   expect(f.uploadPersonal).not.toHaveBeenCalled()
 })
 
+it('remembers an intentional canonical deletion without repeatedly fetching the legacy source; explicit recovery restores it', async () => {
+  const legacy = await legacyChallengeForRecovery()
+  const f = fixture(canonicalChallengeTrack(legacy))
+  await f.put(JSON.stringify(legacy))
+  await f.reopen().sync(true)
+  f.tracks.remove()
+
+  f.downloadPersonal.mockClear()
+  await f.reopen().sync()
+  expect(f.current()).toBeUndefined()
+  expect(f.downloadPersonal).toHaveBeenCalledOnce()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+
+  await f.reopen().sync()
+  expect(f.current()).toBeUndefined()
+  expect(f.downloadPersonal).toHaveBeenCalledOnce()
+  expect(f.uploadPersonal).not.toHaveBeenCalled()
+
+  await f.reopen().sync(true, true)
+  expect(f.current()?.id).toBe(id)
+  expect(f.downloadPersonal).toHaveBeenCalledTimes(2)
+})
+
 it('downloads records in bounded parallel windows but merges and checkpoints in listing order', async () => {
   const f = fixture(undefined, 'score')
   const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => f.put('[]', 'score', 'record-' + i)))
