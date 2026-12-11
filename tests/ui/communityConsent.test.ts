@@ -10,6 +10,7 @@ it('shows first-use rules but hides them for the same accepted player across sha
   const cloud = { snapshot: () => account }
   const change = vi.fn()
   const first = createCommunityConsent(cloud, 'challenge-accept-rules', change)
+  document.body.replaceChildren(first.element)
   first.refresh(false)
   expect(first.element.hidden).toBe(false)
   expect(first.allowsSubmit()).toBe(false)

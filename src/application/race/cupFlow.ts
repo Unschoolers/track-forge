@@ -441,14 +441,12 @@ case 'cup-discard-publication': {
     if (!publish) throw new Error('Cup publication is unavailable.')
     await rememberCommunityPolicy(request.cloud)
     request.controller.signal.throwIfAborted()
-    if (request.cloud.snapshot()?.userId !== request.owner || request.cloud.accountEpoch?.() !== request.epoch) throw new Error('Account changed during publication.')
+    this.requirePublicationOwner(request)
     const result = ghosts
       ? await publish.call(request.cloud, request.run, name, request.controller.signal, ghosts)
       : await publish.call(request.cloud, request.run, name, request.controller.signal)
     if (request.controller.signal.aborted) return undefined
-    if (request.cloud.snapshot()?.userId !== request.owner || request.cloud.accountEpoch?.() !== request.epoch) {
-      throw new Error('Account changed during publication.')
-    }
+    this.requirePublicationOwner(request)
     if (!isCupMutationAcknowledgement(result, 'publish') && !result.personalBest) throw new Error('The server did not confirm your result.')
     const progress = this.state.cupProgress
     if (!progress) throw new Error('Local Cup progress is unavailable.')
@@ -461,6 +459,12 @@ case 'cup-discard-publication': {
     const error = this.saveCupProgress(saved)
     if (!error) this.update({ ...this.state, cupProgress: saved })
     return this.publicationSuccessNotice(request.run, error)
+  }
+
+  private requirePublicationOwner(request: CupPublicationRequest): void {
+    if (request.cloud.snapshot()?.userId !== request.owner || request.cloud.accountEpoch?.() !== request.epoch) {
+      throw new Error('Account changed during publication.')
+    }
   }
 
   private publicationSuccessNotice(run: CupSubmissionRun, error: string | null): string {
