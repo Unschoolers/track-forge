@@ -18,6 +18,7 @@ const safeReasons = new Set([
   'Retired track archive not found.', 'Invalid retired track archive.', 'Retirement archive verification failed.',
   'Invalid track retirement journal.', 'Incompatible track retirement chain.', 'Track retirement cycle.',
   'Invalid cloud scores.', 'Invalid cloud ghost.', 'Could not merge cloud scores.', 'Could not merge cloud ghost.',
+  'Received replay changed; migration stopped.', 'Invalid received replay.', 'Invalid received replay key.',
   'Invalid historical duplicate.', 'Archived history changed; source retained.',
   'Historical snapshot changed; source retained.', 'Historical duplicate still exists after deletion.',
 ])
