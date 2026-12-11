@@ -416,20 +416,21 @@ export class PersonalSync {
       }
     }
     const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
-    for (const [index, kind] of kinds.entries()) {
+    const syncKind = async (kind: PersonalSyncKind, index: number) => {
       const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
       const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
       check()
       emit(0, `Checking ${label}`)
       const latest = await listLatest(kind)
       reconcilePending(kind, latest)
-      const remote = await personalHash(JSON.stringify([Array.from(latest.values()), kind === 'track' ? remoteRetirements : []]))
+      const remote = await personalHash(JSON.stringify([[...latest.values()].map(({ id, key, hash, createdAt }) => [id, key, hash, createdAt]),
+        kind === 'track' ? remoteRetirements : []]))
       check()
       const local = this.kindRevision(kind, owner)
       const candidate = local === undefined ? undefined : { owner, epoch, local, remote }
       if (incremental && !recoverMissing && candidate && !pending[kind].size && this.matchesKindCheckpoint(kind, candidate)) {
         emit(1, `Synchronized ${label}`)
-        continue
+        return
       }
       this.kindCheckpoints.delete(kind)
       const conflicted = new Set<string>()
@@ -440,7 +441,7 @@ export class PersonalSync {
         await this.reconcileInboxTracks?.(owner, pinned)
         check()
       }
-      if (recoverMissing) continue // Explicit recovery never pushes local data.
+      if (recoverMissing) return // Explicit recovery never pushes local data.
       await uploadLocal(kind, latest, conflicted, emit, label)
       check()
       if (candidate && !conflicted.size && !pending[kind].size && !oversized[kind]) {
@@ -448,6 +449,7 @@ export class PersonalSync {
       }
       emit(1, `Synchronized ${label}`)
     }
+    for (const [index, kind] of kinds.entries()) await syncKind(kind, index)
     const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
       (conflicts ? ` ${conflicts} track conflict(s); local and cloud edits retained separately; manual resolution required.` : '')
     if (Object.keys(oversized).length) {
