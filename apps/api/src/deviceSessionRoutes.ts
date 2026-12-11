@@ -2,8 +2,31 @@ import { requireAccountNotDeleting } from './accountDeletionStore.js'
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { verifyGoogleUser } from './auth.js'
 import { getConfig } from './config.js'
-import { issueSession, rotateSession, revokeSession, sessionStore } from './deviceSessions.js'
+import { issueSession, rotateSession, revokeSession, sessionStore, type SessionStore } from './deviceSessions.js'
 import { allowedOrigin, HttpError, readBody, response } from './http.js'
+
+type RefreshMetric = 'session-read' | 'deletion-check' | 'session-replace' | 'refresh-total'
+
+async function refreshSession(store: SessionStore, body: Record<string, unknown>, config: ReturnType<typeof getConfig>, origin: string | undefined) {
+  const durations = new Map<RefreshMetric, number>()
+  async function measure<T>(metric: RefreshMetric, operation: () => Promise<T>): Promise<T> {
+    const start = performance.now()
+    try { return await operation() }
+    finally { durations.set(metric, (durations.get(metric) ?? 0) + performance.now() - start) }
+  }
+  const timedStore: SessionStore = {
+    ...store,
+    read: id => measure('session-read', () => store.read(id)),
+    replace: (row, etag) => measure('session-replace', () => store.replace(row, etag)),
+  }
+  const result = await measure('refresh-total', () => rotateSession(timedStore, body, Date.now(),
+    userId => measure('deletion-check', () => requireAccountNotDeleting(config, userId))))
+  const reply = response(200, result, origin)
+  return { ...reply, headers: { ...reply.headers,
+    'Server-Timing': [...durations].map(([metric, duration]) => metric + ';dur=' + Math.round(duration)).join(', '),
+    ...(origin ? { 'Access-Control-Expose-Headers': 'Server-Timing' } : {}),
+  } }
+}
 
 export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') {
   return async (request: HttpRequest, context: InvocationContext) => {
@@ -26,7 +49,7 @@ export function deviceSessionHandler(action: 'exchange' | 'refresh' | 'logout') 
         return response(200, await issueSession(store, userId), origin)
       }
       const body = await readBody(request)
-      if (action === 'refresh') return response(200, await rotateSession(store, body, Date.now(), userId => requireAccountNotDeleting(config, userId)), origin)
+      if (action === 'refresh') return await refreshSession(store, body, config, origin)
       await revokeSession(store, body.refreshToken)
       return response(204, undefined, origin)
     } catch (error) {
