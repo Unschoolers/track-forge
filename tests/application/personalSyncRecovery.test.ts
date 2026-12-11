@@ -414,6 +414,43 @@ it('reconciles only the changed kind after verifying unchanged remote metadata',
   expect(f.downloadPersonal).toHaveBeenCalledWith('track', expect.any(String), undefined, id)
 })
 
+it('reuses verified kind checkpoints for manual sync but still sees remote changes', async () => {
+  const f = fixture(base, 'both')
+  const sync = f.reopen()
+  await sync.sync(true)
+  await sync.sync(true)
+  f.tracks.list.mockClear()
+  f.listPersonal.mockClear()
+  f.downloadPersonal.mockClear()
+  await expect(sync.sync(true)).resolves.toContain('0 uploaded, 0 restored')
+  expect(f.listPersonal).toHaveBeenCalledTimes(3)
+  expect(f.tracks.list).not.toHaveBeenCalled()
+  expect(f.downloadPersonal).not.toHaveBeenCalled()
+  const changed = { ...base, name: 'Remote manual sync edit' }
+  await f.put(JSON.stringify(changed))
+  await sync.sync(true)
+  expect(f.current()?.name).toBe(changed.name)
+})
+
+it('overlaps metadata listings while waiting for the track listing before applying records', async () => {
+  const f = fixture(base, 'both')
+  await f.put('[]', 'score', id)
+  let release: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  f.listPersonal.mockImplementationOnce(async () => {
+    await gate
+    return { items: [] }
+  })
+  const pending = f.reopen().sync(true)
+  try {
+    await vi.waitFor(() => expect(f.listPersonal).toHaveBeenCalledTimes(3))
+    expect(f.downloadPersonal).not.toHaveBeenCalled()
+    expect(f.scores.mergeCloudScores).not.toHaveBeenCalled()
+  } finally { release?.() }
+  await pending
+  expect(f.scores.mergeCloudScores).toHaveBeenCalledWith(id, [])
+})
+
 it('does not reuse incremental checkpoints for explicit recovery or another account epoch', async () => {
   const f = fixture(base, 'both')
   const sync = f.reopen()

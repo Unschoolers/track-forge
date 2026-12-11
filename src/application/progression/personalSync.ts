@@ -140,7 +140,7 @@ export class PersonalSync {
     this.clean = undefined
     if (recoverMissing) this.kindCheckpoints.clear()
     const pending = Promise.resolve().then(async () => {
-      const result = await this.run(owner, epoch, recoverMissing, signal, report, !explicit)
+      const result = await this.run(owner, epoch, recoverMissing, signal, report)
       if (!recoverMissing && !result.includes('conflict(s)') && revisions !== undefined &&
           revisions === this.localRevisions() && this.cloud.snapshot()?.userId === owner && this.cloud.accountEpoch?.() === epoch) {
         this.clean = { owner, epoch, revisions }
@@ -169,7 +169,7 @@ export class PersonalSync {
     }
   }
 
-  private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress, incremental = false): Promise<string> {
+  private async run(owner: string, epoch: number | undefined, recoverMissing: boolean, signal?: AbortSignal, report?: CloudSyncProgress): Promise<string> {
     const cloud = this.cloud
     if (!cloud.listPersonal || !cloud.uploadPersonal || !cloud.downloadPersonal) throw new Error('Private sync unavailable.')
     const key = `trackforge-personal-sync-manifest-v1:${owner}`
@@ -411,12 +411,11 @@ export class PersonalSync {
       }
     }
     const kinds: PersonalSyncKind[] = cloud.snapshot()?.personalRecordsAllowed ? ['track', 'score', 'ghost'] : ['track']
-    const syncKind = async (kind: PersonalSyncKind, index: number) => {
+    const syncKind = async (kind: PersonalSyncKind, index: number, latest: Map<string, PersonalSyncItem>) => {
       const label = kind === 'track' ? 'tracks' : kind === 'score' ? 'records' : 'ghosts'
       const emit = (fraction: number, phase: string) => report?.((index + fraction) / kinds.length, phase)
       check()
       emit(0, `Checking ${label}`)
-      const latest = await listLatest(kind)
       reconcilePending(kind, latest)
       // Score and ghost destinations depend on the same remote retirement graph as tracks.
       const remote = await personalHash(JSON.stringify([[...latest.values()].map(({ id, key, hash, createdAt }) => [id, key, hash, createdAt]),
@@ -424,7 +423,7 @@ export class PersonalSync {
       check()
       const local = this.kindRevision(kind, owner)
       const candidate = local === undefined ? undefined : { owner, epoch, local, remote }
-      if (incremental && !recoverMissing && candidate && !pending[kind].size && this.matchesKindCheckpoint(kind, candidate)) {
+      if (!recoverMissing && candidate && !pending[kind].size && this.matchesKindCheckpoint(kind, candidate)) {
         emit(1, `Synchronized ${label}`)
         return
       }
@@ -445,7 +444,13 @@ export class PersonalSync {
       }
       emit(1, `Synchronized ${label}`)
     }
-    for (const [index, kind] of kinds.entries()) await syncKind(kind, index)
+    // Listings are read-only; settle them together, but apply track retirements
+    // before records and ghosts resolve their destination keys.
+    report?.(0, 'Checking library')
+    let index = 0
+    for await (const { item: kind, value: latest } of settledWindows(kinds, kinds.length, listLatest)) {
+      await syncKind(kind, index++, latest)
+    }
     const summary = uploaded + ' uploaded, ' + downloaded + ' restored.' +
       (conflicts ? ` ${conflicts} track conflict(s); local and cloud edits retained separately; manual resolution required.` : '')
     if (Object.keys(oversized).length) {
