@@ -34,17 +34,18 @@ it('restores after app restart and shares one renewal across concurrent calls', 
   const restarted = create()
   const [a, b] = await Promise.all([restarted.restore('123'), restarted.restore('123')])
   expect(a).toBe(b)
-  expect(a).not.toBe(access)
-  expect(calls('/refresh')).toHaveLength(1)
+  expect(a).toBe(access)
+  expect(calls('/refresh')).toHaveLength(0)
   advance(3600000)
   const request = { headers: { Authorization: 'Bearer ' + a } }
   await Promise.all([restarted.fetch(base + '/trackforge/inventory', request), restarted.fetch(base + '/trackforge/events', request)])
-  expect(calls('/refresh')).toHaveLength(2)
+  expect(calls('/refresh')).toHaveLength(1)
   expect(calls('/exchange')).toHaveLength(1)
 })
 it('keeps a pending rotation across restart and sends the identical request after lost acknowledgement', async () => {
-  const { create, storage, transport, calls } = fixture()
+  const { create, storage, transport, calls, advance } = fixture()
   await create().exchange('google', '123')
+  advance(3600000)
   transport.mockRejectedValueOnce(new TypeError('network failure'))
   await expect(create().restore('123')).rejects.toBeInstanceOf(SessionUnavailable)
   expect(await storage.read()).toContain('pending')
@@ -55,8 +56,9 @@ it('keeps a pending rotation across restart and sends the identical request afte
   expect(await storage.read()).not.toContain('pending')
 })
 it('never restores another account or falls back to Google after rejection', async () => {
-  const { create, transport, calls } = fixture()
+  const { create, transport, calls, advance } = fixture()
   await create().exchange('google', '123')
+  advance(3600000)
   const reopened = create()
   await expect(reopened.restore('456')).rejects.toThrow('Cloud account changed')
   transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
@@ -148,14 +150,15 @@ it('keeps a rejected refresh from replaying a denied mutation, and preserves Ret
 
 
 it('retains redacted native and refresh failures after recovery', async () => {
-  const { create, transport, storage } = fixture()
+  const { create, transport, storage, advance } = fixture()
   await create().exchange('google-secret', '123')
+  advance(3600000)
   const reopened = create()
   transport.mockResolvedValueOnce(new Response(null, { status: 503 }))
   await expect(reopened.restore('123')).rejects.toBeInstanceOf(SessionUnavailable)
   expect(reopened.diagnostics().recent).toContainEqual(expect.objectContaining({ stage: 'refresh', category: 'unavailable', status: 503 }))
   await reopened.restore('123')
-  expect(reopened.diagnostics()).toMatchObject({ mode: 'device', accessExpiresAt: 3600000,
+  expect(reopened.diagnostics()).toMatchObject({ mode: 'device', accessExpiresAt: 7200000,
     lastFailure: { category: 'unavailable', status: 503 } })
   const exported = JSON.stringify(reopened.diagnostics())
   expect(exported).not.toContain('tf1')
@@ -196,9 +199,10 @@ it.each([
 it('exports only allowlisted server timings for the actual refresh request', async () => {
   const { create, transport, advance } = fixture()
   await create().exchange('google', '123')
+  advance(3600000)
   transport.mockImplementationOnce(async () => {
     advance(4800)
-    return Response.json({ userId: '123', accessExpiresAt: 3600000 }, {
+    return Response.json({ userId: '123', accessExpiresAt: 7200000 }, {
       headers: { 'Server-Timing': 'session-read;dur=12, deletion-check;dur=18, session-replace;dur=24, refresh-total;dur=60, secret;desc="private", other;dur=9000' },
     })
   })
@@ -212,9 +216,43 @@ it('exports only allowlisted server timings for the actual refresh request', asy
 })
 
 it('handles an older backend without timing headers', async () => {
-  const { create } = fixture()
+  const { create, advance } = fixture()
   await create().exchange('google', '123')
+  advance(3600000)
   const client = create()
   await client.restore('123')
   expect(client.diagnostics().lastRefreshTiming).toEqual({ requestMs: 0, serverMs: {} })
+})
+
+it('migrates a legacy refresh-only secure record and reuses the newly rotated access token', async () => {
+  const { create, storage, calls } = fixture()
+  await storage.write(JSON.stringify({ userId: '123', refreshToken: refresh }))
+  const restored = await create().restore('123')
+  expect(restored).toMatch(/^tf1a\./)
+  expect(await create().restore('123')).toBe(restored)
+  expect(calls('/refresh')).toHaveLength(1)
+})
+
+it('renews a cached token rejected by the API after restart and persists the replacement', async () => {
+  const { create, transport, calls } = fixture()
+  await create().exchange('google', '123')
+  const client = create()
+  expect(await client.restore('123')).toBe(access)
+  transport.mockResolvedValueOnce(new Response(null, { status: 401 }))
+  const request = { headers: { Authorization: 'Bearer ' + access } }
+  expect((await client.fetch(base + '/trackforge/inventory', request)).status).toBe(200)
+  expect(calls('/refresh')).toHaveLength(1)
+  const next = await create().restore('123')
+  expect(next).not.toBe(access)
+  expect(calls('/refresh')).toHaveLength(1)
+})
+
+it('does not reuse a cached credential from another token family', async () => {
+  const { create, storage, calls } = fixture()
+  await create().exchange('google', '123')
+  await storage.write(JSON.stringify({ userId: '123', refreshToken: refresh, access: {
+    userId: '123', accessToken: 'tf1a.' + 'f'.repeat(32) + '.' + 'a'.repeat(43), accessExpiresAt: 3600000,
+  } }))
+  await expect(create().restore('123')).rejects.toThrow('Invalid stored device access')
+  expect(calls('/refresh')).toHaveLength(0)
 })
