@@ -53,6 +53,8 @@ jobs:
           fi
           node scripts/android-ci-native-required.mjs >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - name: Verify release policy promotion
+        run: node --test scripts/promote-client-version.test.mjs
       - name: Enforce shared UI material
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -709,6 +711,7 @@ jobs:
     env:
       APP_NAME: trackforge-api-prod
       RESOURCE_GROUP: DefaultResourceGroup-CCAN
+      TRACKFORGE_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
       BUILD_RUN: ${{ needs.android.outputs.build_run }}
       BUILD_ATTEMPT: ${{ needs.android.outputs.build_attempt }}
       GH_TOKEN: ${{ github.token }}

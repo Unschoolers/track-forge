@@ -31,6 +31,7 @@ jobs:
     env:
       APP_NAME: trackforge-api-prod
       RESOURCE_GROUP: DefaultResourceGroup-CCAN
+      TRACKFORGE_API_URL: https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net
       VERSION_CODE: ${{ inputs.version_code }}
     steps:
       - uses: actions/checkout@v7.0.1

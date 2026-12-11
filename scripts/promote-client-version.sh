@@ -15,13 +15,21 @@ case "$channel" in
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
 esac
 
-host=$(az functionapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query defaultHostName -o tsv --only-show-errors)
-[[ "$host" =~ ^[a-zA-Z0-9.-]+\.azurewebsites\.net$ ]]
-url="https://$host/api/trackforge/client-version"
+if [[ "${TRACKFORGE_API_URL:-}" != 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net' ]]; then
+  echo 'Invalid production API URL.' >&2
+  exit 1
+fi
+url="$TRACKFORGE_API_URL/api/trackforge/client-version"
 # Verify the compatible API and the new native header's CORS contract before changing production.
-curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e '.required == false' >/dev/null
+if ! curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e '.required == false' >/dev/null; then
+  echo 'Published client is not accepted by the deployed release policy.' >&2
+  exit 1
+fi
 headers=$(curl --fail --silent --show-error --max-time 15 -X OPTIONS -H 'Origin: https://trackforge.local' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization,x-trackforge-client' -D - -o /dev/null "$url")
-grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$headers"
+if ! grep -Eiq '^access-control-allow-headers: .*x-trackforge-client' <<< "$headers"; then
+  echo 'Production API CORS preflight does not allow the client version header.' >&2
+  exit 1
+fi
 current=$(az functionapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$setting'].value | [0]" -o tsv --only-show-errors)
 if [[ "$current" == "$version" ]]; then
   echo "Release policy already current."
