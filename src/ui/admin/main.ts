@@ -1,3 +1,7 @@
+import { createMarketPanel } from './marketPanel'
+import { createAnalyticsPanel } from './analyticsPanel'
+import { createHealthPanel } from './healthPanel'
+import { createPlayersPanel } from './playersPanel'
 import '@/styles/tokens.css'
 import '@/styles/menu-system.css'
 import './admin.css'
@@ -49,6 +53,10 @@ const refresh = button('Refresh', 'admin-refresh', () => { void refreshTab() }, 
 const toggle = button('Show monitoring', 'admin-monitor', () => { showMonitoring = !showMonitoring; render() }, 'tf-menu-action')
 const destinations = [
   { id: 'overview', label: 'Overview', action: 'admin-overview' },
+  { id: 'players', label: 'Players', action: 'admin-players' },
+  { id: 'health', label: 'Health', action: 'admin-health' },
+  { id: 'analytics', label: 'Activity', action: 'admin-analytics' },
+  { id: 'market', label: 'Marketplace', action: 'admin-market' },
   { id: 'moderation', label: 'Moderation', action: 'admin-moderation' },
   { id: 'lab', label: 'Feature Lab', action: 'admin-feature-lab' },
   { id: 'cups', label: 'Cup Studio', action: 'admin-cups' },
@@ -79,7 +87,18 @@ let authBusy = false
 let rememberWarning = ''
 let queue: ModerationQueue | undefined
 let showMonitoring = false
-let tab: 'overview' | 'moderation' | 'lab' | 'announcements' | 'cups' = 'overview'
+let tab: typeof destinations[number]['id'] = 'overview'
+const tools = { players: createPlayersPanel, health: createHealthPanel, analytics: createAnalyticsPanel, market: createMarketPanel }
+let panelVersion = 0
+function mountTool(id: keyof typeof tools): void {
+  const version = ++panelVersion
+  const session = epoch
+  const current = () => authenticated && session === epoch && tab === id && version === panelVersion
+  const send = (body?: Record<string, unknown>) => request(body, id)
+  list.replaceChildren(id === 'market' ? createMarketPanel(send, current, (content, target) => renderEvidence({ content }, session, target)) : tools[id](send, current))
+}
+function isTool(id: typeof tab): id is keyof typeof tools { return Object.hasOwn(tools, id) }
+
 let seasonalEvents: SeasonalFeature<'seasonal-quest'>[] | undefined
 let announcementPanel: ReturnType<typeof createAnnouncementPanel> | undefined
 let cupPanel: ReturnType<typeof createCupDraftPanel> | undefined
@@ -102,13 +121,14 @@ function render(): void {
   auth.hidden = authenticated || authBusy
   headerTools.hidden = !authenticated
   signout.disabled = authBusy
+  refresh.hidden = tab === 'players'
   layout.actions.hidden = !authenticated
   toolbar.hidden = !authenticated || tab !== 'moderation'
   heading.textContent = authenticated ? destinations.find(destination => destination.id === tab)?.label ?? 'Moderation' : 'Owner sign-in'
   for (const { destination, control } of tabs) {
     control.setAttribute('aria-current', destination.id === tab ? 'page' : 'false')
   }
-  summary.hidden = !authenticated || tab !== 'moderation' || !queue
+  summary.hidden = !authenticated || (tab !== 'moderation' && tab !== 'overview') || !queue
   toggle.textContent = showMonitoring ? 'Hide monitoring' : 'Show monitoring'
   toggle.setAttribute('aria-pressed', String(showMonitoring))
   renderModerationSummary()
@@ -117,13 +137,18 @@ function render(): void {
 function renderActiveTab(): void {
   list.replaceChildren()
   if (!authenticated) return
+  if (isTool(tab)) { mountTool(tab); return }
   if (tab === 'overview') {
     overviewPanel ??= createAdminOverviewPanel([
+      { id: 'players', label: 'Players', description: 'Look up inventory and progression by account ID.' },
+      { id: 'health', label: 'Health', description: 'Check API availability and request latency.' },
+      { id: 'analytics', label: 'Activity', description: 'Compare active player estimates over 7, 30 and 90 days.' },
+      { id: 'market', label: 'Marketplace', description: 'Search published tracks and inspect revisions.' },
       { id: 'moderation', label: 'Moderation', description: 'Review reports and manage public content.' },
       { id: 'lab', label: 'Feature Lab', description: 'Preview seasonal features and simulations.' },
       { id: 'cups', label: 'Cup Studio', description: 'Review and edit weekly Cup drafts.' },
       { id: 'announcements', label: 'Notifications', description: 'Compose and send player announcements.' },
-    ], id => { void switchTab(id as Exclude<typeof tab, 'overview'>) })
+    ], id => { void switchTab(id as typeof destinations[number]['id']) })
     list.append(overviewPanel)
     return
   }
@@ -236,9 +261,14 @@ async function switchTab(next: typeof tab): Promise<void> {
     announcementPanel = createAnnouncementPanel(body => request(body, 'inbox'), () => session === epoch && tab === 'announcements')
   }
   render()
-  await refreshTab()
+  if (!isTool(tab)) await refreshTab()
 }
-function refreshTab(): Promise<void> { return tab === 'cups' ? cupPanel?.refresh() ?? Promise.resolve() : tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
+function refreshTab(): Promise<void> {
+  if (isTool(tab)) {
+    if (authenticated && !authBusy && tab !== 'players') mountTool(tab)
+    return Promise.resolve()
+  }
+  return tab === 'cups' ? cupPanel?.refresh() ?? Promise.resolve() : tab === 'announcements' ? announcementPanel?.refresh() ?? Promise.resolve() : tab === 'lab' ? loadLab() : loadQueue() }
 async function loadLab(): Promise<void> {
   if (busy || authBusy || !authenticated) return
   busy = true

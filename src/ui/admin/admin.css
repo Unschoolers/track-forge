@@ -106,3 +106,7 @@ html, body, #app { margin: 0; height: 100%; color: var(--color-text); background
   .admin-navigation { display: flex; gap: .35rem; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; scrollbar-width: thin; }
   .admin-navigation .tf-menu-action { flex: 0 0 auto; min-width: 7.25rem; scroll-snap-align: start; }
 }
+
+.admin-player-data { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-player-form { display:flex; gap:.5rem; flex-wrap:wrap; }
+.admin-player-form input, .admin-market-search { min-width:0; max-width:100%; flex:1 1 12rem; }
