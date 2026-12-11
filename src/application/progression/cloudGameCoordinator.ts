@@ -416,10 +416,18 @@ export class CloudGameCoordinator {
     // Unknown adapters retain the original conservative scheduling policy.
     if (!personalSync?.needsSync || cloud?.needsRefresh?.() !== false) return true
     const owner = this.cloudOwner()
-    const history = this.accountSync.historyFor(owner)
+    return this.hasPendingCloudWork(owner) || personalSync.needsSync() || !this.hasFreshCloudSync(owner)
+  }
+
+  private hasPendingCloudWork(owner: string | undefined): boolean {
     const queues = this.pendingCloudQueueCounts(owner)
-    const age = history?.lastSuccess == null ? Infinity : this.dependencies.now() - history.lastSuccess
-    return Boolean(history?.lastError || queues.queueError || (queues.pendingActivities ?? 0) > 0 ||
-      (queues.pendingRewards ?? 0) > 0 || personalSync.needsSync() || age < 0 || age >= 5 * 60_000)
+    return Boolean(queues.queueError || (queues.pendingActivities ?? 0) > 0 || (queues.pendingRewards ?? 0) > 0)
+  }
+
+  private hasFreshCloudSync(owner: string | undefined): boolean {
+    const history = this.accountSync.historyFor(owner)
+    if (!history || history.lastError || history.lastSuccess === null) return false
+    const age = this.dependencies.now() - history.lastSuccess
+    return age >= 0 && age < 5 * 60_000
   }
 }
