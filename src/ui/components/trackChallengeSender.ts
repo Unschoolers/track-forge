@@ -1,11 +1,15 @@
 import { challengeDeliveryMessage } from '@/application/progression/challengeDeliveryError'
-import { COMMUNITY_POLICY, COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
+import { rememberCommunityPolicy } from '@/application/progression/communityConsent'
+import type { CloudProgressPort } from '@/application/progression/cloudProgress'
+import { createCommunityConsent } from '@/ui/components/communityConsent'
+import { COMMUNITY_POLICY_VERSION } from '@/domain/community/publicContentPolicy'
 import type { CreatorGhostChallenge, Track } from '@/domain/model'
 import type { Friend } from '@/domain/progression/friends'
 import { serializeSharedTrack } from '@/infrastructure/export/trackExport'
 import { button, element } from '@/ui/dom'
 
 interface ChallengeSenderAccess {
+  cloud?: Pick<CloudProgressPort, 'snapshot' | 'acceptCommunityPolicy'>
   send(recipient: string, content: string, policyVersion: string, signal: AbortSignal): Promise<void>
   list(signal: AbortSignal): Promise<readonly Friend[]>
   selectedId?: string | undefined
@@ -25,11 +29,7 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   placeholder.value = ''
   input.append(placeholder)
   label.htmlFor = input.id
-  const consent = element('input', 'market-policy-check')
-  consent.type = 'checkbox'
-  consent.dataset.action = 'challenge-accept-rules'
-  const acceptance = element('label', 'market-policy-acceptance')
-  acceptance.append(consent, element('span', '', 'I accept the community rules'))
+  const consent = createCommunityConsent(access.cloud, 'challenge-accept-rules', refresh)
   const status = element('p', 'modal-subtitle', 'Try to beat my score!')
   status.setAttribute('role', 'status')
   const send = button('Send challenge', 'challenge-send', () => { void submit() }, 'button button-primary')
@@ -37,17 +37,20 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
   let content: string | undefined
   const current = () => !abort.signal.aborted && access.current()
   function refresh(): void {
-    input.disabled = consent.disabled = busy
-    send.disabled = busy || !consent.checked || !input.value || !current()
+    input.disabled = busy
+    consent.refresh(busy)
+    send.disabled = busy || !consent.allowsSubmit() || !input.value || !current()
   }
   async function submit(): Promise<void> {
     const recipient = input.value
     const name = input.selectedOptions[0]?.textContent ?? 'friend'
-    if (busy || !recipient || !consent.checked || !current()) return
+    if (busy || !recipient || !consent.allowsSubmit() || !current()) return
     busy = true
     refresh()
     status.textContent = 'Sending track and ghost…'
     try {
+      await rememberCommunityPolicy(access.cloud)
+      if (!current()) return
       content ??= await serializeSharedTrack(track, ghost)
       if (!current()) return
       await access.send(recipient, content, COMMUNITY_POLICY_VERSION, abort.signal)
@@ -63,9 +66,8 @@ export function createTrackChallengeSender(track: Track, ghost: CreatorGhostChal
     }
   }
   input.addEventListener('input', refresh)
-  consent.addEventListener('change', refresh)
   form.addEventListener('submit', event => { event.preventDefault(); void submit() })
-  form.append(label, input, element('p', 'modal-subtitle', COMMUNITY_POLICY), acceptance, send, status)
+  form.append(label, input, consent.element, send, status)
   refresh()
   void access.list(abort.signal).then(friends => {
     if (!current()) return
