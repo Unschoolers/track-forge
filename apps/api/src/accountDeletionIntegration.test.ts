@@ -378,3 +378,28 @@ it.each(['no resource', '404'])('resumes a verified board after a lost checkpoin
   expect([...rows.records.values()].every(row => row.userId === other)).toBe(true)
   for (const rankedBoard of boards) expect(rows.ghosts.has(ghostPartition(rankedBoard, otherRecordId) + ':' + digest('retained'))).toBe(true)
 })
+
+it('exposes bounded refresh timings to allowed origins without changing rotation semantics', async () => {
+  setup()
+  vi.stubEnv('TRACKFORGE_ALLOWED_ORIGINS', origin)
+  const device = await issueSession(sessionStore(getConfig()), owner)
+  const id = device.refreshToken.split('.')[1]
+  const nextRefreshToken = 'tf1r.' + id + '.' + randomBytes(32).toString('base64url')
+  const nextAccessToken = 'tf1a.' + id + '.' + randomBytes(32).toString('base64url')
+  const body = { refreshToken: device.refreshToken, nextRefreshToken, nextAccessToken }
+  const result = await deviceSessionHandler('refresh')(request(undefined, body, origin), context)
+  expect(result.status).toBe(200)
+  const headers = new Headers(result.headers)
+  expect(headers.get('Access-Control-Expose-Headers')).toBe('Server-Timing')
+  expect(headers.get('Access-Control-Allow-Origin')).toBe(origin)
+  const timing = headers.get('Server-Timing') ?? ''
+  for (const metric of ['session-read', 'deletion-check', 'session-replace', 'refresh-total']) {
+    expect(timing).toMatch(new RegExp(metric + ';dur=\\d+'))
+  }
+  expect(timing).not.toContain(id)
+  expect(timing).not.toContain(nextRefreshToken)
+  const replay = await deviceSessionHandler('refresh')(request(undefined, body, origin), context)
+  expect(replay.status).toBe(200)
+  expect(replay.jsonBody).toEqual(result.jsonBody)
+  expect(new Headers(replay.headers).get('Server-Timing')).not.toContain('session-replace')
+})
