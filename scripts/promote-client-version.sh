@@ -15,11 +15,11 @@ case "$channel" in
   *) echo 'Invalid release channel.' >&2; exit 1 ;;
 esac
 
-url="${TRACKFORGE_API_URL:?TRACKFORGE_API_URL must identify the production API}/api/trackforge/client-version"
-if [[ ! "$url" =~ ^https://[a-zA-Z0-9.-]+\.azurewebsites\.net/api/trackforge/client-version$ ]]; then
+if [[ "${TRACKFORGE_API_URL:-}" != 'https://trackforge-api-prod-b4hnfbdydqc7buf4.canadacentral-01.azurewebsites.net' ]]; then
   echo 'Invalid production API URL.' >&2
   exit 1
 fi
+url="$TRACKFORGE_API_URL/api/trackforge/client-version"
 # Verify the compatible API and the new native header's CORS contract before changing production.
 if ! curl --fail --silent --show-error --max-time 15 -H "X-TrackForge-Client: $channel/$version" "$url" | jq -e '.required == false' >/dev/null; then
   echo 'Published client is not accepted by the deployed release policy.' >&2
